@@ -422,6 +422,8 @@
 ---@field open boolean
 ---@class beat.ToggleVolumeMessage: beat.MessageFields
 ---@field type "toggleVolume"
+---@class beat.ToggleBarVolumeMessage: beat.MessageFields
+---@field type "toggleBarVolume"
 ---@class beat.ToggleQueueMessage: beat.MessageFields
 ---@field type "toggleQueue"
 ---@class beat.ToggleMoreMessage: beat.MessageFields
@@ -626,6 +628,7 @@
 --- | beat.RelaunchUpdateMessage
 --- | beat.ExpandNowPlayingMessage
 --- | beat.ToggleVolumeMessage
+--- | beat.ToggleBarVolumeMessage
 --- | beat.ToggleQueueMessage
 --- | beat.ToggleMoreMessage
 --- | beat.ToggleEqualizerMessage

@@ -1,4 +1,5 @@
--- The seek bar of the playing track: elapsed time, the slider that seeks, and the total.
+-- The seek bar of the playing track: elapsed time, the slider that seeks, and the total. A bare
+-- one is the slider alone, thinner, for the desktop bar.
 local wonderland = require("wonderland")
 local format = require("beat.app.components.helpers.format")
 local slider = require("beat.app.components.slider")
@@ -42,6 +43,7 @@ end
 ---@class beat.components.ProgressStyles
 ---@field width number
 ---@field mobile boolean
+---@field bare boolean
 ---@field player beat.Player
 ---@field clock wonderland.StyleBuilder
 ---@field text wonderland.StyleBuilder
@@ -53,6 +55,7 @@ end
 ---@field player beat.Player # The player whose position the bar follows
 ---@field width number # Room for both clocks and the slider together
 ---@field mobile boolean? # Set in body type for a phone, where the clocks are read from a distance
+---@field bare boolean? # Just a thin slider across the whole width, without the clocks
 
 ---@param app beat.App
 ---@param props beat.components.ProgressProps
@@ -61,6 +64,7 @@ function progress.view(app, props)
 	local theme = app.services.appearance.theme
 	local track, player, width = props.track, props.player, props.width
 	local mobile = props.mobile == true
+	local bare = props.bare == true
 	-- A track still being opened has no place and no length to show: the last snapshot's numbers
 	-- describe where it will start, and the one before it describes another track. Both clocks stay
 	-- at the placeholder until the first frames of this track are heard, and the slider holds at 0.
@@ -74,11 +78,11 @@ function progress.view(app, props)
 		duration = track.duration > 0 and track.duration or player:duration()
 		position = player:position()
 	end
-	local height = progress.height(theme, mobile)
+	local height = bare and theme:px(12) or progress.height(theme, mobile)
 	-- Room for `12:34` at body size, and the same on the desktop for its caption.
 	local clockWidth = mobile and theme:px(48) or theme:px(34)
 	local gap = theme:px(8)
-	local trackWidth = width - clockWidth * 2 - gap * 2
+	local trackWidth = bare and width or width - clockWidth * 2 - gap * 2
 
 	-- The playhead is drawn across this many pixels. The player keeps it so a tick can tell
 	-- whether moving on by a fraction of a second would change the pixel on screen: while it would
@@ -92,10 +96,12 @@ function progress.view(app, props)
 	---@type table<string, any>
 	local cache = theme:cache()
 	local styles = cache.progress --[[@as beat.components.ProgressStyles?]]
-	if styles == nil or styles.width ~= width or styles.mobile ~= mobile or styles.player ~= player then
+	if styles == nil or styles.width ~= width or styles.mobile ~= mobile or styles.bare ~= bare
+		or styles.player ~= player then
 		styles = {
 			width = width,
 			mobile = mobile,
+			bare = bare,
 			player = player,
 			clock = sty():w(clockWidth):h(height):row():align("center"):justify("center"),
 			text = theme:s():text(theme:type(mobile and "md" or "xs")):fg(theme:color("faint")),
@@ -110,25 +116,31 @@ function progress.view(app, props)
 	local liveValue = styles.liveValue
 	if unknown then liveValue = nil end
 
+	local seek = slider.view(app, {
+		width = trackWidth,
+		value = position,
+		min = 0,
+		max = duration > 0 and duration or 1,
+		onchange = seekTo,
+		-- The playhead moves every frame of a track while the clock beside it moves
+		-- once a second, so the bar follows the player when the frame is drawn: a
+		-- repaint shows where it is without laying the row out again.
+		liveValue = liveValue,
+		-- The bar and the now-playing screen have a slider each for the same player; the
+		-- player is what says a slider is this one rather than another of the same size.
+		instance = player,
+		trackColour = theme:color("text", 0.12),
+		fillColour = theme:color("text"),
+		thumbColour = theme:color("text"),
+		height = bare and height or nil,
+		trackHeight = bare and theme:px(3) or nil,
+		thumbSize = bare and theme:px(10) or nil
+	})
+	if bare then return div():style(styles.row):children(seek) end
+
 	return div():style(styles.row):children({
 		clock(styles, position),
-		slider.view(app, {
-			width = trackWidth,
-			value = position,
-			min = 0,
-			max = duration > 0 and duration or 1,
-			onchange = seekTo,
-			-- The playhead moves every frame of a track while the clock beside it moves
-			-- once a second, so the bar follows the player when the frame is drawn: a
-			-- repaint shows where it is without laying the row out again.
-			liveValue = liveValue,
-			-- The bar and the now-playing screen have a slider each for the same player; the
-			-- player is what says a slider is this one rather than another of the same size.
-			instance = player,
-			trackColour = theme:color("text", 0.12),
-			fillColour = theme:color("text"),
-			thumbColour = theme:color("text")
-		}),
+		seek,
 		clock(styles, duration)
 	})
 end

@@ -255,6 +255,8 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 	elseif bar > 0 then
 		chromeProps.width, chromeProps.ui = width, uiCtx
 		rootChildren[#rootChildren + 1] = playerBar.view(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]])
+		local volumeLayer = playerBar.volumeLayer(app)
+		if volumeLayer ~= nil then rootChildren[#rootChildren + 1] = volumeLayer end
 	end
 	chromeProps.width, chromeProps.ui = width, uiCtx
 	local scanIsland = scanStatus.island(app, chromeProps --[[@as beat.components.chrome.ScanStatusProps]])

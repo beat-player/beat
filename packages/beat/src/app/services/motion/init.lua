@@ -13,6 +13,11 @@ local time = wonderland.time
 -- drawn: `step` stays busy until it ends.
 local SLIDE_TIME = 0.28
 
+-- The desktop bar's volume slider sliding out of its icon: how far out it is, 0 to 1, read by
+-- the bar every frame it is drawn.
+local BAR_VOLUME_KEY = "playerBarVolume"
+local BAR_VOLUME_TIME = 0.2
+
 ---@class beat.MotionService: beat.Service
 ---@field settings beat.SettingsService
 ---@field clock beat.Motion
@@ -56,6 +61,13 @@ function Motion:slideProgress(now)
 	return clock.progress(self.pageSlide.start, SLIDE_TIME, now, clock.ease.outCubic)
 end
 
+--- Whether the bar's volume slider is out or sliding out, rather than folded or folding back.
+---@return boolean
+function Motion:barVolumeOpen()
+	local known = self.clock.values[BAR_VOLUME_KEY]
+	return known ~= nil and known.to > 0
+end
+
 Motion.on = {
 	--- Reducing motion takes effect at once: the clock drops to its end values for every animation
 	--- that was under way, so nothing is left halfway.
@@ -65,6 +77,17 @@ Motion.on = {
 		self.settings.values.reduceMotion = message.value == true
 		self.clock.reduce = self.settings.values.reduceMotion
 		self.settings:changed()
+	end,
+
+	--- The bar's volume icon: slides the slider out, or folds it back from wherever it is.
+	---@param self beat.MotionService
+	---@param message beat.ToggleBarVolumeMessage
+	toggleBarVolume = function(self, message)
+		local open = self:barVolumeOpen()
+		-- The clock only moves while something animates: brought to the present first, so the
+		-- slide is timed from now rather than from the last tick.
+		self.clock:update(time.now())
+		self.clock:animate(BAR_VOLUME_KEY, open ? 0 : 1, BAR_VOLUME_TIME, open ? clock.ease.inCubic : clock.ease.outCubic)
 	end
 }
 
