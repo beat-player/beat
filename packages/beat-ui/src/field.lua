@@ -12,8 +12,8 @@ local field = {}
 ---@field name string # The input's focus id
 ---@field value string
 ---@field placeholder string # Shown until there is a value, or while focused and empty
----@field oninput fun(value: string): any
----@field onsubmit fun(): any
+---@field oninput fun(value: string): unknown
+---@field onsubmit fun(): unknown
 ---@field width number? # Default fills the room its parent gives it
 
 ---@class beat.ui.FieldStyles

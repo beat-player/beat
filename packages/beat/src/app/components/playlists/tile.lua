@@ -19,15 +19,15 @@ local tile = {}
 ---@field tracks beat.Track[]
 ---@field mobile boolean
 ---@field ui beat.ui.Context
----@field onOpen any
----@field onMenu fun(...): any? # The right-click menu at where it happened; built-in lists have none
+---@field onOpen beat.Message
+---@field onMenu beat.Message? # The right-click menu at where it happened; built-in lists have none
 ---@field art table? # The props the initial square is built from, kept for the next frame
 
 ---@class beat.components.playlists.NewTileProps
 ---@field width number
 ---@field mobile boolean
 ---@field ui beat.ui.Context
----@field onCreate any
+---@field onCreate beat.Message
 
 ---@class beat.components.playlists.TileStyles
 ---@field card wonderland.StyleBuilder
@@ -110,9 +110,11 @@ local EMPTY_TRACKS = {}
 -- What a cell reads while the grid builds it: the app whose covers it asks and the albums the last
 -- tile picked. The cell is made by a function of its own rather than one declared in the view, so
 -- the frame that draws a grid of tiles makes no closure.
+---@type { app: beat.App? }
 local cellState = { app = nil }
 -- The props a cell's cover is built from, written again for each cell: the cover reads them.
-local cellCoverProps = {}
+---@type beat.components.CoverProps?
+local cellCoverProps
 
 ---@param slot number
 ---@param cell number
@@ -120,9 +122,16 @@ local cellCoverProps = {}
 ---@return wonderland.Element
 local function cellAt(slot, cell, cellRadius)
 	local album = albumCells[slot]
-	if album ~= nil and cellState.app.services.covers:request(album, cell) ~= nil then
-		cellCoverProps.album, cellCoverProps.size, cellCoverProps.radius = album, cell, cellRadius
-		return cover.view(cellState.app, cellCoverProps --[[@as beat.components.CoverProps]])
+	local app = cellState.app
+	if album ~= nil and app ~= nil and app.services.covers:request(album, cell) ~= nil then
+		local coverProps = cellCoverProps
+		if coverProps == nil then
+			coverProps = { album = album, size = cell, radius = cellRadius }
+			cellCoverProps = coverProps
+		else
+			coverProps.album, coverProps.size, coverProps.radius = album, cell, cellRadius
+		end
+		return cover.view(app, coverProps)
 	end
 	return div():style(sty():size(cell, cell):radius(cellRadius):bg("#000000"))
 end

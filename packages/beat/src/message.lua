@@ -11,14 +11,14 @@
 --- The fields every message may be written with. A message is read by kind, but a plugin's own
 --- kind carries whatever it wants, so the base is open; a kind's own class adds the fields it
 --- promises and a literal that leaves one out is still an error.
----@class beat.MessageFields: table<string, any>
+---@class beat.MessageFields: table<string, unknown>
 
 ---@class beat.NavigateMessage: beat.MessageFields
----@field type "navigate"
+---@field const type "navigate"
 ---@field page beat.Route
 ---@field keepFocus boolean?
 ---@class beat.OpenMessage: beat.MessageFields
----@field type "open"
+---@field const type "open"
 ---@field overlay string
 ---@field id number?
 ---@field kind "album"|"track"|string?
@@ -29,411 +29,414 @@
 ---@field x number?
 ---@field y number?
 ---@class beat.DismissMessage: beat.MessageFields
----@field type "dismiss"
+---@field const type "dismiss"
 ---@class beat.KeepMessage: beat.MessageFields
----@field type "keep"
+---@field const type "keep"
 ---@class beat.BackMessage: beat.MessageFields
----@field type "back"
+---@field const type "back"
 ---@class beat.ForwardMessage: beat.MessageFields
----@field type "forward"
+---@field const type "forward"
 ---@class beat.EscapeMessage: beat.MessageFields
----@field type "escape"
+---@field const type "escape"
 ---@class beat.SystemBackMessage: beat.MessageFields
----@field type "systemBack"
+---@field const type "systemBack"
 ---@class beat.ConfirmLeaveMessage: beat.MessageFields
----@field type "confirmLeave"
+---@field const type "confirmLeave"
 ---@class beat.CancelLeaveMessage: beat.MessageFields
----@field type "cancelLeave"
+---@field const type "cancelLeave"
 ---@class beat.LeaveMessage: beat.MessageFields
----@field type "leave"
+---@field const type "leave"
 ---@class beat.ResetMessage: beat.MessageFields
----@field type "reset"
+---@field const type "reset"
 ---@field page beat.Route
+---@class beat.RestartAppMessage: beat.MessageFields
+---@field const type "restartApp"
 ---@class beat.FocusMessage: beat.MessageFields
----@field type "focus"
+---@field const type "focus"
 ---@field field string
 ---@field at number?
 ---@class beat.PlayAlbumMessage: beat.MessageFields
----@field type "playAlbum"
+---@field const type "playAlbum"
 ---@field id number
 ---@field restart boolean?
 ---@field shuffle boolean?
 ---@field shuffleMode beat.ShuffleMode? # The grouped shuffle the album's shuffle menu chose
 ---@class beat.PlayTrackMessage: beat.MessageFields
----@field type "playTrack"
+---@field const type "playTrack"
 ---@field trackId number
 ---@field albumId number?
 ---@field artistId number?
 ---@field trackIds number[]? # A list's tracks in the order it showed them, for a row with no album or artist
 ---@field restart boolean?
 ---@class beat.PlayArtistMessage: beat.MessageFields
----@field type "playArtist"
+---@field const type "playArtist"
 ---@field id number
+---@field trackId number? # The track the artist's page was showing, when one was
 ---@class beat.PlayPlaylistMessage: beat.MessageFields
----@field type "playPlaylist"
+---@field const type "playPlaylist"
 ---@field id number
 ---@field shuffle boolean?
 ---@field shuffleMode beat.ShuffleMode? # The shuffle the playlist's menu chose
 ---@class beat.PlayPlaylistTrackMessage: beat.MessageFields
----@field type "playPlaylistTrack"
+---@field const type "playPlaylistTrack"
 ---@field playlistId number
 ---@field trackId number
 ---@class beat.JumpTrackMessage: beat.MessageFields
----@field type "jumpTrack"
+---@field const type "jumpTrack"
 ---@field trackId number
 ---@class beat.QueueAlbumMessage: beat.MessageFields
----@field type "queueAlbum"
+---@field const type "queueAlbum"
 ---@field id number
 ---@field next boolean?
 ---@class beat.PlaylistAddAlbumMessage: beat.MessageFields
----@field type "playlistAddAlbum"
+---@field const type "playlistAddAlbum"
 ---@field id number
 ---@class beat.PlaylistAddTrackMessage: beat.MessageFields
----@field type "playlistAddTrack"
+---@field const type "playlistAddTrack"
 ---@field id number
 ---@class beat.PlaylistRemoveAlbumMessage: beat.MessageFields
----@field type "playlistRemoveAlbum"
+---@field const type "playlistRemoveAlbum"
 ---@field id number
 ---@class beat.AddToPlaylistMessage: beat.MessageFields
----@field type "addToPlaylist"
+---@field const type "addToPlaylist"
 ---@field playlistId number
 ---@class beat.PlaylistRemoveMessage: beat.MessageFields
----@field type "playlistRemove"
+---@field const type "playlistRemove"
 ---@field playlist number # The manual playlist the row was shown in
 ---@field index number # The row the listener pointed at, 1-based as the page lists it
 ---@class beat.PlaylistRestoreMessage: beat.MessageFields
----@field type "playlistRestore"
+---@field const type "playlistRestore"
 ---@field playlist number
 ---@field id number # The track to put back
 ---@field index number? # The row it left, for the undo that names it
 ---@class beat.TogglePlayMessage: beat.MessageFields
----@field type "togglePlay"
+---@field const type "togglePlay"
 ---@class beat.PlayMessage: beat.MessageFields
----@field type "play"
+---@field const type "play"
 ---@class beat.PauseMessage: beat.MessageFields
----@field type "pause"
+---@field const type "pause"
 ---@class beat.StopMessage: beat.MessageFields
----@field type "stop"
+---@field const type "stop"
 ---@class beat.NextMessage: beat.MessageFields
----@field type "next"
+---@field const type "next"
 ---@class beat.PreviousMessage: beat.MessageFields
----@field type "previous"
+---@field const type "previous"
 ---@class beat.SeekMessage: beat.MessageFields
----@field type "seek"
+---@field const type "seek"
 ---@field seconds number?
 ---@field by number?
 ---@class beat.VolumeMessage: beat.MessageFields
----@field type "volume"
+---@field const type "volume"
 ---@field value number
 ---@class beat.MuteMessage: beat.MessageFields
----@field type "mute"
+---@field const type "mute"
 ---@class beat.ShuffleMessage: beat.MessageFields
----@field type "shuffle"
+---@field const type "shuffle"
 ---@class beat.ShuffleModeMessage: beat.MessageFields
----@field type "shuffleMode"
+---@field const type "shuffleMode"
 ---@field mode beat.ShuffleMode
 ---@class beat.SkipGroupMessage: beat.MessageFields
----@field type "skipGroup"
+---@field const type "skipGroup"
 ---@field by "album"|"artist" # The group the skip leaves behind
 ---@class beat.QueueRemoveMessage: beat.MessageFields
----@field type "queueRemove"
+---@field const type "queueRemove"
 ---@field index number # 1-based among the upcoming tracks, the overlay's rows; 0 is the current track
 ---@class beat.QueueMoveMessage: beat.MessageFields
----@field type "queueMove"
+---@field const type "queueMove"
 ---@field from number # 1-based among the upcoming tracks
 ---@field to number
 ---@class beat.RepeatMessage: beat.MessageFields
----@field type "repeat"
+---@field const type "repeat"
 ---@class beat.TrackStartedMessage: beat.MessageFields
----@field type "trackStarted"
+---@field const type "trackStarted"
 ---@field track beat.Track
 ---@field position number
 ---@class beat.TrackEndedMessage: beat.MessageFields
----@field type "trackEnded"
+---@field const type "trackEnded"
 ---@field track beat.Track
 ---@field completed boolean
 ---@class beat.QueueChangedMessage: beat.MessageFields
----@field type "queueChanged"
+---@field const type "queueChanged"
 ---@class beat.LibraryReplacedMessage: beat.MessageFields
----@field type "libraryReplaced"
+---@field const type "libraryReplaced"
 ---@class beat.LibraryChangedMessage: beat.MessageFields
----@field type "libraryChanged"
+---@field const type "libraryChanged"
 ---@class beat.SearchMessage: beat.MessageFields
----@field type "search"
+---@field const type "search"
 ---@field value string
 ---@class beat.ClearSearchMessage: beat.MessageFields
----@field type "clearSearch"
+---@field const type "clearSearch"
 ---@class beat.OpenSearchMessage: beat.MessageFields
----@field type "openSearch"
+---@field const type "openSearch"
 ---@class beat.FocusPageSearchMessage: beat.MessageFields
----@field type "focusPageSearch"
+---@field const type "focusPageSearch"
 ---@class beat.ToggleTagFilterMessage: beat.MessageFields
----@field type "toggleTagFilter"
+---@field const type "toggleTagFilter"
 ---@field id number
 ---@class beat.TagFilterMatchMessage: beat.MessageFields
----@field type "tagFilterMatch"
+---@field const type "tagFilterMatch"
 ---@field value "all"|"any"
 ---@class beat.ClearTagFilterMessage: beat.MessageFields
----@field type "clearTagFilter"
+---@field const type "clearTagFilter"
 ---@class beat.ToggleItemTagMessage: beat.MessageFields
----@field type "toggleItemTag"
+---@field const type "toggleItemTag"
 ---@field id number
 ---@class beat.HoverTagMessage: beat.MessageFields
----@field type "hoverTag"
+---@field const type "hoverTag"
 ---@field id number?
 ---@class beat.HoverPlaylistMessage: beat.MessageFields
----@field type "hoverPlaylist"
+---@field const type "hoverPlaylist"
 ---@field id number?
----@field y number
+---@field y number?
 ---@field x number?
 ---@field top number?
 ---@field height number?
 ---@class beat.ScrollMessage: beat.MessageFields
----@field type "scroll"
+---@field const type "scroll"
 ---@field key string
 ---@field max number?
 ---@field to number?
 ---@field by number?
 ---@class beat.SidebarWidthMessage: beat.MessageFields
----@field type "sidebarWidth"
+---@field const type "sidebarWidth"
 ---@field width number
 ---@class beat.ToggleSidebarMessage: beat.MessageFields
----@field type "toggleSidebar"
+---@field const type "toggleSidebar"
 ---@class beat.UiScaleMessage: beat.MessageFields
----@field type "uiScale"
+---@field const type "uiScale"
 ---@field value number
 ---@class beat.ReduceMotionMessage: beat.MessageFields
----@field type "reduceMotion"
+---@field const type "reduceMotion"
 ---@field value boolean
 ---@class beat.PauseForOtherAudioMessage: beat.MessageFields
----@field type "pauseForOtherAudio"
+---@field const type "pauseForOtherAudio"
 ---@field value boolean
 ---@class beat.MinimizeToTrayMessage: beat.MessageFields
----@field type "minimizeToTray"
+---@field const type "minimizeToTray"
 ---@field value boolean
 ---@class beat.ThemeMessage: beat.MessageFields
----@field type "theme"
+---@field const type "theme"
 ---@field name string
 ---@class beat.AccentMessage: beat.MessageFields
----@field type "accent"
+---@field const type "accent"
 ---@field name string
 ---@class beat.ToggleViewMessage: beat.MessageFields
----@field type "toggleView"
+---@field const type "toggleView"
 ---@class beat.SortMessage: beat.MessageFields
----@field type "sort"
+---@field const type "sort"
 ---@field value string
 ---@class beat.ToastMessage: beat.MessageFields
----@field type "toast"
+---@field const type "toast"
 ---@field text string
 ---@field tone string?
 ---@class beat.DismissToastMessage: beat.MessageFields
----@field type "dismissToast"
+---@field const type "dismissToast"
 ---@field at number
 ---@class beat.DebugPageMessage: beat.MessageFields
----@field type "debugPage"
+---@field const type "debugPage"
 ---@class beat.OpenURLMessage: beat.MessageFields
----@field type "openURL"
+---@field const type "openURL"
 ---@field url string
 ---@class beat.OpenPluginsFolderMessage: beat.MessageFields
----@field type "openPluginsFolder"
+---@field const type "openPluginsFolder"
 ---@class beat.StartScanMessage: beat.MessageFields
----@field type "startScan"
+---@field const type "startScan"
 ---@field root string
 ---@class beat.RescanMessage: beat.MessageFields
----@field type "rescan"
+---@field const type "rescan"
 ---@class beat.ChooseFolderMessage: beat.MessageFields
----@field type "chooseFolder"
+---@field const type "chooseFolder"
 ---@class beat.CancelScanMessage: beat.MessageFields
----@field type "cancelScan"
+---@field const type "cancelScan"
 ---@class beat.PickFolderMessage: beat.MessageFields
----@field type "pickFolder"
+---@field const type "pickFolder"
 ---@field reply string # The message type the chosen folder comes back as, with `path` nil when cancelled
 ---@field start string?
 ---@class beat.LibraryAddFolderMessage: beat.MessageFields
----@field type "libraryAddFolder"
+---@field const type "libraryAddFolder"
 ---@field path string
 ---@class beat.HideScanIslandMessage: beat.MessageFields
----@field type "hideScanIsland"
+---@field const type "hideScanIsland"
 ---@class beat.ShowScanIslandMessage: beat.MessageFields
----@field type "showScanIsland"
+---@field const type "showScanIsland"
 ---@class beat.DismissScanSummaryMessage: beat.MessageFields
----@field type "dismissScanSummary"
+---@field const type "dismissScanSummary"
 ---@class beat.FolderUpMessage: beat.MessageFields
----@field type "folderUp"
+---@field const type "folderUp"
 ---@class beat.FolderOpenMessage: beat.MessageFields
----@field type "folderOpen"
+---@field const type "folderOpen"
 ---@field path string
 ---@class beat.FolderSelectMessage: beat.MessageFields
----@field type "folderSelect"
+---@field const type "folderSelect"
 ---@field path string
 ---@class beat.FolderGoMessage: beat.MessageFields
----@field type "folderGo"
+---@field const type "folderGo"
 ---@field path string
 ---@class beat.OnboardingBrowseMessage: beat.MessageFields
----@field type "onboardingBrowse"
+---@field const type "onboardingBrowse"
 ---@class beat.OnboardingWelcomeMessage: beat.MessageFields
----@field type "onboardingWelcome"
+---@field const type "onboardingWelcome"
 ---@class beat.CancelFoldersMessage: beat.MessageFields
----@field type "cancelFolders"
+---@field const type "cancelFolders"
 ---@class beat.OpenMenuMessage: beat.MessageFields
----@field type "open"
+---@field const type "open"
 ---@field overlay "menu"
 ---@field menu string
 ---@field id number
 ---@field x number?
 ---@field y number?
 ---@class beat.OpenPlaylistPickerMessage: beat.MessageFields
----@field type "open"
+---@field const type "open"
 ---@field overlay "playlist_picker"
 ---@field kind "album"|"track"
 ---@field id number
 ---@class beat.OpenTagPickerMessage: beat.MessageFields
----@field type "open"
+---@field const type "open"
 ---@field overlay "tag_picker"
 ---@field kind "album"|"track"
 ---@field id number
 ---@class beat.OpenTagDialogMessage: beat.MessageFields
----@field type "open"
+---@field const type "open"
 ---@field overlay "tag_dialog"
 ---@field kind "album"|"track"?
 ---@field id number?
 ---@class beat.OpenCoverMessage: beat.MessageFields
----@field type "open"
+---@field const type "open"
 ---@field overlay "cover_view"
 ---@field id number
 ---@class beat.CreatePlaylistMessage: beat.MessageFields
----@field type "createPlaylist"
+---@field const type "createPlaylist"
 ---@class beat.CreateTagMessage: beat.MessageFields
----@field type "createTag"
+---@field const type "createTag"
 ---@class beat.DeletePlaylistMessage: beat.MessageFields
----@field type "deletePlaylist"
+---@field const type "deletePlaylist"
 ---@field id number
 ---@class beat.DeleteTagMessage: beat.MessageFields
----@field type "deleteTag"
+---@field const type "deleteTag"
 ---@field id number
 ---@class beat.ConfirmDeleteTagMessage: beat.MessageFields
----@field type "confirmDeleteTag"
+---@field const type "confirmDeleteTag"
 ---@class beat.CancelDeleteTagMessage: beat.MessageFields
----@field type "cancelDeleteTag"
+---@field const type "cancelDeleteTag"
 ---@class beat.EditTagMessage: beat.MessageFields
----@field type "editTag"
+---@field const type "editTag"
 ---@field id number
 ---@class beat.RenameTagMessage: beat.MessageFields
----@field type "renameTag"
+---@field const type "renameTag"
 ---@class beat.CancelTagEditMessage: beat.MessageFields
----@field type "cancelTagEdit"
+---@field const type "cancelTagEdit"
 ---@class beat.TagDraftMessage: beat.MessageFields
----@field type "tagDraft"
+---@field const type "tagDraft"
 ---@field value string
 ---@class beat.TagEditDraftMessage: beat.MessageFields
----@field type "tagEditDraft"
+---@field const type "tagEditDraft"
 ---@field value string
 ---@class beat.PlaylistDraftMessage: beat.MessageFields
----@field type "playlistDraft"
+---@field const type "playlistDraft"
 ---@field value string
 ---@class beat.PlaylistDraftTagMessage: beat.MessageFields
----@field type "playlistDraftTag"
+---@field const type "playlistDraftTag"
 ---@field id number
 ---@class beat.PlaylistDraftMatchMessage: beat.MessageFields
----@field type "playlistDraftMatch"
+---@field const type "playlistDraftMatch"
 ---@field value "all"|"any"
 ---@class beat.PlaylistAdderModeMessage: beat.MessageFields
----@field type "playlistAdderMode"
+---@field const type "playlistAdderMode"
 ---@field value "albums"|"tracks"
 ---@class beat.PlaylistAdderRemoveTrackMessage: beat.MessageFields
----@field type "playlistAdderRemoveTrack"
+---@field const type "playlistAdderRemoveTrack"
 ---@field id number
 ---@class beat.EqualizerPresetMessage: beat.MessageFields
----@field type "equalizerPreset"
+---@field const type "equalizerPreset"
 ---@field id string
 ---@class beat.NewEqualizerPresetMessage: beat.MessageFields
----@field type "newEqualizerPreset"
+---@field const type "newEqualizerPreset"
 ---@class beat.EditEqualizerPresetMessage: beat.MessageFields
----@field type "editEqualizerPreset"
+---@field const type "editEqualizerPreset"
 ---@field name string
 ---@class beat.EqualizerGainMessage: beat.MessageFields
----@field type "equalizerGain"
+---@field const type "equalizerGain"
 ---@field band number
 ---@field value number
 ---@class beat.EqualizerPreampMessage: beat.MessageFields
----@field type "equalizerPreamp"
+---@field const type "equalizerPreamp"
 ---@field value number
 ---@class beat.ImportEqualizerProfileMessage: beat.MessageFields
----@field type "equalizerImportFile"
+---@field const type "equalizerImportFile"
 ---@class beat.PasteEqualizerProfileMessage: beat.MessageFields
----@field type "equalizerImportText"
+---@field const type "equalizerImportText"
 ---@field text string?
 ---@class beat.ClearEqualizerProfileMessage: beat.MessageFields
----@field type "equalizerClearProfile"
+---@field const type "equalizerClearProfile"
 ---@class beat.SaveEqualizerPresetRenameMessage: beat.MessageFields
----@field type "saveEqualizerPresetRename"
+---@field const type "saveEqualizerPresetRename"
 ---@field name string
 ---@field value string
 ---@class beat.CancelEqualizerPresetRenameMessage: beat.MessageFields
----@field type "cancelEqualizerPresetRename"
+---@field const type "cancelEqualizerPresetRename"
 ---@class beat.DeleteEqualizerPresetMessage: beat.MessageFields
----@field type "deleteEqualizerPreset"
+---@field const type "deleteEqualizerPreset"
 ---@field name string
 ---@class beat.EqualizerEditDraftMessage: beat.MessageFields
----@field type "equalizerEditDraft"
+---@field const type "equalizerEditDraft"
 ---@field value string
 ---@class beat.MetadataDraftMessage: beat.MessageFields
----@field type "metadataDraft"
+---@field const type "metadataDraft"
 ---@field field string
 ---@field value string
 ---@class beat.MetadataSaveMessage: beat.MessageFields
----@field type "metadataSave"
+---@field const type "metadataSave"
 ---@class beat.MetadataCancelMessage: beat.MessageFields
----@field type "metadataCancel"
+---@field const type "metadataCancel"
 ---@class beat.WriteMetadataMessage: beat.MessageFields
----@field type "writeMetadata"
+---@field const type "writeMetadata"
 ---@field trackIds number[]
 ---@field changes treble.TagChanges
 ---@class beat.PickAccentMessage: beat.MessageFields
----@field type "pickAccent"
+---@field const type "pickAccent"
 ---@field value string
 ---@class beat.ConfirmAccentMessage: beat.MessageFields
----@field type "confirmAccent"
+---@field const type "confirmAccent"
 ---@class beat.LastfmConnectMessage: beat.MessageFields
----@field type "lastfmConnect"
+---@field const type "lastfmConnect"
 ---@class beat.LastfmCancelMessage: beat.MessageFields
----@field type "lastfmCancel"
+---@field const type "lastfmCancel"
 ---@class beat.LastfmOpenAuthMessage: beat.MessageFields
----@field type "lastfmOpenAuth"
+---@field const type "lastfmOpenAuth"
 ---@class beat.LastfmDisconnectMessage: beat.MessageFields
----@field type "lastfmDisconnect"
+---@field const type "lastfmDisconnect"
 ---@class beat.LastfmEnabledMessage: beat.MessageFields
----@field type "lastfmEnabled"
+---@field const type "lastfmEnabled"
 ---@field value boolean
 ---@class beat.CheckForUpdatesMessage: beat.MessageFields
----@field type "checkForUpdates"
+---@field const type "checkForUpdates"
 ---@class beat.CheckUpdatesMessage: beat.MessageFields
----@field type "checkUpdates"
+---@field const type "checkUpdates"
 ---@field value boolean
 ---@class beat.UpdateChannelMessage: beat.MessageFields
----@field type "updateChannel"
+---@field const type "updateChannel"
 ---@field value "release"|"nightly"
 ---@class beat.ApplyUpdateMessage: beat.MessageFields
----@field type "applyUpdate"
+---@field const type "applyUpdate"
 ---@class beat.RelaunchUpdateMessage: beat.MessageFields
----@field type "relaunchUpdate"
+---@field const type "relaunchUpdate"
 ---@class beat.ExpandNowPlayingMessage: beat.MessageFields
----@field type "expandNowPlaying"
+---@field const type "expandNowPlaying"
 ---@field open boolean
 ---@class beat.ToggleVolumeMessage: beat.MessageFields
----@field type "toggleVolume"
+---@field const type "toggleVolume"
 ---@class beat.ToggleQueueMessage: beat.MessageFields
----@field type "toggleQueue"
+---@field const type "toggleQueue"
 ---@class beat.ToggleMoreMessage: beat.MessageFields
----@field type "toggleMore"
+---@field const type "toggleMore"
 ---@class beat.ToggleEqualizerMessage: beat.MessageFields
----@field type "toggleEqualizer"
+---@field const type "toggleEqualizer"
 ---@class beat.ToggleEqualizerImportMessage: beat.MessageFields
----@field type "toggleEqualizerImport"
+---@field const type "toggleEqualizerImport"
 ---@class beat.ClipboardEqualizerProfileMessage: beat.MessageFields
----@field type "equalizerPasteProfile"
+---@field const type "equalizerPasteProfile"
 ---@class beat.ProgressMessage: beat.MessageFields
----@field type "progress"
+---@field const type "progress"
 ---@field phase "enumerate"|"inspect"
 ---@field files number
 ---@field inspected number
@@ -442,48 +445,63 @@
 ---@field errors { path: string, message: string }[]
 ---@field current string?
 ---@class beat.DoneMessage: beat.MessageFields
----@field type "done"
+---@field const type "done"
 ---@field inspected number?
 ---@field tracks number?
 ---@field skipped number?
 ---@field errors { path: string, message: string }[]?
 ---@class beat.CancelledMessage: beat.MessageFields
----@field type "cancelled"
+---@field const type "cancelled"
 ---@class beat.InspectErrorMessage: beat.MessageFields
----@field type "error"
+---@field const type "error"
 ---@field message string
 ---@class beat.TrackMessage: beat.MessageFields
----@field type "track"
+---@field const type "track"
 ---@field info treble.audio.Inspect
 ---@field entry beat.ScanEntry
 ---@field cover string?
 ---@field coverCache string?
 ---@class beat.PluginSettingMessage: beat.MessageFields
----@field type "pluginSetting"
+---@field const type "pluginSetting"
 ---@field plugin string
 ---@field key string
----@field value any
+---@field value unknown # Whatever the plugin's setting holds
 ---@class beat.PluginEnabledMessage: beat.MessageFields
----@field type "pluginEnabled"
+---@field const type "pluginEnabled"
 ---@field file string
 ---@field enabled boolean
 ---@class beat.TaskCancelMessage: beat.MessageFields
----@field type "taskCancel"
+---@field const type "taskCancel"
 ---@field id number
 ---@class beat.TaskDismissMessage: beat.MessageFields
----@field type "taskDismiss"
+---@field const type "taskDismiss"
 ---@field id number
 ---@class beat.CustomMessage: beat.MessageFields
----@field type string
+---@field const type string
 ---@field custom true
 ---@class beat.RateTrackMessage: beat.MessageFields
----@field type "rateTrack"
+---@field const type "rateTrack"
 ---@field id number
 ---@field stars number
 ---@class beat.RateAlbumMessage: beat.MessageFields
----@field type "rateAlbum"
+---@field const type "rateAlbum"
 ---@field id number
 ---@field stars number
+
+---@class beat.HoverQueueMessage: beat.MessageFields
+---@field const type "hoverQueue"
+---@field index number
+---@class beat.QueueGestureMessage: beat.MessageFields
+---@field const type "queueGesture"
+---@class beat.NewPlaylistWithItemMessage: beat.MessageFields
+---@field const type "newPlaylistWithItem"
+---@class beat.ClearPageSearchMessage: beat.MessageFields
+---@field const type "clearPageSearch"
+---@class beat.PickHsvMessage: beat.MessageFields
+---@field const type "pickHsv"
+---@field h number?
+---@field s number?
+---@field v number?
 
 --- Every message the app knows, and a plugin's own kind through `custom`.
 ---@alias beat.Message
@@ -499,6 +517,7 @@
 --- | beat.CancelLeaveMessage
 --- | beat.LeaveMessage
 --- | beat.ResetMessage
+--- | beat.RestartAppMessage
 --- | beat.FocusMessage
 --- | beat.PlayAlbumMessage
 --- | beat.PlayTrackMessage
@@ -638,6 +657,28 @@
 --- | beat.PluginEnabledMessage
 --- | beat.TaskCancelMessage
 --- | beat.TaskDismissMessage
---- | beat.CustomMessage
+--- | beat.HoverQueueMessage
+--- | beat.QueueGestureMessage
+--- | beat.NewPlaylistWithItemMessage
+--- | beat.ClearPageSearchMessage
+--- | beat.PickHsvMessage
+--- | beat.ToggleEqualizerImportMessage
+--- | beat.ClipboardEqualizerProfileMessage
 --- | beat.RateTrackMessage
 --- | beat.RateAlbumMessage
+
+--- The router's own messages: where the app is, not what it is about.
+---@alias beat.RouteMessage
+--- | beat.NavigateMessage
+--- | beat.BackMessage
+--- | beat.ForwardMessage
+--- | beat.EscapeMessage
+--- | beat.SystemBackMessage
+--- | beat.LeaveMessage
+--- | beat.ResetMessage
+--- | beat.RestartAppMessage
+--- | beat.OpenMessage
+--- | beat.FocusMessage
+
+--- A message at the plugin boundary: the app's own kinds, or a plugin's own `custom` kind.
+---@alias beat.AnyMessage beat.Message|beat.CustomMessage

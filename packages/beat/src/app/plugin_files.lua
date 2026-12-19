@@ -31,7 +31,7 @@ local PluginFiles = {}
 ---@class beat.PluginFile
 ---@field name string # The file name, and what a file that never became a plugin is called
 ---@field file string
----@field module any # The plugin table the file returned, when it could be run
+---@field module unknown # The plugin table the file returned, when it could be run
 ---@field error string?
 ---@field clashes string[]? # Modules another plugin already provided
 ---@field release fun()? # Undoes the preload entries the file added
@@ -39,7 +39,10 @@ local PluginFiles = {}
 
 -- The host's modules as they stood before any plugin file ran. A plugin loaded later cannot add
 -- to these, so a name found here is never the plugin's to provide.
-local HOST_PRELOAD, HOST_LOADED = {}, {}
+---@type table<string, boolean>
+local HOST_PRELOAD = {}
+---@type table<string, boolean>
+local HOST_LOADED = {}
 for name in pairs(package.preload) do HOST_PRELOAD[name] = true end
 for name in pairs(package.loaded) do HOST_LOADED[name] = true end
 
@@ -222,7 +225,7 @@ end
 --- Drops the preload entries a file added, for a file that did not become a plugin. A module the
 --- plugin already required stays loaded -- Lua has no way back from that -- but nothing new can
 --- require the rest of it.
----@param added table<string, function>
+---@param added table<string, fun(...): unknown>
 local function release(added)
 	for name, loader in pairs(added) do
 		if package.loaded[name] == nil and package.preload[name] == loader then
@@ -240,10 +243,10 @@ local function isBytecode(file)
 end
 
 --- Runs one bundle with the stand-in package in place.
----@param chunk function
+---@param chunk fun(...): unknown
 ---@param file string
 ---@param asked table<string, boolean>? # Where each module's answer is kept for the next launch
----@return any module
+---@return unknown module
 ---@return string? error
 ---@return string[] clashes # Modules another plugin already provided; the first plugin keeps them
 ---@return fun()? release # Undoes the preload entries this file added
@@ -300,10 +303,12 @@ end
 ---@return beat.PluginFile
 local function runFile(file, key)
 	local name = path.basename(file)
-	local asked = key ~= nil and {} or nil
+	---@type table<string, boolean>?
+	local asked
+	if key ~= nil then asked = {} end
 	local chunk, loadError = loadfile(file)
 	if chunk == nil then
-		if key ~= nil then remember(key, asked) end
+		if key ~= nil and asked ~= nil then remember(key, asked) end
 		local reason = tostring(loadError)
 		if isBytecode(file) or reason:find("bytecode", 1, true) ~= nil then
 			reason = reason .. " (the file is LuaJIT bytecode; build the bundle again under the same LuaJIT, or without --bytecode)"
@@ -312,7 +317,7 @@ local function runFile(file, key)
 	end
 
 	local module, runError, clashes, undo = runIsolated(chunk, file, asked)
-	if key ~= nil then remember(key, asked) end
+	if key ~= nil and asked ~= nil then remember(key, asked) end
 	return { name = name, file = file, module = module, error = runError, clashes = clashes, release = undo }
 end
 

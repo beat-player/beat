@@ -9,21 +9,26 @@ local dex = {}
 
 --- The parts of androidapi's JNI wrapper these modules use.
 ---@class beat.DexJni
----@field frame fun(body: fun(): any, capacity: number?): any
----@field call fun(object: any, className: string, name: string, signature: string, ret: string, ...: any): any
----@field callStatic fun(className: string, name: string, signature: string, ...: any): any
----@field new fun(className: string, signature: string, ...: any): any
----@field string fun(value: string): any
----@field tostring fun(value: any): string
----@field global fun(value: any): any
+---@field frame fun(body: fun(): unknown, capacity: number?): unknown
+---@field call fun(object: unknown, className: string, name: string, signature: string, ret: string, ...: unknown): unknown
+---@field callStatic fun(className: string, name: string, signature: string, ...: unknown): unknown
+---@field new fun(className: string, signature: string, ...: unknown): unknown
+---@field string fun(value: string): unknown
+---@field tostring fun(value: unknown): string
+---@field global fun(value: unknown): unknown
+---@field floatField fun(object: unknown, className: string, field: string): number
+---@field env fun(): unknown
+---@field class fun(className: string): unknown
 
 ---@class beat.NativeActivity
----@field clazz any
+---@field clazz unknown
+---@field sdkVersion number
 
 --- What `require("androidapi")` gives on a phone.
 ---@class beat.AndroidApi
 ---@field jni beat.DexJni
 ---@field activity fun(): beat.NativeActivity?
+---@field log fun(level: string, message: string)?
 
 --- The loader the bridge classes come from: the APK's own when it carries them, or a dex written
 --- out of the app's embedded copy.
@@ -52,7 +57,7 @@ end
 ---@param jni beat.DexJni
 ---@param activity beat.NativeActivity
 ---@param name string
----@return any class
+---@return unknown class
 function dex.class(jni, activity, name)
 	local loader = classLoader(jni, activity)
 	return jni.call(loader, "java/lang/ClassLoader", "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", "object", jni.string(name))

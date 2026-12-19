@@ -7,7 +7,7 @@ local cover = require("beat.app.components.cover")
 
 local div, sty = wonderland.div, wonderland.sty
 
----@class beat.CoverViewState
+---@class beat.CoverViewState: beat.OverlayState
 ---@field id number
 
 ---@class beat.CoverViewOverlay: beat.OverlaySurface

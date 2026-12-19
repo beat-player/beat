@@ -19,6 +19,27 @@ local coverPixels = require("beat.music.cover_pixels")
 -- and one that goes down and back up, ask for no cover it had already decoded.
 local CACHE_MARGIN = 4
 
+-- Covers are decoded to a tier, not to the box they happen to be drawn in: the sidebar opening
+-- changes a grid tile's width on every frame of a fifth of a second, and a texture keyed by the
+-- exact width would be a decode per frame, each one missing the cache and releasing the picture
+-- that was on screen. What matters is roughly how big the art is, so a box asks for the next
+-- power of two at or above its side, and the texture it gets is drawn scaled to the box. A box
+-- that moves a few pixels stays in its tier and pays nothing; one that grows past the tier asks
+-- for the next while it keeps drawing the old picture, and only swaps once that arrives. The cap
+-- is a 2048-pixel texture, 16 MB: a wall-sized box gets that scaled up rather than a picture four
+-- times the memory of any screen it is shown on.
+local MIN_TIER = 16
+local MAX_TIER = 2048
+
+--- The tier a box of `size` physical pixels draws from.
+---@param size number
+---@return number
+local function tierFor(size)
+	local tier = MIN_TIER
+	while tier < size and tier < MAX_TIER do tier *= 2 end
+	return tier
+end
+
 -- How long a window that is not showing keeps the pictures it was showing. A cover given back is
 -- a texture freed and a decode to pay for when it is asked for again -- tens of milliseconds on a
 -- phone, which is a screen that comes back with holes in it. A minimize or an app switch is
@@ -34,9 +55,22 @@ local WORKERS = 2
 
 local olderFirst = |a, b| -> a.seen < b.seen
 
+--- The part of a scroll service a cover tick asks about.
+---@interface beat.CoverScroll
+---@field isMoving fun(self: beat.CoverScroll, now: number): boolean
+
+--- The parts of an album the cover service reads.
+---@interface beat.CoverAlbum
+---@field id number
+---@field coverCache string?
+---@field coverTrack beat.Track?
+---@field coverPath string?
+---@field tracks beat.Track[]?
+---@field modified number?
+
 ---@class beat.CoverJob
----@field album beat.Album
----@field size number
+---@field album beat.CoverAlbum
+---@field size number # The tier decoded, not the box's own size
 ---@field epoch number
 ---@field seen number
 
@@ -47,23 +81,25 @@ local olderFirst = |a, b| -> a.seen < b.seen
 ---@field seen number
 
 ---@class beat.CoversService: beat.Service
----@field scroll beat.ScrollService
+---@field scroll beat.CoverScroll
 ---@field assets wonderland.Assets?
----@field entries table<number, table<number, beat.CoverEntry>> # album id, then size
+---@field entries table<number, table<number, beat.CoverEntry>> # album id, then tier
 ---@field count number # entries, kept as they are added and evicted
 ---@field onScreen number # entries this view asked for, so a frame over the limit knows if any is stale
 ---@field jobs beat.CoverJob[] # what the last view asked for and is still missing
----@field pending table<number, table<number, beat.CoverJob>> # album id, then size
+---@field pending table<number, table<number, beat.CoverJob>> # album id, then tier
 ---@field epoch number
+---@field tierFor fun(size: number): number # The tier a box of that side draws from
 ---@field frame number # The view being built, which is what says a cover is still on screen
 ---@field pool threading.Pool? # The threads covers decode on, made when the first one is needed
----@field decoding { job: beat.CoverJob, handle: threading.PoolHandle }[] # Covers on a worker, in the order they started
+---@field decoding { job: beat.CoverJob, handle: threading.PoolHandle? }[] # Covers on a worker, in the order they started
 ---@field hiddenSince number? # When the window stopped showing, while it has not shown again
 ---@field notShowing boolean? # Whether the window is not showing, release or no release
 ---@field releasedWhileHidden boolean? # Whether the last hidden stretch gave the textures back
 local Covers = {}
 Covers.__index = Covers
 Covers.needs = { "scroll" }
+Covers.tierFor = tierFor
 
 --- What a worker decodes: the cached cover of one album, fitted for one size, handed back as the
 --- address of pixels the window frees and the colour its page tints with. The function takes its
@@ -83,7 +119,7 @@ local function decodeCover(coverCache, size, source)
 	return pixels.decode(coverCache, size, source)
 end
 
----@param deps { scroll: beat.ScrollService }
+---@param deps { scroll: beat.CoverScroll }
 ---@return beat.CoversService
 function Covers.new(deps)
 	return setmetatable({
@@ -133,8 +169,10 @@ function Covers:beginFrame()
 	self.onScreen = 0
 end
 
---- Drops jobs for covers the view no longer asks for, and evicts the oldest cached covers once
---- the cache is over its limit. Covers still on screen are never evicted.
+--- Drops jobs for covers the view no longer asks for, releases a visible album's texture from a
+--- tier it has already swapped away from, and evicts the oldest albums once the cache is over its
+--- limit. Cache and eviction are by album: a picture's tiers are one thing on screen, and an
+--- album the view drew this frame is never split -- every tier it asked for stays.
 function Covers:sweep()
 	local jobs = self.jobs
 	local kept = 0
@@ -153,86 +191,198 @@ function Covers:sweep()
 	end
 	for at = #jobs, kept + 1, -1 do jobs[at] = nil end
 
-	-- What the view is drawing plus a margin is what the cache may hold. A frame where every
-	-- cached cover is one this view asked for has nothing to evict: two numbers settle it,
-	-- without walking the cache.
-	local limit = self.onScreen + CACHE_MARGIN
-	if self.count <= limit or self.count == self.onScreen then return end
+	-- A frame that drew every texture it holds has nothing stale and nothing to evict: two
+	-- numbers settle it, without walking the cache.
+	if self.count == self.onScreen then return end
 
-	-- Only a frame that left covers behind while over the limit pays for a list of what could go
-	-- and the sort that picks the oldest of it.
-	local stale, staleCount = {}, 0
-	for albumId, bySize in pairs(self.entries) do
-		for size, entry in pairs(bySize) do
-			if entry.seen ~= self.frame then
-				staleCount += 1
-				stale[staleCount] = { albumId = albumId, size = size, seen = entry.seen }
+	-- What the view drew is kept whole; the rest is a cache of albums the view has left, oldest
+	-- first. A tier of a visible album that this frame did not ask for is a picture that has
+	-- already been swapped out -- the box grew and the bigger decode arrived -- so it goes now
+	-- rather than waiting for space to run out.
+	---@type { albumId: number, size: number }[]
+	local superseded = {}
+	local supersededCount = 0
+	---@type { albumId: number, seen: number }[]
+	local stale = {}
+	local staleCount = 0
+	for albumId, byTier in pairs(self.entries) do
+		local visible = false
+		local newest = 0
+		for _, entry in pairs(byTier) do
+			if entry.seen == self.frame then
+				visible = true
+			elseif entry.seen > newest then
+				newest = entry.seen
+			end
+		end
+		if visible then
+			for tier, entry in pairs(byTier) do
+				if entry.seen ~= self.frame then
+					supersededCount += 1
+					superseded[supersededCount] = { albumId = albumId, size = tier }
+				end
+			end
+		else
+			staleCount += 1
+			stale[staleCount] = { albumId = albumId, seen = newest }
+		end
+	end
+
+	local assets = self.assets
+	for at = 1, #superseded do
+		local item = superseded[at]
+		local byTier = self.entries[item.albumId]
+		if byTier ~= nil then
+			local entry = byTier[item.size]
+			if entry ~= nil then
+				if entry.asset ~= nil and assets ~= nil then assets:release(entry.asset) end
+				byTier[item.size] = nil
+				self.count -= 1
+				if next(byTier) == nil then self.entries[item.albumId] = nil end
 			end
 		end
 	end
-	if staleCount == 0 then return end
+
+	-- A frame that left covers behind while over the limit pays for a list of what could go and
+	-- the sort that picks the oldest of it.
+	local limit = self.onScreen + CACHE_MARGIN
+	if self.count <= limit or staleCount == 0 then return end
 	table.sort(stale, olderFirst)
 
-	local over = math.min(self.count - limit, staleCount)
-	local assets = self.assets
-	for at = 1, over do
+	for at = 1, #stale do
+		if self.count <= limit then break end
 		local item = stale[at]
-		local bySize = self.entries[item.albumId]
-		local entry = bySize[item.size]
-		if entry ~= nil then
-			if entry.asset ~= nil and assets ~= nil then assets:release(entry.asset) end
-			bySize[item.size] = nil
-			self.count -= 1
-			if next(bySize) == nil then self.entries[item.albumId] = nil end
+		local albumId = item.albumId
+		local byTier = self.entries[albumId]
+		if byTier ~= nil then
+			for _, entry in pairs(byTier) do
+				if entry.asset ~= nil and assets ~= nil then assets:release(entry.asset) end
+				self.count -= 1
+			end
+			self.entries[albumId] = nil
 		end
 	end
 end
 
+--- The best texture already loaded for an album, drawn in a box whose tier is not loaded: the
+--- smallest tier at or above the box if there is one, else the largest below it, which is blurry
+--- rather than missing while a bigger one decodes. An album's pictures are all of the same song,
+--- so any of them is the right art.
+---@param albumId number
+---@param tier number
+---@return beat.CoverEntry? entry
+---@return number? tier
+function Covers:standIn(albumId, tier)
+	local byTier = self.entries[albumId]
+	if byTier == nil then return nil end
+	---@type beat.CoverEntry?
+	local larger = nil
+	---@type number?
+	local largerTier = nil
+	---@type beat.CoverEntry?
+	local largest = nil
+	---@type number?
+	local largestTier = nil
+	for at, entry in pairs(byTier) do
+		if entry.asset ~= nil then
+			if at >= tier and (larger == nil or (largerTier ~= nil and at < largerTier)) then
+				larger, largerTier = entry, at
+			end
+			if largest == nil or (largestTier ~= nil and at > largestTier) then
+				largest, largestTier = entry, at
+			end
+		end
+	end
+	if larger ~= nil then return larger, largerTier end
+	return largest, largestTier
+end
+
 --- The asset for one album's cover at one size, if it is ready, or nil while it decodes. Called
---- for every visible cover on every frame, so it looks a cover up by album id and size rather
+--- for every visible cover on every frame, so it looks a cover up by album id and tier rather
 --- than building a key for it and does not walk the jobs looking for one to mark as seen.
----@param album beat.Album
----@param size number
+---
+--- A box that moved within its tier gets the texture it already had, untouched. A box that grew
+--- past its tier keeps drawing the picture that is here -- an old texture scaled up reads as a
+--- picture, where the placeholder reads as a hole -- and asks a worker for the next tier; the
+--- swap happens when that arrives, in `finish`. A box that shrank keeps the bigger texture and
+--- asks for nothing: decoding a smaller copy of a picture already on screen is memory and a
+--- worker spent to make the screen no better.
+---@param album beat.CoverAlbum
+---@param size number # Side of the box in physical pixels
 ---@return wonderland.Asset?
 function Covers:request(album, size)
 	local albumId = album.id
+	local tier = tierFor(size)
+	local frame = self.frame
 	---@type table<number, beat.CoverEntry>?
-	local bySize = self.entries[albumId]
+	local byTier = self.entries[albumId]
 	---@type beat.CoverEntry?
-	local entry = bySize ~= nil and bySize[size] or nil
+	local entry = byTier ~= nil and byTier[tier] or nil
 	if entry ~= nil then
-		if entry.seen ~= self.frame then
-			entry.seen = self.frame
+		if entry.seen ~= frame then
+			entry.seen = frame
 			self.onScreen += 1
 		end
-		return entry.asset
-	end
-
-	local pending = self.pending[albumId]
-	local job = pending ~= nil and pending[size] or nil
-	if job ~= nil then
-		job.seen = self.frame
+		if entry.asset ~= nil then return entry.asset end
+		-- This tier failed while another one is loaded: the picture is still the right art,
+		-- and a placeholder over it would be a hole where an album's cover already was.
+		local other = self:standIn(albumId, tier)
+		if other ~= nil then
+			if other.seen ~= frame then
+				other.seen = frame
+				self.onScreen += 1
+			end
+			return other.asset
+		end
 		return nil
 	end
 
-	job = { album = album, size = size, epoch = self.epoch, seen = self.frame }
+	local standIn, standInTier = self:standIn(albumId, tier)
+	if standIn ~= nil and standIn.seen ~= frame then
+		standIn.seen = frame
+		self.onScreen += 1
+	end
+
+	local pending = self.pending[albumId]
+	if pending ~= nil then
+		local job = pending[tier]
+		if job ~= nil then
+			job.seen = frame
+			return standIn ~= nil and standIn.asset or nil
+		end
+		-- A bigger tier already on its way is the picture this box would have asked for at the
+		-- size it had a frame ago: wait for it rather than decoding a smaller one as well.
+		for higher, waiting in pairs(pending) do
+			if higher > tier then
+				waiting.seen = frame
+				return standIn ~= nil and standIn.asset or nil
+			end
+		end
+	end
+
+	-- The box only got smaller: the texture it has is bigger than the tier it now asks for.
+	if standIn ~= nil and standInTier ~= nil and standInTier > tier then
+		return standIn.asset
+	end
+
+	local job = { album = album, size = tier, epoch = self.epoch, seen = frame }
 	if pending == nil then
 		pending = {}
 		self.pending[albumId] = pending
 	end
-	pending[size] = job
+	pending[tier] = job
 	self.jobs[#self.jobs + 1] = job
 
-	return nil
+	return standIn ~= nil and standIn.asset or nil
 end
 
----@param album beat.Album
+---@param album beat.CoverAlbum
 ---@return { r: number, g: number, b: number }?
 function Covers:colourOf(album)
 	---@type table<number, beat.CoverEntry>?
-	local bySize = self.entries[album.id]
-	if bySize == nil then return nil end
-	for _, entry in pairs(bySize) do
+	local byTier = self.entries[album.id]
+	if byTier == nil then return nil end
+	for _, entry in pairs(byTier) do
 		if entry.colour ~= nil then return entry.colour end
 	end
 	return nil
@@ -307,6 +457,7 @@ function Covers:step(now)
 	local pool = nil
 	while #decoding < WORKERS and started < #jobs do
 		local job = jobs[started + 1]
+		if job == nil then break end
 		local cache = job.album.coverCache
 		if cache == nil then
 			-- Nothing has ever been cached for this album, so there is no file to make again and
@@ -382,31 +533,31 @@ function Covers:finish(job, assets, ok, width, height, address, colour)
 end
 
 ---@param albumId number
----@param size number
+---@param tier number
 ---@param entry beat.CoverEntry
-function Covers:store(albumId, size, entry)
-	local bySize = self.entries[albumId]
-	if bySize == nil then
-		bySize = {}
-		self.entries[albumId] = bySize
+function Covers:store(albumId, tier, entry)
+	local byTier = self.entries[albumId]
+	if byTier == nil then
+		byTier = {}
+		self.entries[albumId] = byTier
 		self.count += 1
-	elseif bySize[size] == nil then
+	elseif byTier[tier] == nil then
 		self.count += 1
 	end
-	bySize[size] = entry
+	byTier[tier] = entry
 end
 
 --- Drops what is known about one album, for when a later track brings its embedded picture.
 ---@param albumId number
 function Covers:forget(albumId)
-	local bySize = self.entries[albumId]
-	if bySize ~= nil then
+	local byTier = self.entries[albumId]
+	if byTier ~= nil then
 		if self.assets ~= nil then
-			for _, entry in pairs(bySize) do
+			for _, entry in pairs(byTier) do
 				if entry.asset ~= nil then self.assets:release(entry.asset) end
 			end
 		end
-		for _ in pairs(bySize) do self.count -= 1 end
+		for _ in pairs(byTier) do self.count -= 1 end
 		self.entries[albumId] = nil
 	end
 	if self.pending[albumId] ~= nil then

@@ -22,6 +22,7 @@ local MAX_VISIBLE = 3
 ---@field heldAt number? # When a move over it last held it, for the throttle below
 ---@field holdMessage beat.ToastHoldMessage? # The view's one message per toast, reused on every move
 ---@field holdHandler (fun(): beat.ToastHoldMessage)? # And the handler that answers a move with it
+---@field dismissMessage { type: string, at: number }? # The message a click on the toast sends, made once
 
 ---@class beat.ToastHoldMessage
 ---@field type "toastHold"
@@ -32,8 +33,16 @@ local MAX_VISIBLE = 3
 -- keeps the check from allocating anything.
 local HOLD_RECHECK = 0.2
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.ToastsHandlers
+---@field toast fun(self: beat.ToastsService, message: beat.ToastMessage)
+---@field dismissToast fun(self: beat.ToastsService, message: beat.DismissToastMessage)
+---@field toastHold fun(self: beat.ToastsService, message: beat.ToastHoldMessage)
+
 ---@class beat.ToastsService: beat.Service
+---@field on beat.ToastsHandlers?
 ---@field list beat.Toast[]
+---@field show fun(self: beat.ToastsService, text: string, tone: string?)
 local Toasts = {}
 Toasts.__index = Toasts
 

@@ -155,6 +155,8 @@ function measure.wrap(app, value, style, size, width, most)
 	local function fits(line)
 		return (measure.width(app, line, style) or measure.estimate(line, size, 0.55)) <= width
 	end
+	---@param line string
+	---@return string
 	local function trimmed(line) return (line:gsub(" +$", "")) end
 
 	---@type string[]
@@ -170,10 +172,10 @@ function measure.wrap(app, value, style, size, width, most)
 			end
 			-- A word wider than a whole line is cut where it stops fitting.
 			while not fits(trimmed(line)) do
-				local at, cut = 1, nil
+				local at, cut = 1, 0
 				while at <= #line do
 					local _, nextAt = utf8.decode(line, at)
-					if cut ~= nil and not fits(line:sub(1, nextAt - 1)) then break end
+					if cut ~= 0 and not fits(line:sub(1, nextAt - 1)) then break end
 					cut, at = nextAt - 1, nextAt
 				end
 				lines[#lines + 1] = line:sub(1, cut)

@@ -9,17 +9,19 @@ local cache = {}
 
 --- One place in a cache: a table of the records at the keys walked to, keyed by the values a
 --- record's styles depend on. `CacheKey` is a string (`"icon"`) or a number (a width).
----@alias beat.ui.CacheKey string|number
----@alias beat.ui.CacheSlot { [beat.ui.CacheKey]: any }
+---@alias beat.ui.CacheKey string|number|boolean
+---@class beat.ui.CacheSlot<R>
+---@field [beat.ui.CacheKey] beat.ui.CacheSlot<R>?
+---@field __record R? # The record itself, under a field of its own, so a record of no fields is still there
 
--- Where a record itself sits, under the keys: a key of its own, so a record of no fields is still
--- a record that is there.
-local VALUE = true
+-- A record itself sits under `__record`, which the components never use as a key: a record has a
+-- place of its own, so a record of no fields is still a record that is there.
 
 --- The child slot at `key`, made on the way if it is not there yet.
----@param node beat.ui.CacheSlot
+---@generic R
+---@param node beat.ui.CacheSlot<R>
 ---@param key beat.ui.CacheKey
----@return beat.ui.CacheSlot
+---@return beat.ui.CacheSlot<R>
 local function child(node, key)
 	local found = node[key]
 	if found == nil then
@@ -37,89 +39,89 @@ end
 --- component asks this on every frame, and the loop's vararg walk was interpreted at the root of
 --- every trace that reached it. A list row asks with seven, so that branch is as important as the
 --- shorter ones; the loop only serves a caller that asks with more keys than these.
+---@generic R
 ---@param ctx beat.ui.Context
----@param build fun(ctx: beat.ui.Context, ...): any
+---@param build fun(ctx: beat.ui.Context, ...): R
 ---@param name string # What the component calls its own corner of the cache
----@param ... any # The values the record depends on, most general first
----@return any
+---@param ... beat.ui.CacheKey # The values the record depends on, most general first
+---@return R
 function cache.of(ctx, build, name, ...)
-	local root = ctx:cache() --[[@as beat.ui.CacheSlot]]
-	local found = root[name] --[[@as beat.ui.CacheSlot?]]
+	local root = ctx:cache()
+	local found = root[name]
 	if found == nil then
 		found = {}
 		root[name] = found
 	end
-	---@cast found beat.ui.CacheSlot
 
 	local n = select("#", ...)
 	if n == 0 then
-		local record = found[VALUE]
+		local record = found.__record
 		if record == nil then
 			record = build(ctx)
-			found[VALUE] = record
+			found.__record = record
 		end
 		return record
 	elseif n == 1 then
-		local a = select(1, ...) --[[@as beat.ui.CacheKey]]
+		local a = select(1, ...)
 		local slot = child(found, a)
-		local record = slot[VALUE]
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 2 then
-		local a, b = select(1, ...) --[[@as beat.ui.CacheKey]], select(2, ...) --[[@as beat.ui.CacheKey]]
+		local a, b = select(1, ...), select(2, ...)
 		local slot = child(child(found, a), b)
-		local record = slot[VALUE]
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 3 then
 		local a, b, c = select(1, ...), select(2, ...), select(3, ...)
-		local slot = child(child(child(found, a --[[@as beat.ui.CacheKey]]), b --[[@as beat.ui.CacheKey]]), c --[[@as beat.ui.CacheKey]])
-		local record = slot[VALUE]
+		local slot = child(child(child(found, a), b), c)
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b, c)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 4 then
 		local a, b, c, d = select(1, ...), select(2, ...), select(3, ...), select(4, ...)
-		local slot = child(child(child(child(found, a --[[@as beat.ui.CacheKey]]), b --[[@as beat.ui.CacheKey]]), c --[[@as beat.ui.CacheKey]]), d --[[@as beat.ui.CacheKey]])
-		local record = slot[VALUE]
+		local slot = child(child(child(child(found, a), b), c), d)
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b, c, d)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 5 then
 		local a, b, c, d, e = select(1, ...), select(2, ...), select(3, ...), select(4, ...), select(5, ...)
 		local slot = child(
-			child(child(child(child(found, a --[[@as beat.ui.CacheKey]]), b --[[@as beat.ui.CacheKey]]), c --[[@as beat.ui.CacheKey]]), d --[[@as beat.ui.CacheKey]]),
-			e --[[@as beat.ui.CacheKey]]
+			child(child(child(child(found, a), b), c), d),
+			e
 		)
-		local record = slot[VALUE]
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b, c, d, e)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 6 then
 		local a, b, c, d, e, f = select(1, ...), select(2, ...), select(3, ...), select(4, ...), select(5, ...), select(6, ...)
 		local slot = child(
 			child(
-				child(child(child(child(found, a --[[@as beat.ui.CacheKey]]), b --[[@as beat.ui.CacheKey]]), c --[[@as beat.ui.CacheKey]]), d --[[@as beat.ui.CacheKey]]),
-				e --[[@as beat.ui.CacheKey]]
+				child(child(child(child(found, a), b), c), d),
+				e
 			),
-			f --[[@as beat.ui.CacheKey]]
+			f
 		)
-		local record = slot[VALUE]
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b, c, d, e, f)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 7 then
@@ -131,10 +133,10 @@ function cache.of(ctx, build, name, ...)
 		slot = child(slot, e)
 		slot = child(slot, f)
 		slot = child(slot, g)
-		local record = slot[VALUE]
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b, c, d, e, f, g)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	elseif n == 8 then
@@ -147,10 +149,10 @@ function cache.of(ctx, build, name, ...)
 		slot = child(slot, f)
 		slot = child(slot, g)
 		slot = child(slot, h)
-		local record = slot[VALUE]
+		local record = slot.__record
 		if record == nil then
 			record = build(ctx, a, b, c, d, e, f, g, h)
-			slot[VALUE] = record
+			slot.__record = record
 		end
 		return record
 	end
@@ -158,14 +160,14 @@ function cache.of(ctx, build, name, ...)
 	-- More keys than the fixed branches walk, kept working by walking the rest: a maker with a key
 	-- per option would otherwise have to know this file's limit. The fixed branches above are the
 	-- ones the screen asks on every frame; this one is for a caller that outgrows them.
-	local slot = found --[[@as beat.ui.CacheSlot]]
+	local slot = found
 	for at = 1, n do
 		slot = child(slot, select(at, ...) --[[@as beat.ui.CacheKey]])
 	end
-	local record = slot[VALUE]
+	local record = slot.__record
 	if record == nil then
 		record = build(ctx, ...)
-		slot[VALUE] = record
+		slot.__record = record
 	end
 	return record
 end

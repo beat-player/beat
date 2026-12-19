@@ -11,6 +11,10 @@
 -- context.
 local ui = {}
 
+--- What a control sends when it is used: a message table, or a function the app calls with the
+--- message's place in the app. beat-ui never reads one; it hands it back to the window unchanged.
+---@alias beat.ui.Click table|fun(...): unknown
+
 ---@class beat.ui
 ---@field version string # The semver a plugin may write in its `requires`
 ---@field Context beat.ui.ContextModule
@@ -25,7 +29,7 @@ local ui = {}
 ---@field card fun(ctx: beat.ui.Context, props: beat.ui.CardProps): wonderland.Element
 ---@field listRow fun(ctx: beat.ui.Context, props: beat.ui.ListRowProps): wonderland.Element
 ---@field rating fun(ctx: beat.ui.Context, props: beat.ui.RatingProps): wonderland.Element
----@field ripple fun(element: wonderland.Element, key: any?, colour: string): wonderland.Element # Shows a press on a control of the plugin's own: see `beat-ui.ripple`
+---@field ripple fun(element: wonderland.Element, key: beat.ui.RippleKey?, colour: string): wonderland.Element # Shows a press on a control of the plugin's own: see `beat-ui.ripple`
 
 ui.version = "0.1.3"
 ui.Context = require("beat-ui.context")

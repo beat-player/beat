@@ -6,6 +6,7 @@
 -- is only the address: the worker allocates the buffer with the allocator the threading library
 -- uses, the window casts the address, uploads from it, and frees it. No pixel is ever part of a
 -- Lua value, and the window's heap does not see the picture at all.
+require("beat.interp") -- a cover worker's state honours BEAT_INTERP too
 local ffi = require("ffi")
 local native = require("threading.native")
 

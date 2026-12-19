@@ -36,12 +36,53 @@ do
 	canRender = ok
 end
 
---- The rows the panel will show, as the player's queue holds them.
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
+--- Whether a state is the queue panel's, which is where a press the panel is holding is kept.
+---@param state unknown
+---@return state is beat.QueueState
+local function isQueueState(state)
+	if type(state) ~= "table" then return false end
+	return type(state.anchor) == "table"
+end
+
+--- A message the queue panel sent, as these tests read it.
+---@class QueueUiMessage
+---@field type string
+---@field index number?
+---@field trackId number?
+---@field from number?
+---@field to number?
+---@field key string?
+
 ---@param count number
+---@return beat.Track[]
 local function tracks(count)
 	local list = {}
 	for at = 1, count do
-		list[at] = { id = at, title = "Track " .. at, artist = "Artist", duration = 180 + at }
+		list[at] = {
+			id = at,
+			path = "/beat-fixtures/track-" .. at .. ".flac",
+			title = "Track " .. at,
+			artist = "Artist",
+			album = "Album",
+			albumId = 1,
+			duration = 180 + at,
+			artistId = 1,
+			albumArtist = "Artist",
+			disc = 1,
+			format = "FLAC",
+			sampleRate = 44100,
+			channels = 2,
+			hasPicture = false,
+			modified = 0
+		}
 	end
 	return list
 end
@@ -70,12 +111,22 @@ local function openQueue(count, top, roomHeight)
 	return overlay, theme
 end
 
+--- The press the open queue panel is holding, so a test can make the hold look older.
+---@param overlay beat.OverlayInstance
+---@return Partial<beat.QueuePress>
+local function heldPress(overlay)
+	local state = overlay.state
+	if not isQueueState(state) then error("the queue panel is not open") end
+	local press = state.press
+	if press == nil then error("no queue row is held") end
+	return press
+end
+
 --- Where the panel's list is, worked out the way the view works it out.
 ---@param theme beat.Theme
 ---@param top number?
 ---@param roomHeight number?
 ---@param count number?
----@return { rowY: fun(index: number): number, rowX: number, removeX: number, rowHeight: number, listWidth: number, listTop: number, listHeight: number }
 local function geometry(theme, top, roomHeight, count)
 	local padding = theme:px(10)
 	local headerHeight = theme:px(24)
@@ -105,63 +156,71 @@ end
 --- A screen that draws only the open queue panel, so its rows are where `geometry` says.
 ---@param width number
 ---@param height number
----@param messages table # Every message the panel sends, in order
+---@param messages QueueUiMessage[] # Every message the panel sends, in order
 ---@param act boolean? # Whether the app takes the messages; a test of what is sent only records them
 local function queueScreen(width, height, messages, act)
+	---@type wonderland.Headless?
 	local rendered
 	rendered = wonderland.headless.new(function(window, assets)
 		App.window = window
 		App.assets = assets
 		App.services.covers:use(assets)
-		local surface = App.registry:overlay("queue")
+		local surface = assert(App.registry:overlay("queue"))
 		local overlay = App:overlay("queue")
 		if overlay == nil then return div():style(sty():w(width):h(height)) end
-		return assert(surface.view(App, overlay, window))
+		local view = surface.view
+		if view == nil then error("the queue overlay has no view") end
+		return assert(view(App, overlay, window))
 	end, {
 		width = width,
 		height = height,
 		onMessage = function(message)
 			messages[#messages + 1] = message
 			if act ~= false then App:act(message) end
-			rendered:draw()
+			if rendered ~= nil then rendered:draw() end
 		end
 	})
-	App.layoutPlugin = assert(rendered:getPlugin("layout"))
+	if rendered == nil then error("the headless screen was not made") end
+	local layout = rendered:getPlugin("layout")
+	if not isLayout(layout) then error("the headless screen has no layout plugin") end
+	App.layoutPlugin = layout
 	return rendered
 end
 
 --- Whether the frame has an element with this text in it.
 ---@param screen wonderland.Headless
 ---@param value string
----@return boolean
 local function hasText(screen, value)
 	local layout = screen:getPlugin("layout")
-	local ctx
-	for _, context in pairs(layout.contexts) do ctx = context end
-	if ctx == nil then return false end
+	if not isLayout(layout) then return false end
+	local located = layout.contexts[screen.window]
+	if located == nil then return false end
+	local ctx = located
+	local tree, root = ctx.screen, ctx.root
+	if tree == nil or root == nil then return false end
 
 	local elements = require("wonderland.element")
 	local found = false
+	---@param index number
 	local function walk(index)
 		if found then return end
-		local node = ctx.screen:node(index)
+		local node = tree:node(index)
 		local element = elements.pointers[node.element]
 		if element ~= nil and elements.textOf(element) == value then
 			found = true
 			return
 		end
 		for child = 0, node.childCount - 1 do
-			local nextIndex = ctx.screen.childIndices[node.firstChild + child - 1]
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
 			if nextIndex ~= nil then walk(nextIndex) end
 		end
 	end
-	walk(ctx.root)
+	walk(root)
 	return found
 end
 
----@param messages table
+---@param messages QueueUiMessage[]
 ---@param kind string
----@return table?
 local function lastOf(messages, kind)
 	for at = #messages, 1, -1 do
 		if messages[at].type == kind then return messages[at] end
@@ -169,9 +228,8 @@ local function lastOf(messages, kind)
 	return nil
 end
 
----@param messages table
+---@param messages QueueUiMessage[]
 ---@param kind string
----@return number
 local function countOf(messages, kind)
 	local count = 0
 	for _, message in ipairs(messages) do
@@ -204,7 +262,7 @@ test.skipIf(not canRender)("reveals a remove button on hover and sends the row's
 
 	screen:click(where.removeX, where.rowY(2))
 	test.equal(countOf(messages, "queueRemove"), 1, "the button sent one remove")
-	test.equal(lastOf(messages, "queueRemove").index, 2, "and it named the second row")
+	test.equal(assert(lastOf(messages, "queueRemove")).index, 2, "and it named the second row")
 	test.truthy(App:overlay("queue") ~= nil, "taking a row out leaves the panel open")
 
 	screen:close()
@@ -260,7 +318,7 @@ test.skipIf(not canRender)("removes a row swiped past forty percent and keeps a 
 	local startX = where.rowX + 40
 	screen:drag(startX, y, startX + where.listWidth * 0.6, y)
 	test.equal(countOf(messages, "queueRemove"), 1, "a swipe past the threshold removes the row")
-	test.equal(lastOf(messages, "queueRemove").index, 1, "the row that was swiped")
+	test.equal(assert(lastOf(messages, "queueRemove")).index, 1, "the row that was swiped")
 	screen:close()
 
 	-- A shorter slide is let go of and snaps back: no remove, and no jump out of the panel either.
@@ -278,7 +336,7 @@ end)
 test.skipIf(not canRender)("scrolls the list when a dragged row reaches an edge", function()
 	App:init({ scan = false })
 	local room = App.services.appearance.theme:px(220)
-	local overlay, theme = openQueue(30, nil, room)
+	local _, theme = openQueue(30, nil, room)
 	local where = geometry(theme, nil, room, 30)
 	local messages = {}
 	local screen = queueScreen(1200, 760, messages)
@@ -310,13 +368,13 @@ test.skipIf(not canRender)("holds a row, feels it, and drags it on a phone", fun
 
 	local felt = 0
 	local realHaptics = App.services.haptics
-	App.services.haptics = { tick = function() felt = felt + 1 end }
+	App.services.haptics = { tick = function() felt = felt + 1 end, failed = false }
 
 	local x, y = where.rowX + 80, where.rowY(1)
 	screen:event({ name = "mouseMove", window = screen.window, x = x, y = y })
 	screen:event({ name = "mousePress", window = screen.window, x = x, y = y, button = 1 })
 	-- The finger has been down longer than a hold. The move after it is the drag's first.
-	overlay.state.press.at = require("wonderland").time.now() - 1
+	heldPress(overlay).at = require("wonderland").time.now() - 1
 	screen:event({ name = "mouseMove", window = screen.window, x = x, y = y + where.rowHeight * 0.2 })
 	test.equal(felt, 1, "the hold is felt once the row can be dragged")
 
@@ -358,7 +416,7 @@ test.skipIf(not canRender)("takes a phone's touch: the hold drags, a swipe remov
 	screen:event({ name = "mouseMove", window = screen.window, x = x, y = y })
 	screen:event({ name = "mousePress", window = screen.window, x = x, y = y, button = 1 })
 	-- The finger rested past the hold, so the move that follows is the drag's first.
-	overlay.state.press.at = require("wonderland").time.now() - 1
+	heldPress(overlay).at = require("wonderland").time.now() - 1
 	local toY = y + where.rowHeight * 2
 	screen:event({ name = "mouseMove", window = screen.window, x = x, y = toY })
 	screen:event({ name = "mouseMove", window = screen.window, x = x, y = toY })
@@ -374,7 +432,7 @@ test.skipIf(not canRender)("takes a phone's touch: the hold drags, a swipe remov
 	local holdY = where.rowY(2)
 	screen:event({ name = "mouseMove", window = screen.window, x = x, y = holdY })
 	screen:event({ name = "mousePress", window = screen.window, x = x, y = holdY, button = 1 })
-	overlay.state.press.at = require("wonderland").time.now() - 1
+	heldPress(overlay).at = require("wonderland").time.now() - 1
 	screen:event({ name = "mouseRelease", window = screen.window, x = x, y = holdY, button = 1 })
 	test.equal(countOf(messages, "jumpTrack"), 0, "a hold let go of without moving plays nothing")
 	screen:close()
@@ -398,7 +456,7 @@ test.skipIf(not canRender)("takes a phone's touch: the hold drags, a swipe remov
 	})
 	swiped:event({ name = "mouseLeave", window = swiped.window })
 	test.equal(countOf(messages, "queueRemove"), 1, "the swipe took a row out")
-	test.equal(lastOf(messages, "queueRemove").index, 2, "the row that was swiped")
+	test.equal(assert(lastOf(messages, "queueRemove")).index, 2, "the row that was swiped")
 	swiped:close()
 
 	-- Up or down before the hold is the list scrolling, and nothing about a row: the backend lets

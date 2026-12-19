@@ -5,7 +5,13 @@ local Signal = require("beat.app.signal")
 --- What these test services keep: the collection gives each one its deps, and the test reads them
 --- back through this field.
 ---@class TestServiceInstance: beat.ServiceInstance
----@field deps table<string, any>
+---@field deps table<string, unknown>
+
+---@param value unknown
+---@return value is TestServiceInstance
+local function isTestService(value)
+	return type(value) == "table"
+end
 
 --- A service that records when it was made and keeps what it was given.
 ---@param needs string[]?
@@ -13,7 +19,7 @@ local Signal = require("beat.app.signal")
 ---@param made TestServiceInstance[]?
 ---@return beat.Service
 local function service(needs, types, made)
-	---@param deps table<string, any>
+	---@param deps table<string, unknown>
 	---@return TestServiceInstance
 	local function new(deps)
 		local instance = { deps = deps }
@@ -46,8 +52,8 @@ test.it("makes every service after what it needs, whatever order they were added
 	test.truthy(at[services.byName.library] < at[services.byName.scan])
 	test.truthy(at[services.byName.playback] < at[services.byName.scan])
 	test.equal(#made, 4, "each is made once, however many need it")
-	---@type TestServiceInstance
 	local scan = services.byName.scan
+	assert(isTestService(scan), "the scan is the test's own service")
 	test.equal(scan.deps.library, services.byName.library, "it is given the instance")
 end)
 
@@ -58,8 +64,8 @@ test.it("gives a service what was provided in place of a service", function()
 	collection:add("search", service({ "library", "emit" }))
 	collection:provide("library", standIn)
 	collection:provide("emit", emit)
-	---@type TestServiceInstance
 	local search = collection:build().byName.search
+	assert(isTestService(search), "the search is the test's own service")
 
 	test.equal(search.deps.library, standIn)
 	test.equal(search.deps.emit, emit)
@@ -100,8 +106,8 @@ test.it("gives each message type one owner", function()
 	collection:add("search", service({}, { "search", "clearSearch" }))
 	collection:add("playback", service({}, { "togglePlay" }))
 	local services = collection:build()
-	test.equal(services.owners.clearSearch.service, services.byName.search)
-	test.equal(services.owners.togglePlay.service, services.byName.playback)
+	test.equal(assert(services.owners.clearSearch).service, services.byName.search)
+	test.equal(assert(services.owners.togglePlay).service, services.byName.playback)
 
 	local clash = ServiceCollection.new()
 	clash:add("search", service({}, { "clearSearch" }))
@@ -112,6 +118,7 @@ test.it("gives each message type one owner", function()
 end)
 
 test.it("calls a signal's listeners in the order they connected", function()
+	---@type beat.Signal<string>
 	local signal = Signal.new()
 	local heard = {}
 	signal:connect(function(value) heard[#heard + 1] = "first " .. value end)

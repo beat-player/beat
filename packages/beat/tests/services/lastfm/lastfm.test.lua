@@ -23,8 +23,7 @@ local function track(overrides)
 		sampleRate = 44100,
 		channels = 2,
 		hasPicture = false,
-		modified = 0,
-		hash = "hash-" .. overrides.title
+		modified = 0
 	}
 end
 
@@ -107,6 +106,7 @@ end)
 
 test.it("reads Last.fm errors and successful responses", function()
 	local value, err, code = lastfm.response('{"token":"abc"}')
+	value = assert(value)
 	test.equal(value.token, "abc")
 	test.equal(err, nil)
 	test.equal(code, nil)

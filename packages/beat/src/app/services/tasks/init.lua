@@ -16,7 +16,7 @@ local LINGER = 5
 ---@field title string
 ---@field detail string?
 ---@field progress number? # How far it has got, 0..1; nil is indeterminate
----@field cancel beat.Message? # What the owner hears when this task is cancelled
+---@field cancel beat.AnyMessage? # What the owner hears when this task is cancelled
 ---@field state "running"|"cancelling"|"done"|"failed"|"cancelled"
 ---@field startedAt number
 ---@field endedAt number? # When it reached done, failed or cancelled
@@ -28,9 +28,9 @@ Task.__index = Task
 ---@field title string
 ---@field detail string?
 ---@field progress number? # 0..1; nil is indeterminate
----@field cancel beat.Message?
+---@field cancel beat.AnyMessage?
 
----@param value any
+---@param value unknown
 local function fraction(value)
 	if type(value) ~= "number" or value ~= value then return nil end
 	return math.max(0, math.min(1, value))
@@ -85,16 +85,22 @@ function Task:cancelled()
 	return self
 end
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.TasksHandlers
+---@field taskCancel fun(self: beat.TasksService, message: beat.TaskCancelMessage)
+---@field taskDismiss fun(self: beat.TasksService, message: beat.TaskDismissMessage)
+
 ---@class beat.TasksService: beat.Service
+---@field on beat.TasksHandlers?
 ---@field list beat.Task[]
 ---@field nextId number
 ---@field dirty boolean
----@field emit fun(message: beat.Message)
+---@field emit fun(message: beat.AnyMessage)
 local Tasks = {}
 Tasks.__index = Tasks
 Tasks.needs = { "emit" }
 
----@param deps { emit: fun(message: beat.Message) }
+---@param deps { emit: fun(message: beat.AnyMessage) }
 ---@return beat.TasksService
 function Tasks.new(deps)
 	return setmetatable({ list = {}, nextId = 0, dirty = false, emit = deps.emit }, Tasks)
@@ -160,10 +166,13 @@ Tasks.on = {
 		local task = self:find(message.id)
 		-- A task without a cancel message cannot be asked to stop: the panel shows no button and
 		-- a stray message must not leave it "cancelling" for ever.
-		if task ~= nil and task.state == "running" and task.cancel ~= nil then
-			task.state = "cancelling"
-			self:changed()
-			self.emit(task.cancel)
+		if task ~= nil and task.state == "running" then
+			local cancel = task.cancel
+			if cancel ~= nil then
+				task.state = "cancelling"
+				self:changed()
+				self.emit(cancel)
+			end
 		end
 	end,
 
@@ -213,7 +222,8 @@ function Tasks:step(now)
 	if kept ~= nil then self.list = kept end
 
 	local busy = false
-	for _, task in ipairs(self.list) do
+	for at = 1, #self.list do
+		local task = self.list[at]
 		if task.state == "running" or task.state == "cancelling" then
 			busy = 1 / 30
 			break

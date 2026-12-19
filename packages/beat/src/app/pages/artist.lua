@@ -80,8 +80,8 @@ end
 
 --- The props an album's cover is built from, written again each time: the cover reads them and
 --- keeps nothing, and the shelf is built on every frame it is scrolled.
----@type table<string, any>
-local heroCoverProps = { radius = 0, glow = true }
+---@type beat.components.CoverProps?
+local heroCoverProps
 
 -- What the Play all control sends, made once per artist: the page is built again on every frame.
 ---@type table<beat.Artist, table>
@@ -114,8 +114,8 @@ local function topRow(track, artistId)
 	local known = topRows[track]
 	if known == nil or known.artistId ~= artistId then
 		local message = { type = "playTrack", trackId = track.id, artistId = artistId }
-		local made = { artistId = artistId, props = { track = track, onClick = message, showAlbum = true } }
-			--[[@as beat.pages.ArtistTrackRow]]
+		---@type beat.pages.ArtistTrackRow
+		local made = { artistId = artistId, props = { track = track, index = 0, current = false, playing = false, onClick = message, showAlbum = true } }
 		topRows[track] = made
 		known = made
 	end
@@ -125,7 +125,7 @@ end
 ---@type beat.PageSurface
 local artistPage = {}
 
----@param page beat.PageInstance
+---@param page beat.PageKey
 ---@return string
 function artistPage.key(page)
 	return "artist:" .. tostring(page.id)
@@ -187,10 +187,16 @@ function artistPage.view(app, page, window)
 	end
 
 	local action = playAction(artist)
-	heroCoverProps.album, heroCoverProps.size, heroCoverProps.radius = album, heroSize, theme:radius("lg")
 	local art
 	if album ~= nil then
-		art = cover.view(app, heroCoverProps --[[@as beat.components.CoverProps]])
+		local coverProps = heroCoverProps
+		if coverProps == nil then
+			coverProps = { album = album, size = heroSize, radius = theme:radius("lg"), glow = true }
+			heroCoverProps = coverProps
+		else
+			coverProps.album, coverProps.size, coverProps.radius = album, heroSize, theme:radius("lg")
+		end
+		art = cover.view(app, coverProps)
 	else
 		art = div():style(s.art)
 	end

@@ -8,7 +8,7 @@ local section = {}
 
 ---@class beat.ui.SectionProps
 ---@field title string
----@field action any? # The message "See all" sends; omitted, the heading stands alone
+---@field action beat.ui.Click? # The message "See all" sends; omitted, the heading stands alone
 
 ---@class beat.ui.SectionStyles
 ---@field title wonderland.StyleBuilder

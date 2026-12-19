@@ -27,6 +27,12 @@ end
 ---@field trackWidth number? # The slider track, when it should line up with another slider's track
 ---@field ui beat.ui.Context
 
+---@param value unknown
+---@return value is beat.components.VolumeStyles
+local function isVolumeStyles(value)
+	return type(value) == "table"
+end
+
 ---@param app beat.App
 ---@param props beat.components.VolumeProps
 ---@return wonderland.Element
@@ -41,10 +47,9 @@ function volume.view(app, props)
 
 	-- Kept on the theme, for the width they were built for: what they depend on besides it is the
 	-- track width, which goes with the width.
-	---@type table<string, any>
 	local cache = theme:cache()
-	local styles = cache.volume --[[@as beat.components.VolumeStyles?]]
-	if styles == nil or styles.width ~= width or styles.trackWidth ~= trackWidth then
+	local styles = cache.volume
+	if not isVolumeStyles(styles) or styles.width ~= width or styles.trackWidth ~= trackWidth then
 		styles = {
 			width = width,
 			trackWidth = trackWidth,

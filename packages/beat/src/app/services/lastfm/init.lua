@@ -6,7 +6,16 @@
 local Scrobbler = require("beat.app.services.lastfm.scrobbler")
 local LastfmClient = require("beat.app.services.lastfm.client")
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.LastfmMessageHandlers
+---@field lastfmConnect fun(self: beat.LastfmService, message: beat.LastfmConnectMessage)
+---@field lastfmCancel fun(self: beat.LastfmService, message: beat.LastfmCancelMessage)
+---@field lastfmOpenAuth fun(self: beat.LastfmService, message: beat.LastfmOpenAuthMessage)
+---@field lastfmDisconnect fun(self: beat.LastfmService, message: beat.LastfmDisconnectMessage)
+---@field lastfmEnabled fun(self: beat.LastfmService, message: beat.LastfmEnabledMessage)
+
 ---@class beat.LastfmService: beat.Service
+---@field on beat.LastfmMessageHandlers?
 ---@field client beat.LastfmClient
 ---@field scrobbler beat.Scrobbler
 ---@field settings beat.SettingsService

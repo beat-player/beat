@@ -6,6 +6,34 @@ local test = require("lde-test")
 local fs = require("fs")
 local json = require("json")
 local paths = require("beat.paths")
+
+---@class CollectionsTest.TagsDoc
+---@field version number
+---@field assignments { key: string, path: string }[]
+---@field ratings { key: string, value: number }[]
+---@field metrics { tracks: { key: string, count: number }[] }
+
+---@param value unknown
+---@return value is CollectionsTest.TagsDoc
+local function isTagsDoc(value)
+	if type(value) ~= "table" then return false end
+	if type(value.version) ~= "number" then return false end
+	if type(value.assignments) ~= "table" then return false end
+	if type(value.ratings) ~= "table" then return false end
+	return type(value.metrics) == "table"
+end
+
+---@param value unknown
+---@return CollectionsTest.TagsDoc
+local function asTagsDoc(value)
+	if not isTagsDoc(value) then error("the tags file did not hold the written document") end
+	return value
+end
+
+---@return CollectionsTest.TagsDoc
+local function readTags()
+	return asTagsDoc(json.decode(assert(fs.read(paths.file("tags.json")))):unpack())
+end
 local Library = require("beat.music.library")
 local Collections = require("beat.app.services.collections")
 local TagStore = require("beat.app.services.collections.store")
@@ -99,18 +127,18 @@ test.it("adopts a version-1 file against the library the app loaded", function()
 	local libraries = libraryService(current)
 	---@cast libraries beat.LibraryService
 	local service = Collections.new({ library = libraries, toasts = toasts })
-	local key = names.trackKey(current.tracks[1])
+	local key = names.trackKey(assert(current.tracks[1]))
 
 	test.equal(service.taxonomy:rating(key), 4, "the rating is on the audio now")
 	test.truthy(service.taxonomy:isTagged(key, 1), "and so is the tag")
-	test.equal(assert(service.taxonomy:trackMetric(current.tracks[1])).count, 2)
+	test.equal(assert(service.taxonomy:trackMetric(assert(current.tracks[1]))).count, 2)
 	test.equal(next(service.taxonomy.legacy.ratings), nil, "nothing is left waiting")
 
 	-- The adoption is written on a thread; wait for the disk before reading what it says.
 	TagStore.flush()
-	local written = json.decode(assert(fs.read(paths.file("tags.json")))):unpack()
+	local written = readTags()
 	test.equal(written.version, 2, "the adoption was written")
-	test.equal(written.assignments[1].key, key)
+	test.equal(assert(written.assignments[1]).key, key)
 	test.truthy(fs.exists(paths.file("tags.v1.json")), "the version-1 file is kept beside it")
 end)
 
@@ -134,7 +162,7 @@ test.it("adopts entries a later library brings a path for", function()
 	})
 	libraries.finished:fire(secondLibrary)
 
-	test.equal(service.taxonomy:rating(names.trackKey(secondLibrary.tracks[2])), 3, "the new library claims it")
+	test.equal(service.taxonomy:rating(names.trackKey(assert(secondLibrary.tracks[2]))), 3, "the new library claims it")
 	test.equal(next(service.taxonomy.legacy.ratings), nil)
 end)
 
@@ -144,7 +172,7 @@ test.it("waits to write play counts and ratings, and writes them on the ticker o
 	local libraries = libraryService(current)
 	---@cast libraries beat.LibraryService
 	local service = Collections.new({ library = libraries, toasts = toasts })
-	local track = current.tracks[1]
+	local track = assert(current.tracks[1])
 
 	service:recordListen(track, nil, 100)
 	test.equal(fs.exists(paths.file("tags.json")), false, "a track start does not rewrite the file")
@@ -157,17 +185,17 @@ test.it("waits to write play counts and ratings, and writes them on the ticker o
 	local due = assert(service.dirtyAt)
 	service:step(due)
 	TagStore.flush()
-	local written = json.decode(assert(fs.read(paths.file("tags.json")))):unpack()
-	test.equal(written.metrics.tracks[1].count, 1, "the play count reaches disk once it settles")
+	local written = readTags()
+	test.equal(assert(written.metrics.tracks[1]).count, 1, "the play count reaches disk once it settles")
 
 	local on = assert(Collections.on)
-	on.rateTrack(service, { type = "rateTrack", id = track.id, stars = 5 })
-	local immediate = json.decode(assert(fs.read(paths.file("tags.json")))):unpack()
+	assert(on.rateTrack)(service, { type = "rateTrack", id = track.id, stars = 5 })
+	local immediate = readTags()
 	test.equal(#(immediate.ratings or {}), 0, "a rating waits too")
 
 	service:flush()
-	local flushed = json.decode(assert(fs.read(paths.file("tags.json")))):unpack()
-	test.equal(flushed.ratings[1].value, 5, "a flush writes it at once")
+	local flushed = readTags()
+	test.equal(assert(flushed.ratings[1]).value, 5, "a flush writes it at once")
 end)
 
 test.it("reads an item's tags and a playlist's keys once per revision", function()
@@ -180,8 +208,8 @@ test.it("reads an item's tags and a playlist's keys once per revision", function
 	---@cast libraries beat.LibraryService
 	local service = Collections.new({ library = libraries, toasts = toasts })
 	local taxonomy = service.taxonomy
-	local album = current.albums[1]
-	local first, second = current.tracks[1], current.tracks[2]
+	local album = assert(current.albums[1])
+	local first, second = assert(current.tracks[1]), assert(current.tracks[2])
 	local tag = assert(taxonomy:addTag("Live"))
 
 	taxonomy:setTag(names.trackKey(first), tag.id, true)

@@ -11,6 +11,42 @@ local App = require("beat.app")
 local elements = require("wonderland.element")
 local fs = require("fs")
 
+--- A route a test opens a page from, including the plugin namespaces pages may use.
+---@class TestRoute
+---@field kind string
+---@field id number?
+---@field category string?
+
+--- A message the screen emits: what a click handler sends and what an event came to. Only the
+--- fields these tests read are named; the rest are whatever the app's own message carries.
+---@class TestOverlayMessage
+---@field type string
+---@field page TestRoute?
+---@field trackId number?
+---@field overlay string?
+---@field menu string?
+---@field mode string?
+---@field playlist number?
+---@field index number?
+---@field kind string?
+---@field id number?
+
+--- Whether a value is a message: a table that names its kind, which is what the app itself checks.
+---@param value unknown
+---@return value is TestOverlayMessage
+local function isTestOverlayMessage(value)
+	if type(value) ~= "table" then return false end
+	return type(value.type) == "string"
+end
+
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
 local canRender = true
 do
 	local ok = pcall(function()
@@ -65,7 +101,7 @@ end
 --- message the screen makes is handed back to the app and drawn again, the way the loop does.
 ---@return wonderland.Headless
 ---@return beat.Library
----@return any
+---@return wonderland.plugin.Layout?
 local function openApp()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
@@ -74,12 +110,14 @@ local function openApp()
 	local library = fixture()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = { kind = "home" }
+	App.page = App:pageFor({ kind = "home" })
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.services.collections.save = function() end
 	assert(App.services.collections.taxonomy:addPlaylist("Night Mix", false))
 
 	local previousLayout = App.layoutPlugin
+	---@type wonderland.Headless?
+	---@type wonderland.Headless
 	local screen
 	screen = wonderland.headless.new(function(window, assets)
 		App.window = window
@@ -91,25 +129,70 @@ local function openApp()
 		height = 720,
 		onMessage = function(message)
 			App:act(message)
-			screen:draw()
+			if screen ~= nil then screen:draw() end
 		end,
 	})
-	App.layoutPlugin = assert(screen:getPlugin("layout"))
+	if screen == nil then error("the headless screen was not made") end
+	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then error("the headless screen has no layout plugin") end
+	App.layoutPlugin = layout
 	screen:draw()
 
 	return screen, library, previousLayout
 end
 
+--- The layout's context for the window: where the last frame's tree and pointer state are kept.
+---@param screen wonderland.Headless
+local function frameContext(screen)
+	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then error("the screen has no layout plugin") end
+	---@type wonderland.plugin.Layout.Context?
+	local ctx
+	for _, context in pairs(layout.contexts) do ctx = context end
+	if ctx == nil then error("the layout has no context for the window") end
+	return ctx
+end
+
+--- The frame the window last built, and its root box, which is what the pointer was marked against.
+---@class TestRect
+---@field x number
+---@field y number
+---@field width number
+---@field height number
+
+---@param screen wonderland.Headless
+---@return wonderland.Layout.Screen
+---@return number
+local function frameTree(screen)
+	local ctx = frameContext(screen)
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then error("the frame has not been laid out") end
+	return tree, root
+end
+
+--- The message a callback handle holds, when it is one: wonderland keeps click handlers as plain
+--- values, so this is where they become a message these tests can read.
+---@param value unknown
+local function asMessage(value)
+	if not isTestOverlayMessage(value) then return nil end
+	return value
+end
+
+--- The value a callback handle holds. wonderland keeps its callback array untyped, so this is where
+--- a handle becomes the value a test reads.
+---@param index number
+---@return unknown
+local function callbackValue(index)
+	return elements.messages[index]
+end
+
 --- Where a box sending a message matching `pick` is on the screen, as the middle of it: the
 --- screen's own nodes are the frame that was drawn, so this reads what the pointer would land on.
 ---@param screen wonderland.Headless
----@param pick fun(message: any): boolean
----@return { x: number, y: number }?
+---@param pick fun(message: TestOverlayMessage): boolean
 local function centreOf(screen, pick)
-	local layout = assert(screen:getPlugin("layout"))
-	local ctx
-	for _, context in pairs(layout.contexts) do ctx = context end
-	local tree = ctx.screen
+	local tree, root = frameTree(screen)
 
 	local found = nil
 
@@ -119,7 +202,8 @@ local function centreOf(screen, pick)
 		local element = elements.pointers[node.element]
 
 		if element ~= nil and element.onclick ~= 0 then
-			local message = elements.callbacks[element.onclick]
+			local value = callbackValue(element.onclick)
+			local message = asMessage(value)
 			if message ~= nil and pick(message) then
 				found = { x = x + node.width / 2, y = y + node.height / 2 }
 			end
@@ -131,13 +215,12 @@ local function centreOf(screen, pick)
 		end
 	end
 
-	walk(ctx.root, 0, 0)
+	walk(root, 0, 0)
 
 	return found
 end
 
----@param message any
----@return boolean
+---@param message TestOverlayMessage
 local function playlistRow(message)
 	return message.type == "navigate" and message.page ~= nil and message.page.kind == "playlist"
 end
@@ -146,7 +229,7 @@ test.skipIf(not canRender)("a press beside an open overlay closes it and leaves 
 	local screen, library, previousLayout = openApp()
 
 	local row = assert(centreOf(screen, playlistRow), "the sidebar has a playlist row to press")
-	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = library.albums[1].id })
+	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = assert(library.albums[1]).id })
 	screen:draw()
 	test.truthy(App:overlay("playlist_picker") ~= nil, "the picker is open")
 
@@ -168,7 +251,7 @@ end)
 test.skipIf(not canRender)("a press on an open overlay's panel works, and does not close it", function()
 	local screen, library, previousLayout = openApp()
 
-	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = library.albums[1].id })
+	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = assert(library.albums[1]).id })
 	screen:draw()
 	test.truthy(App:overlay("playlist_picker") ~= nil, "the picker is open")
 
@@ -192,7 +275,7 @@ test.skipIf(not canRender)("the page under an open overlay is not hovered or whe
 	test.truthy(App.services.sidebar.hover ~= nil, "the row answers the pointer when nothing covers it")
 
 	App:act({ type = "hoverPlaylist", id = nil })
-	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = library.albums[1].id })
+	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = assert(library.albums[1]).id })
 	screen:draw()
 
 	local hovered = screen:event({ name = "mouseMove", window = screen.window, x = row.x, y = row.y })
@@ -208,7 +291,7 @@ test.skipIf(not canRender)("the page under an open overlay is not hovered or whe
 	App:act({ type = "dismiss" })
 	screen:draw()
 	local scrolled = screen:event({ name = "mouseScroll", window = screen.window, dx = 0, dy = 1 })
-	test.truthy(scrolled ~= nil and scrolled.type == "scroll", "the page scrolls once the overlay is gone")
+	test.truthy(scrolled ~= nil and isTestOverlayMessage(scrolled) and scrolled.type == "scroll", "the page scrolls once the overlay is gone")
 
 	App.services.sidebar.hover = nil
 	screen:close()
@@ -216,21 +299,11 @@ test.skipIf(not canRender)("the page under an open overlay is not hovered or whe
 	App.services.playback.player:close()
 end)
 
---- The laid out screen the window last built: what the pointer was marked against.
----@param screen wonderland.Headless
-local function frameOf(screen)
-	local layout = assert(screen:getPlugin("layout"))
-	local ctx
-	for _, context in pairs(layout.contexts) do ctx = context end
-	return ctx
-end
-
---- Every box of that frame, at where it was drawn.
+--- Every box of the frame, at where it was drawn.
 ---@param screen wonderland.Headless
 ---@param visit fun(x: number, y: number, node: wonderland.Node)
 local function eachBox(screen, visit)
-	local ctx = frameOf(screen)
-	local tree = ctx.screen
+	local tree, root = frameTree(screen)
 
 	local function walk(index, ox, oy)
 		local node = tree:node(index)
@@ -241,28 +314,29 @@ local function eachBox(screen, visit)
 		end
 	end
 
-	walk(ctx.root, 0, 0)
+	walk(root, 0, 0)
 end
 
 --- The message a box's click sends, if it has one.
 ---@param element wonderland.Element?
----@return any?
 local function clickMessage(element)
 	if element == nil or element.onclick == 0 then return nil end
-	return elements.callbacks[element.onclick]
+	local value = callbackValue(element.onclick)
+	return asMessage(value)
 end
 
 --- The first box whose click message `pick` takes, with where it is: what a pointer at its middle
 --- lands on.
 ---@param screen wonderland.Headless
----@param pick fun(message: any): boolean
----@return { x: number, y: number, width: number, height: number }?
+---@param pick fun(message: TestOverlayMessage): boolean
+---@return TestRect?
 local function rectOf(screen, pick)
+	---@type TestRect?
 	local found
 	eachBox(screen, function(x, y, node)
 		if found == nil then
 			local message = clickMessage(elements.pointers[node.element])
-			if type(message) == "table" and pick(message) then
+			if message ~= nil and pick(message) then
 				found = { x = x, y = y, width = node.width, height = node.height }
 			end
 		end
@@ -272,8 +346,7 @@ end
 
 --- Whether the frame draws a box hovered whose click message `pick` takes.
 ---@param screen wonderland.Headless
----@param pick fun(message: any): boolean
----@return boolean
+---@param pick fun(message: TestOverlayMessage): boolean
 local function isHovered(screen, pick)
 	local found = false
 	eachBox(screen, function(_, _, node)
@@ -281,7 +354,7 @@ local function isHovered(screen, pick)
 			local element = elements.pointers[node.element]
 			if element ~= nil and element.flags & elements.HOVERED ~= 0 then
 				local message = clickMessage(element)
-				if type(message) == "table" and pick(message) then found = true end
+				if message ~= nil and pick(message) then found = true end
 			end
 		end
 	end)
@@ -296,31 +369,42 @@ local function move(screen, x, y)
 end
 
 --- The middle of a box, which is a place nothing else on the screen is unless it is over it.
----@param rect { x: number, y: number, width: number, height: number }
+---@param rect TestRect
 ---@return number x
 ---@return number y
 local function middleOf(rect)
 	return rect.x + rect.width / 2, rect.y + rect.height / 2
 end
 
+--- A row found in the frame: its tree node, where its box was drawn, and the boxes above it.
+---@class TestRow
+---@field tree wonderland.Layout.Screen
+---@field index number
+---@field x number
+---@field y number
+---@field node wonderland.Node
+---@field ancestors { x: number, y: number, node: wonderland.Node }[]
+
 --- The frame's tree and the node whose click message `pick` takes, with the boxes above it. A
 --- picker row is one box among the panel's ancestors, so a test can read the row's content and
 --- the width it was given without knowing either's place in the view.
 ---@param screen wonderland.Headless
----@param pick fun(message: any): boolean
----@return { tree: any, index: number, x: number, y: number, node: wonderland.Node, ancestors: { x: number, y: number, node: wonderland.Node }[] }?
+---@param pick fun(message: TestOverlayMessage): boolean
+---@return TestRow?
+---@return TestRow?
 local function findRow(screen, pick)
-	local ctx = frameOf(screen)
-	local tree = ctx.screen
+	local tree, root = frameTree(screen)
+	---@type { x: number, y: number, node: wonderland.Node }[]
 	local ancestors = {}
+	---@type TestRow?
 	local found
 
 	local function walk(index, ox, oy)
 		local node = tree:node(index)
 		local x, y = ox + node.x, oy + node.y
-		local element = elements.pointers[node.element]
-		local message = element ~= nil and element.onclick ~= 0 and elements.callbacks[element.onclick] or nil
-		if found == nil and type(message) == "table" and pick(message) then
+		local message = clickMessage(elements.pointers[node.element])
+		if found == nil and message ~= nil and pick(message) then
+			---@type { x: number, y: number, node: wonderland.Node }[]
 			local kept = {}
 			for at = 1, #ancestors do kept[at] = ancestors[at] end
 			found = { tree = tree, index = index, x = x, y = y, node = node, ancestors = kept }
@@ -334,12 +418,12 @@ local function findRow(screen, pick)
 		ancestors[#ancestors] = nil
 	end
 
-	walk(ctx.root, 0, 0)
+	walk(root, 0, 0)
 	return found
 end
 
 --- Every box below one found by `findRow`, at where the frame drew it.
----@param row { tree: any, index: number, x: number, y: number }
+---@param row TestRow
 ---@return { x: number, y: number, width: number, height: number }[]
 local function boxesBelow(row)
 	local boxes = {}
@@ -360,7 +444,7 @@ local function boxesBelow(row)
 end
 
 --- The boxes one level below a row found by `findRow`, at where the frame drew them.
----@param row { tree: any, index: number, x: number, y: number }
+---@param row TestRow
 ---@return { x: number, y: number, width: number, height: number }[]
 local function boxesIn(row)
 	local boxes = {}
@@ -383,7 +467,6 @@ end
 --- Whether the frame drew a line of this text.
 ---@param screen wonderland.Headless
 ---@param want string
----@return boolean
 local function hasText(screen, want)
 	local found = false
 	eachBox(screen, function(_, _, node)
@@ -393,33 +476,41 @@ local function hasText(screen, want)
 	return found
 end
 
+--- The player's queue, which a test has just filled.
+local function playerQueue()
+	local queue = App.services.playback.player.queue
+	if queue == nil then error("the player has no queue") end
+	return queue
+end
+
 -- The menu is a panel over a cover: the panel is the pointer's, the cover is not, and nothing the
 -- menu is drawn over reaches the pointer until the menu is gone. A click beside the panel is the
 -- cover's, which closes the menu and does not also do what the page there does.
 test.skipIf(not canRender)("a track menu covers the rows under it", function()
 	local screen, library, previousLayout = openApp()
-	local album = library.albums[1]
-	App.page = { kind = "album", id = album.id }
+	local album = assert(library.albums[1])
+	App.page = App:pageFor({ kind = "album", id = album.id })
 	screen:draw()
 
-	local trackRow = ---@param id number
-		function(id)
-			return function(message)
-				return type(message) == "table" and message.type == "playTrack" and message.trackId == id
-			end
+	---@param id number
+	---@return fun(message: TestOverlayMessage): boolean
+	local function trackRow(id)
+		return function(message)
+			return message.type == "playTrack" and message.trackId == id
 		end
-	local first = assert(rectOf(screen, trackRow(album.tracks[1].id)), "the first row is drawn")
-	local second = assert(rectOf(screen, trackRow(album.tracks[2].id)), "and so is the second")
+	end
+	assert(rectOf(screen, trackRow(assert(assert(album).tracks[1]).id)), "the first row is drawn")
+	local second = assert(rectOf(screen, trackRow(assert(album.tracks[2]).id)), "and so is the second")
 	-- A menu on the right of the page, clear of both rows, so the pointer can go to the second
 	-- one while it is open: what the menu is drawn over is the window, not the panel.
-	App:act({ type = "open", overlay = "menu", menu = "track", id = album.tracks[1].id, x = 700, y = 60 })
+	App:act({ type = "open", overlay = "menu", menu = "track", id = assert(album.tracks[1]).id, x = 700, y = 60 })
 	screen:draw()
 	test.truthy(App:overlay("menu") ~= nil, "the menu is open")
 
 	local x, y = middleOf(second)
 	move(screen, x, y)
 	screen:draw()
-	test.falsy(isHovered(screen, trackRow(album.tracks[2].id)), "the row under the menu is not hovered")
+	test.falsy(isHovered(screen, trackRow(assert(album.tracks[2]).id)), "the row under the menu is not hovered")
 
 	screen:click(x, y)
 	test.falsy(App:overlay("menu"), "a press beside the panel closes the menu")
@@ -430,7 +521,7 @@ test.skipIf(not canRender)("a track menu covers the rows under it", function()
 	screen:click(x, y)
 	local playing = App.services.playback:current()
 	test.truthy(playing ~= nil, "the row plays once nothing covers it")
-	test.equal(playing and playing.id, album.tracks[2].id, "and it is the track that was under the pointer")
+	test.equal(playing and playing.id, assert(album.tracks[2]).id, "and it is the track that was under the pointer")
 
 	App.services.playback.player:close()
 	screen:close()
@@ -442,7 +533,7 @@ end)
 -- close the menu rather than shuffle.
 test.skipIf(not canRender)("the shuffle menu covers the shuffle button", function()
 	local screen, library, previousLayout = openApp()
-	App.services.playback.player:playTracks(library.albums[1].tracks, 1)
+	App.services.playback.player:playTracks(assert(library.albums[1]).tracks, 1)
 	screen:draw()
 
 	local shuffle = assert(rectOf(screen, function(message) return message.type == "shuffle" end), "the bar has a shuffle button")
@@ -455,7 +546,7 @@ test.skipIf(not canRender)("the shuffle menu covers the shuffle button", functio
 	App:act({ type = "open", overlay = "menu", menu = "shuffle", x = 20, y = 20 })
 	screen:draw()
 	test.truthy(App:overlay("menu") ~= nil, "the menu is open")
-	test.equal(App.services.playback.player.queue.shuffleMode, "off", "with shuffle off")
+	test.equal(playerQueue().shuffleMode, "off", "with shuffle off")
 
 	move(screen, x, y)
 	screen:draw()
@@ -464,11 +555,11 @@ test.skipIf(not canRender)("the shuffle menu covers the shuffle button", functio
 
 	screen:click(x, y)
 	test.falsy(App:overlay("menu"), "a press on the button under the menu closes the menu")
-	test.equal(App.services.playback.player.queue.shuffleMode, "off", "and does not shorten the queue")
+	test.equal(playerQueue().shuffleMode, "off", "and does not shorten the queue")
 
 	-- The same press with the menu gone is the button's.
 	screen:click(x, y)
-	test.equal(App.services.playback.player.queue.shuffleMode, "tracks", "the button shuffles once it is clear")
+	test.equal(playerQueue().shuffleMode, "tracks", "the button shuffles once it is clear")
 
 	App.services.playback.player:close()
 	screen:close()
@@ -479,8 +570,8 @@ end)
 -- only layer over it and the button is still the menu's to cover.
 test.skipIf(not canRender)("the shuffle menu over now playing covers its shuffle button", function()
 	local screen, library, previousLayout = openApp()
-	App.services.playback.player:playTracks(library.albums[1].tracks, 1)
-	App.page = { kind = "album", id = library.albums[1].id }
+	App.services.playback.player:playTracks(assert(library.albums[1]).tracks, 1)
+	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
 	App:open("now_playing")
 	screen:draw()
 
@@ -497,7 +588,7 @@ test.skipIf(not canRender)("the shuffle menu over now playing covers its shuffle
 
 	screen:click(x, y)
 	test.falsy(App:overlay("menu"), "the press closes the menu")
-	test.equal(App.services.playback.player.queue.shuffleMode, "off", "and does not shuffle")
+	test.equal(playerQueue().shuffleMode, "off", "and does not shuffle")
 
 	App.services.playback.player:close()
 	screen:close()
@@ -509,8 +600,8 @@ end)
 -- pointer's while the controls around it are not, and the queue's rows play.
 test.skipIf(not canRender)("a tool panel is the pointer's and covers the controls under it", function()
 	local screen, library, previousLayout = openApp()
-	App.services.playback.player:playTracks(library.albums[1].tracks, 1)
-	App.page = { kind = "album", id = library.albums[1].id }
+	App.services.playback.player:playTracks(assert(library.albums[1]).tracks, 1)
+	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
 	App:open("now_playing")
 	screen:draw()
 
@@ -537,7 +628,7 @@ test.skipIf(not canRender)("a tool panel is the pointer's and covers the control
 		"the controls under the panel are not hovered")
 	screen:click(x, y)
 	test.falsy(App:overlay("volume"), "a press on them closes the panel")
-	test.equal(App.services.playback.player.queue.shuffleMode, "off", "and does not shuffle")
+	test.equal(playerQueue().shuffleMode, "off", "and does not shuffle")
 
 	-- The queue: its rows are above the cover too. It lists what comes after the current track,
 	-- so its second row starts the third track.
@@ -549,17 +640,16 @@ test.skipIf(not canRender)("a tool panel is the pointer's and covers the control
 	local rowX, rowY = queue.x + queue.width / 2, queue.y + 10 + 24 + 4 + 48 + 24
 	screen:click(rowX, rowY)
 	local playing = App.services.playback:current()
-	test.truthy(playing ~= nil and playing.title == library.albums[1].tracks[3].title,
+	test.truthy(playing ~= nil and playing.title == assert(library.albums[1].tracks[3]).title,
 		"a queue row under the pointer is the row that plays")
 
 	-- The more panel is the third of them, with the same popup: its rows are the pointer's too.
 	App:act({ type = "open", overlay = "more" })
 	App.services.motion.clock:set("moreMenu", 1)
 	screen:draw()
-	---@param message any
-	---@return boolean
+	---@param message TestOverlayMessage
 	local function tagRow(message)
-		return type(message) == "table" and message.overlay == "tag_picker"
+		return message.overlay == "tag_picker"
 	end
 	local moreRow = assert(rectOf(screen, tagRow), "the more panel draws its rows")
 	local moreX, moreY = middleOf(moreRow)
@@ -577,33 +667,33 @@ end)
 -- enters a row asks for a frame, a move within the row it is already on asks for none.
 test.skipIf(not canRender)("the hovered menu row follows the pointer", function()
 	local screen, library, previousLayout = openApp()
-	App.services.playback.player:playTracks(library.albums[1].tracks, 1)
+	App.services.playback.player:playTracks(assert(library.albums[1]).tracks, 1)
 	screen:draw()
 	App:act({ type = "open", overlay = "menu", menu = "shuffle", x = 20, y = 20 })
 	screen:draw()
 
 	---@param mode string
-	---@return fun(message: any): boolean
+	---@return fun(message: TestOverlayMessage): boolean
 	local function row(mode)
 		return function(message)
-			return type(message) == "table" and message.type == "shuffleMode" and message.mode == mode
+			return message.type == "shuffleMode" and message.mode == mode
 		end
 	end
 
-	---@return string?
 	local function hoveredMode()
 		local mode = nil
 		eachBox(screen, function(_, _, node)
 			local element = elements.pointers[node.element]
 			if element ~= nil and element.flags & elements.HOVERED ~= 0 and mode == nil then
 				local message = clickMessage(element)
-				if type(message) == "table" and message.type == "shuffleMode" then mode = message.mode end
+				if message ~= nil and message.type == "shuffleMode" then mode = message.mode end
 			end
 		end)
 		return mode
 	end
 
 	-- The first three rows of the menu, in the order it draws them.
+	---@type table<string, TestRect>
 	local rects = {}
 	for _, mode in ipairs({ "tracks", "albums", "artists" }) do
 		rects[mode] = assert(rectOf(screen, row(mode)), "the menu draws its " .. mode .. " row")
@@ -612,7 +702,7 @@ test.skipIf(not canRender)("the hovered menu row follows the pointer", function(
 	-- A move at a time, with the frame it asks for after each: the row under the pointer is the
 	-- one the frame draws hovered.
 	for _, mode in ipairs({ "tracks", "albums", "artists" }) do
-		local x, y = middleOf(rects[mode])
+		local x, y = middleOf(assert(rects[mode]))
 		move(screen, x, y)
 		screen:draw()
 		test.equal(hoveredMode(), mode, "the pointer is on the " .. mode .. " row")
@@ -620,7 +710,7 @@ test.skipIf(not canRender)("the hovered menu row follows the pointer", function(
 
 	-- Moves in one go, with the frame after all of them: what is drawn is where the pointer ended.
 	for _, mode in ipairs({ "tracks", "albums", "artists" }) do
-		local x, y = middleOf(rects[mode])
+		local x, y = middleOf(assert(rects[mode]))
 		move(screen, x, y)
 	end
 	screen:draw()
@@ -628,14 +718,14 @@ test.skipIf(not canRender)("the hovered menu row follows the pointer", function(
 
 	-- A move within the row it is on changes nothing, so it asks for no frame at all; leaving the
 	-- row for the next one does.
-	local x, y = middleOf(rects.artists)
+	local x, y = middleOf(assert(rects.artists))
 	move(screen, x, y)
 	screen:draw()
 	move(screen, x + 1, y + 1)
-	test.falsy(frameOf(screen).hoverChanged, "a move within the hovered row asks for no frame")
-	local nextX, nextY = middleOf(rects.tracks)
+	test.falsy(frameContext(screen).hoverChanged, "a move within the hovered row asks for no frame")
+	local nextX, nextY = middleOf(assert(rects.tracks))
 	move(screen, nextX, nextY)
-	test.truthy(frameOf(screen).hoverChanged, "and a move to another row does")
+	test.truthy(frameContext(screen).hoverChanged, "and a move to another row does")
 	screen:draw()
 	test.equal(hoveredMode(), "tracks", "and that row is the one drawn hovered")
 
@@ -649,7 +739,7 @@ end)
 -- row's '+' has to be inside it rather than beside it.
 test.skipIf(not canRender)("picker rows fill the panel and centre their content", function()
 	local screen, library, previousLayout = openApp()
-	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = library.albums[1].id })
+	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = assert(library.albums[1]).id })
 	screen:draw()
 
 	local create = assert(findRow(screen, function(message) return message.type == "newPlaylistWithItem" end), "the create row is drawn")
@@ -663,8 +753,8 @@ test.skipIf(not canRender)("picker rows fill the panel and centre their content"
 	for at = #row.ancestors, 1, -1 do
 		local box = row.ancestors[at]
 		local element = elements.pointers[box.node.element]
-		local message = element ~= nil and element.onclick ~= 0 and elements.callbacks[element.onclick] or nil
-		if type(message) == "table" and message.type == "keep" then
+		local message = clickMessage(element)
+		if message ~= nil and message.type == "keep" then
 			panel = box
 			break
 		end
@@ -686,7 +776,7 @@ test.skipIf(not canRender)("picker rows fill the panel and centre their content"
 			local element = elements.pointers[node.element]
 			if element ~= nil and element.flags & elements.HOVERED ~= 0 then
 				local message = clickMessage(element)
-				if type(message) == "table" and message.type == "addToPlaylist" then
+				if message ~= nil and message.type == "addToPlaylist" then
 					hovered = { x = bx, y = by, width = node.width, height = node.height }
 				end
 			end
@@ -721,8 +811,8 @@ end)
 -- Both kinds of item reach the same picker, and the panel says which one it will file away.
 test.skipIf(not canRender)("the album and track menus both open the picker", function()
 	local screen, library, previousLayout = openApp()
-	local album = library.albums[1]
-	App.page = { kind = "album", id = album.id }
+	local album = assert(library.albums[1])
+	App.page = App:pageFor({ kind = "album", id = album.id })
 	screen:draw()
 
 	App:act({ type = "open", overlay = "menu", menu = "album", id = album.id, x = 700, y = 60 })
@@ -743,7 +833,7 @@ test.skipIf(not canRender)("the album and track menus both open the picker", fun
 	App:act({ type = "dismiss" })
 	screen:draw()
 
-	App:act({ type = "open", overlay = "menu", menu = "track", id = album.tracks[1].id, x = 700, y = 60 })
+	App:act({ type = "open", overlay = "menu", menu = "track", id = assert(assert(album).tracks[1]).id, x = 700, y = 60 })
 	screen:draw()
 	local trackAdd = assert(
 		rectOf(screen, function(message)
@@ -770,14 +860,14 @@ test.skipIf(not canRender)("a playlist row's menu removes that row and persists 
 	local Collections = require("beat.app.services.collections")
 	local TagStore = require("beat.app.services.collections.store")
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Mix", false))
-	local album = library.albums[1]
+	local album = assert(library.albums[1])
 	App.services.collections.taxonomy:setPlaylistAlbum(playlist, album)
 	-- openApp silences the write for its other cases; this one watches it land.
 	App.services.collections.save = Collections.save
-	App.page = { kind = "playlist", id = playlist.id }
+	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
 	screen:draw()
 
-	local target = album.tracks[2]
+	local target = assert(album.tracks[2])
 	App:act({ type = "open", overlay = "menu", menu = "track", id = target.id, x = 700, y = 60 })
 	screen:draw()
 	test.truthy(App:overlay("menu") ~= nil, "the row menu is open")
@@ -791,12 +881,12 @@ test.skipIf(not canRender)("a playlist row's menu removes that row and persists 
 	local x, y = middleOf(remove)
 	screen:click(x, y)
 	test.falsy(App:overlay("menu"), "removing closes the menu")
-	test.equal(App.services.toasts.list[#App.services.toasts.list].text, "Removed from Mix")
+	test.equal(assert(App.services.toasts.list[#App.services.toasts.list]).text, "Removed from Mix")
 
 	local remaining = App.services.collections.taxonomy:playlistTracks(playlist, library)
 	test.equal(#remaining, 2)
-	test.equal(remaining[1].id, album.tracks[1].id)
-	test.equal(remaining[2].id, album.tracks[3].id)
+	test.equal(assert(remaining[1]).id, assert(album.tracks[1]).id)
+	test.equal(assert(remaining[2]).id, assert(album.tracks[3]).id)
 
 	local loaded = TagStore.load()
 	local saved = assert(loaded:playlist(playlist.id), "the playlist is on disk")
@@ -809,7 +899,7 @@ test.skipIf(not canRender)("a playlist row's menu removes that row and persists 
 	App:act({ type = "playlistRestore", playlist = playlist.id, id = target.id, index = 2 })
 	local restored = App.services.collections.taxonomy:playlistTracks(playlist, library)
 	test.equal(#restored, 3)
-	test.equal(restored[2].id, target.id, "undo puts the track back on the row it left")
+	test.equal(assert(restored[2]).id, target.id, "undo puts the track back on the row it left")
 
 	App.services.playback.player:close()
 	screen:close()
@@ -827,11 +917,11 @@ test.skipIf(not canRender)("a smart playlist's track menu has no removal", funct
 		if playlist.autoTagId == tag.id then auto = playlist end
 	end
 	auto = assert(auto, "the tag's automatic playlist exists")
-	taxonomy:setTag(names.trackKey(library.albums[1].tracks[1]), tag.id, true)
-	App.page = { kind = "playlist", id = auto.id }
+	taxonomy:setTag(names.trackKey(assert(assert(library.albums[1]).tracks[1])), tag.id, true)
+	App.page = App:pageFor({ kind = "playlist", id = auto.id })
 	screen:draw()
 
-	App:act({ type = "open", overlay = "menu", menu = "track", id = library.albums[1].tracks[1].id, x = 700, y = 60 })
+	App:act({ type = "open", overlay = "menu", menu = "track", id = assert(library.albums[1].tracks[1]).id, x = 700, y = 60 })
 	screen:draw()
 	test.truthy(App:overlay("menu") ~= nil, "the track menu opens on a smart playlist")
 	test.falsy(

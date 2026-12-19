@@ -118,8 +118,8 @@ end
 
 -- The props a list row's cover is built from, written again for each row: the cover reads them and
 -- keeps nothing, and the list is built again on every frame it is scrolled.
----@type table<string, any>
-local listCoverProps = {}
+---@type beat.components.CoverProps?
+local listCoverProps
 
 ---@type beat.PageSurface
 local libraryPage = {}
@@ -189,7 +189,7 @@ end
 
 ---@param app beat.App
 ---@param page beat.PageInstance
----@param message beat.Message
+---@param message beat.AnyMessage
 function libraryPage.update(app, page, message)
 	if message.type == "toggleView" then
 		app.services.settings.values.view = app.services.settings.values.view == "list" ? "grid" : "list"
@@ -341,25 +341,33 @@ function libraryPage.view(app, page, window)
 		end
 		for at = first, last do
 			local album = albums[at]
-			local actions = albumCard.actions(album)
-			local words = rowText(album)
-			listCoverProps.album, listCoverProps.size, listCoverProps.radius = album, s.coverSize, s.coverRadius
-			local row = div()
-				:style(s.row)
-				:hover(s.rowHover):onClick(actions.open)
-				:onContextMenu(actions.menu)
-				:children(
-					cover.view(app, listCoverProps --[[@as beat.components.CoverProps]]),
-					div()
-						:style(s.names)
-						:children(text(album.title):style(s.title), text(words.subtitle):style(s.artist))
-				)
-			if mobile then
-				row:children(div():style(s.none), div():style(s.none))
-			else
-				row:children(text(words.count):style(s.count), text(words.duration):style(s.duration))
+			if album ~= nil then
+				local actions = albumCard.actions(album)
+				local words = rowText(album)
+				local coverProps = listCoverProps
+				if coverProps == nil then
+					coverProps = { album = album, size = s.coverSize, radius = s.coverRadius }
+					listCoverProps = coverProps
+				else
+					coverProps.album, coverProps.size, coverProps.radius = album, s.coverSize, s.coverRadius
+				end
+				local row = div()
+					:style(s.row)
+					:hover(s.rowHover):onClick(actions.open)
+					:onContextMenu(actions.menu)
+					:children(
+						cover.view(app, coverProps),
+						div()
+							:style(s.names)
+							:children(text(album.title):style(s.title), text(words.subtitle):style(s.artist))
+					)
+				if mobile then
+					row:children(div():style(s.none), div():style(s.none))
+				else
+					row:children(text(words.count):style(s.count), text(words.duration):style(s.duration))
+				end
+				children[#children + 1] = row
 			end
-			children[#children + 1] = row
 		end
 	else
 		if frameStyles.rowHeight ~= rowHeight or frameStyles.gap ~= gap then
@@ -370,10 +378,12 @@ function libraryPage.view(app, page, window)
 		local row = {}
 		for at = first, last do
 			local album = albums[at]
-			row[#row + 1] = albumCard.view(app, album, cardWidth, ctx)
-			if #row == columns or at == last then
-				children[#children + 1] = div():style(gridRow):children(row)
-				row = {}
+			if album ~= nil then
+				row[#row + 1] = albumCard.view(app, album, cardWidth, ctx)
+				if #row == columns or at == last then
+					children[#children + 1] = div():style(gridRow):children(row)
+					row = {}
+				end
 			end
 		end
 	end

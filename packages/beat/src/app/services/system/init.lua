@@ -12,7 +12,13 @@ local paths = require("beat.paths")
 local links = require("beat.app.services.system.links")
 local Bars = require("beat.app.services.system.bars")
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.SystemHandlers
+---@field openURL fun(self: beat.SystemService, message: beat.OpenURLMessage)
+---@field openPluginsFolder fun(self: beat.SystemService, message: beat.OpenPluginsFolderMessage)
+
 ---@class beat.SystemService: beat.Service
+---@field on beat.SystemHandlers?
 ---@field toasts beat.ToastsService
 ---@field systemBars beat.BarsService
 local System = {}

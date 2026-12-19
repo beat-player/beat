@@ -18,11 +18,11 @@ local STATE = {
 	cancelled = "Cancelled"
 }
 
----@class beat.TasksPanelState
+---@class beat.TasksPanelState: beat.OverlayState
 ---@field scrollMax number
----@field scrollHandler fun(by: number, to: number): table
+---@field scrollHandler (fun(by: number?, to: number?): table)?
 
----@type beat.OverlaySurface
+---@class beat.TasksPanel: beat.OverlaySurface
 local tasksPanel = { light = true }
 
 function tasksPanel.new()
@@ -41,7 +41,7 @@ end
 --- does not take, so the messages that belong to a task are handed to the tasks service here.
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance
----@param message beat.Message
+---@param message beat.AnyMessage
 function tasksPanel.update(app, overlay, message)
 	if message.type == "open" and message.overlay == "tasks" then
 		app:close(overlay)
@@ -169,9 +169,11 @@ function tasksPanel.view(app, overlay, window)
 		if place > 0 then list[#list + 1] = div():style(sty():w(listWidth):h(place)) end
 		for at = first, last do
 			local task = tasks[at]
-			list[#list + 1] = div()
-				:style(sty():w(listWidth):h(rowStep))
-				:children({ taskRow(app, ctx, task, listWidth, rowHeight) })
+			if task ~= nil then
+				list[#list + 1] = div()
+					:style(sty():w(listWidth):h(rowStep))
+					:children({ taskRow(app, ctx, task, listWidth, rowHeight) })
+			end
 		end
 		local bottom = full - place - (last - first + 1) * rowStep
 		if bottom > 0 then list[#list + 1] = div():style(sty():w(listWidth):h(bottom)) end
@@ -181,7 +183,7 @@ function tasksPanel.view(app, overlay, window)
 		header,
 		div()
 			:style(sty():column():w(inner):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint"))):scroll(offset)
-			:onScroll(overlay.state.scrollHandler):children(list)
+			:onScroll(assert(overlay.state.scrollHandler)):children(list)
 	}
 
 	local panel = div()

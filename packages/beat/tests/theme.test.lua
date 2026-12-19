@@ -75,8 +75,13 @@ test.it("follows the clock while the theme is auto", function()
 	-- instead of waiting half a day for the real one.
 	local realDate = os.date
 	local hour = 10
+	---@param format string?
+	---@return string|osdate
 	local function fakeDate(format)
-		if format == "*t" then return { hour = hour } end
+		if format == "*t" then
+			local raw = { hour = hour }
+			return (raw --[[@as osdate]])
+		end
 		return ""
 	end
 	os.date = fakeDate

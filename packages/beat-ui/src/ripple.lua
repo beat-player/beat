@@ -58,15 +58,20 @@ ripple.reduced = false
 ---@field alpha number
 ---@field flat boolean # Reduced motion: the box lit rather than a circle growing
 
+--- The key a control gives its press: a name of its own, or the place in the frame the element
+--- took when the component gave none.
+---@alias beat.ui.RippleKey string|number
+
 --- What a control keeps for its press: the mark it draws, its colour, and the slot it is using.
+--- Each handler is made once with the record, not per frame, so attaching a press allocates nothing.
 ---@class beat.ui.RippleRecord
----@field key any # The control's key: a number of its own when the component gave none
+---@field key beat.ui.RippleKey # The control's key: a number of its own when the component gave none
 ---@field colour string? # What it was last told to draw in
----@field tint number[] # That colour, as the four channels a canvas packs, with alpha written per frame
+---@field tint wonderland.Color # That colour, with alpha written per frame
 ---@field slot beat.ui.RippleSlot?
----@field press fun(x: number, y: number, width: number, height: number, touch: boolean)
----@field release fun()
----@field draw fun(canvas: wonderland.Canvas)
+---@field press fun(x: number, y: number, width: number, height: number, touch: boolean): unknown? # A press at a place in the control's box
+---@field release fun(): unknown? # The press is over
+---@field draw (fun(canvas: wonderland.Canvas): unknown)? # Draws a running mark
 
 -- The slots, made once: a press writes into one rather than making a table the frame has to collect.
 ---@type beat.ui.RippleSlot[]
@@ -96,10 +101,31 @@ local activeCount = 0
 ---@type number
 ripple.generation = 0
 
+-- How many places a screen's record of a press reaches ahead. A page that grows by a row -- the
+-- covers arriving, a scan filling the list -- asks for one new place per frame, and a record made
+-- inside the loop that built the row is a function creation the compiler stops that trace for. The
+-- first place with no record of its own brings the next places with it, and the reach doubles so a
+-- screen of many places is a handful of batches rather than one for every few rows.
+local PLACE_BATCH = 32
+local placeReach = PLACE_BATCH
+
 -- One record per control, kept while the app runs: a component asks for the same key on every
 -- frame, and a record made again for each frame would be the closures behind it made again too.
----@type table<any, beat.ui.RippleRecord>
+---@type table<beat.ui.RippleKey, beat.ui.RippleRecord>
 local records = {}
+
+--- One channel of a hex colour, as the fraction a canvas packs. It is a function of its own rather
+--- than a closure the parse makes: a closure made inside a call the frame reaches closes an upvalue,
+--- which is a trace that cannot be compiled.
+---@param hex string
+---@param index number
+---@param step number
+---@return number
+local function channel(hex, index, step)
+	local byte = tonumber(hex:sub(index * step + 1, index * step + step), 16) or 0
+	if step == 1 then return byte / 15 end
+	return byte / 255
+end
 
 --- The four channels a colour string names, in the table the record keeps. A record is drawn in the
 --- colour its component last gave it, so a theme change is a parse of the new colour rather than a
@@ -114,19 +140,15 @@ local function tint(record, colour)
 	local hex = colour:match("^#(%x+)$")
 
 	if hex ~= nil then
-		local step = #hex <= 3 and 1 or 2
-		local function part(index)
-			local byte = tonumber(hex:sub(index * step + 1, index * step + step), 16) or 0
-			if step == 1 then return byte / 15 end
-			return byte / 255
-		end
+		local length = #hex
+		local step = length <= 3 and 1 or 2
 
-		red, green, blue = part(0), part(1), part(2)
-		if #hex == 4 or #hex == 8 then alpha = part(3) end
+		red, green, blue = channel(hex, 0, step), channel(hex, 1, step), channel(hex, 2, step)
+		if length == 4 or length == 8 then alpha = channel(hex, 3, step) end
 	end
 
 	local channels = record.tint
-	channels[1], channels[2], channels[3], channels[4] = red, green, blue, alpha
+	channels.r, channels.g, channels.b, channels.a = red, green, blue, alpha
 end
 
 --- The corners of a control's box, as round as its style said but never rounder than half its
@@ -197,7 +219,7 @@ local function draw(record, canvas)
 	end
 
 	local channels = record.tint
-	channels[4] = slot.alpha * fade
+	channels.a = slot.alpha * fade
 
 	local boxX, boxY = canvas.boxX, canvas.boxY
 	if slot.flat then
@@ -220,7 +242,7 @@ local function draw(record, canvas)
 	local originX, originY = slot.x + boxX, slot.y + boxY
 	local radius2 = radius * radius
 	local round = cornerRadius(canvas)
-	local alpha = channels[4]
+	local alpha = channels.a
 	local topY, bottomY = originY - radius, originY + radius
 
 	-- One slice for each band of two rows the mark reaches, and none outside the box it is drawn in:
@@ -270,7 +292,7 @@ local function draw(record, canvas)
 						-- Thinner than the pixel it is in: a share of that one.
 						if to - from < 1 then share = share * (to - from) end
 
-						channels[4] = alpha * share
+						channels.a = alpha * share
 						canvas:rect(firstPixel, y, lastPixel - firstPixel + 1, band, channels, 0)
 					end
 				end
@@ -289,8 +311,7 @@ local function takeSlot(record)
 	record.slot = nil
 
 	local oldest = nil
-	for at = 1, SLOT_COUNT do
-		local slot = slots[at]
+	for _, slot in ipairs(slots) do
 		if slot.free then
 			slot.free = false
 			slot.record = record
@@ -327,7 +348,7 @@ end
 
 --- A press on the control `key` names, at a place in its box. `touch` says a finger made it, which
 --- is the stronger mark; `at` is the moment, for a caller stepping the animation itself.
----@param key any
+---@param key beat.ui.RippleKey
 ---@param x number
 ---@param y number
 ---@param width number
@@ -373,7 +394,7 @@ end
 
 --- The press on `key` is over: the mark fades from where it has got to, and a mark that is still
 --- growing finishes growing first, so a tap is one movement rather than a cut.
----@param key any
+---@param key beat.ui.RippleKey
 ---@param at number?
 function ripple.release(key, at)
 	local record = records[key]
@@ -398,8 +419,7 @@ end
 function ripple.advance(now)
 	local active, changed = 0, false
 
-	for at = 1, SLOT_COUNT do
-		local slot = slots[at]
+	for _, slot in ipairs(slots) do
 		if not slot.free then
 			if now >= slot.endAt then
 				free(slot)
@@ -426,23 +446,20 @@ end
 --- arriving puts other controls in those places, and a mark that went on there would be drawn on
 --- something nobody pressed.
 ---
---- The records of those controls go with them: a place in the screen is only an identity while the
---- screen is the same one, and what was made for the last page's places is never asked for again.
---- A named control's record is kept, because the name is what says it is still there.
+--- The record of a place is kept while the screen keeps its shape: it is the handler the control's
+--- element was handed, and a record made again for the next frame is a handler made again. A place
+--- is an index into the frame's elements, so the records a page leaves are one per element of the
+--- widest screen it drew, and a screen rebuilt keeps handing back the same ones.
+--- A running mark never survives this: it is freed here, so what the kept record draws is nothing.
 ---@return number cleared
 function ripple.clearVolatile()
 	local cleared = 0
 
-	for at = 1, SLOT_COUNT do
-		local slot = slots[at]
+	for _, slot in ipairs(slots) do
 		if not slot.free and slot.record ~= nil and type(slot.record.key) == "number" then
 			free(slot)
 			cleared = cleared + 1
 		end
-	end
-
-	for key, record in pairs(records) do
-		if type(key) == "number" and record.slot == nil then records[key] = nil end
 	end
 
 	return cleared
@@ -451,15 +468,16 @@ end
 --- Ends every ripple, and forgets the controls that were drawing them: what a test does between
 --- cases, and what a screen built again wants.
 function ripple.reset()
-	for at = 1, SLOT_COUNT do free(slots[at]) end
+	for _, slot in ipairs(slots) do free(slot) end
 	activeCount = 0
 	records = {}
+	placeReach = PLACE_BATCH
 	ripple.reduced = false
 	ripple.generation = ripple.generation + 1
 end
 
 --- Whether `key` has a ripple running, and where the press that made it landed.
----@param key any
+---@param key beat.ui.RippleKey
 ---@return beat.ui.RippleSlot?
 function ripple.slot(key)
 	local record = records[key]
@@ -467,11 +485,41 @@ function ripple.slot(key)
 	return record.slot
 end
 
+--- A record for one control. It is made the first time the control is attached and kept from then
+--- on, and its three handlers are made with it rather than by the view: a closure made inside the
+--- view is a trace the compiler leaves the frame for, and attaching a kept record allocates nothing.
+---@param key beat.ui.RippleKey
+---@return beat.ui.RippleRecord
+local function newRecord(key)
+	---@type beat.ui.RippleRecord
+	local record = {
+		key = key,
+		colour = nil,
+		tint = { r = 1, g = 1, b = 1, a = 1 },
+		slot = nil,
+		press = function(x, y, width, height, touch) return ripple.press(key, x, y, width, height, touch) end,
+		release = function() return ripple.release(key) end,
+		draw = nil
+	}
+	record.draw = function(canvas) return draw(record, canvas) end
+	return record
+end
+
+--- Makes the records for `placeReach` places from `first` up. Called for the first place a screen
+--- asks for that has no record, which is where the places the next frames will want begin.
+---@param first number
+local function newPlaces(first)
+	for index = first, first + placeReach - 1 do
+		if records[index] == nil then records[index] = newRecord(index) end
+	end
+	if placeReach < 1024 then placeReach = placeReach + placeReach end
+end
+
 --- Teaches a control to show a press: a key that is the same on every frame, the colour the mark is
 --- drawn in, and the canvas that draws it while there is one. The key may be left out, and then it
 --- is the element's place in the screen, which is right for a control that is not part of a list.
 ---@param element wonderland.Element
----@param key any? # A string for a control that keeps its identity across frames; default its place in the frame
+---@param key beat.ui.RippleKey? # A string for a control that keeps its identity across frames; default its place in the frame
 ---@param colour string # The mark's colour at full strength; the press's ink is this at a share of its alpha
 ---@return wonderland.Element
 function ripple.attach(element, key, colour)
@@ -479,22 +527,15 @@ function ripple.attach(element, key, colour)
 
 	local record = records[key]
 	if record == nil then
-		record = {
-			key = key,
-			colour = nil,
-			tint = { 1, 1, 1, 1 },
-			slot = nil
-		}
-		record.press = function(x, y, width, height, touch)
-			ripple.press(key, x, y, width, height, touch)
+		if type(key) == "number" then
+			local fresh = newRecord(key)
+			records[key] = fresh
+			newPlaces(key)
+			record = fresh
+		else
+			record = newRecord(key)
+			records[key] = record
 		end
-		record.release = function()
-			ripple.release(key)
-		end
-		record.draw = function(canvas)
-			draw(record, canvas)
-		end
-		records[key] = record
 	end
 
 	tint(record, colour)
@@ -506,7 +547,7 @@ function ripple.attach(element, key, colour)
 		free(slot)
 		slot = nil
 	end
-	if slot ~= nil then element:canvas(record.draw) end
+	if slot ~= nil and record.draw ~= nil then element:canvas(record.draw) end
 
 	return element
 end

@@ -7,17 +7,20 @@ local names = {}
 --- A name folded for search. `string.lower` is ASCII-only, which is the right promise: a query
 --- keeps its own script, and the Latin part of a title is compared without case.
 ---@param value string?
+---@return string
 function names.fold(value)
 	return (value or ""):lower()
 end
 
 ---@param name string
+---@return string
 function names.stripExtension(name)
 	return (name:gsub("%.[^%.]+$", ""))
 end
 
 --- A file named `01 - Song.flac` is a song called `Song` when nothing wrote a title tag.
 ---@param name string
+---@return string
 function names.stripTrackPrefix(name)
 	local stripped = name:gsub("^%s*%d+[%s%-_%.]+", "")
 
@@ -77,7 +80,7 @@ end
 --- is a single: its own album of one, keyed by its path, because its tags say nothing that two
 --- files with the same title could share. A file that names an album keeps the album artist it
 --- groups by, or its folder when it names none.
----@param tags table<string, any>?
+---@param tags { album: string?, albumArtist: string? }?
 ---@param dir string
 ---@param file string # The track's full path, which names a single's album
 ---@return string
@@ -88,10 +91,10 @@ function names.albumKey(tags, dir, file)
 	---@type string?
 	local albumArtist = type(tags.albumArtist) == "string" and tags.albumArtist or nil
 
-	if not hasText(album) then return "single\0" .. file end
+	if album == nil then return "single\0" .. file end
 
 	local albumTitle = album
-	if hasText(albumArtist) then return albumArtist .. "\0" .. albumTitle end
+	if albumArtist ~= nil and hasText(albumArtist) then return albumArtist .. "\0" .. albumTitle end
 
 	return albumTitle .. "\0" .. dir
 end

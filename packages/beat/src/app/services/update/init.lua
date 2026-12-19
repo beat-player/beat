@@ -43,13 +43,22 @@ local CHECK_DELAY = 8
 ---@field dev boolean
 ---@field platform { os: string?, arch: string?, android: boolean? }? # A test's stand-in for this machine
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.UpdateHandlers
+---@field checkForUpdates fun(self: beat.UpdateService, message: beat.CheckForUpdatesMessage)
+---@field applyUpdate fun(self: beat.UpdateService, message: beat.ApplyUpdateMessage)
+---@field relaunchUpdate fun(self: beat.UpdateService, message: beat.RelaunchUpdateMessage)
+---@field updateChannel fun(self: beat.UpdateService, message: beat.UpdateChannelMessage)
+---@field checkUpdates fun(self: beat.UpdateService, message: beat.CheckUpdatesMessage)
+
 ---@class beat.UpdateService: beat.Service
+---@field on beat.UpdateHandlers?
 ---@field app beat.App
 ---@field settings beat.SettingsService
 ---@field toasts beat.ToastsService
 ---@field http beat.HttpService
 ---@field system beat.SystemService
----@field emit fun(message: table)
+---@field emit fun(message: beat.Message)
 ---@field installedVersion string
 ---@field installed beat.UpdateVersion
 ---@field unsupported boolean # This build cannot replace itself: a source run or a dev build
@@ -240,7 +249,7 @@ end
 --- toasts: beat.ToastsService,
 --- http: beat.HttpService,
 --- system: beat.SystemService,
---- emit: fun(message: table),
+--- emit: fun(message: beat.Message),
 --- }
 ---@return beat.UpdateService
 function Update.new(deps)
@@ -475,12 +484,17 @@ function Update:apply()
 		self.app,
 		{ url = offer.url, name = offer.assetName },
 		{
+			---@param fraction number?
+			---@param received number?
+			---@param total number?
 			onProgress = function(fraction, received, total)
 				self.progress = fraction
 				if type(received) == "number" then self.progressReceived = received end
 				if type(total) == "number" and total > 0 then self.progressTotal = total end
 				self.dirty = true
 			end,
+			---@param success boolean
+			---@param message string?
 			onDone = function(success, message)
 				if success then
 					self.status = "ready"

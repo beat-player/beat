@@ -36,7 +36,7 @@ local settings = {}
 ---@field equalizerProfile beat.EqualizerProfile? # An imported AutoEq profile under the faders
 ---@field disabledPlugins string[] # Plugin files switched off by name; applied at the next start
 ---@field pluginDefaultsVersion number # The optional plugin list this file has been brought up to
----@field plugins table<string, table<string, any>> # A plugin's own values, by plugin name
+---@field plugins table<string, table<string, unknown>> # A plugin's own values, by plugin name
 ---@field lastPage beat.SavedPage? # The page the last launch was on, as the app writes it down
 
 -- The optional plugins that arrived after a settings file could already name its switches: a file
@@ -44,6 +44,7 @@ local settings = {}
 -- too. The version is written with the file, which is what keeps the switch a person does turn on
 -- from being turned off again at the next launch.
 local PLUGIN_DEFAULTS_VERSION = 2
+---@type { name: string, since: number }[]
 local INTRODUCED = { { name = "debug", since = 2 } }
 
 ---@type beat.Settings
@@ -82,7 +83,7 @@ local DEFAULTS = {
 	lastPage = nil
 }
 
----@param value any
+---@param value unknown
 ---@param fallback number
 local function number(value, fallback)
 	if type(value) ~= "number" or value ~= value then return fallback end
@@ -91,7 +92,7 @@ end
 
 --- The file names of switched-off plugins. Anything but a string in the list is not a name and is
 --- dropped, the same way a colour or a folder of the wrong type falls back to its default.
----@param value any
+---@param value unknown
 ---@return string[]
 local function pluginNames(value)
 	if type(value) ~= "table" then return {} end
@@ -114,7 +115,7 @@ end
 --- Adds the optional plugins a file was written before to its switches. A file that already
 --- carries the current version has been asked about all of them, including one a person turned
 --- on, and is left as it is.
----@param data table
+---@param data table<string, unknown>
 ---@param names string[]
 local function addIntroduced(data, names)
 	local version = type(data.pluginDefaultsVersion) == "number" and data.pluginDefaultsVersion or 1
@@ -135,7 +136,7 @@ end
 --- A value a plugin can keep: what JSON holds, and nothing else. A table is either a list of
 --- whole-number keys from one or an object of string keys; a metatable or a cycle is not
 --- something JSON can write, and neither is a number with no finite value.
----@param value any
+---@param value unknown
 ---@param seen table<table, boolean>?
 local function serialisable(value, seen)
 	if value == json.null then return false end
@@ -181,7 +182,7 @@ end
 
 --- Whether a value can be written to settings.json and read back: the rule `pluginSetting`
 --- messages are held to. `settings.isJSONValue` is the same check, for the settings service.
----@param value any
+---@param value unknown
 function settings.isJSONValue(value)
 	return serialisable(value, {})
 end
@@ -190,8 +191,8 @@ end
 --- JSON cannot hold, loads empty rather than stopping the settings file from being read at all.
 --- Names are kept even when no plugin is loaded: a plugin that is gone for a run still finds its
 --- values when it comes back.
----@param value any
----@return table<string, any>
+---@param value unknown
+---@return table<string, unknown>
 local function pluginValues(value)
 	if type(value) ~= "table" or not serialisable(value, {}) then return {} end
 	return value
@@ -210,7 +211,7 @@ function settings.load(dir)
 		if ok and type(parsed) == "table" then data = parsed end
 	end
 
-	---@type table<string, table<string, any>>
+	---@type table<string, table<string, unknown>>
 	local plugins = {}
 	local stored = data.plugins
 	if type(stored) == "table" then

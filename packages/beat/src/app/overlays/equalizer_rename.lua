@@ -8,7 +8,7 @@ local ui = require("beat-ui")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.EqualizerRenameState
+---@class beat.EqualizerRenameState: beat.OverlayState
 ---@field name string # The preset as it is named now
 ---@field draft string
 
@@ -36,7 +36,7 @@ end
 --- equalizer service, which decides whether they are possible and closes the dialog when they are.
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.EqualizerRenameState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function equalizerRename.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "equalizerEditDraft" then
@@ -75,7 +75,7 @@ function equalizerRename.view(app, overlay, window)
 					ctx,
 					{
 						name = "equalizerPresetName",
-						value = state.draft,
+						value = state.draft or "",
 						placeholder = "Preset name",
 						oninput = |value| -> { type = "equalizerEditDraft", value = value },
 						onsubmit = || -> { type = "saveEqualizerPresetRename", name = name, value = state.draft }

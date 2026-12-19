@@ -52,14 +52,19 @@ local function dotsDraw(size, colour)
 	end
 end
 
+---@param value unknown
+---@return value is table<number, table<string, beat.components.TrackRowDots>>
+local function isDots(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 ---@param size number
 ---@param colour string
 local function dots(theme, size, colour)
-	---@type table<string, any>
 	local cache = theme:cache()
-	local bySize = cache.trackRowDots --[[@as table<number, table<string, beat.components.TrackRowDots>>?]]
-	if bySize == nil then
+	local bySize = cache.trackRowDots
+	if not isDots(bySize) then
 		bySize = {}
 		cache.trackRowDots = bySize
 	end
@@ -86,11 +91,10 @@ local rates = setmetatable({}, { __mode = "k" })
 -- where the pointer is, which is where the click landed, and a tap on the dots opens it beside
 -- them (see `beat.MenuOverlay`). A message rather than a function keeps the row's view from
 -- making a closure on every frame.
----@type table<beat.Track, table>
+---@type table<beat.Track, beat.Message>
 local mores = setmetatable({}, { __mode = "k" })
-
 ---@param track beat.Track
----@return table
+---@return beat.Message
 local function moreFor(track)
 	local more = mores[track]
 	if more == nil then
@@ -105,11 +109,30 @@ local function rateFor(track)
 	local rate = rates[track]
 	if rate == nil then
 		local id = track.id
-		rate = |stars| -> { type = "rateTrack", id = id, stars = stars }
+		-- One message per star, made with the handler: a rating row asks for one for each of its
+		-- five stars on every frame, and a message made then is a table the frame collects.
+		---@type beat.RateTrackMessage[]
+		local messages = {}
+		for stars = 0, 5 do
+			messages[stars] = { type = "rateTrack", id = id, stars = stars }
+		end
+		rate = |stars| -> messages[stars]
 		rates[track] = rate
 	end
 	return rate
 end
+
+-- The props tables a row's parts are built from, written again for each row rather than made: a
+-- row is built for every track of every frame of a scroll, and these are only read while it is
+-- built. The views below never keep one past their own call.
+---@type { album: beat.Album?, size: number?, radius: number?, glow: boolean?, sheen: boolean? }
+local coverProps = {}
+---@type beat.components.PlayingBarsProps
+local playingProps = {}
+---@type beat.ui.RatingProps
+local ratingProps = {}
+---@type beat.ui.IconButtonProps
+local buttonProps = {}
 
 ---@class beat.components.TrackRowStyles
 ---@field index wonderland.StyleBuilder
@@ -135,7 +158,7 @@ end
 ---@field current boolean # Whether this track is the one playing
 ---@field playing boolean # Whether playback is running
 ---@field loading boolean? # Whether the current track is still being opened
----@field onClick any # The message a click sends, unless the row is the current track
+---@field onClick beat.Message # The message a click sends, unless the row is the current track
 ---@field width number? # Default theme:px(760)
 ---@field showAlbum boolean? # Default true, until the row gets too narrow for the column
 ---@field titleOnly boolean? # Hide the artist's line; the caller's header names it
@@ -243,65 +266,64 @@ function trackRow.view(app, props)
 	end
 
 	local marker
+	playingProps.playing = props.playing
 	local library = app.services.library.current
 	local album = nil
 	if showCover and library ~= nil then album = library:album(track.albumId) end
 	if album ~= nil then
-		marker = div():style(s.coverBox):children({ cover.view(app, { album = album, size = s.coverSize, radius = theme:radius("sm") }) })
+		-- The cover's props are written again rather than made: a row is built for every track of
+		-- every frame of a scroll, and this table is only read while the row is built.
+		coverProps.album, coverProps.size, coverProps.radius = album, s.coverSize, theme:radius("sm")
+		marker = div():style(s.coverBox):children(cover.view(app, coverProps --[[@as beat.components.CoverProps]]))
 		-- The playing track keeps its cover, dimmed under the moving bars or the spinner.
 		if current then
 			local mark = loading
 				and spinner.view(app, theme:px(18), theme:color("accent"))
-				or playingBars.view(app, { playing = props.playing })
-			marker:children({ div():style(s.coverShade):children({ mark }) })
+				or playingBars.view(app, playingProps)
+			marker:children(div():style(s.coverShade):children(mark))
 		end
 	elseif current then
 		marker = loading
 			and spinner.view(app, theme:px(18), theme:color("accent"))
-			or playingBars.view(app, { playing = props.playing })
+			or playingBars.view(app, playingProps)
 	else
 		marker = text(indexText(index)):style(s.index)
 	end
 
-	local info = { text(track.title):style(s.title) }
+	-- The columns are added to the row one at a time rather than through a table: a row is built
+	-- for every track of every frame, and a list it is only a list of is a table the frame collects.
+	local row = div():style(s.row):hover(s.rowHover):onClick(onClick):onContextMenu(moreFor(track))
+
+	local info = div():style(s.info):children(text(track.title):style(s.title))
 	-- A phone's row is two lines whoever's header names the artist: there is room under the
 	-- title, and the header's word alone is not the artist.
-	if mobile or not props.titleOnly then
-		info[#info + 1] = text(track.artist):style(s.artist)
-	end
-	local children = {
-		div():style(s.markerBox):children(marker),
-		div():style(s.info):children(info)
-	}
+	if mobile or not props.titleOnly then info:children(text(track.artist):style(s.artist)) end
+	row:children(div():style(s.markerBox):children(marker))
+	row:children(info)
 
 	if albumColumn then
-		children[#children + 1] = div():style(s.albumBox):children(text(track.album):style(s.album))
+		row:children(div():style(s.albumBox):children(text(track.album):style(s.album)))
 	end
 
+	local uiCtx = props.ui
 	if ratingWidth ~= nil then
-		-- A star is its own target: setting a rating does not also play the track.
-		children[#children + 1] = ui.rating(
-			assert(props.ui),
-			{ value = props.rating or 0, onRate = rateFor(track), size = s.starSize, gap = s.starGap }
-		)
+		-- A star is its own target: setting a rating does not also play the track. The props are
+		-- kept with the track and written again: the value and the two lengths are all that change.
+		ratingProps.value, ratingProps.size, ratingProps.gap = props.rating or 0, s.starSize, s.starGap
+		ratingProps.onRate = rateFor(track)
+		row:children(ui.rating(assert(uiCtx), ratingProps))
 	end
 
-	children[#children + 1] = div():style(s.timeBox):children(text(format.clock(track.duration)):style(s.time))
+	row:children(div():style(s.timeBox):children(text(format.clock(track.duration)):style(s.time)))
 
 	if mobile then
-		-- A round icon button, the same hit area every other icon has; the dots are its content.
+		-- A round icon button, the same hit area every icon has; the dots are its content.
 		local size = theme:px(44)
-		children[#children + 1] = ui.iconButton(
-			assert(props.ui),
-			{ size = size, onClick = moreFor(track), content = dots(theme, size, theme:color("muted")) }
-		)
+		buttonProps.size, buttonProps.onClick, buttonProps.content = size, moreFor(track), dots(theme, size, theme:color("muted"))
+		row:children(ui.iconButton(assert(uiCtx), buttonProps))
 	end
 
-	return ui.ripple(
-		div():style(s.row):hover(s.rowHover):onClick(onClick):onContextMenu(moreFor(track)):children(children),
-		nil,
-		theme:color("text")
-	)
+	return ui.ripple(row, nil, theme:color("text"))
 end
 
 return trackRow

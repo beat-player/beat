@@ -20,8 +20,7 @@ local function track(id, duration)
 		sampleRate = 44100,
 		channels = 2,
 		hasPicture = false,
-		modified = 0,
-		hash = "hash-" .. id
+		modified = 0
 	}
 end
 
@@ -34,8 +33,8 @@ test.it("queues a scrobble once the track has been heard halfway", function()
 
 	local queued = scrobbler:take()
 	test.equal(#queued, 1, "one scrobble was queued")
-	test.equal(queued[1].title, "Title 1")
-	test.equal(queued[1].startedAt, 10)
+	test.equal(assert(queued[1]).title, "Title 1")
+	test.equal(assert(queued[1]).startedAt, 10)
 end)
 
 test.it("does not queue a track under thirty seconds", function()

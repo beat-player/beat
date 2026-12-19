@@ -241,7 +241,7 @@ local function settingsCard(app, uiCtx, entry, width)
 
 	local okHeight, height = pcall(entry.height, app, ctx)
 	if not okHeight then
-		app.registry:disable(plugin, height)
+		app.registry:disable(plugin, tostring(height))
 		return nil, 0
 	end
 	if type(height) ~= "number" or height ~= height or height < 0 then
@@ -251,7 +251,7 @@ local function settingsCard(app, uiCtx, entry, width)
 
 	local okView, view = pcall(entry.view, app, ctx)
 	if not okView then
-		app.registry:disable(plugin, view)
+		app.registry:disable(plugin, tostring(view))
 		return nil, 0
 	end
 	if view == nil then

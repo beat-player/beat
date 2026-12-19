@@ -17,7 +17,9 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 --- The messages and props a result's row is built from, kept per track and per result list: the
 --- page is built again on every scroll step, and a row is the same row until the search changes.
----@type table<beat.Track, table>
+---@class beat.pages.SearchTrackProps: beat.components.TrackRowProps
+---@field ids number[]
+---@type table<beat.Track, beat.pages.SearchTrackProps>
 local trackRows = setmetatable({}, { __mode = "k" })
 
 ---@type { tracks: beat.Track[], ids: number[] }?
@@ -62,9 +64,13 @@ local artistCoverProps = {}
 
 -- The section headings' props, written again for each heading: the component reads them and keeps
 -- nothing, so one table serves every heading of the page.
-local sectionProps = {}
+---@type beat.ui.SectionProps
+local sectionProps = { title = "" }
+---@type beat.NavigateMessage
 local SEE_ALL_ALBUMS = { type = "navigate", page = { kind = "searchAll", category = "albums" } }
+---@type beat.NavigateMessage
 local SEE_ALL_ARTISTS = { type = "navigate", page = { kind = "searchAll", category = "artists" } }
+---@type beat.NavigateMessage
 local SEE_ALL_TRACKS = { type = "navigate", page = { kind = "searchAll", category = "tracks" } }
 
 --- The title and the line under it, which never change with the frame.
@@ -118,6 +124,8 @@ local RECENTLY_ADDED = { title = "Recently added" }
 ---@field anyMessage table
 ---@field clearMessage table
 
+---@class beat.SearchPageState: beat.PageState
+
 ---@type beat.PageSurface
 local searchPage = {}
 
@@ -127,6 +135,7 @@ local searchPage = {}
 --- that showed them. A back from an album returns the page the history kept, which is the same
 --- search and never comes through here.
 ---@param app beat.App
+---@return beat.SearchPageState
 function searchPage.new(app)
 	local window = app.window
 	if window ~= nil and metrics.mobile(app, window.width) then
@@ -138,7 +147,7 @@ end
 
 ---@param app beat.App
 ---@param page beat.PageInstance
----@param message beat.Message
+---@param message beat.AnyMessage
 function searchPage.update(app, page, message)
 	local search = app.services.search
 
@@ -375,6 +384,7 @@ function searchPage.view(app, page, window)
 		local filterIds = search:filterIds()
 		if #filterIds > 0 then
 			local taxonomy = app.services.collections.taxonomy
+			---@type beat.Album[]
 			local matching = {}
 			for _, album in ipairs(recent) do
 				local keep = false
@@ -430,8 +440,9 @@ function searchPage.view(app, page, window)
 	-- Each row sends the whole list with its click, so a tap queues the results from that row on
 	-- rather than that one track alone.
 	local trackIds = {}
-	for at = 1, trackLimit do
-		trackIds[at] = tracks[at].id
+	for at, track in ipairs(tracks) do
+		if at > trackLimit then break end
+		trackIds[at] = track.id
 	end
 	-- The phone's rows are the collection table's taller two-line rows, so the page's own content
 	-- is that much taller too.
@@ -543,7 +554,14 @@ function searchPage.view(app, page, window)
 			if at > trackLimit then break end
 			local props = trackRows[track]
 			if props == nil or props.ids ~= ids.ids then
-				props = { track = track, onClick = { type = "playTrack", trackId = track.id, trackIds = ids.ids }, ids = ids.ids }
+				props = {
+					track = track,
+					onClick = { type = "playTrack", trackId = track.id, trackIds = ids.ids },
+					ids = ids.ids,
+					index = at,
+					current = current ~= nil and current.id == track.id,
+					playing = playing
+				}
 				trackRows[track] = props
 			end
 			props.index = at

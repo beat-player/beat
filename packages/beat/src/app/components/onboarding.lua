@@ -34,6 +34,7 @@ local BROWSE_FOLDERS = { type = "onboardingBrowse" }
 
 --- The style the welcome copy is measured in, before the box that holds it is known.
 ---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
 local function copyMeasureStyle(ctx)
 	return ctx:s():text(ctx:type("sm")):fg(ctx:color("muted"))
 end
@@ -84,7 +85,7 @@ end
 -- The welcome line, broken to the card by measure, which keeps its lines by width and size. The
 -- joined string and the height it draws at are kept beside them: a frame reuses both instead of
 -- breaking the copy again. One record per theme, because a scale or a family moves the breaks.
----@type table<beat.Theme, beat.components.OnboardingCopy>
+---@type table<beat.ui.Theme, beat.components.OnboardingCopy>
 local copyCache = setmetatable({}, { __mode = "k" })
 ---@param app beat.App
 ---@param ctx beat.ui.Context

@@ -62,15 +62,16 @@ local function cardRow(app, albums, limit, rowBox, cardWidth, ctx)
 	if limit ~= nil and count > limit then count = limit end
 	local children = {}
 	for at = 1, count do
-		children[at] = albumCard.view(app, albums[at], cardWidth, ctx)
+		local album = albums[at]
+		if album ~= nil then children[#children + 1] = albumCard.view(app, album, cardWidth, ctx) end
 	end
 	return div():style(rowBox):children(children)
 end
 
 -- The props an artist's round cover is built from, written again each time: the cover reads them
 -- and keeps nothing, and the shelf is built on every frame it is scrolled.
----@type table<string, any>
-local artistCoverProps = { radius = 0 }
+---@type beat.components.CoverProps?
+local artistCoverProps
 
 -- What a press on an artist's card sends, made once per artist: a shelf is built again on every
 -- frame it is scrolled, and the message names the artist rather than the frame.
@@ -99,7 +100,7 @@ end
 local home = {}
 
 -- Home is where Escape stops: there is nothing behind it to go back to.
----@param message beat.Message
+---@param message beat.AnyMessage
 function home.update(_, _, message)
 	return message.type == "escape"
 end
@@ -161,18 +162,26 @@ function home.view(app, page, window)
 		local radius = theme:radius("full")
 		for at = 1, math.min(columns, #library.artists) do
 			local entry = library.artists[at]
-			local album = entry.albums[1]
-			local art
-			if album ~= nil then
-				artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = album, cardWidth, radius
-				art = cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]])
-			else
-				art = div():style(artist.art)
+			if entry ~= nil then
+				local album = entry.albums[1]
+				local art
+				if album ~= nil then
+					local coverProps = artistCoverProps
+					if coverProps == nil then
+						coverProps = { album = album, size = cardWidth, radius = radius }
+						artistCoverProps = coverProps
+					else
+						coverProps.album, coverProps.size, coverProps.radius = album, cardWidth, radius
+					end
+					art = cover.view(app, coverProps)
+				else
+					art = div():style(artist.art)
+				end
+				cards[#cards + 1] = div()
+					:style(artist.card):hover(artist.hover)
+					:onClick(artistAction(entry))
+					:children(art, text(entry.name):style(artist.name), text("Artist"):style(artist.role))
 			end
-			cards[#cards + 1] = div()
-				:style(artist.card):hover(artist.hover)
-				:onClick(artistAction(entry))
-				:children(art, text(entry.name):style(artist.name), text("Artist"):style(artist.role))
 		end
 		children[#children + 1] = ui.section(ctx, ARTISTS)
 		children[#children + 1] = div():style(rowBox):children(cards)

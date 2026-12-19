@@ -70,15 +70,20 @@ end
 --- step. A cover is drawn for every album a page lists, every frame, so building them again per
 --- frame is most of what the component costs. A picture's own style is kept beside them, keyed by
 --- the asset: the texture it names is the only thing about it that is not the size and the radius.
+---@param value unknown
+---@return value is table<number, table<number, beat.components.CoverStyles>>
+local function isBySize(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 ---@param size number
 ---@param radius number
 ---@return beat.components.CoverStyles
 local function stylesFor(theme, size, radius)
 	local cache = theme:cache()
-	---@type table<number, table<number, beat.components.CoverStyles>>?
 	local bySize = cache.coverStyles
-	if bySize == nil then
+	if not isBySize(bySize) then
 		bySize = {}
 		cache.coverStyles = bySize
 	end

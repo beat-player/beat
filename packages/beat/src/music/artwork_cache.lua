@@ -2,6 +2,7 @@
 -- album here; the window only ever loads these local files, so a slow or remote music folder
 -- never stalls a frame while a cover is being fetched. The folder is keyed by the library root,
 -- so switching roots cannot make one scan prune another's art.
+require("beat.interp") -- the prune thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local path = require("path")
 local threading = require("threading")

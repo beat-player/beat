@@ -15,15 +15,17 @@ local time = require("wonderland.time")
 local SAVE_DELAY = 2
 
 ---@class beat.CollectionsService: beat.Service
+---@field on table<string, fun(self: beat.ServiceInstance, message: beat.Message): unknown>?
 ---@field taxonomy beat.Taxonomy
 ---@field library beat.LibraryService
 ---@field toasts beat.ToastsService
----@field changed beat.Signal # Fired after tags or playlists changed and were written
+---@field changed beat.Signal<nil> # Fired after tags or playlists changed and were written
 ---@field dirtyAt number? # When the deferred tags.json write is due; nil when disk has the current taxonomy
 ---@field playlistTracksCache table<beat.Playlist, beat.CollectionsService.PlaylistTracksEntry> # By the playlist itself: its id is a number, and a table keyed by both the positive ids and the built-in lists' negative ones is mixed, which the trace compiler will not index
 ---@field recentPlaylistsCache beat.CollectionsService.RecentPlaylistsEntry?
 ---@field itemTagsCache table<beat.Album|beat.Track, beat.CollectionsService.ItemTagsEntry> # By the item: the tags it carries, so a picker asks once
 ---@field playlistKeysCache table<beat.Playlist, beat.CollectionsService.PlaylistKeysEntry> # By the playlist: the track keys it holds
+---@field recordListen fun(self: beat.CollectionsService, track: beat.Track, playlistId: number?, at: number?) # Counts a track start for last.fm and recently played
 local Collections = {}
 Collections.__index = Collections
 Collections.needs = { "library", "toasts", "options" }
@@ -63,7 +65,6 @@ Collections.needs = { "library", "toasts", "options" }
 -- Answers a frame reads rather than new empty tables: an item with no tags and a playlist holding
 -- nothing. Callers only read them.
 local NO_TAGS = {}
-local NO_KEYS = {}
 
 ---@param deps { library: beat.LibraryService, toasts: beat.ToastsService, options: { taxonomy: beat.Taxonomy? }? }
 ---@return beat.CollectionsService
@@ -86,8 +87,10 @@ function Collections.new(deps)
 	-- time, so adoption waits for its end (`finished`) rather than writing tags.json per track; a
 	-- library replacing the old one is adopted at once in case it came with tracks already.
 	self:adopt(deps.library.current)
-	deps.library.replaced:connect(|library| -> self:adopt(library))
-	deps.library.finished:connect(|library| -> self:adopt(library))
+	---@param library beat.Library
+	local function adoptLibrary(library) self:adopt(library) end
+	deps.library.replaced:connect(adoptLibrary)
+	deps.library.finished:connect(adoptLibrary)
 
 	return self
 end
@@ -162,6 +165,20 @@ function Collections:close()
 	self:flush()
 end
 
+--- Whether an item of the library is an album: its tracks are stored on it.
+---@param value beat.Album|beat.Track
+---@return value is beat.Album
+local function isAlbumItem(value)
+	return type(value.tracks) == "table"
+end
+
+--- Whether an item of the library is a track: it is filed under an album id.
+---@param value beat.Album|beat.Track
+---@return value is beat.Track
+local function isTrackItem(value)
+	return type(value.albumId) == "number"
+end
+
 --- The tags an item carries, as a set read from the taxonomy once per revision: an album's set is
 --- every tag all of its tracks carry, so the picker's row check is one lookup rather than a walk of
 --- the album for every tag it lists. The sets are derived state, so they are kept until the
@@ -172,7 +189,12 @@ end
 function Collections:itemTagSet(kind, id)
 	local library = self.library.current
 	if library == nil then return NO_TAGS end
-	local item = kind == "album" and library:album(id) or library:track(id)
+	local item
+	if kind == "album" then
+		item = library:album(id)
+	else
+		item = library:track(id)
+	end
 	if item == nil then return NO_TAGS end
 
 	local taxonomy = self.taxonomy
@@ -190,10 +212,12 @@ function Collections:itemTagSet(kind, id)
 	local tags = {}
 	local byKey = taxonomy.byKey
 	if kind == "album" then
+		if not isAlbumItem(item) then return NO_TAGS end
 		local tracks = item.tracks
 		local count = #tracks
 		if count > 0 then
-			local first = byKey[names.trackKey(tracks[1])]
+			local firstTrack = tracks[1]
+			local first = firstTrack ~= nil and byKey[names.trackKey(firstTrack)] or nil
 			if first ~= nil then
 				for tagId in pairs(first) do tags[tagId] = true end
 				for at = 2, count do
@@ -210,6 +234,7 @@ function Collections:itemTagSet(kind, id)
 			end
 		end
 	else
+		if not isTrackItem(item) then return NO_TAGS end
 		local set = byKey[names.trackKey(item)]
 		if set ~= nil then
 			for tagId in pairs(set) do tags[tagId] = true end
@@ -385,27 +410,47 @@ function Collections:restorePlaylistTrack(playlistId, trackId)
 	return track
 end
 
+--- Whether a service instance is this service: the fields its handlers read.
+---@param value unknown
+---@return value is beat.CollectionsService
+local function isCollectionsService(value)
+	if type(value) ~= "table" then return false end
+	return type(value.library) == "table" and type(value.taxonomy) == "table"
+end
+
 Collections.on = {
 	--- The playlist menu's one entry arrives as a message rather than a call, because the menu is
 	--- a list of actions now. The overlay that sent it is light and closes as the message passes.
-	---@param self beat.CollectionsService
-	---@param message beat.DeletePlaylistMessage
-	deletePlaylist = function(self, message) self:deletePlaylist(message.id) end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	deletePlaylist = function(self, message)
+		if not isCollectionsService(self) then return end
+		if message.type ~= "deletePlaylist" then return end
+		self:deletePlaylist(message.id)
+	end,
 	--- A row's own menu entry names the playlist and the row it was opened on, so exactly the
 	--- occurrence the listener pointed at leaves.
-	---@param self beat.CollectionsService
-	---@param message beat.PlaylistRemoveMessage
-	playlistRemove = function(self, message) self:removePlaylistTrack(message.playlist, message.index) end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	playlistRemove = function(self, message)
+		if not isCollectionsService(self) then return end
+		if message.type ~= "playlistRemove" then return end
+		self:removePlaylistTrack(message.playlist, message.index)
+	end,
 	--- The undo half of the same entry. A toast action would send this; the toast service has no
 	--- actions yet, so nothing in the screen sends it today.
-	---@param self beat.CollectionsService
-	---@param message beat.PlaylistRestoreMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	playlistRestore = function(self, message)
+		if not isCollectionsService(self) then return end
+		if message.type ~= "playlistRestore" then return end
 		self:restorePlaylistTrack(message.playlist, message.id)
 	end,
-	---@param self beat.CollectionsService
-	---@param message beat.RateTrackMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	rateTrack = function(self, message)
+		if not isCollectionsService(self) then return end
+		if message.type ~= "rateTrack" then return end
 		local library = self.library.current
 		local track = library ~= nil and library:track(message.id) or nil
 		if track then
@@ -413,9 +458,11 @@ Collections.on = {
 			self:saveLater()
 		end
 	end,
-	---@param self beat.CollectionsService
-	---@param message beat.RateAlbumMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	rateAlbum = function(self, message)
+		if not isCollectionsService(self) then return end
+		if message.type ~= "rateAlbum" then return end
 		local library = self.library.current
 		local album = library ~= nil and library:album(message.id) or nil
 		if album then

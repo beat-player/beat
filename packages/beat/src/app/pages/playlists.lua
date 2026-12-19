@@ -3,6 +3,7 @@
 -- one being edited belong to this page.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local grid = require("beat.app.components.helpers.grid")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local Smart = require("beat.app.services.collections.smart")
@@ -11,7 +12,7 @@ local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.PlaylistsState
+---@class beat.PlaylistsState: beat.PageState
 ---@field tagEditId number? # The tag whose name is being edited in place
 ---@field tagEditDraft string
 ---@field hoverTagId number?
@@ -66,6 +67,7 @@ end
 --- The boxes and measured widths of one tag's pill, kept with the tag, the words and the room it
 --- was measured for: the page is built again on every scroll step.
 ---@class beat.pages.PlaylistsPillStyles
+---@field closeBox wonderland.StyleBuilder
 ---@field theme beat.Theme
 ---@field mix number
 ---@field mobile boolean
@@ -99,18 +101,25 @@ end
 
 --- The parts every pill shares, kept per theme and the numbers they were built from. A new-tag
 --- pill's box depends on its own width, so that is part of the key too.
+---@class beat.pages.PillParts
+---@field closeBox wonderland.StyleBuilder
+---@field closeText wonderland.StyleBuilder
+---@field newPill wonderland.StyleBuilder
+---@field newPillHover wonderland.StyleBuilder
+
 ---@param theme beat.Theme
 ---@param closeWidth number
 ---@param pillHeight number
 ---@param newWidth number
----@return table<string, wonderland.StyleBuilder>
+---@return beat.pages.PillParts
 local function pillParts(theme, closeWidth, pillHeight, newWidth)
-	local kept = styles.of(theme, "playlistsPills", closeWidth) --[[@as table<number, table>]]
+	local kept = styles.of(theme, "playlistsPills", closeWidth) --[[@as table<number, table<number, beat.pages.PillParts>>]]
 	local byHeight = kept[pillHeight]
 	if byHeight == nil then
 		byHeight = {}
 		kept[pillHeight] = byHeight
 	end
+	---@type beat.pages.PillParts?
 	local parts = byHeight[newWidth]
 	if parts == nil then
 		parts = {
@@ -144,7 +153,7 @@ local function gridRows(tiles, columns, rowStyle)
 	for at, element in ipairs(tiles) do
 		row[#row + 1] = element
 		if #row == columns or at == #tiles then
-			rows[#rows + 1] = div():style(rowStyle):children(row)
+			rows[#rows + 1] = grid.row(rowStyle, row)
 			row = {}
 		end
 	end
@@ -178,6 +187,10 @@ local function playlistTile(app, playlist, list, builtin, tileWidth, mobile, ctx
 		---@type beat.components.playlists.TileProps
 		props = {
 			playlist = playlist,
+			tracks = list,
+			width = tileWidth,
+			mobile = mobile,
+			ui = ctx,
 			onOpen = { type = "navigate", page = { kind = "playlist", id = id } },
 			-- The menu opens where the pointer is, which is where a right-click landed.
 			onMenu = not builtin and { type = "open", overlay = "menu", menu = "playlist", id = id } or nil
@@ -222,7 +235,8 @@ local NEW_TAG = { type = "open", overlay = "tag_dialog" }
 
 -- The four headings' props, written again for each heading: the component reads them and keeps
 -- nothing, so one table serves the page.
-local sectionProps = {}
+---@type beat.ui.SectionProps
+local sectionProps = { title = "" }
 
 ---@type beat.PageSurface
 local playlists = {}
@@ -242,7 +256,7 @@ end
 
 ---@param app beat.App
 ---@param page beat.PageInstance<beat.PlaylistsState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function playlists.update(app, page, message)
 	local state = page.state
 	if message.type == "editTag" then

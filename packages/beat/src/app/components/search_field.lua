@@ -1,7 +1,7 @@
 -- The search pill: a magnifier, a field, and a clear mark once something is typed. The top bar
 -- draws one, and a phone's search page draws one where it has no top bar field to type into.
 local wonderland = require("wonderland")
-local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -90,7 +90,7 @@ end
 ---@field width number
 ---@field placeholder string
 ---@field height number? # The pill's height; default px(48) on a phone, px(34) otherwise
----@field clearMessage any? # What the clear mark sends; default a search that empties the query
+---@field clearMessage beat.Message? # What the clear mark sends; default a search that empties the query
 
 ---@param ctx beat.ui.Context
 ---@param props beat.components.SearchFieldProps
@@ -124,10 +124,8 @@ function searchField.view(ctx, props)
 	end
 	input:children(text(shown):style(shownStyle))
 
-	local field = div():style(styles.field):children({
-		ui.icon(ctx, { name = "search", size = styles.iconSize, colour = ctx:color("faint") }),
-		div():style(styles.area):children({ input })
-	})
+	local field = div():style(styles.field):children(iconGlyph(ctx, "search", styles.iconSize, ctx:color("faint")))
+	field:children(div():style(styles.area):children(input))
 
 	if hasClear then
 		field:children(div():style(styles.clearBox):onClick(props.clearMessage or { type = "search", value = "" }):canvas(

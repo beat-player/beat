@@ -1,7 +1,6 @@
 -- The empty-library card both Home and Library draw: the same words, the folder a scan looked in,
 -- the two ways to fill it, and the scan's own progress while a folder is being read.
 local test = require("lde-test")
-local wonderland = require("wonderland")
 local elements = require("wonderland.element")
 local ui = require("beat-ui")
 local themeModule = require("beat.app.services.appearance.theme")
@@ -24,6 +23,7 @@ local function context(width, mobile)
 end
 
 ---@param opts { root: string?, scan: table? }
+---@return table
 local function appWith(opts)
 	return {
 		services = {
@@ -39,12 +39,11 @@ local pointers = elements.pointers
 --- The first element in a built tree whose line is `value`.
 ---@param node wonderland.Element
 ---@param value string
----@return wonderland.Element?
 local function findText(node, value)
 	if elements.textOf(node) == value then return node end
 	local child = node.childFirst
 	for _ = 1, node.childCount do
-		local nextChild = pointers[child]
+		local nextChild = assert(pointers[child])
 		local found = findText(nextChild, value)
 		if found ~= nil then return found end
 		child = nextChild.nextSibling
@@ -55,15 +54,15 @@ end
 --- The message the button labelled `label` sends.
 ---@param node wonderland.Element
 ---@param label string
----@return table?
+---@return unknown
 local function messageFor(node, label)
 	if node.onclick ~= 0 and node.childCount == 1 then
-		local only = pointers[node.childFirst]
-		if only ~= nil and elements.textOf(only) == label then return elements.callbacks[node.onclick] end
+		local only = assert(pointers[node.childFirst])
+		if only ~= nil and elements.textOf(only) == label then return elements.messages[node.onclick] end
 	end
 	local child = node.childFirst
 	for _ = 1, node.childCount do
-		local nextChild = pointers[child]
+		local nextChild = assert(pointers[child])
 		local found = messageFor(nextChild, label)
 		if found ~= nil then return found end
 		child = nextChild.nextSibling

@@ -9,7 +9,21 @@ local bands = require("beat.app.services.equalizer.bands")
 local autoeq = require("beat.app.services.equalizer.autoeq")
 local Picker = require("beat.app.services.scan.picker")
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.EqualizerHandlers
+---@field equalizerPreset fun(self: beat.EqualizerService, message: beat.EqualizerPresetMessage)
+---@field newEqualizerPreset fun(self: beat.EqualizerService, message: beat.NewEqualizerPresetMessage)
+---@field editEqualizerPreset fun(self: beat.EqualizerService, message: beat.EditEqualizerPresetMessage)
+---@field equalizerGain fun(self: beat.EqualizerService, message: beat.EqualizerGainMessage)
+---@field equalizerPreamp fun(self: beat.EqualizerService, message: beat.EqualizerPreampMessage)
+---@field equalizerImportFile fun(self: beat.EqualizerService, message: beat.ImportEqualizerProfileMessage)
+---@field equalizerImportText fun(self: beat.EqualizerService, message: beat.PasteEqualizerProfileMessage)
+---@field equalizerClearProfile fun(self: beat.EqualizerService, message: beat.ClearEqualizerProfileMessage)
+---@field saveEqualizerPresetRename fun(self: beat.EqualizerService, message: beat.SaveEqualizerPresetRenameMessage)
+---@field deleteEqualizerPreset fun(self: beat.EqualizerService, message: beat.DeleteEqualizerPresetMessage)
+
 ---@class beat.EqualizerService: beat.Service
+---@field on beat.EqualizerHandlers?
 ---@field frequencies number[]
 ---@field labels string[]
 ---@field minimum number
@@ -21,10 +35,10 @@ local Picker = require("beat.app.services.scan.picker")
 ---@field settings beat.SettingsService
 ---@field playback beat.PlaybackService
 ---@field toasts beat.ToastsService
----@field emit fun(message: table)
+---@field emit fun(message: beat.Message)
 ---@field window fun(): winit.Window?
 ---@field pick beat.FolderPick? # The profile file dialog, while it is open
----@field bandTable treble.Equalizer.Band[]? # What the player was last given, preamp included
+---@field bandTable treble.Equalizer.Bands? # What the player was last given, preamp included
 ---@field curveValues number[]? # The response the panel draws, made with the bands
 ---@field presetsCache beat.EqualizerService.PresetsCache? # The panel's list, kept until a saved preset changes
 local Equalizer = {}
@@ -46,7 +60,7 @@ local PICK_INTERVAL = 0.25
 --- settings: beat.SettingsService,
 --- playback: beat.PlaybackService,
 --- toasts: beat.ToastsService,
---- emit: fun(message: table),
+--- emit: fun(message: beat.Message),
 --- window: fun(): winit.Window?,
 --- }
 ---@return beat.EqualizerService
@@ -145,10 +159,14 @@ end
 -- changed list.
 local NO_CUSTOMS = {}
 
+--- A saved preset's wrapper: the panel's preset plus the record it was made from.
+---@class beat.EqualizerCacheEntry: beat.EqualizerPreset
+---@field source beat.EqualizerCustomPreset
+
 ---@class beat.EqualizerService.PresetsCache
 ---@field customs table[]
 ---@field count number
----@field entries beat.EqualizerPreset[] # The saved presets' wrappers, by that order
+---@field entries beat.EqualizerCacheEntry[] # The saved presets' wrappers, by that order
 ---@field list beat.EqualizerPreset[]
 
 --- The built-in shapes and the ones this person has saved, in the order the panel draws them.
@@ -162,10 +180,9 @@ function Equalizer:presets()
 	if kept ~= nil and kept.customs == customs and kept.count == count then
 		local entries = kept.entries
 		local fresh = true
-		for at = 1, count do
-			local source = customs[at]
+		for at, source in ipairs(customs) do
 			local entry = entries[at]
-			if entry.source ~= source then
+			if entry == nil or entry.source ~= source then
 				fresh = false
 				break
 			end
@@ -234,7 +251,7 @@ end
 
 --- The bank itself: the fader bands, the profile's filters and the preamp. The panel does not
 --- draw it, but a caller asking what the player was told reads it here.
----@return treble.Equalizer.Band[]
+---@return treble.Equalizer.Bands
 function Equalizer:bank()
 	return self.bandTable or {}
 end
@@ -256,7 +273,7 @@ end
 --- Stores a parsed profile under the faders and makes it heard. The profile is cleaned once more
 --- here rather than trusted: a caller with a table it built itself goes through the same rules a
 --- picked file does.
----@param profile beat.EqualizerProfile?
+---@param profile beat.ParsedEqualizerProfile?
 function Equalizer:store(profile)
 	local clean = autoeq.sanitize(profile)
 	if clean == nil then

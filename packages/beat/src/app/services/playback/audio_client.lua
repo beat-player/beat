@@ -21,8 +21,10 @@ local threading = require("threading")
 ---@field repeatOne boolean?
 ---@field seconds number?
 ---@field value number?
----@field bands treble.Equalizer.Band[]?
+---@field enabled boolean?
 ---@field device string?
+---@field commandId number?
+---@field bands treble.Equalizer.Bands?
 ---@field position number?
 ---@field duration number?
 ---@field playing boolean?
@@ -36,6 +38,33 @@ local threading = require("threading")
 ---@field floor number?
 ---@field commandId number?
 ---@field message string?
+
+--- The audio-side backend `beat.Player` drives: the app's thread client, or a test stand-in.
+---@interface beat.AudioBackend
+---@field onTrackEnd (fun(completed: boolean?))?
+---@field onError (fun(message: string))?
+---@field setVolume fun(self: beat.AudioBackend, value: number)
+---@field close fun(self: beat.AudioBackend)
+---@field enqueue fun(self: beat.AudioBackend, path: string, sampleRate: number, channels: number, duration: number)
+---@field play fun(self: beat.AudioBackend)
+---@field pause fun(self: beat.AudioBackend)
+---@field stop fun(self: beat.AudioBackend)
+---@field seek fun(self: beat.AudioBackend, seconds: number)
+---@field position fun(self: beat.AudioBackend): number
+---@field duration fun(self: beat.AudioBackend): number
+---@field setStartAt (fun(self: beat.AudioBackend, seconds: number))?
+---@field setEqualizer (fun(self: beat.AudioBackend, bands: treble.Equalizer.Bands))?
+---@field setDevice (fun(self: beat.AudioBackend, device: string?))?
+---@field setBackground (fun(self: beat.AudioBackend, background: boolean))?
+---@field isPlaying fun(self: beat.AudioBackend): boolean
+---@field isLoading (fun(self: beat.AudioBackend): boolean)?
+---@field isAudible (fun(self: beat.AudioBackend): boolean)?
+---@field hasHeard (fun(self: beat.AudioBackend): boolean)?
+---@field playedFrames fun(self: beat.AudioBackend): number
+---@field pcmState (fun(self: beat.AudioBackend): number?, number?)?
+---@field update fun(self: beat.AudioBackend, now: number?)
+---@field shutdown (fun(self: beat.AudioBackend): boolean?)?
+---@field release (fun(self: beat.AudioBackend))?
 
 ---@class beat.AudioClient
 ---@field private commands threading.Channel
@@ -403,7 +432,7 @@ function AudioClient:setVolume(value)
 	self:send({ kind = "volume", value = value }, false)
 end
 
----@param bands treble.Equalizer.Band[]?
+---@param bands treble.Equalizer.Bands?
 function AudioClient:setEqualizer(bands)
 	self:send({ kind = "equalizer", bands = bands }, false)
 end
@@ -415,7 +444,7 @@ end
 
 ---@param background boolean
 function AudioClient:setBackground(background)
-	self:send({ kind = "background", value = background }, false)
+	self:send({ kind = "background", enabled = background }, false)
 end
 
 ---@param snapshot beat.AudioMessage

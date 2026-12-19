@@ -38,7 +38,7 @@ local GESTURE = { type = "queueGesture" }
 ---@field contentY number # And in the list's content, which does not move with the scrollbar
 ---@field at number # When it was pressed, for the hold a phone's drag begins with
 
----@class beat.QueueState
+---@class beat.QueueState: beat.OverlayState
 ---@field anchor beat.QueueAnchor?
 ---@field hover number? # The row a pointer is over
 ---@field press beat.QueuePress?
@@ -46,8 +46,9 @@ local GESTURE = { type = "queueGesture" }
 ---@field swipe beat.QueueSwipe?
 ---@field input table? # The list's handlers, made once for this panel
 ---@field rowProps beat.components.QueueRowProps? # And the props its rows are built from
----@field scrollHandler fun(by: number, to: number): table # The list's scroll message, made once
+---@field scrollHandler (fun(by: number?, to: number?): table)? # The list's scroll message, made once
 ---@field count number
+---@field countLabelCount number
 ---@field rowHeight number
 ---@field listWidth number
 ---@field listHeight number
@@ -339,9 +340,11 @@ local function inputFor(app, overlay)
 		local dy = contentYAt(state, relY) - held.contentY
 		if math.abs(dx) <= state.swipeSlop and math.abs(dy) <= state.dragSlop then
 			local queue = app.services.playback.player.queue
-			local orderIndex = queue ~= nil and queue.order[queue.position + held.index] or nil
-			local track = orderIndex ~= nil and queue.tracks[orderIndex] or nil
-			if track ~= nil then return jumpFor(track) end
+			if queue ~= nil then
+				local orderIndex = queue.order[queue.position + held.index]
+				local track = orderIndex ~= nil and queue.tracks[orderIndex] or nil
+				if track ~= nil then return jumpFor(track) end
+			end
 		end
 		return nil
 	end
@@ -358,7 +361,7 @@ function queuePanel.new(app)
 	popup.open(app, "queuePanel")
 	---@type beat.QueueState
 	local state = { count = 0, rowHeight = 1, listWidth = 1, listHeight = 1, scrollOffset = 0, scrollMax = 0,
-		mobile = false, edge = 1, autoStep = 1, dragSlop = 1, swipeSlop = 1, holdSlop = 1 }
+		mobile = false, edge = 1, autoStep = 1, dragSlop = 1, swipeSlop = 1, holdSlop = 1, countLabelCount = 0 }
 	-- The list's scroll is answered by one handler for as long as the panel is open: a handler
 	-- remade on every frame is a closure a frame, and the range it reports is read from the state
 	-- the frame that drew the list left.
@@ -370,7 +373,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.QueueState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function queuePanel.update(app, overlay, message)
 	if message.type == "scroll" and message.key == "queue" then
 		-- The list scrolls by itself. A light overlay closes on a message it does not take, and
@@ -496,7 +499,7 @@ function queuePanel.view(app, overlay, window)
 		rows[#rows + 1] = div()
 			:style(heading.emptyRow)
 			:children({ text("Nothing queued yet"):style(heading.empty) })
-	else
+	elseif queue ~= nil then
 		-- Only the rows in view are built, between spacers that keep the list its full height: a
 		-- queue can be a whole library.
 		local first, last, top = app.services.scroll.slices(count, 1, rowHeight, offset, listHeight)
@@ -519,10 +522,11 @@ function queuePanel.view(app, overlay, window)
 		local drag = state.drag
 		for slot = first, last do
 			local at = slotIndex(drag, slot)
-			if at == nil then
+			local track = at ~= nil and queue:upcomingAt(at) or nil
+			if at == nil or track == nil then
 				list[#list + 1] = queueRow.gap(props)
 			else
-				props.track = queue:upcomingAt(at)
+				props.track = track
 				props.index = at
 				props.removeMessage = removeFor(at)
 				list[#list + 1] = queueRow.view(props)
@@ -531,10 +535,13 @@ function queuePanel.view(app, overlay, window)
 		if drag ~= nil then
 			-- The lifted row itself, over the gap and under the hand: it is out of the stack, so
 			-- its place is written as a content offset rather than a slot.
-			props.track = queue:upcomingAt(drag.index)
-			props.index = drag.index
-			props.drag = drag
-			list[#list + 1] = queueRow.view(props)
+			local track = queue:upcomingAt(drag.index)
+			if track ~= nil then
+				props.track = track
+				props.index = drag.index
+				props.drag = drag
+				list[#list + 1] = queueRow.view(props)
+			end
 		end
 		local bottom = fullHeight - top - (last - first + 1) * rowHeight
 		if bottom > 0 then list[#list + 1] = div():style(sty():w(listWidth):h(bottom)) end
@@ -543,7 +550,7 @@ function queuePanel.view(app, overlay, window)
 		rows[#rows + 1] = div()
 			:style(sty():column():w(inner):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint"))):scroll(offset)
 			:onMouseDown(input.press):onMouseMove(input.move):onMouseUp(input.release)
-			:onScroll(state.scrollHandler):children(list)
+			:onScroll(assert(state.scrollHandler)):children(list)
 	end
 
 	local panel = div()

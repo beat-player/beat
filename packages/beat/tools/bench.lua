@@ -83,6 +83,7 @@ end
 
 local results = {}
 
+---@return number
 local function heapKiB()
 	collectgarbage()
 	collectgarbage()
@@ -133,6 +134,7 @@ local heapAfterInit = heapKiB()
 snapshot("init")
 
 local screenAt = now()
+---@type wonderland.Headless
 local screen
 screen = wonderland.headless.new(function(window, assets)
 	local at = now()
@@ -179,27 +181,31 @@ local loadFrameMean, loadFrameMax = 0, 0
 if libraryService:isLoading() then
 	local loadAt = now()
 	local sleep = require("threading").sleep
-	local step = libraryService.step
+	---@type fun(self: beat.LibraryService, now: number): boolean?, boolean?
+	local step = assert(libraryService.step, "the library service being loaded has no step")
 	local ingest = 0
-	libraryService.step = function(self, at)
+	---@param service beat.LibraryService
+	---@param at number
+	libraryService.step = function(service, at)
 		local began = now()
-		local changed, busy, repaint = step(self, at)
+		local changed, busy = step(service, at)
 		ingest = ingest + (now() - began) * 1000
-		return changed, busy, repaint
+		return changed, busy
 	end
 	-- The load is not over when the last record is in: the sort that closes it runs a share of a
 	-- tick at a time afterwards, so the loop follows that too rather than reporting the ingest
 	-- alone. Those ticks draw nothing until the last slice, which is the one rebuild a page sees
 	-- the final order in.
+	local window = assert(App.window)
 	while libraryService:isLoading() or libraryService.finishing do
 		ingest = 0
 		local tickBegan = now()
-		App:tick(now(), App.window)
+		App:tick(now(), window)
 		local tickMs = (now() - tickBegan) * 1000
 		local frameBegan = now()
-		if App.window.shouldRedraw then
-			App.window.shouldRedraw = false
-			ui:frame(App.window)
+		if window.shouldRedraw then
+			window.shouldRedraw = false
+			ui:frame(window)
 		end
 		local frameMs = (now() - frameBegan) * 1000
 		-- The ticker sleeps until the next frame, and the load's cost per tick depends on that:
@@ -254,6 +260,11 @@ local library = assert(libraryService.current, "the bench needs a library cache 
 
 -- A stand-in for the audio player: a playhead that moves with the frame, and whatever the scenario
 -- writes into the spectrum's levels. Both the full suite and a focused `playing` run drive one.
+--- The method the stand-in does not name: one shared no-op, so a call it was not given does not make
+--- a function per call (a fresh closure there is an FNEW abort, and an allocation on every frame
+--- that asks for a method the stand-in skipped).
+local function noop() end
+
 ---@param album beat.Album
 ---@return { at: number }
 local function installPlayer(album)
@@ -263,16 +274,22 @@ local function installPlayer(album)
 	player.queue = Queue.new(album.tracks, 1, {})
 	player.loaded = true
 	player.startAt = nil
-	player.player = setmetatable({
+	---@type beat.AudioBackend
+	player.player = {
 		position = function() return state.at end,
 		duration = function() return 240 end,
 		isPlaying = function() return true end,
-		isFinished = function() return false end,
-		update = function() end,
-		close = function() end,
-		setVolume = function() end,
-		setEqualizer = function() end
-	}, { __index = function() return function() end end }) --[[@as treble.Player]]
+		update = noop,
+		close = noop,
+		enqueue = noop,
+		play = noop,
+		pause = noop,
+		stop = noop,
+		seek = noop,
+		playedFrames = function() return 0 end,
+		setVolume = noop,
+		setEqualizer = noop
+	}
 	local current = assert(player:current())
 	App.services.playback.lastListenedTrackId = current.id
 	return state
@@ -284,8 +301,8 @@ if mode then
 		home = { kind = "home" },
 		library = { kind = "library" },
 		["library-list"] = { kind = "library" },
-		album = { kind = "album", id = library.albums[1].id },
-		artist = { kind = "artist", id = library.artists[1].id },
+		album = { kind = "album", id = assert(library.albums[1]).id },
+		artist = { kind = "artist", id = assert(library.artists[1]).id },
 		playlists = { kind = "playlists" },
 		search = { kind = "search" },
 		settings = { kind = "settings" }
@@ -317,8 +334,10 @@ if mode then
 	--- stays counted: the difference in `collectgarbage("count")` is what the frames made.
 	---@param label string
 	---@param count number
-	---@param before (fun(at: number): any)?
-	---@param frame fun(at: number): any
+	---@param label string
+	---@param count number
+	---@param before (fun(at: number))?
+	---@param frame fun(at: number)
 	local function run(label, count, before, frame)
 		viewKiB = 0
 		local times = {}
@@ -351,6 +370,7 @@ if mode then
 		print(string.format("%-28s %d elements, %d styles interned", "", wonderlandElement.count(), wonderlandStyle.count()))
 	end
 
+	---@type wonderland.RenderWindow
 	local window = screen.window
 
 	-- Warm the frame before measuring it: the first runs of a font, a style and a cover are made
@@ -375,7 +395,7 @@ if mode then
 	elseif mode == "redraw" then
 		run("redraw " .. pageName, frames, nil, draw)
 	elseif mode == "playing" then
-		local state = installPlayer(library.albums[1])
+		local state = installPlayer(assert(library.albums[1]))
 		local spectrum = App.services.playback.spectrum
 		App.page = App:pageFor(route)
 		warm(120)
@@ -413,8 +433,8 @@ end
 local pages = {
 	{ kind = "home" },
 	{ kind = "library" },
-	{ kind = "album", id = library.albums[1].id },
-	{ kind = "artist", id = library.artists[1].id },
+	{ kind = "album", id = assert(library.albums[1]).id },
+	{ kind = "artist", id = assert(library.artists[1]).id },
 	{ kind = "playlists" },
 	{ kind = "settings" }
 }
@@ -446,6 +466,7 @@ App.services.settings.values.view = "grid"
 App.services.scroll.offsets[key] = 0
 
 -- The pointer swept over the grid, a move per frame: every move is a view, a solve and a draw.
+---@type wonderland.RenderWindow
 local window = screen.window
 scenario("hover library grid", 240, function(frame)
 	screen:event({ name = "mouseMove", window = window, x = 300 + (frame * 37) % 1000, y = 200 + (frame * 13) % 600 })
@@ -488,10 +509,11 @@ end, draw)
 -- whatever they changed is drawn. The audio is a stand-in whose playhead moves a frame at a time,
 -- and the spectrum is given new levels every frame as the decoder would.
 do
-	local state = installPlayer(library.albums[1])
+	local state = installPlayer(assert(library.albums[1]))
 	App.page = App:pageFor({ kind = "home" })
 	settleCovers()
 	local spectrum = App.services.playback.spectrum
+	---@type wonderland.RenderWindow
 	local window = screen.window
 	local builds = 0
 	scenario("playing, 240 ticks", 240, function(frame)
@@ -505,7 +527,7 @@ do
 		end
 		if viewTime ~= before then builds = builds + 1 end
 	end, function() end)
-	results[#results].label = string.format("playing (%d builds)", builds)
+	assert(results[#results]).label = string.format("playing (%d builds)", builds)
 
 	-- The pointer along the player bar: its controls, the seek slider and the volume a phone's bar
 	-- does not have, all while a track plays.

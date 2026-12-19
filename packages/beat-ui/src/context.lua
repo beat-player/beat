@@ -26,7 +26,10 @@
 ---@field type fun(self: beat.ui.Theme, name: string): number
 ---@field radius fun(self: beat.ui.Theme, name: string): number
 ---@field s fun(self: beat.ui.Theme): wonderland.StyleBuilder
----@field cache (fun(self: beat.ui.Theme): table<any, any>)? # A table of what is built from this theme; absent on a theme a test makes by hand
+---@field pixels table<number, number>? # Scaled pixel sizes by their unscaled value, when the theme keeps them
+---@field types table<string, number>? # Scaled type sizes by their name, when the theme keeps them
+---@field mix number? # The crossfade step the theme is drawn at, when it is mixing
+---@field cache (fun(self: beat.ui.Theme): beat.ui.CacheSlot<unknown>)? # A table of what is built from this theme; absent on a theme a test makes by hand
 
 --- What a context is made from. beat fills this in from the live app; a test may make one by hand.
 ---@class beat.ui.ContextValues
@@ -57,9 +60,10 @@
 ---@field type fun(self: beat.ui.Context, name: string): number
 ---@field radius fun(self: beat.ui.Context, name: string): number
 ---@field s fun(self: beat.ui.Context): wonderland.StyleBuilder
----@field cache fun(self: beat.ui.Context): table<any, any>
----@field styleCache table<any, any>? # What `cache` hands out when the theme has no cache of its own
+---@field cache fun(self: beat.ui.Context): beat.ui.CacheSlot<unknown>
+---@field styleCache beat.ui.CacheSlot<unknown>? # What `cache` hands out when the theme has no cache of its own
 ---@field cacheTheme beat.ui.Theme? # The theme `styleCache` was made for
+---@field cacheMix number? # And the step of its crossfade, so the table follows the theme
 ---@field focused fun(self: beat.ui.Context, name: string): boolean
 ---@field panelWidth fun(self: beat.ui.Context, max: number): number
 local Context = {}
@@ -95,19 +99,37 @@ end
 ---@param value number # Unscaled pixels
 ---@return number
 function Context:px(value)
-	return self.theme:px(value)
+	local theme = self.theme
+	local pixels = theme.pixels
+	if pixels ~= nil then
+		local scaled = pixels[value]
+		if scaled ~= nil then return scaled end
+	end
+	return theme:px(value)
 end
 
 ---@param value number # Unscaled spacing
 ---@return number
 function Context:space(value)
-	return self.theme:space(value)
+	local theme = self.theme
+	local pixels = theme.pixels
+	if pixels ~= nil then
+		local scaled = pixels[value]
+		if scaled ~= nil then return scaled end
+	end
+	return theme:space(value)
 end
 
 ---@param name string # A type name from the list above
 ---@return number
 function Context:type(name)
-	return self.theme:type(name)
+	local theme = self.theme
+	local types = theme.types
+	if types ~= nil then
+		local scaled = types[name]
+		if scaled ~= nil then return scaled end
+	end
+	return theme:type(name)
 end
 
 ---@param name string # A radius name from the list above
@@ -129,18 +151,25 @@ end
 --- Keys are the component's own: a value that depends on more than the theme (a size, a state) is
 --- keyed by that too. What is stored must never be changed afterwards: it is shared by every frame.
 --- Components use this; a plugin only needs the documented context methods.
----@return table<any, any>
+---@return beat.ui.CacheSlot<unknown>
 function Context:cache()
 	local theme = self.theme
-	local themeCache = theme.cache
-	if themeCache ~= nil then return themeCache(theme) end
-
+	local mix = theme.mix
 	local cache = self.styleCache
-	if cache == nil or self.cacheTheme ~= theme then
+
+	-- The table of the theme as it draws now: the same one until the theme's crossfade steps, which
+	-- is what a frame of a screen asks for on every element. The theme's own method is asked only
+	-- when it moves, so the call that makes the table is not inlined into every caller's trace.
+	if cache ~= nil and self.cacheTheme == theme and self.cacheMix == mix then return cache end
+
+	local build = theme.cache
+	if build ~= nil then
+		cache = build(theme)
+	else
 		cache = {}
-		self.styleCache, self.cacheTheme = cache, theme
 	end
-	return cache or {}
+	self.styleCache, self.cacheTheme, self.cacheMix = cache, theme, mix
+	return cache
 end
 
 --- Whether the layout has keyboard focus on the field with this id.

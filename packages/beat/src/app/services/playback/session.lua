@@ -7,8 +7,26 @@ local paths = require("beat.paths")
 local Log = require("beat.log")
 
 ---@class beat.Session
----@field queue table? # A packed `beat.Queue`; nothing when nothing was queued
+---@field queue table<string, unknown>? # A packed `beat.Queue`; nothing when nothing was queued
 ---@field seconds number # How far into the current track
+
+--- The session file's decoded table: every field is checked before use.
+---@class beat.SessionData
+---@field version unknown
+---@field queue unknown
+---@field seconds unknown
+
+---@param value unknown
+---@return value is beat.SessionData
+local function isSessionData(value)
+	return type(value) == "table"
+end
+
+---@param value unknown
+---@return value is table<string, unknown>
+local function isPackedQueue(value)
+	return type(value) == "table"
+end
 
 local Session = {}
 
@@ -31,10 +49,12 @@ function Session.load(dir)
 		return nil
 	end
 
-	if type(decoded) ~= "table" or decoded.version ~= VERSION then return nil end
+	if not isSessionData(decoded) or decoded.version ~= VERSION then return nil end
+	local queue = decoded.queue
+	local seconds = decoded.seconds
 	return {
-		queue = type(decoded.queue) == "table" and decoded.queue or nil,
-		seconds = type(decoded.seconds) == "number" ? math.max(0, decoded.seconds) : 0
+		queue = isPackedQueue(queue) and queue or nil,
+		seconds = type(seconds) == "number" ? math.max(0, seconds) : 0
 	}
 end
 
@@ -76,7 +96,7 @@ end
 --- Encodes one queue for `save` to put in a session file. The playback service keeps the result
 --- while the queue stays the same, so saving only the play head does not encode every track path
 --- again.
----@param packed table
+---@param packed table<string, unknown>
 ---@return string?
 function Session.encodeQueue(packed)
 	local ok, encoded = pcall(json.encode, packed)

@@ -83,8 +83,8 @@ test.it("uses the picture inside a track for its album cover", function()
 	local library = Library.new("/tmp")
 	library:add(info, { path = file, dir = here, name = "tagged.flac", ext = "flac" })
 	library:finish()
-	local album = library.albums[1]
-	local coverTrack = assert(album.coverTrack)
+	local album = assert(library.albums[1])
+	local coverTrack = assert(assert(album).coverTrack)
 	test.equal(coverTrack.path, file)
 
 	local cache = assert(artwork.cacheCover({ path = file, hasPicture = true, modified = 1 }, 128, "/beat-art-test"))
@@ -109,6 +109,7 @@ test.it("makes a cached cover again when its file was deleted", function()
 	picture:close()
 
 	local file = path.join(dir, "cache", "cover.jpg")
+	---@type table
 	local album = {
 		id = 1,
 		key = "Album\0Artist",
@@ -140,22 +141,28 @@ end)
 
 test.it("names the track with the picture, or the picture beside the tracks, as an album's source", function()
 	local track = { path = "/music/a.flac", hasPicture = true, modified = 5 }
-	local embedded = artwork.source({ coverTrack = track, coverPath = nil, tracks = { track } })
+	---@type table
+	local withTrack = { coverTrack = track, coverPath = nil, tracks = { track } }
+	local embedded = artwork.source(withTrack)
 	test.truthy(embedded ~= nil)
 	test.equal(embedded.path, "/music/a.flac")
 	test.equal(embedded.hasPicture, true)
 
-	local folder = artwork.source({
+	---@type table
+	local withFolder = {
 		coverPath = "/music/cover.jpg",
 		modified = 9,
 		tracks = { { path = "/music/b.flac", modified = 9 } }
-	})
+	}
+	local folder = artwork.source(withFolder)
 	test.truthy(folder ~= nil)
 	test.equal(folder.coverPath, "/music/cover.jpg")
 	test.equal(folder.hasPicture, false)
 	test.equal(folder.path, "/music/b.flac")
 
-	test.equal(artwork.source({ tracks = {} }), nil, "an album with no picture has no source")
+	---@type table
+	local empty = { tracks = {} }
+	test.equal(artwork.source(empty), nil, "an album with no picture has no source")
 end)
 
 test.it("does not read the music folder when an album has no cached cover", function()
@@ -178,5 +185,5 @@ test.it("reports when an album gains its first cached cover", function()
 	local second, gainedAgain = library:add(info, { path = "/tmp/cache-test/2.wav", dir = "/tmp/cache-test", name = "2.wav", ext = "wav" }, nil, "/tmp/cover.jpg")
 	test.truthy(gainedAgain)
 	test.equal(second.albumId, first.albumId)
-	test.equal(library.albums[1].coverCache, "/tmp/cover.jpg")
+	test.equal(assert(library.albums[1]).coverCache, "/tmp/cover.jpg")
 end)

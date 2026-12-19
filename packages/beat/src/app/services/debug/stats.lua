@@ -1,9 +1,6 @@
 -- The last second of frames, as a ring the service records into and the overlay reads once in a
 -- while. It is kept apart from the service because it is arithmetic rather than the app: the
 -- window and the line it comes out as are what a test can check without a window or a gpu.
-local Window = {}
-Window.__index = Window
-
 ---@class beat.Debug.Window
 ---@field times number[]
 ---@field durations number[]
@@ -11,6 +8,8 @@ Window.__index = Window
 ---@field count number
 ---@field capacity number
 ---@field span number
+local Window = {}
+Window.__index = Window
 
 --- A ring of the frames in the last `span` seconds. The arrays are made once and reused, so
 --- recording a frame is two stores.
@@ -75,8 +74,10 @@ function Window:summary(now)
 	local total, longest, index = 0, 0, self.first
 	for _ = 1, count do
 		local duration = self.durations[index]
-		total += duration
-		if duration > longest then longest = duration end
+		if duration ~= nil then
+			total += duration
+			if duration > longest then longest = duration end
+		end
 		index = index % self.capacity + 1
 	end
 

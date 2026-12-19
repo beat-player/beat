@@ -82,7 +82,7 @@ local function context(width)
 end
 
 --- A control that is only a press mark: what the module is handed by a component, without a screen.
----@param key any
+---@param key beat.ui.RippleKey?
 ---@return wonderland.Element
 local function control(key)
 	local element = wonderland.div()
@@ -169,6 +169,7 @@ test.it("a busy screen reuses the slot that ends first", function()
 		local slot = assert(ripple.press(keys[at], 2, 2, 40, 20, true, 100.0 + at))
 		if at == 1 then first = slot end
 	end
+	first = assert(first)
 
 	test.equal(first.free, false, "the slot itself is reused rather than freed")
 	test.equal(ripple.slot("a"), nil, "the mark that was running longest made way")

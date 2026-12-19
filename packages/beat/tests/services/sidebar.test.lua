@@ -1,14 +1,69 @@
 -- The rail's width between its two forms: the toggle and the window's breakpoint ease it, the
 -- grip's own drag does not, and the motion service is what keeps frames coming until it settles.
 local test = require("lde-test")
+local Signal = require("beat.app.signal")
+local Taxonomy = require("beat.app.services.collections.taxonomy")
 local Sidebar = require("beat.app.services.sidebar")
 local Motion = require("beat.app.services.motion")
+local SettingsService = require("beat.app.services.settings")
+local CollectionsService = require("beat.app.services.collections")
+local ToastsService = require("beat.app.services.toasts")
+
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
+--- The settings values every service reads, with each field the file holds.
+---@param reduceMotion boolean
+---@return beat.Settings
+local function settingsValues(reduceMotion)
+	return {
+		root = nil,
+		theme = "night",
+		accent = "lime",
+		volume = 1,
+		isMuted = false,
+		pauseForOtherAudio = true,
+		sort = "title",
+		view = "grid",
+		sidebarWidth = 264,
+		sidebarCollapsed = false,
+		uiScale = 1,
+		reduceMotion = reduceMotion,
+		minimizeToTray = false,
+		checkUpdates = false,
+		lastfmSessionKey = "",
+		lastfmUsername = "",
+		lastfmEnabled = false,
+		equalizerPreamp = 0,
+		disabledPlugins = {},
+		pluginDefaultsVersion = 0,
+		plugins = {}
+	}
+end
 
 ---@param reduceMotion boolean?
 local function make(reduceMotion)
-	local settings = { values = { reduceMotion = reduceMotion == true }, changed = function() end }
+	local settings = SettingsService.new({ settingsValues = settingsValues(reduceMotion == true) })
 	local motion = Motion.new({ settings = settings })
-	local service = Sidebar.new({ collections = {}, messages = { connect = function() end }, motion = motion })
+	---@type beat.LibraryService
+	local library = {
+		loading = false,
+		loadStarted = false,
+		finishing = false,
+		settings = settings,
+		emit = function() end,
+		replaced = Signal.new(),
+		changed = Signal.new(),
+		finished = Signal.new(),
+		loaded = Signal.new()
+	}
+	local collections = CollectionsService.new({ library = library, toasts = ToastsService.new(), options = { taxonomy = Taxonomy.new() } })
+	local service = Sidebar.new({ collections = collections, messages = Signal.new(), motion = motion })
 	return service, motion, settings
 end
 
@@ -120,11 +175,25 @@ do
 	canRender = ok
 end
 
+--- A navigation or playlist row the rail drew, as these tests read its box.
+---@class SidebarRowBox
+---@field x number
+---@field y number
+---@field width number
+---@field paddingLeft number
+---@field paddingRight number
+
+--- An artwork box the rail drew.
+---@class SidebarArtBox
+---@field x number
+---@field y number
+---@field width number
+
 --- Draws the rail on its own at each width in `sides`, from one app, and calls `visit` with the
 --- frame's layout for each. A side is passed rather than waited for, so a test can be the middle
 --- of the opening animation as well as either end of it.
 ---@param sides number[]
----@param visit fun(side: number, ctx: any, tree: any, app: beat.App)
+---@param visit fun(side: number, root: number, tree: wonderland.Layout.Screen, app: beat.App)
 local function eachRail(sides, visit)
 	local fs = require("fs")
 	local wonderland = require("wonderland")
@@ -148,7 +217,7 @@ local function eachRail(sides, visit)
 		App.services.library.current = Library.new("/beat-fixtures")
 		App.services.collections.taxonomy = Taxonomy.new()
 		App.services.collections.taxonomy:addPlaylist("Night Mix", false)
-		App.page = { kind = "home" }
+		App.page = App:pageFor({ kind = "home" })
 
 		for _, side in ipairs(sides) do
 			local screen = wonderland.headless.new(function(window, assets)
@@ -161,10 +230,17 @@ local function eachRail(sides, visit)
 			screen:draw()
 			screen:draw()
 
-			local layout = screen:getPlugin("layout")
-			local ctx
-			for _, context in pairs(layout.contexts) do ctx = context end
-			visit(side, ctx, ctx.screen, App)
+			local foundLayout = screen:getPlugin("layout")
+			if not isLayout(foundLayout) then error("the headless screen has no layout plugin") end
+			---@type wonderland.plugin.Layout
+			local layout = foundLayout
+			local located = layout.contexts[screen.window]
+			if located == nil then error("the layout has no context for the window") end
+			local ctx = located
+			local rawTree, rawRoot = ctx.screen, ctx.root
+			local tree = assert(rawTree)
+			local root = assert(rawRoot)
+			visit(side, root, tree, App)
 			screen:close()
 		end
 
@@ -181,7 +257,12 @@ test.skipIf(not canRender)("centres the collapsed rail's marks inside their rows
 	local utf8 = require("utf8")
 	local elements = require("wonderland.element")
 
-	eachRail({ 76 }, function(side, ctx, tree, app)
+	eachRail({ 76 },
+		---@param side number
+		---@param root number
+		---@param tree wonderland.Layout.Screen
+		---@param app beat.App
+		function(side, root, tree, app)
 		local theme = app.services.appearance.theme
 		local railWidth = theme:px(76)
 		local railPad = theme:px(16)
@@ -190,10 +271,14 @@ test.skipIf(not canRender)("centres the collapsed rail's marks inside their rows
 		-- 6 px of background on each side.
 		local artSize = railWidth - railPad * 2 - theme:px(12)
 		local homeGlyph = utf8.char(0xE00A)
-		local iconX, iconWidth
-		local artX, artWidth
-		local brandX, brandWidth
+		local iconX, iconWidth = nil, 0
+		local artX, artWidth = nil, 0
+		local brandX, brandWidth = nil, 0
 
+		---@param index number
+		---@param parentX number
+		---@param parentY number
+		---@param parentWidth number
 		local function walk(index, parentX, parentY, parentWidth)
 			local node = tree:node(index)
 			local x, y = parentX + node.x, parentY + node.y
@@ -212,7 +297,7 @@ test.skipIf(not canRender)("centres the collapsed rail's marks inside their rows
 				if nextIndex ~= nil then walk(nextIndex, x, y, node.width) end
 			end
 		end
-		walk(ctx.root, 0, 0, 0)
+		walk(root, 0, 0, 0)
 
 		test.truthy(iconX ~= nil, "the home icon is drawn")
 		if iconX ~= nil then
@@ -232,7 +317,12 @@ test.skipIf(not canRender)("centres the collapsed rail's marks inside their rows
 end)
 
 test.skipIf(not canRender)("leaves room around the collapsed rail's artwork inside its hover box", function()
-	eachRail({ 76 }, function(side, ctx, tree, app)
+	eachRail({ 76 },
+		---@param side number
+		---@param root number
+		---@param tree wonderland.Layout.Screen
+		---@param app beat.App
+		function(side, root, tree, app)
 		local theme = app.services.appearance.theme
 		local railPad = theme:px(16)
 		local railWidth = theme:px(76)
@@ -240,6 +330,9 @@ test.skipIf(not canRender)("leaves room around the collapsed rail's artwork insi
 		local artSize = railWidth - railPad * 2 - theme:px(12)
 		local rows, squares, seen = {}, {}, {}
 
+		---@param index number
+		---@param parentX number
+		---@param parentY number
 		local function walk(index, parentX, parentY)
 			local node = tree:node(index)
 			local x, y = parentX + node.x, parentY + node.y
@@ -258,7 +351,7 @@ test.skipIf(not canRender)("leaves room around the collapsed rail's artwork insi
 				if nextIndex ~= nil then walk(nextIndex, x, y) end
 			end
 		end
-		walk(ctx.root, 0, 0)
+		walk(root, 0, 0)
 
 		test.truthy(#rows >= 2, "the playlist row and the create row are drawn")
 		test.truthy(#squares >= 2, "the playlist's artwork and the create tile's square are drawn")
@@ -273,8 +366,15 @@ test.skipIf(not canRender)("leaves room around the collapsed rail's artwork insi
 end)
 
 test.skipIf(not canRender)("keeps every row's content inside its box while the rail opens", function()
-	eachRail({ 90, 110, 130, 160, 200, 264 }, function(side, ctx, tree)
+	eachRail({ 90, 110, 130, 160, 200, 264 },
+		---@param side number
+		---@param root number
+		---@param tree wonderland.Layout.Screen
+		function(side, root, tree)
 		local overflow
+		---@param index number
+		---@param x number
+		---@param y number
 		local function check(index, x, y)
 			local node = tree:node(index)
 			local nx, ny = x + node.x, y + node.y
@@ -294,7 +394,7 @@ test.skipIf(not canRender)("keeps every row's content inside its box while the r
 				end
 			end
 		end
-		check(ctx.root, 0, 0)
+		check(root, 0, 0)
 		test.equal(overflow, nil, "the rail's contents stay inside their boxes at " .. side .. (overflow and (": " .. overflow) or ""))
 	end)
 end)
@@ -303,9 +403,22 @@ end)
 -- starts and ends where Home's does, and its artwork keeps the same inner inset. The two rows are
 -- built by different calls, so this is the frame's layout that says they agree.
 test.skipIf(not canRender)("gives the expanded playlist rows the navigation rows' box and inset", function()
-	eachRail({ 264 }, function(side, ctx, tree, app)
+	eachRail({ 264 },
+		---@param side number
+		---@param root number
+		---@param tree wonderland.Layout.Screen
+		---@param app beat.App
+		function(side, root, tree, app)
 		local theme = app.services.appearance.theme
-		local nav, playlist, art
+		---@type SidebarRowBox?
+		local nav
+		---@type SidebarRowBox?
+		local playlist
+		---@type SidebarArtBox?
+		local art
+		---@param index number
+		---@param parentX number
+		---@param parentY number
 		local function walk(index, parentX, parentY)
 			local node = tree:node(index)
 			local x, y = parentX + node.x, parentY + node.y
@@ -322,7 +435,7 @@ test.skipIf(not canRender)("gives the expanded playlist rows the navigation rows
 				if nextIndex ~= nil then walk(nextIndex, x, y) end
 			end
 		end
-		walk(ctx.root, 0, 0)
+		walk(root, 0, 0)
 
 		test.truthy(nav ~= nil, "the Home navigation row is drawn")
 		test.truthy(playlist ~= nil, "a playlist row is drawn")

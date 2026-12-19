@@ -23,7 +23,7 @@ local gainHandlers = {}
 local function gainHandler(band)
 	local handler = gainHandlers[band]
 	if handler == nil then
-		handler = function(value) return { type = "equalizerGain", band = band, value = value } end
+		handler = value -> { type = "equalizerGain", band = band, value = value }
 		gainHandlers[band] = handler
 	end
 	return handler
@@ -31,16 +31,17 @@ end
 
 -- The preamp fader lands on half-decibel steps: it is a level correction, not a band's shape, and
 -- a value read back as "+3.5 dB" is what someone will compare against their headphones' spec.
+---@param value number?
 local function preampHandler(value)
 	return { type = "equalizerPreamp", value = math.floor((value or 0) * 2 + 0.5) / 2 }
 end
 
----@class beat.EqualizerOverlayState
+---@class beat.EqualizerOverlayState: beat.OverlayState
 ---@field importOpen boolean # Whether the two import choices are showing under the button
 
 --- A dialog rather than a menu: the action messages the preset chips and faders send are the
 --- equalizer service's to answer, so the panel must stay open while they pass through it.
----@type beat.OverlaySurface
+---@class beat.EqualizerOverlay: beat.OverlaySurface
 local equalizer = {}
 
 -- The motion key the import menu unfolds from. One menu is on the screen at a time, so the clock
@@ -52,15 +53,26 @@ local IMPORT_KEY = "equalizerImport"
 local NEW_PRESET = { type = "newEqualizerPreset" }
 local TOGGLE_IMPORT = { type = "toggleEqualizerImport" }
 local CLEAR_PROFILE = { type = "equalizerClearProfile" }
+---@type beat.ImportEqualizerProfileMessage
 local IMPORT_FILE = { type = "equalizerImportFile" }
+---@type beat.ClipboardEqualizerProfileMessage
 local IMPORT_PASTE = { type = "equalizerPasteProfile" }
 local KEEP = { type = "keep" }
 local DISMISS = { type = "dismiss" }
 
----@type { string, string, table }[]
-local IMPORT_ENTRIES = platform.android
-		and { { "pencil", "Paste from clipboard", IMPORT_PASTE } }
-	or { { "folder", "Choose file…", IMPORT_FILE }, { "pencil", "Paste from clipboard", IMPORT_PASTE } }
+--- One choice in the import menu: a glyph, its label, and the message it sends.
+---@class beat.EqualizerImportEntry
+---@field icon string
+---@field label string
+---@field action beat.Message
+
+---@type beat.EqualizerImportEntry[]
+local IMPORT_ENTRIES = platform.android and {
+	{ icon = "pencil", label = "Paste from clipboard", action = IMPORT_PASTE }
+} or {
+	{ icon = "folder", label = "Choose file…", action = IMPORT_FILE },
+	{ icon = "pencil", label = "Paste from clipboard", action = IMPORT_PASTE }
+}
 
 ---@return beat.EqualizerOverlayState
 function equalizer.new()
@@ -79,7 +91,7 @@ end
 --- never sees the app's clipboard.
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.EqualizerOverlayState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function equalizer.update(app, overlay, message)
 	local state = overlay.state
 
@@ -152,8 +164,8 @@ local function chipStyles(theme, selected, width, height)
 		hover = sty()
 			:row():w(width):h(height):align("center"):justify("center"):radius(radius)
 			:bg(selected and theme:color("accent", 0.18) or theme:color("hover")):border(theme:px(1), border),
-		label = theme:s():text(theme:type("xs")):weight("semibold"):fg(selected and theme:color("accent") or theme:color("muted"))
-			:ellipsis()
+		label = theme:s()
+			:text(theme:type("xs")):weight("semibold"):fg(selected and theme:color("accent") or theme:color("muted")):ellipsis()
 	}
 	byHeight[height] = record
 	return record
@@ -197,10 +209,7 @@ local function equalizerChip(app, preset, width, height)
 	local selected = app.services.equalizer:selected() == preset.id
 	local styles = chipStyles(theme, selected, width, height)
 	local chip = div()
-		:style(styles.base)
-		:hover(styles.hover)
-		:onClick(chipClick(preset))
-		:children(text(preset.name):style(styles.label))
+		:style(styles.base):hover(styles.hover):onClick(chipClick(preset)):children(text(preset.name):style(styles.label))
 	if preset.custom then chip:onDoubleClick(chipEdit(preset)) end
 	return chip
 end
@@ -235,6 +244,7 @@ local function responseCurve(theme, values, limit, frequencies, minimum, maximum
 	local line = theme:color("accent")
 	local dot = theme:color("text")
 	local weight = math.max(1.5, theme:px(2))
+
 	return function(canvas)
 		local width, height = canvas.width, canvas.height
 		local margin = theme:px(10)
@@ -271,9 +281,12 @@ local function responseCurve(theme, values, limit, frequencies, minimum, maximum
 			local position = curveFraction(frequency, minimum, maximum) * (count - 1) + 1
 			local at = math.min(count - 1, math.floor(position))
 			local t = position - at
-			local gain = values[at] * (1 - t) + values[at + 1] * t
-			local x, y = curveFraction(frequency, minimum, maximum) * width, yOf(gain)
-			canvas:rect(x - radius, y - radius, radius * 2, radius * 2, dot, radius)
+			local left, right = values[at], values[at + 1]
+			if left ~= nil and right ~= nil then
+				local gain = left * (1 - t) + right * t
+				local x, y = curveFraction(frequency, minimum, maximum) * width, yOf(gain)
+				canvas:rect(x - radius, y - radius, radius * 2, radius * 2, dot, radius)
+			end
 		end
 	end
 end
@@ -292,15 +305,7 @@ local curveCache
 ---@return fun(canvas: wonderland.Canvas)
 local function curveDraw(theme, values, limit, frequencies, minimum, maximum)
 	local kept = curveCache
-	if
-		kept == nil
-		or kept.theme ~= theme
-		or kept.values ~= values
-		or kept.limit ~= limit
-		or kept.frequencies ~= frequencies
-		or kept.minimum ~= minimum
-		or kept.maximum ~= maximum
-	then
+	if kept == nil or kept.theme ~= theme or kept.values ~= values or kept.limit ~= limit or kept.frequencies ~= frequencies or kept.minimum ~= minimum or kept.maximum ~= maximum then
 		kept = {
 			theme = theme,
 			values = values,
@@ -390,13 +395,11 @@ end
 ---@param zero boolean
 ---@return wonderland.Element
 local function faderRow(app, fader, opts, label, valueText, zero)
-	return div()
-		:style(fader.row)
-		:children({
-			text(label):style(fader.label),
-			slider.view(app, opts),
-			text(valueText):style(zero and fader.zeroValue or fader.value)
-		})
+	return div():style(fader.row):children({
+		text(label):style(fader.label),
+		slider.view(app, opts),
+		text(valueText):style(zero and fader.zeroValue or fader.value)
+	})
 end
 
 --- The shapes one import choice is drawn with, for its width and height.
@@ -418,11 +421,11 @@ local function importEntryStyles(theme, width, height)
 	local radius = theme:radius("sm")
 	record = {
 		base = sty()
-			:row():w(width):h(height):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(8)):align("center")
-			:radius(radius):bg(theme:color("elevated")),
+			:row():w(width):h(height):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(8)):align("center"):radius(radius)
+			:bg(theme:color("elevated")),
 		hover = sty()
-			:row():w(width):h(height):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(8)):align("center")
-			:radius(radius):bg(theme:color("hover")),
+			:row():w(width):h(height):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(8)):align("center"):radius(radius)
+			:bg(theme:color("hover")),
 		label = theme:s():wrel(1.0):text(theme:type("sm")):weight("medium"):fg(theme:color("text")):ellipsis(),
 		row = sty():row():wrel(1.0):h(height):gap(theme:px(8)):align("center")
 	}
@@ -442,16 +445,10 @@ end
 local function importEntry(app, ctx, icon, label, action, width, height)
 	local theme = app.services.appearance.theme
 	local styles = importEntryStyles(theme, width, height)
-	return div()
-		:style(styles.base)
-		:hover(styles.hover)
-		:onClick(action)
-		:children(
-			{
-				ui.icon(ctx, { name = icon, size = theme:px(16), colour = theme:color("muted") }),
-				text(label):style(styles.label)
-			}
-		)
+	return div():style(styles.base):hover(styles.hover):onClick(action):children({
+		ui.icon(ctx, { name = icon, size = theme:px(16), colour = theme:color("muted") }),
+		text(label):style(styles.label)
+	})
 end
 
 --- The chip the imported profile's name sits in, and the close that drops it. Its builder and the
@@ -494,14 +491,10 @@ end
 local function profileChip(app, ctx, name, width, height)
 	local theme = app.services.appearance.theme
 	local styles = profileChipStyles(theme, width, height)
-	return div()
-		:style(styles.base)
-		:children(
-			{
-				text(name):style(styles.label),
-				ui.iconButton(ctx, { name = "close", size = styles.closeSize, onClick = CLEAR_PROFILE })
-			}
-		)
+	return div():style(styles.base):children({
+		text(name):style(styles.label),
+		ui.iconButton(ctx, { name = "close", size = styles.closeSize, onClick = CLEAR_PROFILE })
+	})
 end
 
 ---@param app beat.App
@@ -535,12 +528,10 @@ function equalizer.view(app, overlay, window)
 		headerRow = sty():row():wrel(1.0):h(headerHeight):align("center"):justify("space-between")
 		headerSlot[0] = headerRow
 	end
-	panels[#panels + 1] = div()
-		:style(headerRow)
-		:children({
-			text("Equalizer"):style(title),
-			ui.iconButton(ctx, { name = "close", size = theme:px(28), onClick = DISMISS })
-		})
+	panels[#panels + 1] = div():style(headerRow):children({
+		text("Equalizer"):style(title),
+		ui.iconButton(ctx, { name = "close", size = theme:px(28), onClick = DISMISS })
+	})
 	height += headerHeight
 
 	local gains = service:gains()
@@ -553,7 +544,9 @@ function equalizer.view(app, overlay, window)
 	end
 	panels[#panels + 1] = div()
 		:style(curveBox)
-		:canvas(curveDraw(theme, service:curve(), service.maximum, service.frequencies, service.curveMinimum, service.curveMaximum))
+		:canvas(
+			curveDraw(theme, service:curve(), service.maximum, service.frequencies, service.curveMinimum, service.curveMaximum)
+		)
 	height += gap + curveHeight
 
 	-- The presets wrap in rows of equal chips, and the last chip saves the bands as a new one.
@@ -581,13 +574,10 @@ function equalizer.view(app, overlay, window)
 		}
 		saveSlot[chipHeight] = saveChip
 	end
-	cells[#cells + 1] = div()
-		:style(saveChip.base):hover(saveChip.hover)
-		:onClick(NEW_PRESET)
-		:children({
-			ui.icon(ctx, { name = "add", size = theme:px(14), colour = theme:color("muted") }),
-			text("Save"):style(saveChip.label)
-		})
+	cells[#cells + 1] = div():style(saveChip.base):hover(saveChip.hover):onClick(NEW_PRESET):children({
+		ui.icon(ctx, { name = "add", size = theme:px(14), colour = theme:color("muted") }),
+		text("Save"):style(saveChip.label)
+	})
 	local presetRows = math.ceil(#cells / columns)
 	local rowSlot = styleCache.of(theme, "equalizerPresetRow", chipHeight)
 	local rowStyle = rowSlot[chipGap]
@@ -621,13 +611,10 @@ function equalizer.view(app, overlay, window)
 	local importOpen = state.importOpen
 	local importStyles = importEntryStyles(theme, importWidth, chipHeight)
 	local importChildren = {
-		div()
-			:style(importStyles.base):hover(importStyles.hover)
-			:onClick(TOGGLE_IMPORT)
-			:children({
-				ui.icon(ctx, { name = "folder", size = theme:px(14), colour = theme:color("muted") }),
-				text("Import profile"):style(importStyles.label)
-			})
+		div():style(importStyles.base):hover(importStyles.hover):onClick(TOGGLE_IMPORT):children({
+			ui.icon(ctx, { name = "folder", size = theme:px(14), colour = theme:color("muted") }),
+			text("Import profile"):style(importStyles.label)
+		})
 	}
 	if profile ~= nil then
 		local profileWidth = math.max(theme:px(80), content - importWidth - chipGap)
@@ -650,7 +637,7 @@ function equalizer.view(app, overlay, window)
 		local menuRows = {}
 		for at = 1, entryCount do
 			local entry = IMPORT_ENTRIES[at]
-			menuRows[at] = importEntry(app, ctx, entry[1], entry[2], entry[3], content - menuPadding * 2, entryHeight)
+			menuRows[at] = importEntry(app, ctx, entry.icon, entry.label, entry.action, content - menuPadding * 2, entryHeight)
 		end
 		local menuSlot = styleCache.of(theme, "equalizerMenu", content)
 		local menuStyle = menuSlot[menuHeight]
@@ -668,14 +655,17 @@ function equalizer.view(app, overlay, window)
 			boxStyle = sty():w(content):h(menuHeight)
 			boxSlot[menuHeight] = boxStyle
 		end
-		panels[#panels + 1] = div()
-			:style(boxStyle)
-			:children({
-				popup.view(
-					app,
-					{ key = IMPORT_KEY, panel = menu, x = 0, y = 0, width = content, height = menuHeight, grows = "down" }
-				)
+		panels[#panels + 1] = div():style(boxStyle):children({
+			popup.view(app, {
+				key = IMPORT_KEY,
+				panel = menu,
+				x = 0,
+				y = 0,
+				width = content,
+				height = menuHeight,
+				grows = "down"
 			})
+		})
 		height += gap + menuHeight
 	end
 
@@ -735,7 +725,7 @@ function equalizer.view(app, overlay, window)
 		local value = gains[at] or 0
 		opts.value = value
 		local valueText, zero = dbText(value)
-		bandRows[at] = faderRow(app, faders, opts, service.labels[at], valueText, zero)
+		bandRows[at] = faderRow(app, faders, opts, service.labels[at] or "", valueText, zero)
 	end
 	local bandsHeight = bandCount * rowHeight
 	local bandsSlot = styleCache.of(theme, "equalizerBands", bandsHeight)
@@ -776,8 +766,8 @@ function equalizer.view(app, overlay, window)
 	local overlayStyle = overlaySlot[window.height]
 	if overlayStyle == nil then
 		overlayStyle = sty()
-			:size(window.width, window.height):offset(0, 0):z(130):column():align("center")
-			:justify(sheet ? "end" : "center"):bg(theme:color("overlay"))
+			:size(window.width, window.height):offset(0, 0):z(130):column():align("center"):justify(sheet ? "end" : "center")
+			:bg(theme:color("overlay"))
 		overlaySlot[window.height] = overlayStyle
 	end
 	return div():style(overlayStyle):children({ panel })

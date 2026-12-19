@@ -53,25 +53,58 @@ local function trackEvent(root, dir, name, title)
 	}
 end
 
----@param events table[]
----@param phase string
+---@class FolderAddTest.JobLatest
+---@field phase string
+---@field files number
+---@field inspected number
+---@field tracks number
+---@field skipped number
+---@field errors unknown[]
+
+---@class FolderAddTest.Job
+---@field events unknown[]
+---@field done boolean
+---@field latest FolderAddTest.JobLatest
+---@field closed boolean
+---@field poll fun(self: FolderAddTest.Job): unknown[], boolean
+---@field isDone fun(self: FolderAddTest.Job): boolean
+---@field hasPending fun(self: FolderAddTest.Job): boolean
+---@field progress fun(self: FolderAddTest.Job): FolderAddTest.JobLatest
+---@field close fun(self: FolderAddTest.Job)
+---@field cancel fun(self: FolderAddTest.Job)
+
+---@param events unknown[]
+---@param phase string?
+---@return FolderAddTest.Job
 local function fakeJob(events, phase)
-	local job = {
-		events = events,
-		done = true,
-		latest = { phase = phase or "done", files = #events, inspected = #events, tracks = #events, skipped = 0, errors = {} },
-		closed = false
-	}
-	function job:poll()
+	---@param self FolderAddTest.Job
+	local function poll(self)
 		local queued = self.events
 		self.events = {}
 		return queued, #queued > 0
 	end
-	function job:isDone() return self.done end
-	function job:hasPending() return #self.events > 0 end
-	function job:progress() return self.latest end
-	function job:close() self.closed = true end
-	function job:cancel() end
+	---@param self FolderAddTest.Job
+	local function isDone(self) return self.done end
+	---@param self FolderAddTest.Job
+	local function hasPending(self) return #self.events > 0 end
+	---@param self FolderAddTest.Job
+	local function progress(self) return self.latest end
+	---@param self FolderAddTest.Job
+	local function close(self) self.closed = true end
+	local function cancel(_) end
+	---@type FolderAddTest.Job
+	local job = {
+		events = events,
+		done = true,
+		latest = { phase = phase or "done", files = #events, inspected = #events, tracks = #events, skipped = 0, errors = {} },
+		closed = false,
+		poll = poll,
+		isDone = isDone,
+		hasPending = hasPending,
+		progress = progress,
+		close = close,
+		cancel = cancel
+	}
 	return job
 end
 
@@ -83,7 +116,7 @@ test.it("adds a folder without duplicating it and leaves the queue alone", funct
 	library:finish()
 	App.services.library.current = library
 
-	local queue = Queue.new({ library.tracks[1] }, 1)
+	local queue = Queue.new({ assert(library.tracks[1]) }, 1)
 	App.services.playback.player.queue = queue
 
 	local job = fakeJob({ trackEvent("/downloads/Album", "/downloads/Album", "01.mp3", "New One"), trackEvent("/downloads/Album", "/downloads/Album", "02.mp3", "New Two") })

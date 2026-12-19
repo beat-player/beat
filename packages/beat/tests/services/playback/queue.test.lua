@@ -98,7 +98,7 @@ test.it("jumps to a track already in the queue", function()
 
 	test.equal(assert(queue:jump(3)).id, 3)
 	test.equal(assert(queue:current()).id, 3)
-	test.equal(queue:upcoming(1)[1].id, 4)
+	test.equal(assert(queue:upcoming(1)[1]).id, 4)
 	test.falsy(queue:jump(99), "a track outside the queue is not a jump")
 	test.equal(assert(queue:current()).id, 3)
 end)
@@ -199,7 +199,6 @@ end)
 ---@param artistId number
 ---@param number number
 ---@param disc number?
----@return beat.Track
 local function grouped(id, albumId, artistId, number, disc)
 	local item = track(id)
 	item.albumId = albumId
@@ -216,7 +215,7 @@ end
 ---@return number[]
 local function albumsInOrder(queue)
 	local list = {}
-	for at = 1, #queue.order do list[at] = queue.tracks[queue.order[at]].albumId end
+	for at = 1, #queue.order do list[at] = assert(queue.tracks[queue.order[at]]).albumId end
 	return list
 end
 
@@ -224,12 +223,11 @@ end
 ---@return number[]
 local function artistsInOrder(queue)
 	local list = {}
-	for at = 1, #queue.order do list[at] = queue.tracks[queue.order[at]].artistId end
+	for at = 1, #queue.order do list[at] = assert(queue.tracks[queue.order[at]]).artistId end
 	return list
 end
 
 ---@param list number[]
----@return number
 local function blocks(list)
 	local count = 0
 	local last = nil
@@ -262,17 +260,17 @@ test.it("groups a queue by album and keeps each album in disc and track order", 
 	test.equal(seen[2], 20)
 	test.equal(seen[3], 20)
 	test.equal(blocks(seen), 3, "each album is one contiguous block")
-	test.equal(queue.tracks[queue.order[1]].id, 5, "the current track leads")
+	test.equal(assert(queue.tracks[queue.order[1]]).id, 5, "the current track leads")
 
 	-- Each album block runs in its album's own order, the current track first only in its block.
 	local first = 4
 	for block = 2, 3 do
 		local numbers = {}
 		for at = first, first + 2 do
-			numbers[#numbers + 1] = queue.tracks[queue.order[at]].number
+			numbers[#numbers + 1] = assert(queue.tracks[queue.order[at]]).number
 		end
-		test.equal(numbers[2], numbers[1] + 1)
-		test.equal(numbers[3], numbers[2] + 1)
+		test.equal((numbers[2] --[[@as number]]), (numbers[1] --[[@as number]]) + 1)
+		test.equal((numbers[3] --[[@as number]]), (numbers[2] --[[@as number]]) + 1)
 		first += 3
 	end
 end)
@@ -291,7 +289,7 @@ test.it("groups a queue by artist, albums in their order and tracks in theirs", 
 	local seen = artistsInOrder(queue)
 	test.equal(blocks(seen), 2, "each artist is one contiguous block")
 	test.equal(seen[1], 100, "the current track's artist leads")
-	test.equal(queue.tracks[queue.order[1]].id, 7, "the current track leads")
+	test.equal(assert(queue.tracks[queue.order[1]]).id, 7, "the current track leads")
 
 	-- The current track leads its artist, and the artist's albums stay in the order the library
 	-- named them: the current track's album block starts with it, then the other album follows.
@@ -300,10 +298,10 @@ test.it("groups a queue by artist, albums in their order and tracks in theirs", 
 	test.equal(albums[2], 20)
 	test.equal(albums[3], 10)
 	test.equal(albums[4], 10)
-	test.equal(queue.tracks[queue.order[1]].number, 2, "the current track stays first in its artist")
-	test.equal(queue.tracks[queue.order[2]].number, 1, "the rest of its album follows in order")
-	test.equal(queue.tracks[queue.order[3]].number, 1)
-	test.equal(queue.tracks[queue.order[4]].number, 2)
+	test.equal(assert(queue.tracks[queue.order[1]]).number, 2, "the current track stays first in its artist")
+	test.equal(assert(queue.tracks[queue.order[2]]).number, 1, "the rest of its album follows in order")
+	test.equal(assert(queue.tracks[queue.order[3]]).number, 1)
+	test.equal(assert(queue.tracks[queue.order[4]]).number, 2)
 end)
 
 test.it("puts the natural order back when a grouped shuffle is switched off", function()
@@ -315,7 +313,7 @@ test.it("puts the natural order back when a grouped shuffle is switched off", fu
 	test.falsy(queue.shuffle)
 	test.equal(assert(queue:current()).id, 4, "the current track keeps playing")
 	for at = 1, 6 do
-		test.equal(queue.tracks[queue.order[at]].id, at, "the queue is back in the album's order")
+		test.equal(assert(queue.tracks[queue.order[at]]).id, at, "the queue is back in the album's order")
 	end
 end)
 
@@ -351,11 +349,11 @@ test.it("removes an upcoming track without touching what plays", function()
 	local removed = assert(queue:removeUpcoming(2))
 	test.truthy(removed)
 	test.falsy(removed.wasCurrent)
-	test.equal(removed.track.id, 4, "the overlay's second row is the second upcoming track")
+	test.equal(assert(removed.track).id, 4, "the overlay's second row is the second upcoming track")
 	test.equal(assert(queue:current()).id, 2, "the current track is untouched")
 	test.equal(#queue.order, 4)
 	test.equal(#queue.tracks, 4)
-	test.equal(queue:upcoming(1)[1].id, 3)
+	test.equal(assert(queue:upcoming(1)[1]).id, 3)
 	test.equal(#queue.naturalOrder, 4, "the removed track does not come back with a shuffle-off")
 	for _, index in ipairs(queue.naturalOrder) do
 		test.truthy(queue.tracks[index] ~= nil, "every natural position still names a track")
@@ -366,9 +364,9 @@ test.it("removing the current track moves on to the next one", function()
 	local queue = Queue.new(tracks(4), 2)
 	local removed = assert(queue:removeAt(queue.position))
 	test.truthy(removed.wasCurrent)
-	test.equal(removed.track.id, 2)
+	test.equal(assert(removed.track).id, 2)
 	test.equal(assert(queue:current()).id, 3)
-	test.equal(queue:upcoming(1)[1].id, 4)
+	test.equal(assert(queue:upcoming(1)[1]).id, 4)
 
 	local last = Queue.new(tracks(3), 3)
 	assert(last:removeAt(last.position))
@@ -379,10 +377,10 @@ end)
 test.it("moves a row of the upcoming queue and keeps the current track", function()
 	local queue = Queue.new(tracks(4), 1)
 	test.truthy(queue:moveUpcoming(2, 1))
-	test.equal(queue:upcoming(3)[1].id, 3)
-	test.equal(queue:upcoming(3)[2].id, 2)
+	test.equal(assert(queue:upcoming(3)[1]).id, 3)
+	test.equal(assert(queue:upcoming(3)[2]).id, 2)
 	test.equal(assert(queue:current()).id, 1)
-	test.equal(queue.tracks[queue.naturalOrder[2]].id, 3, "the move is kept when shuffle is off")
+	test.equal(assert(queue.tracks[queue.naturalOrder[2]]).id, 3, "the move is kept when shuffle is off")
 	test.falsy(queue:moveUpcoming(1, 9), "a row outside the list is not a move")
 end)
 
@@ -412,9 +410,9 @@ test.it("orders one album's tracks by disc and then by track number", function()
 	}
 	local queue = Queue.new(list, nil, { shuffleMode = "albums" })
 	test.equal(#queue.order, 3)
-	test.equal(queue.tracks[queue.order[1]].id, 3, "disc one, track one")
-	test.equal(queue.tracks[queue.order[2]].id, 2, "disc one, track two")
-	test.equal(queue.tracks[queue.order[3]].id, 1, "disc two follows")
+	test.equal(assert(queue.tracks[queue.order[1]]).id, 3, "disc one, track one")
+	test.equal(assert(queue.tracks[queue.order[2]]).id, 2, "disc one, track two")
+	test.equal(assert(queue.tracks[queue.order[3]]).id, 1, "disc two follows")
 end)
 
 test.it("skips the rest of an album or artist in the order it is playing", function()

@@ -1,7 +1,7 @@
 -- The messages that slide in over the top right corner: a failure and what it was about, or what
 -- just happened.
 local wonderland = require("wonderland")
-local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 local measure = require("beat.app.components.helpers.measure")
 
@@ -23,6 +23,21 @@ local function toastStyles(ctx, size)
 		layer = sty():fill():offset(0, 0):z(90),
 		text = ctx:s():text(size)
 	}
+end
+
+--- The message a pointer over a toast sends, and the handler that sends it, made once for the toast
+--- and kept on it. The handler is made here rather than in the view: a function declared in the
+--- view closes an upvalue, and the compiler has to leave the frame for it on every return of the
+--- frame that drew a toast.
+---@param toast table<string, unknown>
+---@return fun(): table
+local function holdHandlerFor(toast)
+	local hold = toast.holdMessage
+	if hold == nil then
+		hold = { type = "toastHold", at = toast.at }
+		toast.holdMessage = hold
+	end
+	return function() return hold end
 end
 
 ---@class beat.components.chrome.ToastsProps
@@ -77,19 +92,20 @@ function toasts.view(app, props)
 		-- A pointer moving over this toast is what keeps it there. The handler and the message it
 		-- answers with are made once per toast: a move costs no allocation, and neither does a
 		-- frame that only redraws the slide.
-		local hold = toast.holdMessage
 		local holdHandler = toast.holdHandler
-		if hold == nil or holdHandler == nil then
-			hold = { type = "toastHold", at = toast.at }
-			holdHandler = function() return hold end
-			toast.holdMessage, toast.holdHandler = hold, holdHandler
+		if holdHandler == nil then
+			holdHandler = holdHandlerFor(toast)
+			toast.holdHandler = holdHandler
 		end
 
-		children[#children + 1] = div():style(sty():w(width):h(height):row():pad(theme:px(12), theme:px(14), theme:px(12), theme:px(14)):gap(theme:px(10)):align("center"):radius(theme:radius("sm")):bg(theme:color("elevated", alpha)):offset(x, y + lift):shadow(0, theme:px(8), theme:px(24), "#00000040")):onClick({
-			type = "dismissToast",
-			at = toast.at
-		}):onMouseMove(holdHandler):children({
-			ui.icon(ctx, { name = toast.tone == "error" ? "close" : "check", size = (theme:px(18)), colour = tone }),
+		local dismiss = toast.dismissMessage
+		if dismiss == nil then
+			dismiss = { type = "dismissToast", at = toast.at }
+			toast.dismissMessage = dismiss
+		end
+
+		children[#children + 1] = div():style(sty():w(width):h(height):row():pad(theme:px(12), theme:px(14), theme:px(12), theme:px(14)):gap(theme:px(10)):align("center"):radius(theme:radius("sm")):bg(theme:color("elevated", alpha)):offset(x, y + lift):shadow(0, theme:px(8), theme:px(24), "#00000040")):onClick(dismiss):onMouseMove(holdHandler):children({
+			iconGlyph(ctx, toast.tone == "error" ? "close" : "check", theme:px(18), tone),
 			text(message):style(theme:s():w(lineWidth):h(textHeight):text(size):fg(theme:color("text", alpha)))
 		})
 		y = y + height + theme:px(8)

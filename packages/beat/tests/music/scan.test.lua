@@ -10,11 +10,11 @@ local TONE = FIXTURES .. "/tone.wav"
 local TAGGED = FIXTURES .. "/tagged.flac"
 local COVER = FIXTURES .. "/cover.png"
 
----@return string
 local function tempDir()
 	-- Normalized, as the scanner normalizes the root it is given: macOS's TMPDIR ends in a
 	-- separator, and a path built from a doubled one is not the path the scan reports.
 	local dir = path.normalize(os.tmpname() .. "-beat-scan")
+	if type(dir) ~= "string" then error("the scanner's path is not a string") end
 	fs.mkdirAll(dir)
 	assert(fs.isdir(dir))
 	return dir
@@ -128,7 +128,7 @@ test.it("scans folders, groups albums, reads the cover beside them", function()
 	test.equal(scanner:progress().phase, "done")
 	test.truthy(library.ready)
 
-	local night = albumNamed(library, "Night Drive")
+	local night = assert(albumNamed(library, "Night Drive"))
 	test.truthy(night, "a file with no album tag is a single named after its title")
 	test.equal(#night.tracks, 1)
 	test.truthy(night.single)
@@ -136,21 +136,21 @@ test.it("scans folders, groups albums, reads the cover beside them", function()
 	test.falsy(night.coverPath, "a single does not take the picture beside it")
 	test.equal(night.artist, "Unknown Artist", "no folder names its artist")
 
-	local afterglow = albumNamed(library, "Afterglow")
+	local afterglow = assert(albumNamed(library, "Afterglow"))
 	test.truthy(afterglow, "the other file in the folder is a single of its own")
 	test.equal(#afterglow.tracks, 1)
 
-	local guest = albumNamed(library, "Guest")
+	local guest = assert(albumNamed(library, "Guest"))
 	test.truthy(guest)
 	test.equal(#guest.tracks, 1)
 
-	local tagged = albumNamed(library, "Flac Album")
+	local tagged = assert(albumNamed(library, "Flac Album"))
 	test.truthy(tagged)
 	test.equal(tagged.tracks[1].title, "Flac Title")
 	test.truthy(tagged.tracks[1].hasPicture)
 
 	test.equal(#library:recentlyAdded(2), 2, "the newest albums are the scan's own order")
-	test.falsy(library.tracks[1].path:find("/.hidden/", 1, true), "hidden folders are skipped")
+	test.falsy(assert(library.tracks[1]).path:find("/.hidden/", 1, true), "hidden folders are skipped")
 
 	removeTree(root)
 end)
@@ -197,7 +197,7 @@ test.it("reports a corrupt file and keeps scanning", function()
 	test.equal(#library.tracks, 1)
 	test.equal(scanner.skipped, 1)
 	test.equal(#scanner.errors, 1)
-	test.includes(scanner.errors[1].path, "broken.flac")
+	test.includes(assert(scanner.errors[1]).path, "broken.flac")
 
 	removeTree(root)
 end)
@@ -252,14 +252,14 @@ test.it("searches titles, albums and artists", function()
 
 	test.equal(#albums, 1)
 	test.equal(#tracks, 1)
-	test.equal(albums[1].title, "Night Drive")
-	test.equal(tracks[1].title, "Night Drive")
+	test.equal(assert(albums[1]).title, "Night Drive")
+	test.equal(assert(tracks[1]).title, "Night Drive")
 
 	local _, foundArtists = library:search("unknown")
 	test.equal(#foundArtists, 1, "the file that names no artist is filed under Unknown Artist")
-	test.equal(foundArtists[1].name, "Unknown Artist")
-	test.equal(albums[1].artistId, foundArtists[1].id)
-	test.equal(tracks[1].artistId, foundArtists[1].id)
+	test.equal(assert(foundArtists[1]).name, "Unknown Artist")
+	test.equal(assert(albums[1]).artistId, assert(foundArtists[1]).id)
+	test.equal(assert(tracks[1]).artistId, foundArtists[1].id)
 
 	local _, folderArtists = library:search("mira")
 	test.equal(#folderArtists, 0, "a folder name is not an artist")
@@ -298,7 +298,7 @@ test.it("files two files with no album tag as two singles", function()
 		test.falsy(album.coverPath, "a single does not take the picture beside it")
 	end
 
-	local loose = albumNamed(library, "Loose")
+	local loose = assert(albumNamed(library, "Loose"))
 	test.equal(loose.tracks[1].artist, "Unknown Artist")
 	test.equal(loose.artist, "Unknown Artist")
 end)

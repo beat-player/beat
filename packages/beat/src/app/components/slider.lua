@@ -12,12 +12,16 @@ local div, sty = wonderland.div, wonderland.sty
 
 local slider = {}
 
+---@class beat.components.SliderNoInstance
+
+---@alias beat.components.SliderInstance string|number|beat.Player|beat.SettingsService|beat.components.SliderNoInstance
+
 ---@class beat.components.SliderProps
 ---@field width number
 ---@field value number
 ---@field min number? # Default 0
 ---@field max number? # Default 1
----@field onchange fun(value: number): any
+---@field onchange fun(value: number): beat.Message
 ---@field trackColour string
 ---@field fillColour string
 ---@field thumbColour string? # Default the fill colour
@@ -25,13 +29,13 @@ local slider = {}
 ---@field trackHeight number? # Default theme:px(4)
 ---@field thumbSize number? # Default theme:px(14)
 ---@field origin number? # Where the fill starts, as a fraction; default the left end
----@field liveValue fun(): number? # Where the slider is when the frame is drawn, for one that follows something moving
----@field instance any # What tells this slider from another of the same size, kept across frames
+---@field liveValue (fun(): number)? # Where the slider is when the frame is drawn, for one that follows something moving
+---@field instance beat.components.SliderInstance? # What tells this slider from another of the same size, kept across frames
 
 ---@class beat.components.SliderStyles
 ---@field track wonderland.StyleBuilder
 ---@field thumb wonderland.StyleBuilder
----@field draws table<any, beat.components.SliderDraw> # By instance: each slider's draw and the numbers it reads
+---@field draws table<beat.components.SliderInstance, beat.components.SliderDraw> # By instance: each slider's draw and the numbers it reads
 
 --- The numbers one slider's draw reads. They are written when the view is built and read when the
 --- frame is painted, so the slider that follows a playhead shows where it is without the view
@@ -41,7 +45,7 @@ local slider = {}
 ---@field min number
 ---@field max number
 ---@field origin number?
----@field liveValue fun(): number?
+---@field liveValue (fun(): number)?
 ---@field trackColour string
 ---@field fillColour string
 ---@field thumbColour string
@@ -61,7 +65,11 @@ end
 
 -- A slider that names no instance has this key: all its frames are the same slider, and a caller
 -- that draws two of them with the same size must name them.
+---@type beat.components.SliderNoInstance
 local NO_INSTANCE = {}
+
+---@param _canvas wonderland.Canvas
+local function noDraw(_canvas) end
 
 --- The draw of one slider, made where the slider's record is made rather than on every frame: a
 --- function declared in the view itself is one whose upvalues the trace compiler closes each time
@@ -71,7 +79,12 @@ local NO_INSTANCE = {}
 local function drawFor(state)
 	return function(canvas)
 		local thumbSize, trackHeight, radius = state.thumbSize, state.trackHeight, state.radius
-		local showed = state.liveValue ~= nil and fractionOf(state.liveValue(), state.min, state.max) or state.fraction
+		local showed = state.fraction
+		local liveValue = state.liveValue
+		if liveValue ~= nil then
+			local live = liveValue()
+			if live ~= nil then showed = fractionOf(live, state.min, state.max) end
+		end
 		local y = (canvas.height - trackHeight) / 2
 		-- The room the nub travels: the box less the nub itself, which is what makes the ends of
 		-- the box the ends of the slider.
@@ -120,12 +133,14 @@ function slider.view(app, props)
 	-- The box and the nub it places are the same for every frame of a slider this wide, tall and
 	-- with a nub this size: kept rather than made again, because the sidebar and the player bar are
 	-- built again on every scroll step. Sliders that differ in any of those have a record each.
-	local byHeight = styles.of(theme, "slider", width) --[[@as table<number, table<number, beat.components.SliderStyles>>]]
+	---@type table<number, table<number, beat.components.SliderStyles>>
+	local byHeight = styles.of(theme, "slider", width)
 	local byThumb = byHeight[height]
 	if byThumb == nil then
 		byThumb = {}
 		byHeight[height] = byThumb
 	end
+	---@type beat.components.SliderStyles?
 	local kept = byThumb[thumbSize]
 	if kept == nil then
 		kept = {
@@ -142,6 +157,7 @@ function slider.view(app, props)
 	-- an equalizer's faders -- paints each one at its own place.
 	local instance = props.instance
 	if instance == nil then instance = NO_INSTANCE end
+	---@type beat.components.SliderDraw?
 	local record = kept.draws[instance]
 	if record == nil then
 		record = {
@@ -155,7 +171,8 @@ function slider.view(app, props)
 			thumbColour = thumbColour,
 			trackHeight = trackHeight,
 			thumbSize = thumbSize,
-			radius = radius
+			radius = radius,
+			draw = noDraw
 		}
 		record.draw = drawFor(record)
 		kept.draws[instance] = record

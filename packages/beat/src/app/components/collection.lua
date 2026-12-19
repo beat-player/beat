@@ -2,6 +2,7 @@
 -- differ in the words and the one extra control they offer, not in how the page is built.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local trackRow = require("beat.app.components.track_row")
 local spinner = require("beat.app.components.spinner")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -91,21 +92,21 @@ end
 ---@field label string # The word above the title: ALBUM, PLAYLIST
 ---@field icons wonderland.Element? # Marks drawn beside the label
 ---@field cover fun(size: number): wonderland.Element # The square above the title block
----@field coverMenu fun(x: number, y: number, width: number, height: number, modifiers: any?, windowX: number, windowY: number): any? # The menu a right-click on the cover opens
+---@field coverMenu beat.Message? # The menu a right-click on the cover opens
 ---@field title string
 ---@field subtitle string? # The line under the title; none leaves it out
----@field subtitleAction any? # The message a click on the subtitle sends
+---@field subtitleAction beat.Message? # The message a click on the subtitle sends
 ---@field meta string
----@field playAction any
+---@field playAction beat.Message
 ---@field playIcon string
 ---@field loading boolean? # Whether the collection's hero play is waiting for a track to be heard
----@field shuffleAction any
----@field shuffleMenu any? # The shuffle-mode menu a right-click or long press on the button opens
----@field addAction any? # The extra control, when the collection can grow by hand
+---@field shuffleAction beat.Message
+---@field shuffleMenu beat.Message? # The shuffle-mode menu a right-click or long press on the button opens
+---@field addAction beat.Message? # The extra control, when the collection can grow by hand
 ---@field rating number? # The collection's own stars, 0 to 5, drawn beside the buttons
----@field onRate (fun(stars: number): any)? # The message for setting them; without it there are no header stars
+---@field onRate (fun(stars: number): beat.Message)? # The message for setting them; without it there are no header stars
 ---@field tracks beat.Track[]
----@field trackAction fun(track: beat.Track, at: number): any
+---@field trackAction fun(track: beat.Track, at: number): beat.Message
 ---@field trackIndex (fun(track: beat.Track, at: number): number)? # The number a row shows; default its place
 ---@field empty wonderland.Element? # What the table shows when there are no tracks
 ---@field titleOnly boolean? # Rows show titles only; the header names the artist
@@ -270,7 +271,7 @@ function collection.view(app, props)
 
 	local playMark = props.loading
 			and spinner.view(app, theme:px(24), theme.accentInk)
-		or ui.icon(ctx, { name = props.playIcon, size = theme:px(24), colour = theme.accentInk })
+		or iconGlyph(ctx, props.playIcon, theme:px(24), theme.accentInk)
 	local shuffle = ui.iconButton(ctx, { name = "shuffle", size = theme:px(30), onClick = props.shuffleAction })
 	if props.shuffleMenu ~= nil then shuffle:onContextMenu(props.shuffleMenu) end
 	local actions = {
@@ -353,7 +354,14 @@ function collection.view(app, props)
 			local kept = rowProps[track]
 			if kept == nil then
 				---@type beat.components.TrackRowProps
-				kept = { track = track, showAlbum = false }
+				kept = {
+					track = track,
+					showAlbum = false,
+					index = props.trackIndex ~= nil ? props.trackIndex(track, at) : at,
+					current = current?.id == track.id,
+					playing = playing,
+					onClick = props.trackAction(track, at)
+				}
 				rowProps[track] = kept
 			end
 			kept.index = props.trackIndex ~= nil ? props.trackIndex(track, at) : at

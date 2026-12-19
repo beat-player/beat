@@ -7,7 +7,6 @@ local Taxonomy = require("beat.app.services.collections.taxonomy")
 local Smart = require("beat.app.services.collections.smart")
 
 --- Four tracks in one album, in the order a scan found them.
----@return beat.Library
 local function library()
 	local lib = Library.new("/music")
 	for at, title in ipairs({ "A", "B", "C", "D" }) do
@@ -31,7 +30,6 @@ end
 ---@param id number
 ---@param taxonomy beat.Taxonomy
 ---@param lib beat.Library
----@return string
 local function titles(id, taxonomy, lib)
 	local list = {}
 	for at, track in ipairs(Smart.tracks(id, taxonomy, lib)) do list[at] = track.title end
@@ -41,9 +39,9 @@ end
 test.it("orders every built-in list from what has been played", function()
 	local lib = library()
 	local taxonomy = Taxonomy.new()
-	taxonomy:recordListen(lib.tracks[2], lib, nil, 100)
-	taxonomy:recordListen(lib.tracks[2], lib, nil, 200)
-	taxonomy:recordListen(lib.tracks[4], lib, nil, 150)
+	taxonomy:recordListen(assert(lib.tracks[2]), lib, nil, 100)
+	taxonomy:recordListen(assert(lib.tracks[2]), lib, nil, 200)
+	taxonomy:recordListen(assert(lib.tracks[4]), lib, nil, 150)
 
 	test.equal(titles(-1, taxonomy, lib), "B,D", "most played keeps only songs that have been heard")
 	test.equal(titles(-2, taxonomy, lib), "A,C,D,B", "least played includes songs with no plays")
@@ -60,7 +58,7 @@ test.it("resolves the built-in ids through the taxonomy and names them like a pl
 	test.truthy(mostPlayed.builtin, "the page can tell a built-in list from one that was saved")
 	test.equal(#taxonomy:playlistTracks(mostPlayed, lib), 0, "nothing has been heard yet")
 
-	taxonomy:recordListen(lib.tracks[1], lib)
+	taxonomy:recordListen(assert(lib.tracks[1]), lib)
 	test.equal(#taxonomy:playlistTracks(mostPlayed, lib), 1, "the list follows the library and its plays")
 	test.equal(taxonomy:playlist(-99), nil, "an id outside the built-ins is still not a playlist")
 	test.equal(#Smart.all(), 5, "every built-in list is always there")

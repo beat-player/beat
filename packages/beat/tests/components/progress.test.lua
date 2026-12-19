@@ -6,12 +6,12 @@ local themeModule = require("beat.app.services.appearance.theme")
 local progress = require("beat.app.components.progress")
 
 local theme = themeModule.new()
+---@type table
 local app = { services = { appearance = { theme = theme } } }
 local pointers = elements.pointers
 
 ---@param player beat.Player
 ---@param track beat.Track
----@return wonderland.Element
 local function view(player, track)
 	return progress.view(app, { track = track, player = player, width = theme:px(360) })
 end
@@ -23,7 +23,7 @@ local function lines(node)
 	local found = {}
 	local child = node.childFirst
 	for _ = 1, node.childCount do
-		local nextChild = pointers[child]
+		local nextChild = assert(pointers[child])
 		local value = elements.textOf(nextChild)
 		if value ~= nil then found[#found + 1] = value end
 		for _, line in ipairs(lines(nextChild)) do found[#found + 1] = line end
@@ -34,11 +34,10 @@ end
 
 --- The slider between the two clocks.
 ---@param node wonderland.Element
----@return wonderland.Element
 local function sliderOf(node)
 	local child = node.childFirst
-	local nextChild = pointers[child]
-	return pointers[nextChild.nextSibling]
+	local nextChild = assert(pointers[child])
+	return pointers[assert(nextChild).nextSibling]
 end
 
 ---@param opts { loading: boolean, heard: boolean, duration: number, position: number }
@@ -53,7 +52,29 @@ local function player(opts)
 end
 
 ---@type beat.Track
-local track = { duration = 180 }
+local track = {
+	id = 1,
+	path = "/tmp/track.wav",
+	title = "Track",
+	artist = "Artist",
+	album = "Album",
+	albumId = 1,
+	artistId = 1,
+	albumArtist = "Artist",
+	disc = 1,
+	number = 1,
+	year = 2020,
+	genre = "Genre",
+	duration = 180,
+	format = "wav",
+	sampleRate = 44100,
+	channels = 2,
+	hasPicture = false,
+	coverPath = nil,
+	coverCache = nil,
+	modified = 0,
+	hash = "hash1"
+}
 
 test.it("shows placeholders while a new track has had no audio", function()
 	local bar = view(player({ loading = true, heard = false, duration = 0, position = 0 }), track)

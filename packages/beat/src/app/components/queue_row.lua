@@ -103,6 +103,12 @@ local function build(theme, width, height, mobile)
 	}
 end
 
+---@param value unknown
+---@return value is table<number, table<number, table<boolean, beat.components.QueueRowStyles>>>
+local function isWidths(value)
+	return type(value) == "table"
+end
+
 --- The boxes for one list width, row height and kind of screen, kept with the theme: every row
 --- of every frame asks for the same record.
 ---@param theme beat.Theme
@@ -112,9 +118,8 @@ end
 ---@return beat.components.QueueRowStyles
 local function stylesFor(theme, width, height, mobile)
 	local cache = theme:cache()
-	---@type table<number, table<number, table<boolean, beat.components.QueueRowStyles>>>
 	local widths = cache.queueRows
-	if widths == nil then
+	if not isWidths(widths) then
 		widths = {}
 		cache.queueRows = widths
 	end
@@ -222,7 +227,7 @@ end
 ---@return beat.components.QueueHeadingStyles
 function queueRow.heading(theme)
 	local cache = theme:cache()
-	local heading = cache.queueHeading --[[@as beat.components.QueueHeadingStyles?]]
+	local heading = cache.queueHeading
 	if heading == nil then
 		heading = {
 			row = sty():row():wrel(1.0):h(theme:px(24)):align("center"):justify("space-between"),

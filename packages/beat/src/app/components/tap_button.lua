@@ -6,14 +6,14 @@ local tapButton = {}
 
 -- What the icon button under the mark is built from, written again each call: the button reads it
 -- and keeps nothing, and the phone's transport is built on every frame it is on.
----@type beat.ui.IconButtonProps
-local buttonProps = { size = 0, onClick = nil }
+---@type beat.ui.IconButtonProps?
+local buttonProps
 
 ---@class beat.components.TapButtonProps
 ---@field name string # The icon face's name
 ---@field size number # The mark's size: the glyph is drawn at a share of it
 ---@field hit number # The box that answers a thumb, around the mark
----@field onClick any # The message a click sends
+---@field onClick beat.Message # The message a click sends
 ---@field active boolean? # Draws the glyph in the text colour rather than muted
 ---@field key string? # Keeps the press mark on this button across frames; default its place in the frame
 
@@ -23,10 +23,17 @@ local buttonProps = { size = 0, onClick = nil }
 function tapButton.view(ctx, props)
 	local colour = props.active ? (ctx:color("text")) : (ctx:color("muted"))
 	local glyphSize = math.max(18, math.floor(props.size * 0.8 + 0.5))
-	buttonProps.size, buttonProps.onClick = props.hit, props.onClick
-	buttonProps.key = props.key
-	buttonProps.content = ui.icon(ctx, { name = props.name, size = glyphSize, colour = colour })
-	return ui.iconButton(ctx, buttonProps)
+	local content = ui.icon(ctx, { name = props.name, size = glyphSize, colour = colour })
+	local built = buttonProps
+	if built == nil then
+		built = { size = props.hit, onClick = props.onClick, key = props.key, content = content }
+		buttonProps = built
+	else
+		built.size, built.onClick = props.hit, props.onClick
+		built.key = props.key
+		built.content = content
+	end
+	return ui.iconButton(ctx, built)
 end
 
 return tapButton

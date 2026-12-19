@@ -18,6 +18,7 @@
 local platform = require("beat.platform")
 local wonderland = require("wonderland")
 local dex = require("beat.app.services.system.dex")
+local AndroidApi = require("beat.app.services.system.android_api")
 
 local time = wonderland.time
 
@@ -47,7 +48,7 @@ local IME_ACTION_DONE = 6
 local shared = nil
 
 ---@class beat.TextInputBridge
----@field instance ffi.cdata*
+---@field instance unknown
 ---@field jni beat.DexJni
 ---@field entry string? # What the last poll took, so the frame closure is made once
 ---@field pollInFrame fun()
@@ -55,7 +56,7 @@ local Bridge = {}
 Bridge.__index = Bridge
 
 ---@param jni beat.DexJni
----@param instance ffi.cdata*
+---@param instance unknown
 ---@return beat.TextInputBridge
 local function newBridge(jni, instance)
 	local bridge = setmetatable({ instance = instance, jni = jni, entry = nil }, Bridge)
@@ -149,8 +150,8 @@ end
 --- Load TextInput out of the app's dex and attach the activity to it.
 ---@return beat.TextInputBridge?, string?
 local function loadBridge()
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then return nil, "androidapi is not installed" end
 	local jni = android.jni
 	local activity = assert(android.activity())
 	local instance, err = jni.frame(function()
@@ -177,7 +178,7 @@ end
 ---@class beat.TextInputService: beat.Service
 ---@field app beat.App
 ---@field window fun(): wonderland.RenderWindow?
----@field emit fun(message: any)
+---@field emit fun(message: unknown)
 ---@field bridge beat.TextInputBridge?
 ---@field failed boolean # The editor could not be made; the window's own keyboard is left alone
 ---@field shown boolean # Whether the keyboard is up over a field
@@ -189,7 +190,7 @@ local TextInput = {}
 TextInput.__index = TextInput
 TextInput.needs = { "app", "window", "emit" }
 
----@param deps { app: beat.App, window: fun(): wonderland.RenderWindow?, emit: fun(message: any) }
+---@param deps { app: beat.App, window: fun(): wonderland.RenderWindow?, emit: fun(message: unknown) }
 ---@return beat.TextInputService
 function TextInput.new(deps)
 	return setmetatable({
@@ -208,7 +209,7 @@ end
 
 --- Load the editor and take the window's keyboard over. The window's own path is only replaced
 --- once there is an editor to replace it with.
----@param window wonderland.RenderWindow
+---@param window wonderland.RenderWindow & beat.WindowCalls
 ---@return boolean
 function TextInput:start(window)
 	local layout = self.app.layoutPlugin
@@ -264,7 +265,7 @@ function TextInput:showFocused(window)
 	local layout = self.app.layoutPlugin
 	if layout == nil or layout.getInput == nil then return false end
 	local value, cursor = layout:getInput(window)
-	if value == nil then return false end
+	if value == nil or cursor == nil then return false end
 	self:show(value, cursor, layout:getFocusedId(window))
 	return true
 end
@@ -313,14 +314,18 @@ function TextInput:apply(entry, layout, window)
 
 	local message
 	if event.kind == "replace" then
-		message = layout:edit(window, event.from, event.to, event.text, event.cursor)
+		local from, to, text = event.from, event.to, event.text
+		if from == nil or to == nil or text == nil then return false end
+		message = layout:edit(window, from, to, text, event.cursor)
 	elseif event.kind == "key" then
-		message = layout:key(window, event.key)
+		local key = event.key
+		if key == nil then return false end
+		message = layout:key(window, key, nil, key)
 		-- A key is not a range, so the Java mirror did not see what it did: a return in a
 		-- paragraph puts a line in the field, and the next composing update must start from that.
 		if self.bridge ~= nil then
 			local value, cursor = layout:getInput(window)
-			if value ~= nil then
+			if value ~= nil and cursor ~= nil then
 				self.bridge:sync(value, cursor)
 				self.expected, self.expectedCursor = value, cursor
 			end
@@ -328,20 +333,23 @@ function TextInput:apply(entry, layout, window)
 	elseif event.kind == "action" then
 		-- What the keyboard's action key means to a field is its return: a field of one line
 		-- sends what it holds, which is the search's whole behaviour.
-		message = layout:key(window, "return")
+		message = layout:key(window, "return", nil, "return")
 		if self.bridge ~= nil then
 			local value, cursor = layout:getInput(window)
-			if value ~= nil then
+			if value ~= nil and cursor ~= nil then
 				self.bridge:sync(value, cursor)
 				self.expected, self.expectedCursor = value, cursor
 			end
 		end
 	elseif event.kind == "caret" then
 		local _, cursor = layout:getInput(window)
-		if cursor ~= nil then message = layout:edit(window, cursor, cursor, "", event.cursor) end
+		if cursor ~= nil and event.cursor ~= nil then message = layout:edit(window, cursor, cursor, "", event.cursor) end
 	end
 
-	if message ~= nil then self.emit(message) end
+	if message ~= nil then
+		if type(message) ~= "table" then return false end
+		self.emit(message)
+	end
 	return true
 end
 
@@ -442,7 +450,7 @@ function TextInput:step(now)
 		field = layout:getFocusedId(window)
 	end
 
-	if value == nil then
+	if value == nil or cursor == nil then
 		if self.shown then self:hide() end
 		return false, false
 	end
@@ -463,6 +471,7 @@ function TextInput:step(now)
 	-- change. The keyboard's mirror is told before its next edit, so composing stays over the
 	-- word it is composing.
 	if value ~= self.expected or cursor ~= self.expectedCursor then
+		if self.bridge == nil or cursor == nil then return false, false end
 		self.bridge:sync(value, cursor)
 		self.expected, self.expectedCursor = value, cursor
 	end

@@ -108,6 +108,10 @@ end
 
 local TYPE = { xs = 12, sm = 13, base = 14, md = 15, lg = 19, xl = 24, xxl = 30, hero = 46 }
 
+-- The largest size a theme works out ahead of time. Every fixed size a view asks for is well
+-- under this; a size beyond it -- a width, a count -- is worked out on the spot.
+local MAX_CACHED_PX = 1200
+
 -- Below this, hinted grayscale text loses its counters and even spacing: a 90% UI scale would
 -- otherwise bake an 11 px token at 10 px, which is where the small copy stopped reading cleanly.
 local MIN_PIXEL_HEIGHT = 15
@@ -137,6 +141,41 @@ local function hex(r, g, b, a)
 	)
 end
 
+---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
+---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
+---@field playerBarShuffleMark beat.components.chrome.PlayerBarShuffleMark?
+---@field playerBar beat.components.chrome.PlayerBarStyles?
+---@field playerBarEmpty wonderland.StyleBuilder?
+---@field playerBarMobile beat.components.chrome.PlayerBarMobileStyles?
+---@field coverStyles table<number, table<number, beat.components.CoverStyles>>?
+---@field playingBarsMarks table<boolean, beat.components.PlayingBarsMark>?
+---@field progress beat.components.ProgressStyles?
+---@field queueRows table<number, table<number, table<boolean, beat.components.QueueRowStyles>>>?
+---@field queueHeading beat.components.QueueHeadingStyles?
+---@field spectrumAccent beat.components.SpectrumChannels?
+---@field spectrumBackground wonderland.StyleBuilder?
+---@field spectrumMeters table<number, table<number, beat.components.SpectrumMeter>>?
+---@field spectrumMetersBold table<number, table<number, beat.components.SpectrumMeter>>?
+---@field spinnerMarks table<number, table<string, beat.components.SpinnerMark>>?
+---@field trackRowDots table<number, table<string, beat.components.TrackRowDots>>?
+---@field volume beat.components.VolumeStyles?
+---@field nowPlaying beat.NowPlayingStyles?
+---@field nowPlayingMobile beat.NowPlayingStyles?
+---@field updateBar beat.UpdateBarDraw?
+---@field updateStyles beat.UpdateStyles?
+---@field updatePanel beat.UpdatePanel?
+---@field settingsSegment table<number, table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>>?
+
+---@class beat.Theme.Types
+---@field xs number
+---@field sm number
+---@field base number
+---@field md number
+---@field lg number
+---@field xl number
+---@field xxl number
+---@field hero number
+
 ---@class beat.Theme
 ---@field name string
 ---@field accent string
@@ -148,7 +187,9 @@ end
 ---@field accentInk string
 ---@field fontFamily string
 ---@field scale number
----@field styleCache table<any, any>? # What `cache` hands out, for the `mix` it was made at
+---@field pixels table<number, number> # Each fixed size scaled, worked out when the theme was made
+---@field types beat.Theme.Types # And each type height
+---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
 ---@field space fun(self: beat.Theme, value: number): number
@@ -156,7 +197,7 @@ end
 ---@field type fun(self: beat.Theme, name: string): number
 ---@field radius fun(self: beat.Theme, name: string): number
 ---@field s fun(self: beat.Theme): wonderland.StyleBuilder
----@field cache fun(self: beat.Theme): table<any, any>
+---@field cache fun(self: beat.Theme): beat.ThemeCache
 local Theme = {}
 Theme.__index = Theme
 
@@ -174,6 +215,23 @@ function theme.new(name, accent, scale, fontFamily)
 	colours.accent = chosen.colour
 	colours.accentInk = chosen.ink
 
+	-- The scaled pixel sizes and type heights of this theme, worked out once: a view asks for the
+	-- same numbers on every frame, and a size that is a table read is small enough to sit in the
+	-- loops that build a screen without the unroller running long.
+	local ratio = scale or 1
+	local pixels = {}
+	for value = 0, MAX_CACHED_PX do pixels[value] = math.floor(value * ratio + 0.5) end
+	local types = {
+		xs = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xs * ratio + 0.5)),
+		sm = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.sm * ratio + 0.5)),
+		base = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.base * ratio + 0.5)),
+		md = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.md * ratio + 0.5)),
+		lg = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.lg * ratio + 0.5)),
+		xl = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xl * ratio + 0.5)),
+		xxl = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xxl * ratio + 0.5)),
+		hero = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.hero * ratio + 0.5))
+	}
+
 	return setmetatable({
 		name = THEMES[name] ~= nil and name or "night",
 		accent = custom and chosen.colour or (ACCENTS[accent] ~= nil and accent or "lime"),
@@ -184,7 +242,9 @@ function theme.new(name, accent, scale, fontFamily)
 		accentColour = chosen.colour,
 		accentInk = chosen.ink,
 		fontFamily = fontFamily or "Inter",
-		scale = scale or 1
+		scale = ratio,
+		pixels = pixels,
+		types = types
 	}, Theme)
 end
 
@@ -199,20 +259,39 @@ function Theme:color(token, alpha)
 	-- is a hex parse and a format away. They are strings of this theme at this crossfade step, so
 	-- the theme's cache is where they belong: a new theme, or a step of the fade, starts empty.
 	local cache = self:cache()
-	---@type table<string, table<number, string>>
-	local tokens = cache.themeColors --[[@as table<string, table<number, string>>]]
+	local tokens = cache.themeColors
 	if tokens == nil then
 		tokens = {}
 		cache.themeColors = tokens
 	end
-	---@type table<number, string>
-	local shades = tokens[token]
-	if shades == nil then
-		shades = {}
-		tokens[token] = shades
+	local entry = tokens[token]
+	if entry == nil then
+		entry = {}
+		tokens[token] = entry
 	end
-	local key = alpha or -1
-	local mixed = shades[key]
+	-- Two tables, one key shape each: a colour at full strength has a place of its own, and one
+	-- with a transparency is looked up by that transparency. An integer beside the fractional keys
+	-- is what the compiler stops at ("mixed sparse/dense table"), and this is asked on every colour
+	-- of a frame.
+	local faded = alpha ~= nil and alpha < 1
+	-- A transparency is the key of the table, and the keys stay fractional: a whole-number
+	-- transparency -- nought is the one the app asks for -- is put at half a step below itself, so
+	-- the table is never one an integer index lands in beside the fractional ones. An integer
+	-- beside them is what the compiler stops at ("mixed sparse/dense table"), and this is asked on
+	-- every colour of a frame.
+	local key = faded and (alpha == 0 and -0.5 or alpha) or nil
+	local shades = entry.shades
+	local mixed
+	if faded then
+		if shades == nil then
+			shades = {}
+			entry.shades = shades
+		end
+		local shadeKey = key
+		if shadeKey ~= nil then mixed = shades[shadeKey] end
+	else
+		mixed = entry.full
+	end
 	if mixed ~= nil then
 		return mixed --[[@as string]]
 	end
@@ -229,33 +308,46 @@ function Theme:color(token, alpha)
 		a = fa + (a - fa) * t
 	end
 
-	local shade = 1
-	if alpha ~= nil then shade = alpha end
-	if shade >= 1 then
-		mixed = hex(r, g, b, a)
+	if faded then
+		mixed = hex(r, g, b, a * math.max(0, alpha))
+		---@cast shades table<number, string>
+		local shadeKey = key
+		if shadeKey ~= nil then shades[shadeKey] = mixed end
 	else
-		mixed = hex(r, g, b, a * math.max(0, shade))
+		mixed = hex(r, g, b, a)
+		entry.full = mixed
 	end
-	shades[key] = mixed
 	return mixed --[[@as string]]
 end
 
 ---@param value number
 ---@return number
 function Theme:space(value)
-	return math.floor(value * self.scale + 0.5)
+	local scaled = self.pixels[value]
+	if scaled ~= nil then return scaled end
+	local made = math.floor(value * self.scale + 0.5)
+	self.pixels[value] = made
+	return made
 end
 
 ---@param value number
 ---@return number
 function Theme:px(value)
-	return math.floor(value * self.scale + 0.5)
+	local scaled = self.pixels[value]
+	if scaled ~= nil then return scaled end
+	local made = math.floor(value * self.scale + 0.5)
+	self.pixels[value] = made
+	return made
 end
 
 ---@param name string
 ---@return number
 function Theme:type(name)
-	return math.max(MIN_PIXEL_HEIGHT, math.floor((TYPE[name] or TYPE.base) * self.scale + 0.5))
+	local scaled = self.types[name]
+	if scaled ~= nil then return scaled end
+	local made = math.max(MIN_PIXEL_HEIGHT, math.floor((TYPE[name] or TYPE.base) * self.scale + 0.5))
+	self.types[name] = made
+	return made
 end
 
 ---@param name string
@@ -275,7 +367,7 @@ end
 --- draws now: a new theme is a new table, and so is each step of a crossfade, whose colours differ.
 --- Keys are the caller's; a value that depends on more than the theme (a width, a state) is keyed
 --- by that too.
----@return table<any, any>
+---@return beat.ThemeCache
 function Theme:cache()
 	local cache = self.styleCache
 	if cache == nil or self.styleCacheMix ~= self.mix then

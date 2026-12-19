@@ -14,7 +14,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.OverlayState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function confirmLeave.update(app, overlay, message)
 	if message.type == "confirmLeave" then
 		app:close(overlay)

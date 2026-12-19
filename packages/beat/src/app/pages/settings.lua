@@ -65,13 +65,15 @@ local CHANNEL_OPTIONS = {
 local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
 local OPEN_ACCENT_PICKER = { type = "open", overlay = "accent_picker" }
+---@type beat.NavigateMessage
 local OPEN_PLUGINS = { type = "navigate", page = { kind = "plugins" } }
 local GITHUB_ACTION = { type = "openURL", url = GITHUB }
 local ISSUES_ACTION = { type = "openURL", url = GITHUB .. "/issues" }
 
 -- What a segmented choice is asked for, written again per control: the component reads it and
 -- keeps nothing, and the page is built again on every frame it is scrolled.
-local segmentProps = {}
+---@type beat.components.SegmentedProps
+local segmentProps = { options = {} }
 
 --- A segmented choice drawn at the width its labels ask for, filling the room the row leaves when
 --- that is wider than the row can give it.
@@ -96,12 +98,7 @@ end
 
 -- What a theme's swatches are drawn in, written again per page: the icon reads it and keeps
 -- nothing, and the swatches are built on every frame.
----@type table<string, any>
-local swatchIconProps = { name = "check", size = 0, colour = "" }
-
--- What a theme's swatches are drawn in, written again per page: the icon reads it and keeps
--- nothing, and the swatches are built on every frame.
----@type table<string, any>
+---@type beat.ui.IconProps
 local swatchIconProps = { name = "check", size = 0, colour = "" }
 
 --- The accent swatches as one control. The loop is its own function so it compiles even while
@@ -148,7 +145,7 @@ local settings = {}
 
 ---@param app beat.App
 ---@param page beat.PageInstance
----@param window wonderland.RenderWindow
+---@param window wonderland.RenderWindow & beat.WindowCalls
 ---@return wonderland.Element
 function settings.view(app, page, window)
 	local theme = app.services.appearance.theme
@@ -359,15 +356,18 @@ function settings.view(app, page, window)
 	local percentWidth = theme:px(38)
 	local audioControlWidth = volumeWidth + theme:px(10) + percentWidth
 	local audioBox = styles.of(theme, "settingsAudioBox", audioControlWidth) --[[@as { style: wonderland.StyleBuilder?, percent: wonderland.StyleBuilder? }]]
-	if audioBox.style == nil then
-		audioBox.style = sty():row():w(audioControlWidth):h(theme:px(22)):gap(theme:px(10)):align("center")
-		audioBox.percent = theme:s():w(percentWidth):text(theme:type("xs")):fg(theme:color("faint"))
+	local audioStyle = audioBox.style
+	local percentStyle = audioBox.percent
+	if audioStyle == nil or percentStyle == nil then
+		audioStyle = sty():row():w(audioControlWidth):h(theme:px(22)):gap(theme:px(10)):align("center")
+		percentStyle = theme:s():w(percentWidth):text(theme:type("xs")):fg(theme:color("faint"))
+		audioBox.style, audioBox.percent = audioStyle, percentStyle
 	end
 	local audioControl = div()
-		:style(assert(audioBox.style))
+		:style(audioStyle)
 		:children(
 			volume.view(app, { width = volumeWidth, ui = ctx }),
-			text(tostring(math.floor((values.isMuted ? 0 : values.volume) * 100)) .. "%"):style(audioBox.percent)
+			text(tostring(math.floor((values.isMuted ? 0 : values.volume) * 100)) .. "%"):style(percentStyle)
 		)
 	local audioRows = {
 		settingsList.rowAt(app, rowSlot(12), column, "Volume", nil, audioControl, audioControlWidth, theme:px(22))

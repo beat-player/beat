@@ -82,6 +82,7 @@ local skippedLine = { count = -1, text = "" }
 -- The file the scan is on, cut to the name its chip shows and measured for it. A scan names a new
 -- file every few frames, and its basename and chip width are the same while the path is: both are
 -- kept against the raw path rather than asked for on every frame in between.
+---@type { raw: string?, inner: number, name: string, width: number }
 local currentChip = { raw = nil, inner = -1, name = "", width = 0 }
 
 ---@param ctx beat.ui.Context

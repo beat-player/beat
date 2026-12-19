@@ -48,6 +48,12 @@ end
 ---@field row wonderland.StyleBuilder
 ---@field liveValue fun(): number
 
+---@param value unknown
+---@return value is beat.components.ProgressStyles
+local function isProgressStyles(value)
+	return type(value) == "table"
+end
+
 ---@class beat.components.ProgressProps
 ---@field track beat.Track
 ---@field player beat.Player # The player whose position the bar follows
@@ -89,10 +95,9 @@ function progress.view(app, props)
 	-- than built again, for the width they were built for -- the one thing they depend on besides
 	-- the theme. A second progress bar in the same frame (the now-playing screen's) has its own
 	-- width, so it builds its own, which is what it did every frame before.
-	---@type table<string, any>
 	local cache = theme:cache()
-	local styles = cache.progress --[[@as beat.components.ProgressStyles?]]
-	if styles == nil or styles.width ~= width or styles.mobile ~= mobile or styles.player ~= player then
+	local styles = cache.progress
+	if not isProgressStyles(styles) or styles.width ~= width or styles.mobile ~= mobile or styles.player ~= player then
 		styles = {
 			width = width,
 			mobile = mobile,
@@ -107,6 +112,7 @@ function progress.view(app, props)
 
 	-- Nothing audible has a place to follow: the slider holds still at the placeholder until the
 	-- track is heard, then the player's own position is what every repaint reads.
+	---@type (fun(): number)?
 	local liveValue = styles.liveValue
 	if unknown then liveValue = nil end
 

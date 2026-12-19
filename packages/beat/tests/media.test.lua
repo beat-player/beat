@@ -20,7 +20,7 @@ end)
 ---@field shutdowns number
 ---@field commands number[]
 ---@field at number
----@field polls number?
+---@field polls number
 local function fakeBridge()
 	local bridge = { shutdowns = 0, commands = { 10, -1 }, at = 1, polls = 0 } -- CLOSE, then nothing
 	return bridge
@@ -77,7 +77,12 @@ test.it("the player's X pauses, drops the media session and asks the app to leav
 	function player:duration() return 0 end
 	function player:current() return paused and nil or track end
 
+	---@type table
 	local playback = { player = player }
+	---@type table
+	local library = {}
+	---@type table
+	local settings = { values = { pauseForOtherAudio = true } }
 	function playback:pause()
 		-- Pausing writes where listening got to, so the next launch carries on there.
 		pauseCount += 1
@@ -88,8 +93,8 @@ test.it("the player's X pauses, drops the media session and asks the app to leav
 	local messages = {}
 	local media = Media.new({
 		playback = playback,
-		library = {},
-		settings = { values = { pauseForOtherAudio = true } },
+		library = library,
+		settings = settings,
 		emit = function(message)
 			messages[#messages + 1] = message
 			order[#order + 1] = message.type
@@ -106,10 +111,18 @@ test.it("the player's X pauses, drops the media session and asks the app to leav
 end)
 
 test.it("a leave message writes what services hold and stops the loop", function()
-	local app = setmetatable({}, { __index = App })
 	local flushed, exits = 0, 0
-	app.flush = function() flushed += 1 end
-	app.loopHandler = { exit = function() exits += 1 end }
+	---@type beat.App
+	local app = setmetatable({
+		flush = function() flushed += 1 end,
+		loopHandler = {
+			exit = function() exits += 1 end,
+			close = function() end,
+			requestRedraw = function() end,
+			setMode = function() end,
+			setTimeout = function() end
+		}
+	}, { __index = App })
 
 	app:route({ type = "leave" })
 
@@ -132,10 +145,16 @@ test.it("polls a paused player four times a second and a playing one ten", funct
 	function player:duration() return 0 end
 	function player:current() return track end
 
+	---@type table
+	local playback = { player = player }
+	---@type table
+	local library = {}
+	---@type table
+	local settings = { values = { pauseForOtherAudio = true } }
 	local media = Media.new({
-		playback = { player = player },
-		library = {},
-		settings = { values = { pauseForOtherAudio = true } },
+		playback = playback,
+		library = library,
+		settings = settings,
 		emit = function() end
 	})
 

@@ -5,6 +5,7 @@
 -- The shard and what the library already knows about its files arrive as the thread's own copies;
 -- nothing here reads the app's tables. Closing the channel is what a cancelled scan looks like
 -- from inside: every push then answers false, and the shard stops at the next file.
+require("beat.interp") -- an inspector thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local json = require("json")
 local threading = require("threading")
@@ -21,7 +22,7 @@ local PROGRESS_SECONDS = 0.25
 
 -- Error text is shown in a toast and on the settings screen: bytes that would draw as garbage are
 -- replaced rather than passed through.
----@param value any
+---@param value unknown
 local function clean(value)
 	return (tostring(value):gsub("[%z\1-\31\127-\255]", "?"))
 end
@@ -30,7 +31,7 @@ end
 -- WAV's RIFF INFO chunk and a Vorbis comment are handed over as the bytes the file stores, and a
 -- tagger can write those in any code page. Such a value is dropped, and the track falls back to
 -- its file name for it, rather than making the whole library fail to save.
----@param info table
+---@param info treble.audio.Inspect
 local function dropUnsendableTags(info)
 	local tags = info.tags
 	if type(tags) ~= "table" then return end
@@ -123,7 +124,7 @@ local function inspectOne(state, entry)
 
 		if coverCache ~= nil then state.cached[key] = coverCache end
 	end
-	if coverCache ~= nil then state.usedCovers[coverCache] = true end
+	if type(coverCache) == "string" then state.usedCovers[coverCache] = true end
 
 	dropUnsendableTags(info)
 	state.tracks += 1
@@ -203,7 +204,7 @@ function Inspect.run(entries, known, root, eventsAddress, controlAddress, index)
 	local ok, finished = pcall(walk, state, entries)
 
 	if not ok then
-		events:push({ type = "error", worker = index, message = clean(finished) })
+		events:push({ type = "error", worker = index, message = clean(tostring(finished)) })
 	elseif finished then
 		local covers = {}
 		for cover in pairs(state.usedCovers) do covers[#covers + 1] = cover end

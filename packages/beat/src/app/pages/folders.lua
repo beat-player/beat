@@ -19,7 +19,7 @@ local CHOOSE = { type = "chooseFolder" }
 local CANCEL = { type = "cancelFolders" }
 local WELCOME = { type = "onboardingWelcome" }
 
----@class beat.FoldersState
+---@class beat.FoldersState: beat.PageState
 ---@field path string
 ---@field pathDraft string # What the path field holds, until Enter or a navigation replaces it
 ---@field entries { name: string, path: string, open: beat.Message }[]
@@ -34,8 +34,8 @@ local folders = {}
 -- submit handler is not, so the draft is read from the page the app is showing. Neither handler
 -- needs the frame that drew it, so one pair is made for the app rather than a closure a frame.
 ---@class beat.FoldersPathHandlers
----@field input fun(value: string): any
----@field submit fun(): any
+---@field input fun(value: string)
+---@field submit fun(): { type: string, path: string? }
 
 ---@type table<beat.App, beat.FoldersPathHandlers>
 local pathHandlers = setmetatable({}, { __mode = "k" })
@@ -62,11 +62,11 @@ local function pathHandler(app)
 end
 
 -- One scroll handler per app: it reads the page the frame drew, which the app already holds.
----@type table<beat.App, fun(by: number?, to: number?): any>
+---@type table<beat.App, fun(by: number?, to: number?): { type: string }>
 local scrollHandlers = setmetatable({}, { __mode = "k" })
 
 ---@param app beat.App
----@return fun(by: number?, to: number?): any
+---@return fun(by: number?, to: number?): { type: string }
 local function scrollHandler(app)
 	local handler = scrollHandlers[app]
 	if handler == nil then
@@ -82,7 +82,9 @@ end
 ---@param pathname string
 local function read(app, state, pathname)
 	if pathname:sub(1, 1) == "~" then pathname = HOME .. pathname:sub(2) end
-	state.path = path.normalize(pathname)
+	local normalized = path.normalize(pathname)
+	if type(normalized) ~= "string" then return end
+	state.path = normalized
 	state.pathDraft = state.path
 	state.entries = {}
 	state.error = nil
@@ -126,7 +128,7 @@ end
 
 ---@param app beat.App
 ---@param page beat.PageInstance<beat.FoldersState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function folders.update(app, page, message)
 	local state = page.state
 	if message.type == "folderOpen" then

@@ -7,6 +7,7 @@ local div, sty = wonderland.div, wonderland.sty
 local playingBars = {}
 
 -- The heights the mark rests at, and the shape of the wave it moves through while a track plays.
+---@type { number, number, number }
 local REST = { 0.35, 0.75, 0.52 }
 
 --- A mark's box and its draw, kept for whether it is moving: a row that is built again every
@@ -18,6 +19,12 @@ local REST = { 0.35, 0.75, 0.52 }
 ---@class beat.components.PlayingBarsProps
 ---@field playing boolean? # Animates while true; rests at fixed heights otherwise
 
+---@param value unknown
+---@return value is table<boolean, beat.components.PlayingBarsMark>
+local function isMarks(value)
+	return type(value) == "table"
+end
+
 ---@param app beat.App
 ---@param props beat.components.PlayingBarsProps
 ---@return wonderland.Element
@@ -26,10 +33,9 @@ function playingBars.view(app, props)
 	local colour = theme:color("accent")
 	local playing = props.playing
 
-	---@type table<string, any>
 	local cache = theme:cache()
-	local marks = cache.playingBarsMarks --[[@as table<boolean, beat.components.PlayingBarsMark>?]]
-	if marks == nil then
+	local marks = cache.playingBarsMarks
+	if not isMarks(marks) then
 		marks = {}
 		cache.playingBarsMarks = marks
 	end

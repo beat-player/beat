@@ -10,7 +10,7 @@ local threading = require("threading")
 ---@field trackId number
 ---@field changes treble.TagChanges
 
----@class beat.MetadataService: beat.ServiceInstance
+---@class beat.MetadataService: beat.Service
 ---@field library beat.LibraryService
 ---@field playback beat.PlaybackService
 ---@field tasks beat.TasksService
@@ -86,7 +86,7 @@ end
 
 ---@param self beat.MetadataService
 ---@param job beat.MetadataJob
----@param info table
+---@param info treble.audio.Inspect
 ---@param modified number?
 local function apply(self, job, info, modified)
 	local library = self.library
@@ -109,9 +109,10 @@ end
 ---@param self beat.MetadataService
 local function finishAll(self)
 	local library = self.library
-	if self.written > 0 and library.current ~= nil then
+	local current = library.current
+	if self.written > 0 and current ~= nil then
 		library:finish()
-		library.current:forgetSearch()
+		current:forgetSearch()
 		library:save()
 	end
 	local task = assert(self.task)
@@ -119,7 +120,7 @@ local function finishAll(self)
 	if failed == 0 then
 		task:finish(self.written == 1 and "1 file updated" or (self.written .. " files updated"))
 	else
-		task:fail(failed .. (failed == 1 and " file" or " files") .. " could not be written: " .. self.failures[1])
+		task:fail(failed .. (failed == 1 and " file" or " files") .. " could not be written: " .. (self.failures[1] or "unknown error"))
 	end
 	self.task = nil
 	self.jobs = {}

@@ -11,11 +11,21 @@ local time = wonderland.time
 -- Long enough that a drag or a picker's turns make one write instead of dozens.
 local SAVE_DELAY = 0.6
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.SettingsHandlers
+---@field sidebarWidth fun(self: beat.SettingsService, message: beat.SidebarWidthMessage)
+---@field toggleSidebar fun(self: beat.SettingsService, message: beat.ToggleSidebarMessage)
+---@field minimizeToTray fun(self: beat.SettingsService, message: beat.MinimizeToTrayMessage)
+---@field pluginEnabled fun(self: beat.SettingsService, message: beat.PluginEnabledMessage)
+---@field pluginSetting fun(self: beat.SettingsService, message: beat.PluginSettingMessage)
+
 ---@class beat.SettingsService: beat.Service
+---@field on beat.SettingsHandlers?
 ---@field values beat.Settings
 ---@field registry beat.Registry?
 ---@field toasts beat.ToastsService?
 ---@field dirtyAt number? # When the deferred save is due; nil when disk has the current values
+---@field changed fun(self: beat.SettingsService) # A value changed: save once the changes settle
 local Settings = {}
 Settings.__index = Settings
 Settings.needs = { "settingsValues", "registry", "toasts" }
@@ -40,7 +50,7 @@ end
 --- keeps, so repeated calls are the same table; a change is a `pluginSetting` message rather than
 --- an edit here, because the service is what saves.
 ---@param name string
----@return table<string, any>
+---@return table<string, unknown>
 function Settings:plugin(name)
 	local stored = self.values.plugins[name]
 	if type(stored) ~= "table" then

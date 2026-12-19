@@ -15,19 +15,29 @@ local names = require("beat.music.names")
 ---@field artists beat.Artist[]
 ---@field tracks beat.Track[]
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.SearchHandlers
+---@field search fun(self: beat.SearchService, message: beat.SearchMessage)
+---@field clearSearch fun(self: beat.SearchService, message: beat.ClearSearchMessage)
+---@field openSearch fun(self: beat.SearchService, message: beat.OpenSearchMessage)
+---@field toggleTagFilter fun(self: beat.SearchService, message: beat.ToggleTagFilterMessage)
+---@field tagFilterMatch fun(self: beat.SearchService, message: beat.TagFilterMatchMessage)
+---@field clearTagFilter fun(self: beat.SearchService, message: beat.ClearTagFilterMessage)
+
 ---@class beat.SearchService: beat.Service
+---@field on beat.SearchHandlers?
 ---@field query string
 ---@field tagFilter table<number, boolean>
 ---@field match "all"|"any"
 ---@field cache beat.SearchCache?
 ---@field library beat.LibraryService
 ---@field collections beat.CollectionsService
----@field emit fun(message: table)
+---@field emit fun(message: beat.Message)
 local Search = {}
 Search.__index = Search
 Search.needs = { "library", "collections", "emit" }
 
----@param deps { library: beat.LibraryService, collections: beat.CollectionsService, emit: fun(message: table) }
+---@param deps { library: beat.LibraryService, collections: beat.CollectionsService, emit: fun(message: beat.Message) }
 ---@return beat.SearchService
 function Search.new(deps)
 	local self = setmetatable({

@@ -4,7 +4,8 @@ local function main()
 	-- A launch while beat is already running brings that copy forward instead of starting a
 	-- second one; see `beat.instance`.
 	local paths = require("beat.paths")
-	local handedOver, claim, claimError = require("beat.instance").start(paths.directory())
+	local instance = require("beat.instance")
+	local handedOver, claim, claimError = instance.start(paths.directory())
 	if handedOver then return end
 	if claimError ~= nil then
 		require("beat.log").write("warn", "running without the single-instance claim: " .. claimError)
@@ -43,7 +44,7 @@ local ok, err = xpcall(main, debug.traceback)
 
 if not ok then
 	pcall(function()
-		require("beat.log").write("fatal", err)
+		require("beat.log").write("fatal", tostring(err))
 	end)
 	-- Raise it rather than exiting: the runtime prints the error and the report it measured, and
 	-- ends the process with a failure code.

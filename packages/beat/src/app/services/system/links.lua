@@ -2,31 +2,18 @@
 -- commands are the same ones the Last.fm authorization page uses; only http(s) is accepted so a
 -- message cannot reach a shell otherwise.
 local fs = require("fs")
+local AndroidApi = require("beat.app.services.system.android_api")
 
 local links = {}
 
 local isAndroid = rawget(_G, "LDE_ANDROID_APP") ~= nil
 
----@class beat.LinksJni
----@field frame fun(body: fun(): any): any
----@field new fun(className: string, signature: string, ...: any): any
----@field call fun(object: any, className: string, name: string, signature: string, ret: string, ...: any): any
----@field callStatic fun(className: string, name: string, signature: string, ...: any): any
----@field string fun(value: string): any
-
----@class beat.LinksAndroidApi
----@field isAndroid boolean
----@field jni beat.LinksJni
----@field activity fun(): { clazz: any }?
-
 --- Ask Android to show a URL in whatever activity handles it: the browser, or the app that
 --- registered the scheme. The activity is the app's, so the intent needs no new task of its own.
 ---@param url string
 local function openAndroid(url)
-	local ok, android = pcall(require, "androidapi")
-	if not ok then return false end
-	---@cast android beat.LinksAndroidApi
-	if not android.isAndroid then return false end
+	local android = AndroidApi.load()
+	if android == nil then return false end
 
 	local jni = android.jni
 	local activity = android.activity()

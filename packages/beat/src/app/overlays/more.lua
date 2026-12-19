@@ -63,7 +63,7 @@ end
 ---@param ctx beat.ui.Context
 ---@param icon string?
 ---@param label string
----@param action any
+---@param action beat.Message
 ---@param width number
 ---@param height number
 local function nowPlayingEntry(app, ctx, icon, label, action, width, height)
@@ -90,11 +90,17 @@ end
 ---@field room beat.ToolRoom
 ---@field x number # Where the three dots start in the row
 
----@class beat.MoreState
+---@class beat.MoreState: beat.OverlayState
 ---@field anchor beat.MoreAnchor?
 
 ---@class beat.MoreOverlay: beat.OverlaySurface
 local more = { light = true, anchored = true }
+
+--- One row of the panel: its word, the glyph leading it, and the message a click sends.
+---@class beat.MoreEntry
+---@field label string
+---@field icon string
+---@field action beat.Message
 
 ---@param app beat.App
 function more.new(app)
@@ -105,7 +111,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.MoreState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function more.update(app, overlay, message)
 	if message.type == "toggleMore" then
 		-- The three dots close what they opened rather than opening a second menu.
@@ -131,14 +137,22 @@ function more.view(app, overlay, window)
 	local theme = app.services.appearance.theme
 	local album = app.services.library.current ? (app.services.library.current:album(track.albumId)) : nil
 	-- The queue has its own button beside the three dots, so it is not repeated here.
-	---@type { [1]: string, [2]: string, [3]: beat.Message }[]
+	---@type beat.Message
+	local openTags = { type = "open", overlay = "tag_picker", id = track.id }
+	---@type beat.Message
+	local openPlaylist = { type = "open", overlay = "playlist_picker", kind = "track", id = track.id }
+	---@type beat.MoreEntry[]
 	local entries = {
-		{ "Tag track", "tag", { type = "open", overlay = "tag_picker", id = track.id } },
-		{ "Add to playlist", "playlists", { type = "open", overlay = "playlist_picker", kind = "track", id = track.id } }
+		{ label = "Tag track", icon = "tag", action = openTags },
+		{ label = "Add to playlist", icon = "playlists", action = openPlaylist }
 	}
 	if album ~= nil then
-		entries[#entries + 1] = { "Go to album", "folder", { type = "navigate", page = { kind = "album", id = album.id } } }
-		entries[#entries + 1] = { "Go to artist", "library", { type = "navigate", page = { kind = "artist", id = album.artistId } } }
+		---@type beat.Message
+		local openAlbum = { type = "navigate", page = { kind = "album", id = album.id } }
+		---@type beat.Message
+		local openArtist = { type = "navigate", page = { kind = "artist", id = album.artistId } }
+		entries[#entries + 1] = { label = "Go to album", icon = "folder", action = openAlbum }
+		entries[#entries + 1] = { label = "Go to artist", icon = "library", action = openArtist }
 	end
 
 	-- Under its own button, unless that would carry it past the end of the row.
@@ -177,8 +191,9 @@ function more.view(app, overlay, window)
 				}
 			)
 	end
-	for _, entry in ipairs(entries) do
-		rows[#rows + 1] = nowPlayingEntry(app, ctx, entry[2], entry[1], entry[3], width - padding * 2, rowHeight)
+	for at = 1, #entries do
+		local entry = entries[at]
+		rows[#rows + 1] = nowPlayingEntry(app, ctx, entry.icon, entry.label, entry.action, width - padding * 2, rowHeight)
 	end
 
 	local panel = div()

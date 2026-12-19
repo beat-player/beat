@@ -9,7 +9,7 @@ local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.TagPickerState
+---@class beat.TagPickerState: beat.OverlayState
 ---@field kind "album"|"track"
 ---@field id number
 ---@field newTag table # The message that opens the new-tag dialog for this item
@@ -144,7 +144,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.TagPickerState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function tagPicker.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "toggleItemTag" then

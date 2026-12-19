@@ -5,13 +5,14 @@
 --- the button has always had; `albums` and `artists` group the order rather than randomising every
 --- track, and `off` is the natural order the queue was made with.
 ---@alias beat.ShuffleMode "off"|"tracks"|"albums"|"artists"
+---@alias beat.RepeatMode "off"|"all"|"one"
 
 ---@class beat.Queue
 ---@field tracks beat.Track[]
 ---@field order number[]
 ---@field naturalOrder number[]
 ---@field position number
----@field repeatMode "off"|"all"|"one"
+---@field repeatMode beat.RepeatMode
 ---@field shuffle boolean # Whether any shuffle is on; `shuffleMode` says which
 ---@field shuffleMode beat.ShuffleMode
 ---@field source string
@@ -21,15 +22,18 @@ Queue.__index = Queue
 ---@param mode string?
 ---@return beat.ShuffleMode
 local function validMode(mode)
-	if mode == "tracks" or mode == "albums" or mode == "artists" then return mode end
+	if mode == "tracks" then return "tracks" end
+	if mode == "albums" then return "albums" end
+	if mode == "artists" then return "artists" end
 	return "off"
 end
 
----@param list any[]
----@param rand fun(n: number): number
+---@generic T
+---@param list T[]
+---@param rand fun(n: number): number # A number in 1..n
 local function shuffleInPlace(list, rand)
 	for at = #list, 2, -1 do
-		local other = rand(at)
+		local other = rand(at) or at
 		list[at], list[other] = list[other], list[at]
 	end
 end
@@ -52,6 +56,7 @@ end
 ---@return boolean
 local function albumLess(tracks, rank, a, b)
 	local left, right = tracks[a], tracks[b]
+	if left == nil or right == nil then return false end
 	local leftDisc, rightDisc = left.disc or 1, right.disc or 1
 	if leftDisc ~= rightDisc then return leftDisc < rightDisc end
 	local leftNumber, rightNumber = left.number or math.huge, right.number or math.huge
@@ -61,8 +66,9 @@ local function albumLess(tracks, rank, a, b)
 	return (rank[a] or 0) < (rank[b] or 0)
 end
 
----@param list any[]
----@param value any
+---@generic T
+---@param list T[]
+---@param value T
 local function moveFirst(list, value)
 	for at, item in ipairs(list) do
 		if item == value then
@@ -77,20 +83,24 @@ end
 --- kept beside the groups so a shuffle can move whole groups without hashing them again.
 ---@param tracks beat.Track[]
 ---@param natural number[]
----@param keyOf fun(track: beat.Track): any
----@return any[] keys
----@return table<any, number[]> groups
+---@param keyOf fun(track: beat.Track): number|string
+---@return (number|string)[] keys
+---@return table<number|string, number[]> groups
 local function groupsOf(tracks, natural, keyOf)
-	local keys, groups = {}, {}
+	---@type (number|string)[]
+	local keys = {}
+	---@type table<number|string, number[]>
+	local groups = {}
 	for _, index in ipairs(natural) do
 		local track = tracks[index]
 		if track ~= nil then
-			local key = keyOf(track) or ""
+			local key = keyOf(track)
 			local group = groups[key]
 			if group == nil then
 				keys[#keys + 1] = key
-				group = {}
-				groups[key] = group
+				local fresh = {}
+				groups[key] = fresh
+				group = fresh
 			end
 			group[#group + 1] = index
 		end
@@ -99,7 +109,7 @@ local function groupsOf(tracks, natural, keyOf)
 end
 
 ---@param track beat.Track
----@return any
+---@return number|string
 local function albumKey(track)
 	return track.albumId or track.album or ""
 end
@@ -108,7 +118,7 @@ end
 --- `artistId` is the artist whose page it appears on. The name is the fallback for a record that
 --- has no id yet.
 ---@param track beat.Track
----@return any
+---@return number|string
 local function artistKey(track)
 	return track.artistId or track.artist or ""
 end
@@ -120,10 +130,13 @@ end
 ---@param tracks beat.Track[]
 ---@param current number
 local function moveAlbumFirst(list, tracks, current)
-	local key = albumKey(tracks[current])
+	local currentTrack = tracks[current]
+	if currentTrack == nil then return end
+	local key = albumKey(currentTrack)
 	local block, rest = {}, {}
 	for _, index in ipairs(list) do
-		if albumKey(tracks[index]) == key then
+		local track = tracks[index]
+		if track ~= nil and albumKey(track) == key then
 			block[#block + 1] = index
 		else
 			rest[#rest + 1] = index
@@ -151,7 +164,7 @@ end
 ---@param mode string?
 ---@param natural number[] # The order the queue was made in
 ---@param current number? # The track index to keep first
----@param rand fun(n: number): number?
+---@param rand (fun(n: number): number)?
 ---@return number[]
 function Queue.arrange(tracks, mode, natural, current, rand)
 	mode = validMode(mode)
@@ -180,7 +193,8 @@ function Queue.arrange(tracks, mode, natural, current, rand)
 	local keyOf = mode == "albums" and albumKey or artistKey
 	local keys, groups = groupsOf(tracks, natural, keyOf)
 	for _, key in ipairs(keys) do
-		table.sort(groups[key], |a, b| -> albumLess(tracks, rank, a, b))
+		local group = groups[key]
+		if group ~= nil then table.sort(group, |a, b| -> albumLess(tracks, rank, a, b)) end
 	end
 
 	if mode == "artists" then
@@ -188,45 +202,59 @@ function Queue.arrange(tracks, mode, natural, current, rand)
 		-- artists themselves are shuffled.
 		for _, key in ipairs(keys) do
 			local list = groups[key]
-			local albumRanks, albumKeys = {}, {}
-			for _, index in ipairs(list) do
-				local album = albumKey(tracks[index])
-				if albumRanks[album] == nil then
-					albumKeys[#albumKeys + 1] = album
-					albumRanks[album] = #albumKeys
+			if list ~= nil then
+				local albumRanks, albumKeys = {}, {}
+				for _, index in ipairs(list) do
+					local track = tracks[index]
+					if track ~= nil then
+						local album = albumKey(track)
+						if albumRanks[album] == nil then
+							albumKeys[#albumKeys + 1] = album
+							albumRanks[album] = #albumKeys
+						end
+					end
 				end
+				table.sort(list, function(a, b)
+					local leftTrack, rightTrack = tracks[a], tracks[b]
+					if leftTrack == nil or rightTrack == nil then return false end
+					local leftAlbum, rightAlbum = albumKey(leftTrack), albumKey(rightTrack)
+					local leftRank = albumRanks[leftAlbum] or 0
+					local rightRank = albumRanks[rightAlbum] or 0
+					if leftRank ~= rightRank then return leftRank < rightRank end
+					return albumLess(tracks, rank, a, b)
+				end)
 			end
-			table.sort(list, function(a, b)
-				local leftAlbum, rightAlbum = albumKey(tracks[a]), albumKey(tracks[b])
-				local leftRank, rightRank = albumRanks[leftAlbum], albumRanks[rightAlbum]
-				if leftRank ~= rightRank then return leftRank < rightRank end
-				return albumLess(tracks, rank, a, b)
-			end)
 		end
 	end
 
 	shuffleInPlace(keys, rand)
 	if current ~= nil then
-		local key = keyOf(tracks[current])
-		local group = groups[key]
-		if group ~= nil then
-			moveFirst(keys, key)
-			if mode == "artists" then
-				moveAlbumFirst(group, tracks, current)
-			else
-				moveFirst(group, current)
+		local currentTrack = tracks[current]
+		if currentTrack ~= nil then
+			local key = keyOf(currentTrack)
+			local group = groups[key]
+			if group ~= nil then
+				moveFirst(keys, key)
+				if mode == "artists" then
+					moveAlbumFirst(group, tracks, current)
+				else
+					moveFirst(group, current)
+				end
 			end
 		end
 	end
 	for _, key in ipairs(keys) do
-		for _, index in ipairs(groups[key]) do order[#order + 1] = index end
+		local group = groups[key]
+		if group ~= nil then
+			for _, index in ipairs(group) do order[#order + 1] = index end
+		end
 	end
 	return order
 end
 
 ---@param tracks beat.Track[]
 ---@param index number? # The track to start on; without one a shuffled queue starts on a random track
----@param opts { repeatMode: string?, shuffle: boolean?, shuffleMode: beat.ShuffleMode?, source: string? }?
+---@param opts { repeatMode: beat.RepeatMode?, shuffle: boolean?, shuffleMode: beat.ShuffleMode?, source: string? }?
 ---@return beat.Queue
 function Queue.new(tracks, index, opts)
 	opts = opts or {}
@@ -546,6 +574,7 @@ function Queue:moveAt(from, to)
 	local order = {}
 	for at = 1, count do order[at] = self.order[at] end
 	local value = table.remove(order, from)
+	if value == nil then return false end
 	table.insert(order, to, value)
 	self.order = order
 	if from < self.position and to >= self.position then
@@ -642,7 +671,7 @@ local REPEAT_MODES = { off = true, all = true, one = true }
 --- A packed queue put back, in the order it was in rather than a new shuffle. A track whose path
 --- the library no longer has is left out; if that was the current one, the play head moves to the
 --- first track after it that is still there. Nothing left is no queue.
----@param packed table
+---@param packed table<string, unknown>
 ---@param find fun(path: string): beat.Track?
 ---@return beat.Queue?
 ---@return boolean # Whether the current track is the one that was current
@@ -680,8 +709,11 @@ function Queue.unpack(packed, find)
 
 	-- A session written before the modes existed kept only whether shuffle was on; it comes back
 	-- as the plain track shuffle it was.
-	local mode = validMode(packed.shuffleMode)
-	if packed.shuffleMode == nil and packed.shuffle == true then mode = "tracks" end
+	local shuffleMode = packed.shuffleMode
+	---@type beat.ShuffleMode
+	local mode = "off"
+	if type(shuffleMode) == "string" then mode = validMode(shuffleMode) end
+	if shuffleMode == nil and packed.shuffle == true then mode = "tracks" end
 
 	local queue = setmetatable({
 		tracks = tracks,

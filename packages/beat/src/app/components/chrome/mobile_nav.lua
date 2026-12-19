@@ -21,12 +21,22 @@ local GO_PLAYLISTS = { type = "navigate", page = PLAYLISTS }
 local OPEN_MORE = { type = "open", overlay = "mobile_menu" }
 local FOCUS_SEARCH = { type = "focusPageSearch" }
 
+--- A destination as the bar walks it: the app's own five name their kind, and a plugin's one
+--- names the page it opens.
+---@class beat.components.chrome.MobileNavItem
+---@field kind string? # The app's own tab; a plugin's destination has none
+---@field page beat.PageKey? # The page a plugin's destination opens
+---@field icon string
+---@field label string
+---@field message beat.Message
+---@field key string
+
 -- What a tap on a plugin's destination says, by the registration that made it.
----@type table<beat.NavEntry, { type: string, page: beat.Route }>
+---@type table<beat.NavEntry, beat.Message>
 local navMessages = setmetatable({}, { __mode = "k" })
 
 ---@param entry beat.NavEntry
----@return { type: string, page: beat.Route }
+---@return beat.Message
 local function navMessage(entry)
 	local message = navMessages[entry]
 	if message == nil then
@@ -39,6 +49,13 @@ end
 -- What the three dots are drawn from, written when the bar is built and read when the mark is
 -- drawn: there is one More tab, and a closure made in the view is one the trace compiler gives up
 -- on. The faces are the only two colours it takes.
+---@class beat.components.chrome.MoreState
+---@field size number
+---@field colour string
+---@field accent string
+---@field muted string
+
+---@type beat.components.chrome.MoreState
 local moreState = { size = 0, colour = "", accent = "", muted = "" }
 
 ---@param canvas wonderland.Canvas
@@ -71,11 +88,12 @@ end
 
 -- What a tab's glyph is asked for, written again for each tab: the icon reads it and keeps
 -- nothing, and the bar is built on every frame.
----@type table<string, any>
-local iconProps = {}
+---@type beat.ui.IconProps?
+local iconProps
 
 -- The five destinations the app always has, in the order they appear. They are plain records, so
 -- the bar walks them rather than making a list of them again per frame.
+---@type beat.components.chrome.MobileNavItem[]
 local OWN_ITEMS = {
 	{ kind = "home", icon = "home", label = "Home", message = GO_HOME, key = "mobileNav.home" },
 	{ kind = "library", icon = "library", label = "Library", message = GO_LIBRARY, key = "mobileNav.library" },
@@ -86,11 +104,11 @@ local OWN_ITEMS = {
 
 -- A plugin's destination as the bar sees it, made once per registration: only the page it opens
 -- changes with the route the plugin asked for.
----@type table<beat.NavEntry, { page: beat.Route, icon: string, label: string, message: table }>
+---@type table<beat.NavEntry, beat.components.chrome.MobileNavItem>
 local pluginItems = setmetatable({}, { __mode = "k" })
 
 ---@param entry beat.NavEntry
----@return table
+---@return beat.components.chrome.MobileNavItem
 local function pluginItem(entry)
 	local item = pluginItems[entry]
 	if item == nil then
@@ -144,13 +162,12 @@ end
 ---@param ctx beat.ui.Context
 ---@param theme beat.Theme
 ---@param set beat.components.chrome.MobileTabStyles
----@param item table
----@param page beat.Route?
+---@param item beat.components.chrome.MobileNavItem
+---@param page beat.PageKey?
 ---@return wonderland.Element
 local function tabElement(app, ctx, theme, set, item, page)
 	local active
 	if page ~= nil then
-		---@cast page { kind: string, id: number? }
 		active = app.page.kind == page.kind and (page.id == nil or app.page.id == page.id)
 	elseif item.kind == "more" then
 		active = app:overlay("mobile_menu") ~= nil
@@ -167,8 +184,14 @@ local function tabElement(app, ctx, theme, set, item, page)
 		moreState.size, moreState.colour = size, colour
 		mark = div():style(moreBox(size)):canvas(drawMore)
 	else
-		iconProps.name, iconProps.size, iconProps.colour = item.icon, theme:px(21), colour
-		mark = ui.icon(ctx, iconProps --[[@as beat.ui.IconProps]])
+		local glyph = iconProps
+		if glyph == nil then
+			glyph = { name = item.icon, size = theme:px(21), colour = colour }
+			iconProps = glyph
+		else
+			glyph.name, glyph.size, glyph.colour = item.icon, theme:px(21), colour
+		end
+		mark = ui.icon(ctx, glyph)
 	end
 	-- Search already showing asks for its field rather than for the page again.
 	local action = item.kind == "search" and app.page.kind == "search" and FOCUS_SEARCH or item.message

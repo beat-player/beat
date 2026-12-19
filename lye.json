@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/lde-org/lye/master/schemas/lye.schema.json",
+  "diagnostics": {
+    "severity": {
+      "no-any": "error",
+      "unsafe-any": "error"
+    }
+  }
+}

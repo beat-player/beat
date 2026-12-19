@@ -53,6 +53,7 @@ local PICK_INTERVAL = 0.25
 ---@field at number
 
 ---@class beat.ScanService: beat.Service
+---@field on table<string, fun(self: beat.ServiceInstance, message: beat.Message): unknown>?
 ---@field job beat.ScanJob? # The job reading the folder, while there is one
 ---@field addJob beat.ScanJob? # The job reading one folder into the existing library, while there is one
 ---@field addFolderPath string? # The folder that job is reading
@@ -74,7 +75,7 @@ local PICK_INTERVAL = 0.25
 ---@field covers beat.CoversService
 ---@field playback beat.PlaybackService
 ---@field toasts beat.ToastsService
----@field emit fun(message: table)
+---@field emit fun(message: unknown)
 ---@field window fun(): winit.Window? # The window the native dialog is shown in
 ---@field options { scan: boolean? }
 local Scan = {}
@@ -87,7 +88,7 @@ Scan.needs = { "settings", "library", "covers", "playback", "toasts", "emit", "w
 --- covers: beat.CoversService,
 --- playback: beat.PlaybackService,
 --- toasts: beat.ToastsService,
---- emit: fun(message: table),
+--- emit: fun(message: unknown),
 --- window: fun(): winit.Window?,
 --- options: { scan: boolean? },
 --- }
@@ -249,6 +250,34 @@ function Scan:nextPick()
 	if request ~= nil then self:startPick(request) end
 end
 
+--- One file an inspector read.
+---@class beat.ScanTrackEvent
+---@field type "track"
+---@field info treble.audio.Inspect
+---@field entry beat.ScanEntry
+---@field cover string?
+---@field coverCache string?
+
+--- A file the scan did not open: the record the library cache already holds.
+---@class beat.ScanReusedEvent
+---@field type "reused"
+---@field record beat.CachedTrack
+
+---@param value unknown
+---@return value is beat.ScanTrackEvent
+local function isTrackEvent(value)
+	if type(value) ~= "table" or value.type ~= "track" then return false end
+	return type(value.info) == "table" and type(value.entry) == "table"
+end
+
+---@param value unknown
+---@return value is beat.ScanReusedEvent
+local function isReusedEvent(value)
+	if type(value) ~= "table" or value.type ~= "reused" then return false end
+	local record = value.record
+	return type(record) == "table" and type(record.path) == "string"
+end
+
 --- The tracks a job has produced, into the library, until the tick's share of a frame is spent.
 --- The inspectors may have pushed them long ago: what bounds a tick is the reading and the adding,
 --- not how much output is waiting.
@@ -264,11 +293,10 @@ function Scan:ingest(job, errors)
 		local events, progressed = job:poll(INGEST_BATCH)
 		if progressed then changed = true end
 		for _, event in ipairs(events) do
-			---@cast event table
-			if event.type == "track" and library.current ~= nil then
+			if isTrackEvent(event) and library.current ~= nil then
 				self:addTrack(event, errors)
 				changed = true
-			elseif event.type == "reused" and library.current ~= nil then
+			elseif isReusedEvent(event) and library.current ~= nil then
 				-- A file the scan did not open: the library's own record for it, which a cache
 				-- stored and the scan carried forward.
 				local ok, err = pcall(library.addCached, library, event.record)
@@ -277,7 +305,7 @@ function Scan:ingest(job, errors)
 					if errors ~= nil then
 						local record = event.record
 						errors[#errors + 1] = {
-							path = type(record) == "table" and tostring(record.path) or "a track",
+							path = tostring(record.path),
 							message = tostring(err)
 						}
 					end
@@ -294,7 +322,7 @@ end
 
 --- One inspected file into the library. A full scan also keeps the failures for the settings
 --- screen; a folder added by a plugin only says so in a toast.
----@param event table
+---@param event beat.ScanTrackEvent
 ---@param errors { path: string, message: string }[]?
 function Scan:addTrack(event, errors)
 	local library = self.library
@@ -383,28 +411,48 @@ function Scan:saveFailed(err)
 	end
 end
 
+--- Whether a service instance is this service: the fields its handlers read.
+---@param value unknown
+---@return value is beat.ScanService
+local function isScanService(value)
+	if type(value) ~= "table" then return false end
+	return type(value.settings) == "table" and type(value.library) == "table"
+end
+
 Scan.on = {
 	--- A root chosen for the first time, or one a page asked for: the library it reads replaces
 	--- whatever was showing.
-	---@param self beat.ScanService
-	---@param message beat.StartScanMessage
-	startScan = function(self, message) self:start(message.root) end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	startScan = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "startScan" then return end
+		self:start(message.root)
+	end,
 
 	--- A manual rescan of the root already chosen. A launch with no root has nothing to rescan.
-	---@param self beat.ScanService
-	---@param message beat.RescanMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	rescan = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "rescan" then return end
 		local root = self.settings.values.root
 		if root ~= nil then self:start(root) end
 	end,
 
-	---@param self beat.ScanService
-	---@param message beat.ChooseFolderMessage
-	chooseFolder = function(self, message) self:startPick({}) end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	chooseFolder = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "chooseFolder" then return end
+		self:startPick({})
+	end,
 
-	---@param self beat.ScanService
-	---@param message beat.PickFolderMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	pickFolder = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "pickFolder" then return end
 		if type(message.reply) ~= "string" or message.reply == "" then
 			self.toasts:show("A folder pick needs a reply message type", "error")
 		else
@@ -412,9 +460,11 @@ Scan.on = {
 		end
 	end,
 
-	---@param self beat.ScanService
-	---@param message beat.LibraryAddFolderMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	libraryAddFolder = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "libraryAddFolder" then return end
 		if type(message.path) ~= "string" or message.path == "" then
 			self.toasts:show("Adding a folder needs a path", "error")
 		else
@@ -422,9 +472,11 @@ Scan.on = {
 		end
 	end,
 
-	---@param self beat.ScanService
-	---@param message beat.CancelScanMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	cancelScan = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "cancelScan" then return end
 		if self.job ~= nil then
 			self.job:cancel()
 			self.job = nil
@@ -433,17 +485,29 @@ Scan.on = {
 		end
 	end,
 
-	---@param self beat.ScanService
-	---@param message beat.HideScanIslandMessage
-	hideScanIsland = function(self, message) self.islandOpen = false end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	hideScanIsland = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "hideScanIsland" then return end
+		self.islandOpen = false
+	end,
 
-	---@param self beat.ScanService
-	---@param message beat.ShowScanIslandMessage
-	showScanIsland = function(self, message) self.islandOpen = true end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	showScanIsland = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "showScanIsland" then return end
+		self.islandOpen = true
+	end,
 
-	---@param self beat.ScanService
-	---@param message beat.DismissScanSummaryMessage
-	dismissScanSummary = function(self, message) self.summary = nil end
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	dismissScanSummary = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "dismissScanSummary" then return end
+		self.summary = nil
+	end
 }
 
 --- The dialog is modal, so its answer is read back from a file; the tracks arrive through the
@@ -515,12 +579,13 @@ function Scan:step(now)
 				self.covers:retryFailed()
 				-- The cache is written over the ticks that follow: finishing a scan has a summary
 				-- to show, and encoding and writing every track here is the hitch that follows one.
+				local currentLibrary = assert(library.current)
 				self:startSave("scan")
 				self.skipped = progress.skipped
 				self.errors = progress.errors
 				self.summary = {
-					tracks = #library.current.tracks,
-					albums = #library.current.albums,
+					tracks = #currentLibrary.tracks,
+					albums = #currentLibrary.albums,
 					skipped = progress.skipped,
 					at = now
 				}
@@ -529,7 +594,7 @@ function Scan:step(now)
 					string.format(
 						"scan of %s: %d tracks, %d files, %d skipped",
 						job.root,
-						#library.current.tracks,
+						#currentLibrary.tracks,
 						progress.files,
 						progress.skipped
 					)

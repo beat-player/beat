@@ -98,7 +98,7 @@ function install.selfPath()
 	return executable
 end
 
----@param result any
+---@param result unknown
 local function succeeded(result)
 	return result == true or result == 0
 end
@@ -230,10 +230,8 @@ end
 ---@param asset { url: string, name: string? }
 ---@param callbacks { onProgress: (fun(fraction: number|nil, received: number|nil, total: number|nil))?, onDone: fun(ok: boolean, err: string?) }
 function install.apply(app, asset, callbacks)
-	callbacks = callbacks or {}
-
 	local finished = false
-	---@param ok boolean
+	---@param ok boolean?
 	---@param err string?
 	local function finish(ok, err)
 		if finished then return end
@@ -255,7 +253,8 @@ function install.apply(app, asset, callbacks)
 	local dir = path.join(paths.directory(), "update")
 	pcall(fs.rmdir, dir)
 	pcall(fs.mkdirAll, dir)
-	local name = type(asset.name) == "string" and path.basename(asset.name) or ""
+	local assetName = asset.name
+	local name = type(assetName) == "string" and path.basename(assetName) or ""
 	if name == "" or name == "." or name == ".." then name = "beat.zip" end
 	local archive = path.join(dir, name)
 
@@ -263,15 +262,18 @@ function install.apply(app, asset, callbacks)
 		url = asset.url,
 		path = archive,
 		onProgress = function(received, total)
-			if type(callbacks.onProgress) ~= "function" then return end
+			local onProgress = callbacks.onProgress
+			if onProgress == nil then return end
 			-- libcurl has no total until the response headers arrive, and an unknown progress is
 			-- what the task list draws as indeterminate.
 			local fraction
 			if type(received) == "number" and type(total) == "number" and total > 0 then
 				fraction = math.max(0, math.min(1, received / total))
 			end
-			pcall(callbacks.onProgress, fraction, received, total)
+			pcall(onProgress, fraction, received, total)
 		end,
+		---@param downloaded boolean
+		---@param downloadErr string?
 		onDone = function(downloaded, downloadErr)
 			if not downloaded then
 				pcall(fs.rmdir, dir)
@@ -289,7 +291,8 @@ function install.apply(app, asset, callbacks)
 			-- The archive's bytes are spent once the executable has been taken out of it.
 			pcall(fs.rmdir, dir)
 			if called then
-				finish(applied, applyErr)
+				local ok = type(applied) == "boolean" and applied or false
+				finish(ok, type(applyErr) == "string" and applyErr or nil)
 			else
 				finish(false, tostring(applied))
 			end
@@ -323,11 +326,26 @@ local function startDetached(executable)
 	return false, lastErr or "the executable could not be started"
 end
 
+--- The start a relaunch makes, overridable so a test can make it fail.
+---@param executable string
+---@return boolean
+---@return string? err
+function install._startDetached(executable)
+	return startDetached(executable)
+end
+
+--- What relaunching asks of the app: the instance claim it holds, the write on the way out, and
+--- the leave that ends this process.
+---@interface beat.RelaunchApp
+---@field instance beat.Instance?
+---@field flush (fun(self: beat.RelaunchApp))?
+---@field leave fun(self: beat.RelaunchApp)
+
 --- Starts the updated executable and leaves this copy. The single-instance claim is released
 --- first: a new copy that found it held would ask this one to come forward and end itself, which
 --- after a replacement is a hand-over to a process that is already on its way out. That is also
 --- why the release comes before the new process starts rather than a delay after it.
----@param app beat.App
+---@param app beat.RelaunchApp?
 ---@return boolean started
 function install.relaunch(app)
 	local executable = install.selfPath()
@@ -336,16 +354,19 @@ function install.relaunch(app)
 		error("beat is not running from its own executable", 0)
 	end
 
-	if app ~= nil and app.instance ~= nil then
-		pcall(function() app.instance:release() end)
-		app.instance = nil
+	if app ~= nil then
+		local held = app.instance
+		if held ~= nil then
+			pcall(function() held:release() end)
+			app.instance = nil
+		end
 	end
 
 	-- What the app remembers is written before the new copy can read it. `App:leave` does this
 	-- too, but only after the new process has had time to start and load the same files.
 	if app ~= nil and app.flush ~= nil then pcall(app.flush, app) end
 
-	local started, err = startDetached(executable)
+	local started, err = install._startDetached(executable)
 	if not started then
 		local message = "could not start the updated beat: " .. tostring(err)
 		Log.write("error", message)

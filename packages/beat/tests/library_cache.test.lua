@@ -24,10 +24,30 @@ end)
 
 local ROOT = "/music"
 
+---@class CacheTest.Info: treble.audio.Inspect
+---@field format string
+---@field duration number
+---@field sampleRate number
+---@field channels number
+---@field hasPicture boolean
+---@field tags treble.Tags
+
+---@class CacheTest.Entry
+---@field path string
+---@field dir string
+---@field name string
+---@field ext string
+---@field modifyTime number
+
 ---@param name string
 ---@param artist string
----@return table info
----@return table entry
+---@return CacheTest.Info info
+---@return CacheTest.Entry entry
+---@class CacheTestInspect: treble.audio.Inspect
+---@field tags treble.Tags
+
+---@return CacheTestInspect
+---@return { path: string, dir: string, name: string, ext: string, modifyTime: number }
 local function file(name, artist)
 	return {
 		format = "FLAC",
@@ -66,7 +86,7 @@ test.it("loads a scan's albums back as the scan made them", function()
 	library:finish()
 
 	test.equal(#library.albums, 1, "one album, because the folder is one: no track names an album artist")
-	local scanned = library.albums[1]
+	local scanned = assert(library.albums[1])
 	local scannedArtists = #library.artists
 
 	test.equal(LibraryCache.save(library), true)
@@ -74,9 +94,9 @@ test.it("loads a scan's albums back as the scan made them", function()
 	local loaded = assert(LibraryCache.load(ROOT), "the cache it just wrote")
 
 	test.equal(#loaded.albums, 1, "and one album again after a launch")
-	test.equal(loaded.albums[1].title, scanned.title)
-	test.equal(loaded.albums[1].artist, scanned.artist, "with the artist the scan gave it, not the featured one")
-	test.equal(#loaded.albums[1].tracks, 4)
+	test.equal(assert(loaded.albums[1]).title, scanned.title)
+	test.equal(assert(loaded.albums[1]).artist, scanned.artist, "with the artist the scan gave it, not the featured one")
+	test.equal(#assert(loaded.albums[1]).tracks, 4)
 	test.equal(#loaded.tracks, 4)
 
 	-- The artists a scan makes are what it is faithful to, whatever they are: a credit in the artist
@@ -97,7 +117,7 @@ test.it("keeps an album an album-artist tag names, across folders", function()
 
 	local loaded = assert(LibraryCache.load(ROOT))
 	test.equal(#loaded.albums, 1, "and one album after a launch, though its files are in two folders")
-	test.equal(#loaded.albums[1].tracks, 2)
+	test.equal(#assert(loaded.albums[1]).tracks, 2)
 end)
 
 test.it("ignores a cache written for another version of the cache", function()
@@ -111,7 +131,8 @@ end)
 ---@param version number
 local function rewriteVersion(version)
 	local file = paths.file("library.json")
-	local document = json.decode(assert(fs.read(file))):unpack()
+	local rawDocument = json.decode(assert(fs.read(file))):unpack()
+	local document = (rawDocument --[[@as { version: number }]])
 	document.version = version
 	assert(fs.write(file, json.encode(document)))
 end
@@ -132,7 +153,7 @@ test.it("reads a version 6 cache that grouped every track the way 7 does", funct
 	assert(loaded, "a 6 cache that says what 7 would is still usable")
 	test.equal(#loaded.tracks, 1)
 	test.equal(#loaded.albums, 1)
-	test.equal(loaded.albums[1].title, "Late Registration")
+	test.equal(assert(loaded.albums[1]).title, "Late Registration")
 	test.equal(outdated, nil, "and it has nothing left to read")
 	fs.delete(paths.file("library.json"))
 end)
@@ -180,7 +201,7 @@ test.it("keeps each track's fingerprint, so tags stay attached across a launch",
 	test.equal(LibraryCache.save(library), true)
 
 	local loaded = assert(LibraryCache.load(ROOT))
-	test.equal(loaded.tracks[1].fingerprint, "0123456789abcdef")
+	test.equal(assert(loaded.tracks[1]).fingerprint, "0123456789abcdef")
 end)
 
 test.it("writes every field of a track and reads it back", function()
@@ -289,9 +310,9 @@ test.it("hands a scan records for the tracks a cache could vouch for", function(
 	service.outdated = nil
 	local records = assert(service:records())
 	test.equal(#records, 1, "a current library hands every track to the scan")
-	test.equal(records[1].path, entry.path)
-	test.equal(records[1].title, "01 - Heard Em Say")
+	test.equal(assert(records[1]).path, entry.path)
+	test.equal(assert(records[1]).title, "01 - Heard Em Say")
 
 	service.outdated = { entry.path }
-	test.equal(#service:records(), 0, "a track an older cache could not vouch for is read again")
+	test.equal(#assert(service:records()), 0, "a track an older cache could not vouch for is read again")
 end)

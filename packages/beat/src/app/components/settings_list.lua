@@ -17,8 +17,10 @@ local settingsList = {}
 ---@class beat.components.SettingsGroupStyles
 ---@field boxHeight number?
 ---@field box wonderland.StyleBuilder
----@field separator wonderland.StyleBuilder
----@field height number?
+
+--- A group with a heading: its heading and the column around it, cached for the height they come to.
+---@class beat.components.SettingsTitledStyles
+---@field height number
 ---@field heading wonderland.StyleBuilder
 ---@field outer wonderland.StyleBuilder
 
@@ -39,10 +41,11 @@ local settingsList = {}
 
 ---@class beat.components.SettingsListStyles
 ---@field separator wonderland.StyleBuilder?
----@field groups table<number, beat.components.SettingsGroupStyles>
+---@field groups table<number, beat.components.SettingsGroupStyles>?
+---@field titled table<number, beat.components.SettingsTitledStyles>?
 ---@field rows table<number, table<number, table<number, beat.components.SettingsRowStyles>>>
 ---@field toggles table<number, { track: wonderland.StyleBuilder, knob: wonderland.StyleBuilder }>
----@field badges table<string, { box: wonderland.StyleBuilder, text: wonderland.StyleBuilder, width: number }>
+---@field badges table<string, { row: wonderland.StyleBuilder, label: wonderland.StyleBuilder, badgeWidth: number, textWidth: number, dim: boolean? }>?
 ---@field segments table<string, table>
 
 -- Below this many theme pixels of row width the control goes under the label rather than beside it.
@@ -70,13 +73,12 @@ end
 
 --- The height of a group's rows and the hairlines between them.
 ---@param rows beat.components.SettingsItem[]
----@param count number
 ---@return number
-local function rowsHeight(rows, count)
+local function rowsHeight(rows)
 	local height = 0
-	for at = 1, count do
+	for at, row in ipairs(rows) do
 		if at > 1 then height += 1 end
-		height += rows[at].height
+		height += row.height
 	end
 	return height
 end
@@ -85,12 +87,11 @@ end
 --- so it compiles even when the page that asked for the group is still being interpreted.
 ---@param box wonderland.Element
 ---@param rows beat.components.SettingsItem[]
----@param count number
 ---@param separator wonderland.StyleBuilder
-local function addRows(box, rows, count, separator)
-	for at = 1, count do
+local function addRows(box, rows, separator)
+	for at, row in ipairs(rows) do
 		if at > 1 then box:children(div():style(separator)) end
-		box:children(rows[at].element)
+		box:children(row.element)
 	end
 end
 
@@ -110,8 +111,10 @@ function settingsList.group(app, props)
 	local kept = styles.of(theme, "settingsList", width) --[[@as beat.components.SettingsListStyles]]
 	local groups = kept.groups
 	if groups == nil then
-		groups = {}
-		kept.groups = groups
+		---@type table<number, beat.components.SettingsGroupStyles>
+		local fresh = {}
+		kept.groups = fresh
+		groups = fresh
 	end
 	local separator = kept.separator
 	if separator == nil then
@@ -120,36 +123,46 @@ function settingsList.group(app, props)
 	end
 	separator = assert(separator)
 	local rowCount = #props.rows
-	local boxHeight = rowsHeight(props.rows, rowCount)
+	local boxHeight = rowsHeight(props.rows)
 
 	local group = groups[0]
 	if group == nil or group.boxHeight ~= boxHeight then
-		group = { boxHeight = boxHeight }
 		-- The inset is the rows' own horizontal padding rather than the card's: a row that can be
 		-- hovered or pressed is then as wide as the card's inside and its highlight covers the
 		-- padding too, instead of stopping at the text.
-		group.box = sty()
-			:column():w(width):h(boxHeight):radius(theme:radius("md"))
-			:bg(theme:color("surface")):border(theme:px(1), theme:color("border"))
+		---@type beat.components.SettingsGroupStyles
+		group = {
+			boxHeight = boxHeight,
+			box = sty()
+				:column():w(width):h(boxHeight):radius(theme:radius("md"))
+				:bg(theme:color("surface")):border(theme:px(1), theme:color("border"))
+		}
 		groups[0] = group
 	end
 	-- The rows are handed over one at a time: a group is built on every frame of a scroll, and a
 	-- table it is only a list of is a table the frame does not need.
 	local box = div():style(group.box)
-	addRows(box, props.rows, rowCount, separator)
+	addRows(box, props.rows, separator)
 	if props.title == nil then return box, boxHeight end
 
 	local headingHeight = math.floor(theme:type("sm") * 1.4)
 	local gap = theme:px(8)
 	local height = headingHeight + gap + boxHeight
-	local titled = groups[height]
+	local titledMap = kept.titled
+	if titledMap == nil then
+		---@type table<number, beat.components.SettingsTitledStyles>
+		local fresh = {}
+		kept.titled = fresh
+		titledMap = fresh
+	end
+	local titled = titledMap[height]
 	if titled == nil then
 		titled = {
 			height = height,
 			heading = theme:s():w(width):h(headingHeight):text(theme:type("sm")):weight("semibold"):fg(theme:color("muted")):ellipsis(),
 			outer = sty():column():w(width):h(height):gap(gap)
 		}
-		groups[height] = titled
+		titledMap[height] = titled
 	end
 	local heading = text(props.title):style(titled.heading)
 	return div():style(titled.outer):children(heading, box), height
@@ -163,7 +176,7 @@ end
 ---@field controlHeight number? # How tall it is; default px(32)
 ---@field width number # The group's width; the row is its inner width
 ---@field dim boolean? # Drawn quieter: a row that is shown but cannot be changed
----@field onClick any? # The whole row is a target, as a link to another page is
+---@field onClick beat.Message? # The whole row is a target, as a link to another page is
 ---@field badge wonderland.Element? # Something small after the label, such as a version
 ---@field badgeWidth number?
 
@@ -176,11 +189,12 @@ end
 ---@return beat.components.SettingsItem
 local function buildRow(app, props, item)
 	local theme = app.services.appearance.theme
+	local types = theme.types
 	-- The room a row has for its words and control: the card's inside, less the horizontal
 	-- padding the row itself carries, so a highlight on the row can cover that padding too.
 	local inner = props.width - theme:px(34)
-	local labelSize = theme:type("base")
-	local descriptionSize = theme:type("sm")
+	local labelSize = types.base
+	local descriptionSize = types.sm
 	local labelHeight = math.floor(labelSize * 1.35)
 	local descriptionHeight = props.description ~= nil and math.floor(descriptionSize * 1.4) or 0
 	local textHeight = labelHeight + (props.description ~= nil and (theme:px(2) + descriptionHeight) or 0)
@@ -222,6 +236,7 @@ local function buildRow(app, props, item)
 			or (padY * 2 + math.max(textHeight, controlHeight))
 		s = {
 			textWidth = textWidth,
+			textHeight = textHeight,
 			height = height,
 			label = theme:s():w(textWidth):h(labelHeight):text(labelSize):weight("medium"):fg(labelColour):ellipsis(),
 			description = props.description ~= nil
@@ -252,7 +267,7 @@ local function buildRow(app, props, item)
 	local labelRow
 	if props.badge ~= nil then
 		local badgeWidth = props.badgeWidth or 0
-		local badgeRow = kept.badges --[[@as table<string, { row: wonderland.StyleBuilder, label: wonderland.StyleBuilder, badgeWidth: number, textWidth: number }>?]]
+		local badgeRow = kept.badges
 		if badgeRow == nil then
 			badgeRow = {}
 			kept.badges = badgeRow
@@ -324,7 +339,7 @@ local ROW = { label = "", width = 0 }
 ---@param control wonderland.Element?
 ---@param controlWidth number?
 ---@param controlHeight number?
----@param onClick any?
+---@param onClick beat.Message?
 ---@param badge wonderland.Element?
 ---@param badgeWidth number?
 ---@return beat.components.SettingsItem
@@ -337,8 +352,19 @@ end
 
 ---@class beat.components.SettingsOption
 ---@field label string
----@field message any # What choosing it sends
+---@field message beat.AnyMessage # What choosing it sends
 ---@field selected boolean
+
+---@class beat.components.SegmentedCell
+---@field base wonderland.StyleBuilder
+---@field hover wonderland.StyleBuilder
+---@field text wonderland.StyleBuilder
+
+---@class beat.components.SegmentedRecord
+---@field widths number[]
+---@field total number
+---@field box wonderland.StyleBuilder
+---@field cells beat.components.SegmentedCell[]
 
 ---@class beat.components.SegmentedProps
 ---@field options beat.components.SettingsOption[]
@@ -366,69 +392,81 @@ end
 ---@return number
 function settingsList.segmented(app, props)
 	local theme = app.services.appearance.theme
+	local types = theme.types
 	local height = props.height or theme:px(32)
 	local inset = theme:px(3)
 	-- What the pill is drawn from depends on its options and which of them is chosen, not on the
 	-- frame: the options table and a bit per choice key the record, and both are numbers or a
 	-- table an option list already is, so asking again makes nothing.
-	local byHeight = styles.of(theme, "settingsSegment", props.width or 0) --[[@as table<number, table<table, table<number, table>>>]]
+	local cache = theme:cache()
+	local byHeight = cache.settingsSegment
+	if byHeight == nil then
+		---@type table<number, table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>>
+		local fresh = {}
+		cache.settingsSegment = fresh
+		byHeight = fresh
+	end
 	local byOptions = byHeight[height]
 	if byOptions == nil then
-		byOptions = {}
-		byHeight[height] = byOptions
+		---@type table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>
+		local fresh = {}
+		byHeight[height] = fresh
+		byOptions = fresh
 	end
 	local byChoice = byOptions[props.options]
 	if byChoice == nil then
-		byChoice = {}
-		byOptions[props.options] = byChoice
+		---@type table<number, beat.components.SegmentedRecord>
+		local fresh = {}
+		byOptions[props.options] = fresh
+		byChoice = fresh
 	end
 	local mask = 0
 	for at = 1, #props.options do
 		if props.options[at].selected then mask += 2 ^ (at - 1) end
 	end
-	local kept = byChoice[mask] --[[@as { widths: number[]?, total: number?, box: wonderland.StyleBuilder?, cells: table[]? }]]
+	local kept = byChoice[mask]
 	if kept == nil then
-		kept = {}
-		byChoice[mask] = kept
-	end
-	if kept.box == nil or kept.cells == nil then
-		local labelStyle = theme:s():text(theme:type("sm")):weight("semibold")
+		local labelStyle = theme:s():text(types.sm):weight("semibold")
+		---@type number[]
 		local widths = {}
+		---@type beat.components.SegmentedCell[]
+		local cells = {}
 		local total = inset * 2
-		if props.width ~= nil then
-			local each = math.floor((props.width - inset * 2) / #props.options)
-			for at = 1, #props.options do widths[at] = each end
-			total = props.width
-		else
-			for at, option in ipairs(props.options) do
-				widths[at] = math.max(
+		---@type number?
+		local fixedWidth = nil
+		local givenWidth = props.width
+		if givenWidth ~= nil then
+			fixedWidth = math.floor((givenWidth - inset * 2) / #props.options)
+			total = givenWidth
+		end
+		for at, option in ipairs(props.options) do
+			local chosen = option.selected
+			local width = fixedWidth
+			if width == nil then
+				width = math.max(
 					theme:px(56),
 					math.ceil(measure.width(app, option.label, labelStyle) or theme:px(40)) + theme:px(24)
 				)
-				total += widths[at]
+				total += width
 			end
-		end
-
-		local cells = {}
-		for at, option in ipairs(props.options) do
-			local chosen = option.selected
+			widths[at] = width
 			cells[at] = {
-				base = segmentShape(theme, widths[at], height, inset, chosen and theme:color("accent") or "#00000000"),
-				hover = segmentShape(theme, widths[at], height, inset, chosen and theme:color("accent") or theme:color("hover")),
-				text = theme:s():text(theme:type("sm")):weight("semibold"):fg(chosen and theme.accentInk or theme:color("muted"))
+				base = segmentShape(theme, width, height, inset, chosen and theme:color("accent") or "#00000000"),
+				hover = segmentShape(theme, width, height, inset, chosen and theme:color("accent") or theme:color("hover")),
+				text = theme:s():text(types.sm):weight("semibold"):fg(chosen and theme.accentInk or theme:color("muted"))
 			}
 		end
 
-		kept.widths, kept.total, kept.cells = widths, total, cells
-		kept.box = sty()
+		local box = sty()
 			:row():w(total):h(height):pad(inset):radius(theme:radius("full")):align("center")
 			:bg(theme:color("bg")):border(theme:px(1), theme:color("border"))
+		kept = { widths = widths, total = total, cells = cells, box = box }
+		byChoice[mask] = kept
 	end
 
-	local cells = assert(kept.cells)
-	local pill = div():style(kept.box --[[@as wonderland.StyleBuilder]])
+	local pill = div():style(kept.box)
 	for at, option in ipairs(props.options) do
-		local cell = assert(cells[at])
+		local cell = assert(kept.cells[at])
 		pill:children(
 			div()
 				:style(cell.base)
@@ -438,12 +476,12 @@ function settingsList.segmented(app, props)
 		)
 	end
 
-	return pill, kept.total --[[@as number]]
+	return pill, kept.total
 end
 
 ---@class beat.components.ToggleProps
 ---@field on boolean
----@field onClick any # What flipping it sends
+---@field onClick beat.Message # What flipping it sends
 
 --- An on/off switch: a knob in a track, the track filled in the accent when on. Returns the
 --- element and its width.

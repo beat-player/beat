@@ -59,13 +59,16 @@ if HAS_RSS then
 end
 local cpuNow = threadClock or time.now
 
+---@return number?
 local function readRssKiB()
 	if not HAS_RSS then return nil end
 	local statm = fs.read("/proc/self/statm")
 	if statm == nil then return nil end
 	local resident = statm:match("^%d+%s+(%d+)")
 	if resident == nil then return nil end
-	return tonumber(resident) * PAGE_KIB
+	local kib = tonumber(resident)
+	if kib == nil then return nil end
+	return kib * PAGE_KIB
 end
 
 ---@class beat.DebugService: beat.Service
@@ -82,9 +85,9 @@ end
 ---@field rssAt number?
 ---@field uiPlugin wonderland.plugin.UI?
 ---@field renderPlugin wonderland.plugin.Render?
----@field originalFrame fun(...)?
+---@field originalFrame (fun(ui: wonderland.plugin.UI, window: wonderland.RenderWindow))?
 ---@field wrappedFrame fun(...)?
----@field originalDraw fun(...)?
+---@field originalDraw (fun(plugin: wonderland.plugin.Render, ctx: wonderland.plugin.Render.Context): boolean)?
 ---@field wrappedDraw fun(...)?
 local Debug = {}
 Debug.__index = Debug
@@ -248,6 +251,7 @@ end
 ---@return wonderland.Element
 function Debug.overlay(app, window)
 	local service = app.services.debug
+	if service == nil then error("the debug overlay needs the debug service", 2) end
 	-- A window's first frame can be built before the first tick has run, so the hooks are put in
 	-- place here as well: the frame this view is part of is not timed, but every one after it is.
 	service:resolve()
@@ -271,10 +275,10 @@ end
 --- The app is being built again: the plugin tables it is about to replace get their own frames
 --- and draws back, so a second service does not measure through the first one's closure.
 function Debug:close()
-	if self.uiPlugin ~= nil and self.uiPlugin.frame == self.wrappedFrame then
+	if self.uiPlugin ~= nil and self.originalFrame ~= nil and self.uiPlugin.frame == self.wrappedFrame then
 		self.uiPlugin.frame = self.originalFrame
 	end
-	if self.renderPlugin ~= nil and self.renderPlugin.draw == self.wrappedDraw then
+	if self.renderPlugin ~= nil and self.originalDraw ~= nil and self.renderPlugin.draw == self.wrappedDraw then
 		self.renderPlugin.draw = self.originalDraw
 	end
 	self.uiPlugin, self.wrappedFrame = nil, nil

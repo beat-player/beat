@@ -2,11 +2,14 @@
 -- plays, shows and quits. The window is a table that records what it was asked to do, so no
 -- backend is needed to see what the app does when it is minimized.
 local test = require("lde-test")
+
 local fs = require("fs")
 local wonderland = require("wonderland")
 local paths = require("beat.paths")
 local App = require("beat.app")
 local settingsModel = require("beat.app.services.settings.model")
+
+---@class TrayTest.SettingsState: beat.PageState
 
 local configDirectory = os.tmpname() .. "-beat-tray"
 os.remove(configDirectory)
@@ -86,7 +89,13 @@ end
 
 ---@return winit.EventManager
 local function fakeHandler()
-	return { exit = function() end }
+	return {
+		exit = function() end,
+		close = function() end,
+		requestRedraw = function() end,
+		setMode = function() end,
+		setTimeout = function() end
+	}
 end
 
 --- The services the app asks to write before it goes, replaced so a test can see they were asked.
@@ -94,15 +103,17 @@ end
 ---@return fun()
 local function spyFlush()
 	local flushed = {}
-	local services = App.services
+	local services = (App.services --[[@as table<string, beat.ServiceInstance>]])
+	---@type table<string, fun(self: beat.ServiceInstance)>
 	local originals = {}
 	for _, name in ipairs({ "settings", "playback" }) do
 		local service = services[name]
-		originals[name] = service.flush
+		local flush = assert(assert(service).flush)
+		originals[name] = flush
 		service.flush = function() flushed[name] = true end
 	end
 	return flushed, function()
-		for name, flush in pairs(originals) do services[name].flush = flush end
+		for name, flush in pairs(originals) do assert(services[name]).flush = flush end
 	end
 end
 
@@ -217,7 +228,9 @@ test.it("the menu's playback items send the player's own messages", function()
 	App:event({ name = "minimize", window = asWindow(window) }, fakeHandler())
 
 	local kinds = {}
-	App.messages:connect(function(message) kinds[#kinds + 1] = message.type end)
+	---@param message beat.AnyMessage
+	local function note(message) kinds[#kinds + 1] = message.type end
+	App.messages:connect(note)
 	App:event({ name = "trayMenu", id = "next", window = asWindow(window) }, fakeHandler())
 	App:event({ name = "trayMenu", id = "previous", window = asWindow(window) }, fakeHandler())
 	App:event({ name = "trayMenu", id = "toggle", window = asWindow(window) }, fakeHandler())
@@ -235,13 +248,21 @@ test.it("the menu names the play state and the tooltip follows the track in the 
 
 	local playback = App.services.playback
 	local playing = true
+	---@type beat.AudioBackend
 	local fake = {
 		isPlaying = function() return playing end,
 		pause = function() playing = false end,
+		play = function() playing = true end,
+		stop = function() playing = false end,
 		position = function() return 0 end,
-		close = function() end
+		duration = function() return 0 end,
+		close = function() end,
+		enqueue = function() end,
+		seek = function() end,
+		playedFrames = function() return 0 end,
+		update = function() end,
+		setVolume = function() end
 	}
-	---@cast fake treble.Player
 	playback.player.player = fake
 
 	App:event({ name = "minimize", window = asWindow(window) }, fakeHandler())
@@ -254,10 +275,25 @@ test.it("the menu names the play state and the tooltip follows the track in the 
 	toggle = assert(tray.menu)[1] --[[@as { label: string }]]
 	test.equal(toggle.label, "Play", "a paused track offers Play")
 
-	local track = { id = 1, title = "Nightfall", artist = "Aria", albumId = 1, artistId = 1 }
-	---@cast track beat.Track
-	local queue = { current = function() return track end }
-	---@cast queue beat.Queue
+	---@type beat.Track
+	local track = {
+		id = 1,
+		path = "/Nightfall.flac",
+		title = "Nightfall",
+		artist = "Aria",
+		album = "Nightfall",
+		albumId = 1,
+		duration = 180,
+		artistId = 1,
+		albumArtist = "Aria",
+		disc = 1,
+		format = "flac",
+		sampleRate = 44100,
+		channels = 2,
+		hasPicture = false,
+		modified = 0
+	}
+	local queue = require("beat.app.services.playback.queue").new({ track }, 1)
 	playback.player.queue = queue
 	local started = assert(playback.player.onTrackStarted)
 	started(track, 0)
@@ -278,7 +314,11 @@ test.it("the menu's Quit flushes what close flushes and exits the loop", functio
 	local exited = 0
 	---@type winit.EventManager
 	local handler = {
-		exit = function() exited += 1 end
+		exit = function() exited += 1 end,
+		close = function() end,
+		requestRedraw = function() end,
+		setMode = function() end,
+		setTimeout = function() end
 	}
 
 	App:event({ name = "trayMenu", id = "quit", window = asWindow(window) }, handler)
@@ -310,29 +350,42 @@ local function screen(width, height)
 	end, { width = width, height = height })
 end
 
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
+---@param rendered wonderland.Headless
 ---@param value string
 local function hasText(rendered, value)
 	local elements = require("wonderland.element")
 	local layout = rendered:getPlugin("layout")
+	if not isLayout(layout) then return false end
 	local ctx
 	for _, context in pairs(layout.contexts) do ctx = context end
 	if ctx == nil then return false end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return false end
 
 	local found = false
 	local function walk(index)
 		if found then return end
-		local node = ctx.screen:node(index)
+		local node = tree:node(index)
 		local element = elements.pointers[node.element]
 		if element ~= nil and elements.textOf(element) == value then
 			found = true
 			return
 		end
 		for child = 0, node.childCount - 1 do
-			local nextIndex = ctx.screen.childIndices[node.firstChild + child - 1]
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
 			if nextIndex ~= nil then walk(nextIndex) end
 		end
 	end
-	walk(ctx.root)
+	walk(root)
 	return found
 end
 
@@ -346,7 +399,11 @@ end
 test.skipIf(not canRender)("draws the tray setting at desktop and phone widths", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
-	App.page = { kind = "settings" }
+	---@type TrayTest.SettingsState
+	local settingsState = {}
+	---@type beat.PageInstance<TrayTest.SettingsState>
+	local settingsPage = { kind = "settings", state = settingsState }
+	App.page = settingsPage
 
 	local desktop = screen(1200, 760)
 	desktop.window.setTray = function() end

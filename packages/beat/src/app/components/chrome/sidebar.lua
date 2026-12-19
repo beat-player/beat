@@ -2,6 +2,7 @@
 -- name a row gives back while the pointer is on it.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 local logo = require("beat.app.components.logo")
 local format = require("beat.app.components.helpers.format")
@@ -40,11 +41,11 @@ local function playlistMessage(playlist)
 end
 
 -- What a click on a plugin's destination says, by the registration that made it.
----@type table<beat.NavEntry, { type: string, page: beat.Route }>
+---@type table<beat.NavEntry, beat.NavigateMessage>
 local navMessages = setmetatable({}, { __mode = "k" })
 
 ---@param entry beat.NavEntry
----@return { type: string, page: beat.Route }
+---@return beat.NavigateMessage
 local function navMessage(entry)
 	local message = navMessages[entry]
 	if message == nil then
@@ -54,16 +55,26 @@ local function navMessage(entry)
 	return message
 end
 
+-- One row of the rail: where it goes, what it says, and the element props it keeps between frames.
+---@class beat.components.chrome.NavItem
+---@field route beat.PageKey # Only the kind and the id are read; the message carries the full route
+---@field icon string
+---@field label string
+---@field message beat.Message?
+---@field iconProps beat.ui.IconProps?
+---@field rowChildren wonderland.Element[]?
+---@field rowProps beat.ui.ListRowProps?
+
 -- The rail's own destinations: the same three records on every frame. A plugin's destination is
 -- made once per registration, since only the page it opens comes from the plugin.
----@type table[]
+---@type beat.components.chrome.NavItem[]
 local BUILTIN_NAV = {
 	{ kind = "home", icon = "home", label = "Home", route = ROUTE_HOME, message = GO_HOME },
 	{ kind = "library", icon = "library", label = "Library", route = ROUTE_LIBRARY, message = GO_LIBRARY },
 	{ kind = "playlists", icon = "playlists", label = "Playlists", route = ROUTE_PLAYLISTS, message = GO_PLAYLISTS }
 }
 
----@type table<beat.NavEntry, { page: beat.Route, icon: string, label: string, message: table }>
+---@type table<beat.NavEntry, beat.components.chrome.NavItem>
 local pluginNav = setmetatable({}, { __mode = "k" })
 
 -- How many playlists the rail shows under its header.
@@ -358,16 +369,27 @@ end
 ---@field artSize number
 ---@field artX number
 ---@field playlists beat.Playlist[]?
----@field nav table[]? # The rail's rows, until the registry's list changes
+---@field nav beat.components.chrome.NavItem[]? # The rail's rows, until the registry's list changes
 ---@field navSource beat.NavEntry[]? # The registry's cached list the rows were built from
 ---@field recent beat.Playlist[]? # The playlists under the header, until the taxonomy changes
 ---@field recentTaxonomy beat.Taxonomy? # The taxonomy that list was asked of
 ---@field recentRevision number? # The taxonomy revision they were asked at
----@field hover (fun(x: number?, relY: number): any)?
----@field resize (fun(size: number): any)?
+---@field hover (fun(x: number?, relY: number): beat.Message?)?
+---@field resize (fun(size: number): beat.Message)?
 
 ---@type table<beat.App, beat.components.chrome.SidebarGeometry>
 local geometry = setmetatable({}, { __mode = "k" })
+
+-- What one playlist's row in the rail is built from: the artwork's props, the children it hands
+-- the row and the row's own props. The rail is built on every frame it draws, and only the
+-- artwork, the count and the row's fill change, so the tables are written again rather than made.
+---@class beat.components.chrome.PlaylistRow
+---@field art beat.components.PlaylistArtProps? # Written before the row is built, then reused
+---@field children wonderland.Element[]
+---@field row beat.ui.ListRowProps? # The row's props, written again rather than made
+
+---@type table<beat.Playlist, beat.components.chrome.PlaylistRow>
+local playlistRows = setmetatable({}, { __mode = "k" })
 
 ---@param app beat.App
 ---@return beat.components.chrome.SidebarGeometry
@@ -385,7 +407,7 @@ end
 --- between those, the same array is drawn and a frame builds no row.
 ---@param app beat.App
 ---@param state beat.components.chrome.SidebarGeometry
----@return table[]
+---@return beat.components.chrome.NavItem[]
 local function navOf(app, state)
 	local source = app.registry:nav()
 	if state.navSource == source and state.nav ~= nil then return state.nav end
@@ -396,7 +418,7 @@ local function navOf(app, state)
 		local entry = source[at]
 		local item = pluginNav[entry]
 		if item == nil then
-			item = { page = entry.page, icon = entry.icon, label = entry.title, message = navMessage(entry) }
+			item = { route = entry.page, icon = entry.icon, label = entry.title, message = navMessage(entry) }
 			pluginNav[entry] = item
 		end
 		nav[#nav + 1] = item
@@ -428,13 +450,14 @@ end
 
 ---@param app beat.App
 ---@param relY number
----@return { type: string, id: number?, y: number?, top: number?, x: number?, height: number? }?
+---@return beat.Message?
 local function hoverMessage(app, relY)
 	local state = stateOf(app)
 	local listTop, rowStep, rowHeight = state.listTop, state.rowStep, state.rowHeight
 	---@type beat.Playlist[]
 	local playlists = state.playlists or {}
 	local offset = relY - listTop
+	---@type beat.SidebarHover?
 	local hovered = nil
 	if offset >= 0 then
 		local index = math.floor(offset / rowStep) + 1
@@ -457,12 +480,15 @@ local function hoverMessage(app, relY)
 	local old = app.services.sidebar.hover
 	if hovered == nil then
 		if old == nil then return nil end
-		return { type = "hoverPlaylist", id = nil }
+		---@type beat.HoverPlaylistMessage
+		local cleared = { type = "hoverPlaylist" }
+		return cleared
 	end
 	if old ~= nil and old.id == hovered.id and old.y == hovered.y and old.top == hovered.top and old.x == hovered.x then
 		return nil
 	end
-	return {
+	---@type beat.HoverPlaylistMessage
+	local message = {
 		type = "hoverPlaylist",
 		id = hovered.id,
 		y = hovered.y,
@@ -470,18 +496,19 @@ local function hoverMessage(app, relY)
 		x = hovered.x,
 		height = hovered.height
 	}
+	return message
 end
 
 --- The pointer handler of one app. Made here so the frame that draws the rail defines no function.
 ---@param app beat.App
----@return fun(x: number?, relY: number): any
+---@return fun(x: number?, relY: number): beat.Message?
 local function hoverHandler(app)
 	return |_, relY| -> hoverMessage(app, tonumber(relY) or 0)
 end
 
 --- The resize handler of one app: it reads the theme's scale as it is when the grip is dragged.
 ---@param app beat.App
----@return fun(size: number): any
+---@return fun(size: number): beat.Message
 local function resizeHandler(app)
 	return size -> { type = "sidebarWidth", width = size / app.services.appearance.theme.scale }
 end
@@ -489,7 +516,7 @@ end
 --- The two callbacks the rail hands wonderland, made once per app: one reads the frame's geometry,
 --- the other the theme's scale as it is when the grip is dragged.
 ---@param app beat.App
----@return table<string, any>
+---@return beat.components.chrome.SidebarGeometry
 local function handlersOf(app)
 	local state = stateOf(app)
 	if state.hover == nil then
@@ -539,6 +566,7 @@ function sidebar.view(app, props)
 	local width, height = props.width, props.height
 	local ctx = props.ui
 	local theme = app.services.appearance.theme
+	local types = theme.types
 	-- The rail is sized once for both this view and the shell's content box: the caller passes the
 	-- width it already asked for so the two cannot land on either side of an animation step.
 	local side = props.side or sidebar.width(app, width)
@@ -564,42 +592,58 @@ function sidebar.view(app, props)
 	local navGap = theme:px(12)
 	local navPad = rowInset(side, railPad, navIcon, rowPad, open)
 	local navRoom = inner - navPad * 2
-	local baseInk = theme:type("base")
-	local smallInk = theme:type("xs")
+	local baseInk = types.base
+	local smallInk = types.sm
 	local smallLatin = 0.52
 	local navMeasure = cache.of(ctx, navMeasureStyle, "sidebarNavMeasure") --[[@as wonderland.StyleBuilder]]
 
 	local navRowHeight = theme:px(42)
 	local navHeight = navRowHeight * #nav + math.max(0, #nav - 1) * theme:px(2) + theme:px(20)
 	local navChildren = {}
-	for _, item in ipairs(nav) do
-		local route = (item.route or item.page) --[[@as { kind: string, id: number? }]]
+	local navCount = #nav
+	for at = 1, navCount do
+		local item = nav[at]
+		local route = item.route
 		local active = current.kind == route.kind and (route.id == nil or current.id == route.id)
 		local token = active and "text" or "muted"
 
-		local rowChildren = {
-			ui.icon(ctx, { name = item.icon, size = navIcon, colour = active ? (theme:color("accent")) : (theme:color(token)) })
-		}
+		-- The glyph's props and the row's are kept with the item: the rail is built on every frame
+		-- it is drawn, and only the colour, the geometry and the label's place in the row change.
+		local iconProps = item.iconProps
+		if iconProps == nil then
+			iconProps = { name = item.icon, size = navIcon, colour = theme:color(token) }
+			item.iconProps = iconProps
+		end
+		iconProps.size, iconProps.colour = navIcon, active ? (theme:color("accent")) : (theme:color(token))
+
+		local rowChildren = item.rowChildren
+		if rowChildren == nil then
+			rowChildren = {}
+			item.rowChildren = rowChildren
+		end
+		rowChildren[1] = ui.icon(ctx, iconProps)
+		local used = 1
 		local ink = inkWidth(app, item.label, navMeasure, baseInk, smallLatin)
 		local room = navRoom - navIcon - navGap
 		local alpha = labelAlpha(navRoom, navIcon + navGap + ink)
 		if alpha > 0 then
 			local labelStyle = cache.of(ctx, navLabelStyle, "sidebarNavLabel", token, alpha, math.min(room, ink)) --[[@as wonderland.StyleBuilder]]
-			rowChildren[#rowChildren + 1] = text(item.label):style(labelStyle)
+			used = 2
+			rowChildren[2] = text(item.label):style(labelStyle)
 		end
+		for index = used + 1, #rowChildren do rowChildren[index] = nil end
 
-		navChildren[#navChildren + 1] = ui.listRow(ctx, {
-			height = navRowHeight,
-			gap = navGap,
-			padding = navPad,
-			-- The narrow rail has no label and the glyph is centred in it; the wide one lays the
-			-- row out from its left inset.
-			justify = open <= 0 and "center" or nil,
-			active = active,
-			key = navKey(route.kind),
-			onClick = item.message,
-			children = rowChildren
-		})
+		local rowProps = item.rowProps
+		if rowProps == nil then
+			rowProps = { height = navRowHeight }
+			item.rowProps = rowProps
+		end
+		rowProps.height, rowProps.gap, rowProps.padding = navRowHeight, navGap, navPad
+		-- The narrow rail has no label and the glyph is centred in it; the wide one lays the
+		-- row out from its left inset.
+		rowProps.justify, rowProps.active, rowProps.key = open <= 0 and "center" or nil, active, navKey(route.kind)
+		rowProps.onClick, rowProps.children = item.message, rowChildren
+		navChildren[#navChildren + 1] = ui.listRow(ctx, rowProps)
 	end
 
 	local brandMark = theme:px(22)
@@ -608,7 +652,7 @@ function sidebar.view(app, props)
 	local brandRoom = inner - brandPad * 2
 	local brandChildren = { logo.view(app, { size = brandMark, colour = theme:color("accent") }) }
 	local brandMeasure = cache.of(ctx, brandMeasureStyle, "sidebarBrandMeasure") --[[@as wonderland.StyleBuilder]]
-	local brandInk = inkWidth(app, "beat", brandMeasure, theme:type("xl"), smallLatin)
+	local brandInk = inkWidth(app, "beat", brandMeasure, types.xl, smallLatin)
 	local brandAlpha = labelAlpha(brandRoom, brandMark + brandGap + brandInk)
 	if brandAlpha > 0 then
 		local width = math.min(brandRoom - brandMark - brandGap, brandInk)
@@ -648,39 +692,55 @@ function sidebar.view(app, props)
 	local rows = {}
 	local countMeasure = cache.of(ctx, countMeasureStyle, "sidebarCountMeasure") --[[@as wonderland.StyleBuilder]]
 
-	for _, playlist in ipairs(playlists) do
+	local playlistCount = #playlists
+	for at = 1, playlistCount do
+		local playlist = playlists[at]
+		local kept = playlistRows[playlist]
+		if kept == nil then
+			kept = { children = {} }
+			playlistRows[playlist] = kept
+		end
 		local tracks = PlaylistArt.tracks(app, playlist)
 		local active = current.kind == "playlist" and current.id == playlist.id
-		local rowChildren = { PlaylistArt.view(app, { tracks = tracks, size = artSize, name = playlist.name, ui = ctx }) }
+		local artProps = kept.art
+		if artProps == nil then
+			artProps = { tracks = tracks, size = artSize, name = playlist.name, ui = ctx }
+			kept.art = artProps
+		end
+		artProps.tracks, artProps.size, artProps.name, artProps.ui = tracks, artSize, playlist.name, ctx
+		local rowChildren = kept.children
+		rowChildren[1] = PlaylistArt.view(app, artProps)
+		local used = 1
 		local count = format.count(#tracks, "track")
 		local ink = inkWidth(app, count, countMeasure, smallInk, smallLatin)
 		local alpha = labelAlpha(playRoom, artSize + playGap + ink)
 		if alpha > 0 then
 			local width = math.min(playRoom - artSize - playGap, ink)
 			local countStyle = cache.of(ctx, countTextStyle, "sidebarCount", alpha, width) --[[@as wonderland.StyleBuilder]]
-			rowChildren[#rowChildren + 1] = text(count):style(countStyle)
+			used = 2
+			rowChildren[2] = text(count):style(countStyle)
 		end
+		for index = used + 1, #rowChildren do rowChildren[index] = nil end
 
 		-- A row that is not being pointed at says nothing; the tooltip is where a playlist gets
 		-- its name back. The list's own hit test is what knows which row the pointer is over.
-		rows[#rows + 1] = ui.listRow(ctx, {
-			height = rowHeight,
-			gap = playGap,
-			-- The same inset as the navigation and create rows: the artwork lines up with
-			-- their icons instead of sitting flush against the rail's own padding.
-			padding = playPad,
-			justify = "space-between",
-			active = active,
-			key = playlistKey(playlist.id),
-			onClick = playlistMessage(playlist),
-			children = rowChildren
-		})
+		local rowProps = kept.row
+		if rowProps == nil then
+			rowProps = { height = rowHeight }
+			kept.row = rowProps
+		end
+		rowProps.height, rowProps.gap = rowHeight, playGap
+		-- The same inset as the navigation and create rows: the artwork lines up with
+		-- their icons instead of sitting flush against the rail's own padding.
+		rowProps.padding, rowProps.justify, rowProps.active = playPad, "space-between", active
+		rowProps.key, rowProps.onClick, rowProps.children = playlistKey(playlist.id), playlistMessage(playlist), rowChildren
+		rows[#rows + 1] = ui.listRow(ctx, rowProps)
 	end
 
 	-- The create row's geometry is the playlist rows' height and artwork, so the two read as one
 	-- list: one record of builders per size and label opacity the rail comes to.
 	local createMeasure = cache.of(ctx, createMeasureStyle, "sidebarCreateMeasure") --[[@as wonderland.StyleBuilder]]
-	local createInk = inkWidth(app, "New playlist", createMeasure, theme:type("sm"), smallLatin)
+	local createInk = inkWidth(app, "New playlist", createMeasure, types.sm, smallLatin)
 	local createAlpha = labelAlpha(playRoom, artSize + playGap + createInk)
 	local createWidth = math.min(playRoom - artSize - playGap, createInk)
 	local createSet = cache.of(
@@ -697,7 +757,7 @@ function sidebar.view(app, props)
 	local createChildren = {
 		div()
 			:style(createSet.iconBox)
-			:children(ui.icon(ctx, { name = "add", size = theme:px(18), colour = theme:color("accent") }))
+			:children(iconGlyph(ctx, "add", theme:px(18), theme:color("accent")))
 	}
 	if createAlpha > 0 then createChildren[#createChildren + 1] = text("New playlist"):style(createSet.label) end
 	local create = ui.ripple(

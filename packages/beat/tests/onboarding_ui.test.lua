@@ -33,21 +33,40 @@ do
 	canRender = ok
 end
 
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
+--- Whether a page is the folder browser's, whose state the folders page starts. Its kind is the
+--- only thing the route says; what the state holds is the page's own.
+---@param page beat.PageInstance
+---@return page is beat.PageInstance<beat.FoldersState>
+local function isFoldersPage(page)
+	return page.kind == "folders"
+end
+
 --- Where a piece of text is on the screen, in window coordinates. The layout keeps nodes relative
 --- to the box above them, so the walk adds each one up.
 ---@param screen wonderland.Headless
 ---@param value string
----@return { x: number, y: number }?
 local function textCentre(screen, value)
 	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then return nil end
 	local ctx
 	for _, context in pairs(layout.contexts) do ctx = context end
 	if ctx == nil then return nil end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return nil end
 
 	local found
 	local function walk(index, parentX, parentY)
 		if found ~= nil then return end
-		local node = ctx.screen:node(index)
+		local node = tree:node(index)
 		local x, y = parentX + node.x, parentY + node.y
 		local element = elements.pointers[node.element]
 		if element ~= nil and elements.textOf(element) == value then
@@ -55,11 +74,11 @@ local function textCentre(screen, value)
 			return
 		end
 		for child = 0, node.childCount - 1 do
-			local nextIndex = ctx.screen.childIndices[node.firstChild + child - 1]
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
 			if nextIndex ~= nil then walk(nextIndex, x, y) end
 		end
 	end
-	walk(ctx.root, 0, 0)
+	walk(root, 0, 0)
 	return found
 end
 
@@ -81,7 +100,9 @@ local function firstLaunch()
 		height = 720,
 		onMessage = function(message) messages[#messages + 1] = message end
 	})
-	App.layoutPlugin = assert(screen:getPlugin("layout"))
+	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then error("the headless screen has no layout plugin") end
+	App.layoutPlugin = layout
 	screen:draw()
 	return screen, messages
 end
@@ -117,14 +138,18 @@ test.skipIf(not canRender)("the folder step lists folders and its own actions", 
 	screen:click(use.x, use.y)
 	local message = last(messages)
 	test.equal(message.type, "folderSelect", "the click selects the folder showing")
-	test.equal(message.path, App.page.state.path, "with the path the browser read")
+	local page = App.page
+	assert(isFoldersPage(page), "the folder browser is the page showing")
+	test.equal(message.path, page.state.path, "with the path the browser read")
 
 	local back = assert(textCentre(screen, "Back"), "and it can go back to the welcome")
 	screen:click(back.x, back.y)
 	test.equal(last(messages).type, "onboardingWelcome", "Back asks for the welcome step")
 	App:act(last(messages))
 	screen:draw()
-	test.equal(App.page.state.step, "welcome", "Back returns to the welcome step")
+	local shown = App.page
+	assert(isFoldersPage(shown), "the folder browser is the page showing")
+	test.equal(shown.state.step, "welcome", "Back returns to the welcome step")
 	test.truthy(textCentre(screen, "Welcome to beat") ~= nil)
 
 	screen:close()

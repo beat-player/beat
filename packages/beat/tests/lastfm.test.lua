@@ -1,17 +1,31 @@
 local test = require("lde-test")
 local Lastfm = require("beat.app.services.lastfm.client")
 
----@class TestBatch
----@field order table[]
----@field requests table[]
-local TestBatch = {}
-TestBatch.__index = TestBatch
+--- The options one queued request carries, as the client builds them.
+---@class TestRequestOptions
+---@field method string
+---@field body string
+---@field timeout number
+---@field useragent string
+---@field headers table<string, string>
 
----@param self TestBatch
+--- One request the fake batch queued, and what the test answered it with.
+---@class TestRequest
+---@field url string
+---@field opts TestRequestOptions
+---@field result { ok: boolean?, status: number, body: string }?
+
+---@class TestLastfmBatch
+---@field order TestRequest[]
+---@field requests TestRequest[]
+local TestLastfmBatch = {}
+TestLastfmBatch.__index = TestLastfmBatch
+
+---@param self TestLastfmBatch
 ---@param url string
----@param opts table
+---@param opts TestRequestOptions
 ---@return number
-function TestBatch:add(url, opts)
+function TestLastfmBatch:add(url, opts)
 	local request = { url = url, opts = opts }
 	self.order[#self.order + 1] = request
 	self.requests[#self.requests + 1] = request
@@ -19,47 +33,55 @@ function TestBatch:add(url, opts)
 	return #self.order
 end
 
----@param self TestBatch
+---@param self TestLastfmBatch
 ---@return number
-function TestBatch:pump() return 0 end
+function TestLastfmBatch:pump() return 0 end
 
-function TestBatch:close() end
+function TestLastfmBatch:close() end
 
----@return table curl, table requests
+---@return table curl, TestRequest[] requests
 local function fakeCurl()
+	---@type TestRequest[]
 	local requests = {}
 
 	local curl = {
 		batch = function()
-			return setmetatable({ order = {}, requests = requests }, TestBatch)
+			return setmetatable({ order = {}, requests = requests }, TestLastfmBatch)
 		end
 	}
 
 	return curl, requests
 end
 
----@return beat.Settings
 local function testSettings()
-	return {
+	---@type beat.Settings
+	local settings = {
 		root = nil,
 		theme = "night",
 		accent = "lime",
 		volume = 0.8,
 		isMuted = false,
+		pauseForOtherAudio = true,
 		sort = "title",
 		view = "grid",
 		sidebarWidth = 264,
 		sidebarCollapsed = false,
 		uiScale = 1,
 		reduceMotion = false,
+		minimizeToTray = false,
+		checkUpdates = true,
 		lastfmSessionKey = "",
 		lastfmUsername = "",
 		lastfmEnabled = true,
 		equalizerPreset = "flat",
 		equalizerGains = { 0, 0, 0, 0, 0 },
 		equalizerCustomPresets = {},
-		disabledPlugins = {}
+		equalizerPreamp = 0,
+		disabledPlugins = {},
+		pluginDefaultsVersion = 1,
+		plugins = {}
 	}
+	return settings
 end
 
 ---@param body string
@@ -68,9 +90,8 @@ local function calls(body, method)
 	return body:find("method=" .. method, 1, true) ~= nil
 end
 
----@param requests table
+---@param requests TestRequest[]
 ---@param method string
----@return table?
 local function requestFor(requests, method)
 	for at = #requests, 1, -1 do
 		local request = requests[at]
@@ -112,8 +133,7 @@ local function trackFixture(id, title, artist, album, duration, number)
 		channels = 2,
 		hasPicture = false,
 		modified = 0,
-		hash = "hash-" .. id
-	}
+			}
 end
 
 test.it("authorizes a desktop session and keeps the returned key", function()
@@ -165,13 +185,15 @@ test.it("keeps waiting while Last.fm says the token is not authorized", function
 	local client = Lastfm.new(settings, nil, { curl = curl, apiKey = "api-key", apiSecret = "api-secret", now = function() return now end, openBrowser = function() return true end })
 
 	client:connect()
-	local tokenRequest = assert(requestFor(requests, "auth.getToken"))
+	local tokenRequest = requestFor(requests, "auth.getToken")
+	if tokenRequest == nil then error("the token request was not queued") end
 	tokenRequest.result = { ok = true, status = 200, body = '{"token":"request-token"}' }
 	client:update(nil, false, {})
 
 	now = 1002
 	client:update(nil, false, {})
-	local sessionRequest = assert(requestFor(requests, "auth.getSession"))
+	local sessionRequest = requestFor(requests, "auth.getSession")
+	if sessionRequest == nil then error("the session request was not queued") end
 	sessionRequest.result = { ok = true, status = 200, body = '{"error":14,"message":"This token has not been authorized"}' }
 	client:update(nil, false, {})
 

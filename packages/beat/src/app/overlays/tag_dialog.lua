@@ -6,7 +6,7 @@ local ui = require("beat-ui")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.TagDialogState
+---@class beat.TagDialogState: beat.OverlayState
 ---@field draft string
 ---@field kind "album"|"track"? # The item the tag is made for, when a picker opened the dialog
 ---@field id number?
@@ -14,8 +14,9 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@class beat.TagDialogOverlay: beat.OverlaySurface
 local tagDialog = {}
 
----@param params { kind: "album"|"track"?, id: number? }
+---@param params beat.OverlayParams
 ---@param app beat.App
+---@return beat.TagDialogState
 function tagDialog.new(app, params)
 	-- One dialog is the one in front: creating a tag from the picker replaces it, as it did when
 	-- the picker was a flag the old chain turned off.
@@ -24,11 +25,11 @@ function tagDialog.new(app, params)
 	app:close("playlist_picker")
 	-- The caret goes in as soon as the dialog opens, so typing is the next thing that happens.
 	app:focusField("newTag")
-	local kind, id
-	if params.id ~= nil then
-		kind = params.kind == "album" and "album" or "track"
-		id = params.id
-	end
+	local id = params.id
+	if type(id) ~= "number" then id = nil end
+	---@type "album"|"track"?
+	local kind = nil
+	if id ~= nil then kind = params.kind == "album" and "album" or "track" end
 	---@type beat.TagDialogState
 	return { draft = "", kind = kind, id = id }
 end
@@ -41,7 +42,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.TagDialogState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function tagDialog.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "tagDraft" then

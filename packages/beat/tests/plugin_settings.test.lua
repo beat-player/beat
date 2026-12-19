@@ -51,6 +51,8 @@ local function settingsPlugin()
 			handle.settings({
 				title = "Tester settings",
 				defaults = { volume = 1, enabled = true },
+				---@param app beat.App
+				---@param ctx beat.PluginSettingsContext
 				view = function(app, ctx)
 					seen = ctx
 					local theme = app.services.appearance.theme
@@ -95,7 +97,7 @@ test.it("saves one plugin setting and reads it back after a reload", function()
 	App.services.settings:flush()
 
 	local saved = settingsModel.load()
-	test.equal(saved.plugins.tester.volume, 0.25)
+	test.equal(assert(saved.plugins.tester).volume, 0.25)
 
 	App:init({ scan = false, plugins = { settingsPlugin() } })
 	test.equal(App.services.settings:plugin("tester").volume, 0.25, "the next start sees the saved value")
@@ -118,7 +120,7 @@ test.it("loads a malformed plugin entry as empty and keeps the rest", function()
 	)
 
 	local loaded = settingsModel.load()
-	test.equal(loaded.plugins.good.volume, 2, "a valid entry is kept")
+	test.equal(assert(loaded.plugins.good).volume, 2, "a valid entry is kept")
 	test.deepEqual(loaded.plugins.bad, {}, "an entry that is not a table is empty")
 	test.deepEqual(loaded.plugins.alsoBad, {}, "an entry with a value JSON cannot read back as a setting is empty")
 	test.equal(loaded.plugins.removed, nil, "a plugin that is not loaded is not invented")
@@ -127,19 +129,31 @@ test.it("loads a malformed plugin entry as empty and keeps the rest", function()
 	test.deepEqual(settingsModel.load().plugins, {}, "a malformed plugins field is empty")
 end)
 
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
 ---@param screen wonderland.Headless
 ---@param value string
 local function hasText(screen, value)
 	local elements = require("wonderland.element")
 	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then return false end
 	local ctx
 	for _, context in pairs(layout.contexts) do ctx = context end
 	if ctx == nil then return false end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return false end
 
 	local found = false
 	local function walk(index)
 		if found then return end
-		local node = ctx.screen:node(index)
+		local node = tree:node(index)
 		local element = elements.pointers[node.element]
 		local label = element ~= nil and elements.textOf(element) or nil
 		-- A plugin's row joins its state and its description into one line, so a check for the
@@ -149,11 +163,11 @@ local function hasText(screen, value)
 			return
 		end
 		for child = 0, node.childCount - 1 do
-			local nextIndex = ctx.screen.childIndices[node.firstChild + child - 1]
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
 			if nextIndex ~= nil then walk(nextIndex) end
 		end
 	end
-	walk(ctx.root)
+	walk(root)
 	return found
 end
 
@@ -178,7 +192,12 @@ end
 test.skipIf(not canRender)("draws a plugin's settings card and its set message changes the value", function()
 	App:init({ scan = false, plugins = { settingsPlugin() } })
 	App.services.settings.values.root = "/beat-fixtures"
-	App.page = { kind = "plugins" }
+	---@class PluginSettingsTest.PageState: beat.PageState
+	---@type PluginSettingsTest.PageState
+	local pluginsState = {}
+	---@type beat.PageInstance<PluginSettingsTest.PageState>
+	local pluginsPage = { kind = "plugins", state = pluginsState }
+	App.page = pluginsPage
 
 	local rendered = screen(1200, 760)
 	rendered:draw()

@@ -8,6 +8,7 @@
 -- such thing, and nothing here does anything there.
 local wonderland = require("wonderland")
 local platform = require("beat.platform")
+local AndroidApi = require("beat.app.services.system.android_api")
 local Log = require("beat.log")
 
 local time = wonderland.time
@@ -190,7 +191,8 @@ local function load()
 	if shared ~= nil then return true end
 
 	local ok, err = pcall(function()
-		local android = require("androidapi")
+		local android = AndroidApi.load()
+		if android == nil then error("androidapi is not installed", 0) end
 		local jni = android.jni
 		local activity = assert(android.activity())
 		local loaded, frameError = jni.frame(function()
@@ -279,8 +281,11 @@ function Haptics:play(strength)
 	end
 
 	local state = shared
+	if state == nil then return end
 	local ok, err = pcall(function()
-		local jni = require("androidapi").jni
+		local android = AndroidApi.load()
+		if android == nil then error("androidapi is not installed", 0) end
+		local jni = android.jni
 		jni.call(
 			state.vibrator,
 			"android/os/Vibrator",
@@ -291,7 +296,7 @@ function Haptics:play(strength)
 			state.attributes
 		)
 	end)
-	if not ok then disable(self, err) end
+	if not ok then disable(self, tostring(err)) end
 end
 
 function Haptics:tap() self:play("tap") end
@@ -303,16 +308,18 @@ function Haptics:heavy() self:play("heavy") end
 --- What a message from the screen is worth, or nothing when it is not a press. Automatic messages
 --- -- a track ending, a scan reporting, a timer -- are not in the table, so they never reach the
 --- phone even though they pass through the same messages.
----@param message any
+---@param message unknown
 ---@return beat.HapticsStrength?
 function Haptics.strength(message)
 	if type(message) ~= "table" then return nil end
-	return STRENGTH[message.type]
+	local kind = message.type
+	if type(kind) ~= "string" then return nil end
+	return STRENGTH[kind]
 end
 
 --- Feels a message if it came from a press. Called for what the screen sends rather than for every
 --- message the app delivers: a service's `emit` is the app talking to itself.
----@param message any
+---@param message unknown
 function Haptics:message(message)
 	local strength = Haptics.strength(message)
 	if strength ~= nil then self:play(strength) end

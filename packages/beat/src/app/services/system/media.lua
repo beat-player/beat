@@ -12,6 +12,7 @@
 -- service does nothing.
 local platform = require("beat.platform")
 local dex = require("beat.app.services.system.dex")
+local AndroidApi = require("beat.app.services.system.android_api")
 
 -- What `MediaBridge.getAsInt` answers with; a seek is -2 - the position in milliseconds.
 local NONE = -1
@@ -44,11 +45,12 @@ local PAUSED_COMMAND_INTERVAL = 0.25
 local shared = nil
 
 ---@class beat.MediaService: beat.Service
+---@field on table<string, fun(self: beat.ServiceInstance, message: beat.Message): unknown>?
 ---@field playback beat.PlaybackService
 ---@field library beat.LibraryService
 ---@field settings beat.SettingsService
 ---@field bridge ffi.cdata*? # The MediaBridge, as a global reference
----@field emit fun(message: table) # Sends a message the way a click does; the app answers it after this step
+---@field emit fun(message: beat.Message) # Sends a message the way a click does; the app answers it after this step
 ---@field failed boolean # Loading the bridge failed once; it is not tried every tick
 ---@field sentTrackId number? # The track the last report named; nil when none was sent
 ---@field sentDuration number # The whole seconds the last report's duration was compared by
@@ -62,7 +64,7 @@ local Media = {}
 Media.__index = Media
 Media.needs = { "playback", "library", "settings", "emit" }
 
----@param deps { playback: beat.PlaybackService, library: beat.LibraryService, settings: beat.SettingsService, emit: fun(message: table) }
+---@param deps { playback: beat.PlaybackService, library: beat.LibraryService, settings: beat.SettingsService, emit: fun(message: beat.Message) }
 ---@return beat.MediaService
 function Media.new(deps)
 	return setmetatable({
@@ -86,8 +88,8 @@ end
 --- Loads MediaBridge and starts it on the activity.
 ---@return ffi.cdata* bridge
 local function loadBridge()
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then error("androidapi is not installed", 0) end
 	local jni = android.jni
 	local activity = assert(android.activity())
 	local bridge, err = jni.frame(function()
@@ -103,8 +105,11 @@ end
 ---@param self beat.MediaService
 ---@param state { active: boolean, title: string?, artist: string?, album: string?, art: string?, duration: number?, position: number?, playing: boolean? }
 local function report(self, state)
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then
+		require("beat.log").write("warn", "media session update failed: androidapi is not installed")
+		return
+	end
 	local jni = android.jni
 	local bridge = assert(self.bridge)
 	local _, err = jni.frame(function()
@@ -138,8 +143,8 @@ end
 --- Carries out what the lock screen, the shade or a headset asked for since the last tick.
 ---@param self beat.MediaService
 local function takeCommands(self)
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then return end
 	local jni = android.jni
 	local bridge = assert(self.bridge)
 	local playback = self.playback
@@ -196,7 +201,7 @@ end
 
 ---@param now number
 ---@return boolean changed
----@return boolean busy
+---@return number|false interval
 function Media:step(now)
 	if not platform.android or self.failed then return false, false end
 
@@ -279,8 +284,8 @@ end
 function Media:release()
 	if self.bridge == nil then return end
 	self.sentTrackId = nil
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then return end
 	local jni = android.jni
 	local _, err = jni.frame(function()
 		jni.call(self.bridge, "java/lang/Runnable", "run", "()V", "void")
@@ -290,10 +295,20 @@ end
 
 --- The setting is the bridge's to act on: every report carries it, and a change is reported on
 --- the next tick even when nothing about playback moved.
+--- Whether a service instance is this service: the fields its handlers read.
+---@param value unknown
+---@return value is beat.MediaService
+local function isMediaService(value)
+	if type(value) ~= "table" then return false end
+	return type(value.playback) == "table" and type(value.settings) == "table"
+end
+
 Media.on = {
-	---@param self beat.MediaService
-	---@param message beat.PauseForOtherAudioMessage
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
 	pauseForOtherAudio = function(self, message)
+		if not isMediaService(self) then return end
+		if message.type ~= "pauseForOtherAudio" then return end
 		self.settings.values.pauseForOtherAudio = message.value == true
 		-- Opting out cancels a resume a transient loss was holding for; the listener decides.
 		if not self.settings.values.pauseForOtherAudio then self.pausedByFocus = false end

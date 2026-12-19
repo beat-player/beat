@@ -9,12 +9,12 @@ local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.MenuState
+---@class beat.MenuState: beat.OverlayState
 ---@field menu string
 ---@field id number? # The thing the menu is for; the player's menus have no subject
 ---@field source string? # For a page's shuffle menu, the kind of thing `id` names
 ---@field messages table[]? # The fixed entries' messages, built when the menu opens
----@field entries table[]? # The registry actions the menu shows, built when it opens
+---@field entries beat.MenuAction[]? # The registry actions the menu shows, built when it opens
 ---@field rating { value: number, onRate: fun(stars: number): table }? # Its stars, when the subject has them
 ---@field playlistId number? # The manual playlist page a track menu was opened from
 ---@field index number? # And the row in that playlist the track sits at
@@ -98,7 +98,7 @@ local CONTEXT = {
 ---@return number? index
 local function playlistRowFor(app, trackId)
 	local page = app.page
-	if page == nil or page.kind ~= "playlist" then return nil, nil end
+	if page == nil or page.kind ~= "playlist" or page.id == nil then return nil, nil end
 	local collections = app.services.collections
 	local playlist = collections.taxonomy:playlist(page.id)
 	if playlist == nil or playlist.builtin or playlist.smart or not playlist.manual then return nil, nil end
@@ -353,48 +353,57 @@ end
 ---@class beat.MenuOverlay: beat.OverlaySurface
 local menu = { light = true }
 
----@param params { menu: string, id: number?, source: string?, x: number?, y: number? }
+---@param params beat.OverlayParams
 ---@param app beat.App
+---@return beat.MenuState?
 function menu.new(app, params)
+	local menuName = params.menu
+	if type(menuName) ~= "string" then return nil end
+	local id = params.id
+	if type(id) ~= "number" then id = nil end
+	local source = params.source
+	if type(source) ~= "string" then source = nil end
+	local x = params.x
+	if type(x) ~= "number" then x = nil end
+	local y = params.y
+	if type(y) ~= "number" then y = nil end
 	-- The player's own menus have no subject to look up: the shuffle button lists the modes
 	-- whatever is playing, and the skip button the groups it can leave.
-	if params.menu == "shuffle" or params.menu == "skip" then
-		local x, y = params.x, params.y
+	if menuName == "shuffle" or menuName == "skip" then
 		if x == nil or y == nil then
 			local pointer = app.layoutPlugin ~= nil and app.window ~= nil and app.layoutPlugin:pointer(app.window) or nil
 			x, y = pointer?.x or 0, pointer?.y or 0
 		end
-		local messages = params.menu == "skip" and SKIP_MESSAGES or messagesFor(params.source, params.id)
+		local messages = menuName == "skip" and SKIP_MESSAGES or messagesFor(source, id)
 		---@type beat.MenuState
-		return { menu = params.menu, id = params.id or 0, source = params.source, x = x, y = y, messages = messages }
+		return { menu = menuName, id = id or 0, source = source, x = x, y = y, messages = messages }
 	end
 
-	local context = params.menu ~= nil and CONTEXT[params.menu] or nil
-	if context == nil or params.id == nil then return nil end
-	local item = context(app, params.id)
+	local context = CONTEXT[menuName]
+	if context == nil or id == nil then return nil end
+	local item = context(app, id)
 	if item == nil then return nil end
 	-- A right-click says where it was. A tap on a menu button does not, and is answered while the
 	-- finger is still down, so the pointer is where the button is and the menu opens beside it.
-	local x, y = params.x, params.y
 	if x == nil or y == nil then
 		local pointer = app.layoutPlugin ~= nil and app.window ~= nil and app.layoutPlugin:pointer(app.window) or nil
 		x, y = pointer?.x or 0, pointer?.y or 0
 	end
 	local playlistId, index
-	if params.menu == "track" then playlistId, index = playlistRowFor(app, params.id) end
+	if menuName == "track" then playlistId, index = playlistRowFor(app, id) end
 
 	-- The entries are the registry's, and its visibility tests and message builders are the
 	-- plugin's: they are asked once when the menu opens, as the shuffle menu's messages are, rather
 	-- than on every frame the light panel is drawn.
-	local entries = app.registry:actions(params.menu, item)
+	local entries = app.registry:actions(menuName, item)
 	-- A track menu opened on a manual playlist page can take its subject out of that list. The
 	-- entry is the menu's own rather than a plugin's: the playlist page is where the row and its
 	-- place come from, and this is the one menu that has a row to remove.
-	if params.menu == "track" and playlistId ~= nil and index ~= nil then
+	if menuName == "track" and playlistId ~= nil and index ~= nil then
 		local playlist = app.services.collections.taxonomy:playlist(playlistId)
 		if playlist ~= nil and not playlist.builtin and not playlist.smart and playlist.manual then
 			local track = app.services.collections:playlistTracks(playlist)[index]
-			if track ~= nil and track.id == params.id then
+			if track ~= nil and track.id == id then
 				entries[#entries + 1] = {
 					title = "Remove from playlist",
 					icon = "close",
@@ -405,14 +414,14 @@ function menu.new(app, params)
 		end
 	end
 
-	local rateWith = RATING[params.menu]
+	local rateWith = RATING[menuName]
 	-- The stars are the ratings plugin's. Without it, the menu is only the actions other plugins
 	-- registered, and the data Collections keeps is left alone for when the plugin comes back.
 	local rating = rateWith ~= nil and app.registry:hasPlugin("ratings") and rateWith(app, item) or nil
 	---@type beat.MenuState
 	return {
-		menu = params.menu,
-		id = params.id,
+		menu = menuName,
+		id = id,
 		x = x,
 		y = y,
 		playlistId = playlistId,

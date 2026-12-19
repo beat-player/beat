@@ -4,6 +4,7 @@
 -- on screen is what is read back.
 local test = require("lde-test")
 local wonderland = require("wonderland")
+local App = require("beat.app")
 local TextInput = require("beat.app.services.system.text_input")
 
 local canRender = true
@@ -14,6 +15,20 @@ do
 	canRender = ok
 end
 
+--- The bridge the Java editor would have been: nothing here leaves Lua.
+local fakeJni = {
+	frame = function(body) return body() end,
+	call = function() return nil end,
+	callStatic = function() return nil end,
+	new = function() return nil end,
+	string = function(value) return value end,
+	tostring = function(value) return tostring(value) end,
+	global = function(value) return value end,
+	floatField = function() return 0 end,
+	env = function() return nil end,
+	class = function() return nil end
+}
+
 --- A keyboard queue, standing in for the Java editor's: the commands it would have sent.
 ---@class beat.FakeKeyboard
 ---@field entries string[]
@@ -21,23 +36,42 @@ end
 ---@field shown boolean
 ---@field hidden boolean
 ---@field action number?
+---@field instance unknown
+---@field jni beat.DexJni
+---@field entry string?
+---@field pollInFrame fun()
 local Fake = {}
 Fake.__index = Fake
 
 ---@param entries string[]
 ---@return beat.FakeKeyboard
 function Fake.new(entries)
-	return setmetatable({ entries = entries, synced = nil, shown = false, hidden = false, action = nil }, Fake)
+	return setmetatable({
+		entries = entries,
+		synced = nil,
+		shown = false,
+		hidden = false,
+		action = nil,
+		instance = false,
+		jni = fakeJni,
+		entry = nil,
+		pollInFrame = function() end
+	}, Fake)
 end
 
 function Fake:poll()
 	return table.remove(self.entries, 1)
 end
 
+---@param text string
+---@param cursor number
 function Fake:sync(text, cursor)
 	self.synced = { text = text, cursor = cursor }
 end
 
+---@param text string
+---@param cursor number
+---@param action number?
 function Fake:show(text, cursor, action)
 	self.shown, self.synced, self.action = true, { text = text, cursor = cursor }, action
 end
@@ -46,10 +80,29 @@ function Fake:hide()
 	self.hidden, self.shown = true, false
 end
 
+--- The `type` of a message the service emitted, when it is one.
+---@param message unknown
+local function messageType(message)
+	if type(message) ~= "table" then return nil end
+	return message.type
+end
+
 --- A screen with beat's search field, the layout that owns it, and a service whose keyboard is
 --- the queue given. `heard` keeps what the field's oninput was told; `messages` what the service
 --- emitted, which is how the app hears the edit.
+---@class TextInputTest.Heard
+---@field last string
+---@field values string[]
+
+---@param entries string[]
+---@return wonderland.Headless<unknown>
+---@return wonderland.plugin.Layout
+---@return beat.FakeKeyboard
+---@return beat.TextInputService
+---@return TextInputTest.Heard
+---@return unknown[]
 local function harness(entries)
+	---@type TextInputTest.Heard
 	local heard = { last = "", values = {} }
 	local screen = wonderland.headless.new(function()
 		return wonderland.div():input({
@@ -65,13 +118,16 @@ local function harness(entries)
 			end
 		})
 	end, { width = 200, height = 60 })
+	---@type wonderland.plugin.Layout
 	local layout = screen.plugins.layout
 	layout:setFocus(screen.window, "search")
 
+	---@type unknown[]
 	local messages = {}
 	local keyboard = Fake.new(entries)
+	App.layoutPlugin = layout
 	local service = TextInput.new({
-		app = { layoutPlugin = layout },
+		app = App,
 		window = function() return screen.window end,
 		emit = function(message) messages[#messages + 1] = message end
 	})
@@ -90,7 +146,7 @@ test.it("puts a committed word in the field", function()
 	test.equal(value, "hello", "the field holds the committed word")
 	test.equal(cursor, 5, "the caret is after it")
 	test.equal(heard.last, "hello", "the field's oninput heard it")
-	test.equal(messages[1] and messages[1].type, "search", "the app hears the field's own message")
+	test.equal(messageType(messages[1]), "search", "the app hears the field's own message")
 	screen:close()
 end)
 
@@ -168,10 +224,10 @@ end)
 test.it("sends the field's value with the action key", function()
 	if not canRender then return end
 
-	local screen, layout, _, service, _, messages = harness({ "r0,0,5:hello", "a3" })
+	local screen, _, _, service, _, messages = harness({ "r0,0,5:hello", "a3" })
 	service:drain()
 
-	test.equal(messages[#messages] and messages[#messages].type, "submit", "the action is the field's return")
+	test.equal(messageType(messages[#messages]), "submit", "the action is the field's return")
 	screen:close()
 end)
 
@@ -187,7 +243,8 @@ end)
 test.it("shows the keyboard over a search field and mirrors what it holds", function()
 	if not canRender then return end
 
-	local screen, layout, keyboard, service = harness({})
+	local screen, _, keyboard, service = harness({})
+	---@type wonderland.plugin.Layout
 	local layoutPlugin = screen.plugins.layout
 
 	-- The focus a field gets is what a step reads: the keyboard is up, and the mirror is told the
@@ -198,7 +255,7 @@ test.it("shows the keyboard over a search field and mirrors what it holds", func
 	service:show("", 0, layoutPlugin:getFocusedId(screen.window))
 
 	test.truthy(keyboard.shown, "the keyboard was asked for")
-	test.equal(keyboard.synced.text, "", "the mirror starts at the field's value")
+	test.equal(assert(keyboard.synced).text, "", "the mirror starts at the field's value")
 	test.equal(keyboard.action, 3, "a search field gets the search action key")
 	screen:close()
 end)
@@ -215,9 +272,12 @@ test.it("takes the keyboard over while a field is focused and gives it back afte
 
 	---@type fun(enabled: boolean): boolean?
 	local onKeyboard
-	screen.window.setTextInputHandler = function(_, handler)
+	---@param _ unknown
+	---@param handler fun(enabled: boolean): boolean?
+	local function setTextInputHandler(_, handler)
 		onKeyboard = handler
 	end
+	screen.window.setTextInputHandler = setTextInputHandler
 
 	test.truthy(service:start(screen.window), "the fake editor is enough to start")
 	test.equal(onKeyboard ~= nil, true, "the window's own keyboard is replaced")
@@ -246,9 +306,11 @@ test.it("slows the keyboard poll when the field is not being typed into", functi
 	local now = wonderland.time.now()
 
 	local _, shownBusy = service:step(now)
+	if type(shownBusy) ~= "number" then error("a field that just took the keyboard asks for the fast poll") end
 	test.less(shownBusy, 0.05, "a field that just took the keyboard is read fast")
 
 	local _, typedBusy = service:step(now + 0.1)
+	if type(typedBusy) ~= "number" then error("a word arriving keeps asking for the fast poll") end
 	test.less(typedBusy, 0.05, "a word arriving keeps the fast pace")
 
 	local _, quietBusy = service:step(now + 2)

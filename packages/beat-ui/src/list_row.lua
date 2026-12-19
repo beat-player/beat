@@ -12,7 +12,7 @@ local listRow = {}
 ---@class beat.ui.ListRowProps
 ---@field height number
 ---@field children wonderland.Element[]? # Laid out left to right
----@field onClick any? # The message a click sends
+---@field onClick beat.ui.Click? # The message a click sends
 ---@field width number? # Default fills the room its parent gives it
 ---@field gap number? # Space between the children; default none
 ---@field padding number? # Horizontal padding; default px(10)
@@ -86,7 +86,9 @@ function listRow.view(ctx, props)
 		-- rounded box it is drawn in.
 		ripple.attach(row, props.key, ctx:color("text"))
 	end
-	return row:children(props.children or {})
+	local children = props.children
+	if children ~= nil then row:children(children) end
+	return row
 end
 
 return { view = listRow.view }

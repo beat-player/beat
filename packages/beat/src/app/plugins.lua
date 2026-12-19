@@ -26,13 +26,14 @@ function Plugins.isOptional(name)
 end
 
 ---@param text string
+---@return number[]? # major, minor, patch
 local function parseVersion(text)
 	local major, minor, patch = text:match("^(%d+)%.(%d+)%.(%d+)$")
-	if major ~= nil then return { tonumber(major), tonumber(minor), tonumber(patch) } end
+	if major ~= nil then return { assert(tonumber(major)), assert(tonumber(minor)), assert(tonumber(patch)) } end
 	major, minor = text:match("^(%d+)%.(%d+)$")
-	if major ~= nil then return { tonumber(major), tonumber(minor), 0 } end
+	if major ~= nil then return { assert(tonumber(major)), assert(tonumber(minor)), 0 } end
 	major = text:match("^(%d+)$")
-	if major ~= nil then return { tonumber(major), 0, 0 } end
+	if major ~= nil then return { assert(tonumber(major)), 0, 0 } end
 	return nil
 end
 
@@ -84,9 +85,8 @@ end
 
 --- A setup error that is about the plugin not fitting -- a registration named outside its
 --- namespace, a name another plugin already took -- rather than the plugin's own code failing.
----@param value any
-local function readsAsClash(value)
-	local text = tostring(value)
+---@param text string # A setup failure, as text
+local function readsAsClash(text)
 	return text:find("must be named", 1, true) ~= nil or text:find("registered twice", 1, true) ~= nil or text:find(
 		"is already handled",
 		1,
@@ -128,31 +128,63 @@ local function satisfies(version, requirement)
 	return have[1] == want[1] and have[2] == want[2]
 end
 
----@param module any
----@return boolean
+--- Why a value is not a plugin module, or nil when it is one.
+---@param module unknown
 ---@return string?
-local function checkModule(module)
-	if type(module) ~= "table" then return false, "a plugin must be a table" end
-	if type(module.name) ~= "string" or module.name == "" then return false, "a plugin needs a name" end
-	if type(module.version) ~= "string" or module.version:match("^%d+%.%d+%.%d+$") == nil then
-		return false, "plugin " .. module.name .. " needs a version like 1.2.3"
+local function moduleProblem(module)
+	if type(module) ~= "table" then return "a plugin must be a table" end
+	local name = module.name
+	if type(name) ~= "string" or name == "" then return "a plugin needs a name" end
+	local version = module.version
+	if type(version) ~= "string" or version:match("^%d+%.%d+%.%d+$") == nil then
+		return "plugin " .. name .. " needs a version like 1.2.3"
 	end
-	if module.requires ~= nil and type(module.requires) ~= "table" then
-		return false, "plugin " .. module.name .. " has requires that are not a table"
+	local requires = module.requires
+	if requires ~= nil and type(requires) ~= "table" then
+		return "plugin " .. name .. " has requires that are not a table"
 	end
-	if module.author ~= nil and type(module.author) ~= "string" then
-		return false, "plugin " .. module.name .. " has an author that is not a name"
+	local author = module.author
+	if author ~= nil and type(author) ~= "string" then
+		return "plugin " .. name .. " has an author that is not a name"
 	end
-	if module.description ~= nil and type(module.description) ~= "string" then
-		return false, "plugin " .. module.name .. " has a description that is not text"
+	local description = module.description
+	if description ~= nil and type(description) ~= "string" then
+		return "plugin " .. name .. " has a description that is not text"
 	end
 	if type(module.setup) ~= "function" then
-		return false, "plugin " .. module.name .. " needs setup(beat)"
+		return "plugin " .. name .. " needs setup(beat)"
 	end
-	return true
+	return nil
 end
 
----@param module table
+--- Whether a value is a plugin module: the shape check, as a type test.
+---@param module unknown
+---@return module is beat.PluginModule
+local function checkModule(module)
+	if type(module) ~= "table" then return false end
+	local name = module.name
+	if type(name) ~= "string" or name == "" then return false end
+	local version = module.version
+	if type(version) ~= "string" or version:match("^%d+%.%d+%.%d+$") == nil then return false end
+	local requires = module.requires
+	if requires ~= nil and type(requires) ~= "table" then return false end
+	local author = module.author
+	if author ~= nil and type(author) ~= "string" then return false end
+	local description = module.description
+	if description ~= nil and type(description) ~= "string" then return false end
+	return type(module.setup) == "function"
+end
+
+--- Checks a module loaded by name, returning it as a plugin module or why it is not one.
+---@param value unknown
+---@return beat.PluginModule? module
+---@return string? reason
+local function checkedModule(value)
+	if not checkModule(value) then return nil, moduleProblem(value) end
+	return value
+end
+
+---@param module beat.PluginModule
 ---@param loaded table<string, beat.Plugin>
 ---@return boolean
 ---@return string?
@@ -190,26 +222,26 @@ local function handleFor(registry, plugin, undo)
 	---@param definition beat.PluginSettingsDefinition
 	function handle.settings(definition) record(registry:addSettings(definition, plugin)) end
 	---@param kind string
-	---@param surface beat.PageSurface
+	---@param surface beat.PageSurface|string
 	function handle.page(kind, surface) record(registry:addPage(kind, surface, plugin)) end
 	---@param name string
-	---@param surface beat.OverlaySurface
+	---@param surface beat.OverlaySurface|string
 	function handle.overlay(name, surface) record(registry:addOverlay(name, surface, plugin)) end
 	---@param action beat.Action
 	function handle.action(action) record(registry:addAction(action, plugin)) end
 	---@param entry beat.NavEntry
 	function handle.nav(entry) record(registry:addNav(entry, plugin)) end
 	---@param kind string
-	---@param listener fun(message: table, app: beat.App)
+	---@param listener beat.Listener
 	function handle.on(kind, listener) record(registry:addListener(kind, listener, plugin)) end
 	---@param kind string
-	---@param interceptor fun(message: table, app: beat.App, continue: fun(message: table?))
+	---@param interceptor beat.Interceptor
 	function handle.intercept(kind, interceptor) record(registry:addInterceptor(kind, interceptor, plugin)) end
 	---@param name string
-	---@param fn fun(original: any): any
+	---@param fn fun(original: unknown): unknown
 	function handle.wrap(name, fn) record(registry:addWrap(name, fn, plugin)) end
 	---@param name string
-	---@param value any
+	---@param value unknown
 	function handle.replace(name, value) record(registry:addReplace(name, value, plugin)) end
 
 	return handle
@@ -217,7 +249,7 @@ end
 
 --- One thing eligible to load: a built-in module, a file's result, or a caller's plugin.
 ---@class beat.PluginCandidate
----@field module any? # The plugin table; nil when the file could not run
+---@field module unknown? # The plugin table; nil when the file could not run
 ---@field source string? # "built-in", or the name a person sees
 ---@field file string?
 ---@field name string?
@@ -226,7 +258,7 @@ end
 ---@field release (fun())?
 ---@field disabled boolean?
 
----@param module table
+---@param module beat.PluginModule
 ---@param builtin boolean
 ---@param entry beat.PluginStatus
 ---@return beat.PluginStatus
@@ -243,18 +275,19 @@ end
 ---@param loaded table<string, beat.Plugin>
 ---@param entries beat.PluginStatus[]
 local function loadOne(registry, candidate, builtin, loaded, entries)
-	local module = candidate.module
+	local raw = candidate.module
 	local source = candidate.source or candidate.file or "given to the app"
 	local label = candidate.name or source
 
-	local ok, err = checkModule(module)
-	if not ok then
-		if builtin then error("beat plugin: " .. err, 0) end
-		registry:report("A plugin was not loaded: " .. err)
-		entries[#entries + 1] = status(label, nil, source, "failed", err, builtin, candidate.file)
+	if not checkModule(raw) then
+		local reason = moduleProblem(raw) or "a plugin must be a table"
+		if builtin then error("beat plugin: " .. reason, 0) end
+		registry:report("A plugin was not loaded: " .. reason)
+		entries[#entries + 1] = status(label, nil, source, "failed", reason, builtin, candidate.file)
 		if candidate.release ~= nil then candidate.release() end
 		return
 	end
+	local module = raw
 
 	if loaded[module.name] ~= nil then
 		if builtin then error("beat plugin " .. module.name .. " is loaded twice", 0) end
@@ -309,7 +342,7 @@ local function loadOne(registry, candidate, builtin, loaded, entries)
 				plugin.name,
 				plugin.version,
 				source,
-				readsAsClash(setupErr) and "doesn't fit" or "failed",
+				readsAsClash(tostring(setupErr)) and "doesn't fit" or "failed",
 				reason,
 				builtin,
 				candidate.file
@@ -342,9 +375,10 @@ function Plugins.load(registry, builtins, outside, disabled)
 	for _, name in ipairs(disabled or {}) do off[name] = true end
 
 	for _, name in ipairs(builtins) do
-		local module = require("beat.plugins." .. name)
-		local ok, err = checkModule(module)
-		if not ok then error("beat plugin: " .. err, 0) end
+		local module, problem = checkedModule(require("beat.plugins." .. name))
+		if module == nil then
+			error("beat plugin: " .. (problem or "a plugin must be a table"), 0)
+		end
 
 		if off[module.name] and Plugins.isOptional(module.name) then
 			-- The module has run -- that is how its version and author are known -- but its setup
@@ -387,23 +421,24 @@ function Plugins.load(registry, builtins, outside, disabled)
 			)
 			if candidate.release ~= nil then candidate.release() end
 		else
-			local ok, err = checkModule(module)
-			if not ok then
-				registry:report((candidate.name or "A plugin") .. " was not loaded: " .. err)
+			if not checkModule(module) then
+				local reason = moduleProblem(module) or "a plugin must be a table"
+				registry:report((candidate.name or "A plugin") .. " was not loaded: " .. reason)
 				entries[#entries + 1] = status(
 					candidate.name or "A plugin",
 					nil,
 					candidate.file or "given to the app",
 					"failed",
-					err,
+					reason,
 					false,
 					candidate.file
 				)
 				if candidate.release ~= nil then candidate.release() end
 			else
+				local plugin = module
 				if candidate.clashes ~= nil and #candidate.clashes > 0 then
 					registry:report(
-						(candidate.name or module.name) .. " brought modules another plugin already provides, which were not used: " .. table.concat(
+						(candidate.name or plugin.name) .. " brought modules another plugin already provides, which were not used: " .. table.concat(
 							candidate.clashes,
 							", "
 						)

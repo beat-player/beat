@@ -77,11 +77,11 @@ end
 ---@field changeAt number? # When the loading library last asked the app for a frame
 ---@field sortedAt number? # When the album order `sortedAlbums` was computed
 ---@field settings beat.SettingsService
----@field emit fun(message: table) # Sends an event to whoever is listening
----@field replaced beat.Signal # Fired with the new library, after the old one is gone
----@field changed beat.Signal # Tracks were added or the scan finished
----@field finished beat.Signal # Fired with the library once a scan is over, after `changed`
----@field loaded beat.Signal # Fired with the library once the cached one is in, or nil when there was none
+---@field emit fun(message: beat.Message) # Sends an event to whoever is listening
+---@field replaced beat.Signal<beat.Library> # Fired with the new library, after the old one is gone
+---@field changed beat.Signal<nil> # Tracks were added or the scan finished
+---@field finished beat.Signal<beat.Library> # Fired with the library once a scan is over, after `changed`
+---@field loaded beat.Signal<beat.Library?> # Fired with the library once the cached one is in, or nil when there was none
 local LibraryService = {}
 LibraryService.__index = LibraryService
 LibraryService.needs = { "settings", "options", "emit" }
@@ -96,7 +96,7 @@ local dropSorted
 --- `step` starts the read and takes it in a batch a tick; `load` is for a caller that needs it now.
 --- A restart hands the library it already has through `options.library`, since the root and the
 --- playlist switches it was read for are still the same.
----@param deps { settings: beat.SettingsService, options: { scan: boolean?, library: { current: beat.Library, outdated: string[]? }? }?, emit: fun(message: table) }
+---@param deps { settings: beat.SettingsService, options: { scan: boolean?, library: { current: beat.Library, outdated: string[]? }? }?, emit: fun(message: beat.Message) }
 ---@return beat.LibraryService
 function LibraryService.new(deps)
 	local self = setmetatable({
@@ -171,6 +171,33 @@ function LibraryService:startLoad()
 	self.loadEvents = events
 end
 
+--- The records a loading thread's message carries: dropped whole when one is not a table, so a
+--- message the thread did not write cannot half-load a library.
+---@param value unknown
+---@return table[]?
+local function recordBatch(value)
+	if type(value) ~= "table" then return nil end
+	local records = {}
+	for _, record in ipairs(value) do
+		if type(record) ~= "table" then return nil end
+		records[#records + 1] = record
+	end
+	return records
+end
+
+--- The names a loading thread's done message carries, or nil when it named none.
+---@param value unknown
+---@return string[]?
+local function recordNames(value)
+	if type(value) ~= "table" then return nil end
+	local names = {}
+	for _, name in ipairs(value) do
+		if type(name) ~= "string" then return nil end
+		names[#names + 1] = name
+	end
+	return names
+end
+
 --- Adds a message's records to the library, a batch of the loading thread's output at a time.
 --- The first batch makes the library, so a page drawing while the read goes on shows the songs it
 --- has so far rather than the first-scan page the whole way through.
@@ -236,14 +263,17 @@ function LibraryService:pumpLoad(deadline)
 	while true do
 		local message = events:pop()
 		if message == nil then break end
+		if type(message) ~= "table" then break end
 		local kind = message.kind
 		if kind == "records" then
-			changed = self:addRecords(message.records) or changed
+			local records = recordBatch(message.records)
+			if records == nil then break end
+			changed = self:addRecords(records) or changed
 			if time.now() >= deadline then break end
 		elseif kind == "done" then
 			-- The records are all in, but the sort that closes them has not run: the page is built
 			-- once when it has, not for an order the next ticks replace.
-			self:completeLoad(message.outdated)
+			self:completeLoad(recordNames(message.outdated))
 			return false
 		else
 			-- Missing, unreadable or written for another root: there is no library to show, and a
@@ -435,7 +465,9 @@ end
 ---@param coverCache string?
 ---@return beat.Track? track, boolean? gainedCover
 function LibraryService:add(info, entry, cover, coverCache)
-	local track, gainedCover = self.current:add(info, entry, cover, coverCache)
+	local library = self.current
+	if library == nil then return nil, false end
+	local track, gainedCover = library:add(info, entry, cover, coverCache)
 	-- The sort is keyed on the library's version, which `add` has just raised: it is not dropped
 	-- here, or a page open during a scan would re-sort for every track the scan adds.
 	self.changed:fire()
@@ -466,11 +498,13 @@ function LibraryService:records()
 end
 
 --- A track the scan took from the library already loaded rather than read again.
----@param record table
+---@param record table<string, unknown>
 ---@return beat.Track? track
 ---@return boolean? gainedCover
 function LibraryService:addCached(record)
-	local track, gainedCover = self.current:addCached(record)
+	local library = self.current
+	if library == nil then return nil, false end
+	local track, gainedCover = library:addCached(record)
 	self.changed:fire()
 	return track, gainedCover
 end
@@ -512,7 +546,9 @@ end
 -- The folded names the current sort is reading. A comparator is a function with no arguments of
 -- its own -- the names are made for the sort and read by all three -- and one made inside the sort
 -- would close the names as upvalues on the frame that draws a page.
+---@type table<beat.Album, string>
 local sortTitles = {}
+---@type table<beat.Album, string>
 local sortArtists = {}
 
 local function byArtist(a, b)

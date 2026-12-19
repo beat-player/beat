@@ -1,6 +1,5 @@
 -- The album screen: its cover, its details and its track table. The artist's name opens the
 -- artist's page.
-local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local cover = require("beat.app.components.cover")
@@ -40,15 +39,15 @@ end
 --- cover it opens, the menu under a right-click, the artist's page, the two ways of playing it and
 --- the ratings. Kept per album, because a page is built again every frame it is scrolled.
 ---@class beat.pages.AlbumUi
----@field openCover table
----@field coverMenu table # Open the album's menu where the pointer is
----@field subtitleAction table
----@field playAction table
----@field shuffleAction table
----@field shuffleMenu table # The same modes, started on this album
----@field rate fun(stars: number): table
+---@field openCover beat.OpenMessage
+---@field coverMenu beat.OpenMessage # Open the album's menu where the pointer is
+---@field subtitleAction beat.NavigateMessage
+---@field playAction beat.PlayAlbumMessage
+---@field shuffleAction beat.PlayAlbumMessage
+---@field shuffleMenu beat.OpenMessage # The same modes, started on this album
+---@field rate fun(stars: number): beat.Message
 ---@field cover fun(size: number): wonderland.Element
----@field trackAction fun(track: beat.Track, at: number): table
+---@field trackAction fun(track: beat.Track, at: number): beat.Message
 ---@field trackIndex fun(track: beat.Track, at: number): number
 ---@field meta string? # The line under the title, kept with the track list it counts
 ---@field metaTracks beat.Track[]?
@@ -98,20 +97,13 @@ end
 local function buildUi(app, album)
 	local id = album.id
 	local artistId = album.artistId
-	local found = {
-		openCover = { type = "open", overlay = "cover_view", id = id },
-		-- The menu opens where the pointer is, which is where a right-click landed: the message
-		-- names no place and the page keeps no closure to make one.
-		coverMenu = { type = "open", overlay = "menu", menu = "album", id = id },
-		subtitleAction = { type = "navigate", page = { kind = "artist", id = artistId } },
-		playAction = { type = "playAlbum", id = id },
-		shuffleAction = { type = "playAlbum", id = id, shuffle = true },
-		shuffleMenu = { type = "open", overlay = "menu", menu = "shuffle", source = "album", id = id },
-		rate = |stars| -> { type = "rateAlbum", id = id, stars = stars },
-		trackAction = trackAction,
-		trackIndex = trackIndex
-	} --[[@as beat.pages.AlbumUi]]
-	found.cover = |size| -> cover
+	local openCover = { type = "open", overlay = "cover_view", id = id }
+	local coverMenu = { type = "open", overlay = "menu", menu = "album", id = id }
+	local subtitleAction = { type = "navigate", page = { kind = "artist", id = artistId } }
+	local playAction = { type = "playAlbum", id = id }
+	local shuffleAction = { type = "playAlbum", id = id, shuffle = true }
+	local shuffleMenu = { type = "open", overlay = "menu", menu = "shuffle", source = "album", id = id }
+	local coverFor = |size| -> cover
 		.view(
 			app,
 			{
@@ -122,30 +114,46 @@ local function buildUi(app, album)
 				sheen = true
 			}
 		)
-		:onClick(found.openCover)
-	found.props = {
-		window = nil,
-		label = album.single and "SINGLE" or "ALBUM",
-		cover = found.cover,
-		coverMenu = found.coverMenu,
-		title = album.title,
-		subtitle = album.artist,
-		subtitleAction = found.subtitleAction,
-		meta = nil,
-		playAction = found.playAction,
-		playIcon = "play",
-		titleOnly = true,
-		ratings = nil,
-		phoneHero = true,
-		shuffleAction = found.shuffleAction,
-		shuffleMenu = found.shuffleMenu,
-		rating = nil,
-		onRate = nil,
-		tracks = album.tracks,
-		trackAction = found.trackAction,
-		trackIndex = found.trackIndex
+	---@param stars number
+	---@return beat.Message
+	local function rate(stars)
+		return { type = "rateAlbum", id = id, stars = stars }
+	end
+	---@type beat.pages.AlbumUi
+	return {
+		openCover = openCover,
+		coverMenu = coverMenu,
+		subtitleAction = subtitleAction,
+		playAction = playAction,
+		shuffleAction = shuffleAction,
+		shuffleMenu = shuffleMenu,
+		rate = rate,
+		cover = coverFor,
+		trackAction = trackAction,
+		trackIndex = trackIndex,
+		props = {
+			window = nil,
+			label = album.single and "SINGLE" or "ALBUM",
+			cover = coverFor,
+			coverMenu = coverMenu,
+			title = album.title,
+			subtitle = album.artist,
+			subtitleAction = subtitleAction,
+			meta = nil,
+			playAction = playAction,
+			playIcon = "play",
+			titleOnly = true,
+			ratings = nil,
+			phoneHero = true,
+			shuffleAction = shuffleAction,
+			shuffleMenu = shuffleMenu,
+			rating = nil,
+			onRate = nil,
+			tracks = album.tracks,
+			trackAction = trackAction,
+			trackIndex = trackIndex
+		}
 	}
-	return found
 end
 
 ---@param app beat.App
@@ -161,7 +169,7 @@ end
 
 --- Two album pages are different pages even with the same cover: the scroll and the back
 --- stack tell them apart by this, not by the kind.
----@param page beat.PageInstance
+---@param page beat.PageKey
 ---@return string
 function albumPage.key(page)
 	return "album:" .. tostring(page.id)
@@ -171,7 +179,7 @@ end
 --- only the page knows. With a queue it is the player's pause, and goes on to playback.
 ---@param app beat.App
 ---@param page beat.PageInstance
----@param message beat.Message
+---@param message beat.AnyMessage
 function albumPage.update(app, page, message)
 	if message.type ~= "togglePlay" or app.services.playback.player.queue ~= nil then return false end
 	local id = assert(page.id)

@@ -13,10 +13,15 @@ local time = wonderland.time
 -- drawn: `step` stays busy until it ends.
 local SLIDE_TIME = 0.28
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.MotionHandlers
+---@field reduceMotion fun(self: beat.MotionService, message: beat.ReduceMotionMessage)
+
 ---@class beat.MotionService: beat.Service
+---@field on beat.MotionHandlers?
 ---@field settings beat.SettingsService
 ---@field clock beat.Motion
----@field ease table<string, fun(t: number): number> # The curves a view passes to `progress`
+---@field ease beat.MotionEase # The curves a view passes to `progress`
 ---@field pageSlide { start: number, direction: number? }?
 local Motion = {}
 Motion.__index = Motion

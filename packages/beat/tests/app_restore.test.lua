@@ -32,7 +32,6 @@ end
 --- order, so `order` reverses it the way a rescan in another order would.
 ---@param root string
 ---@param order number[]?
----@return beat.Library
 local function fixture(root, order)
 	local library = Library.new(root)
 	for _, albumAt in ipairs(order or { 1, 2 }) do
@@ -78,7 +77,7 @@ test.it("opens the album the last launch was on, even after a rescan reorders it
 	App:init({ scan = false })
 	local library = fixture("/restore-fixtures")
 	useLibrary(library)
-	local wanted = library.albums[2]
+	local wanted = assert(library.albums[2])
 
 	App:go({ kind = "album", id = wanted.id })
 	test.equal(App.page.kind, "album")
@@ -94,13 +93,13 @@ test.it("opens the album the last launch was on, even after a rescan reorders it
 	local restored = App.services.library.current
 	test.truthy(restored ~= nil, "the library cache is read")
 	test.equal(App.page.kind, "album", "the launch opens the album page once the library is in")
-	local album = restored:album(App.page.id)
+	local album = restored:album(assert(App.page.id))
 	test.truthy(album ~= nil, "the page names an album the new library has")
 	test.equal(album.key, wanted.key, "the saved key found the album, not the id from the old scan")
 	test.equal(album.title, wanted.title)
 
 	test.equal(#App.history, 1, "home sits under the restored page")
-	test.equal(App.history[1].kind, "home")
+	test.equal(assert(App.history[1]).kind, "home")
 	App:back()
 	test.equal(App.page.kind, "home", "back leaves the restored page for home")
 	App.services.playback.player:close()
@@ -112,7 +111,7 @@ test.it("falls back to home when the saved album is gone", function()
 	local library = fixture("/gone-fixtures")
 	useLibrary(library)
 
-	App:go({ kind = "album", id = library.albums[2].id })
+	App:go({ kind = "album", id = assert(library.albums[2]).id })
 	App.services.library.current = fixture("/gone-fixtures", { 1 })
 	App.services.library:save()
 	App:init()
@@ -130,7 +129,7 @@ test.it("draws before the cached library is read, then restores the page and the
 	App:init({ scan = false })
 	local library = fixture("/deferred-fixtures")
 	useLibrary(library)
-	local wanted = library.albums[1]
+	local wanted = assert(library.albums[1])
 	App:go({ kind = "album", id = wanted.id })
 
 	local queue = Queue.new(library.tracks, 2, { source = "album" })
@@ -162,7 +161,7 @@ test.it("draws before the cached library is read, then restores the page and the
 
 	local restored = assert(App.services.playback.player.queue)
 	test.equal(#restored.tracks, #library.tracks, "the session is restored after the library")
-	test.equal(assert(restored:current()).path, library.tracks[2].path)
+	test.equal(assert(restored:current()).path, assert(library.tracks[2]).path)
 	test.equal(App.services.playback.player:position(), 12, "it starts where the old session stopped")
 	App.services.playback.player:close()
 end)
@@ -201,7 +200,7 @@ test.it("loads the queue from an old session that has no page in it", function()
 	local restored = App.services.playback.player.queue
 	test.truthy(restored ~= nil, "the launch restores the session")
 	test.equal(#restored.tracks, #library.tracks)
-	test.equal(assert(restored:current()).path, library.tracks[2].path)
+	test.equal(assert(restored:current()).path, assert(library.tracks[2]).path)
 	test.equal(App.services.playback.player:position(), 37, "it starts where the old session stopped")
 	App.services.playback.player:close()
 end)

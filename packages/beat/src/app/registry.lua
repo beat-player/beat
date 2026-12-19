@@ -8,17 +8,18 @@
 -- they were registered and applied when the value is asked for, so a page is never frozen into
 -- whichever plugin happened to look at it first.
 local Log = require("beat.log")
+local ServiceCollection = require("beat.app.service_collection")
 
 --- What a page keeps while it is showing and while it waits in the history. Each page module
 --- declares its own state class, and `new` returns it.
----@class beat.PageState: table<string, any>
+---@class beat.PageState
 
 --- A page of the app, found by its route kind rather than by a module name. `S` is the state the
 --- page module declares; `App.page` and the history hold one without naming it.
 ---@class beat.PageInstance<S: beat.PageState = beat.PageState>
 ---@field kind string
 ---@field id number?
----@field category string?
+---@field category "albums"|"artists"|"tracks"?
 ---@field state S
 
 --- What picks the one page of a kind: the kind itself, and the id or category that tells two
@@ -26,23 +27,25 @@ local Log = require("beat.log")
 ---@class beat.PageKey
 ---@field kind string
 ---@field id number?
----@field category string?
+---@field category "albums"|"artists"|"tracks"?
 
 ---@class beat.PageSurface
 ---@field key (fun(page: beat.PageKey): string)? # Which page this is, for scroll and for not navigating to itself; the kind when absent
 ---@field new (fun(app: beat.App, page: beat.PageInstance): beat.PageState?)? # The state a page starts with
----@field update (fun(app: beat.App, page: beat.PageInstance, message: beat.Message): boolean?)? # True when the message was this page's
+---@field update (fun(app: beat.App, page: beat.PageInstance, message: beat.AnyMessage): boolean?)? # True when the message was this page's
 ---@field leave (fun(app: beat.App, page: beat.PageInstance))? # What the page drops when it is left
 ---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element
 ---@field header (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element?, number)? # What stays put above the page's scrolling body, and its height; nil scrolls the whole page
 
 --- What an overlay keeps while it is open. Each overlay declares its own state class and `new`
 --- returns it; the registry only carries it.
----@class beat.OverlayState: table<string, any>
+---@class beat.OverlayState
 
 --- What a screen passes an overlay when it opens it: the message that asked, or the values a
---- test opens it with.
----@class beat.OverlayParams: table<string, any>
+--- test opens it with. The fields every overlay may use are named; an overlay's own extra values
+--- are kept as unknown, because only that overlay says what they hold.
+---@class beat.OverlayParams
+---@field [string] unknown?
 ---@field type string?
 
 --- An overlay on the stack above the page. `S` is the state its module declares.
@@ -50,29 +53,64 @@ local Log = require("beat.log")
 ---@field name string
 ---@field state S
 
+--- What each built-in overlay keeps, by the name it is opened with. A plugin's own namespaced
+--- overlay has its own state and is read through `beat.OverlayState` (see the overload on
+--- `App:overlay`).
+---@class beat.OverlayStates
+---@field accent_picker beat.AccentPickerState
+---@field confirm_leave beat.OverlayState
+---@field cover_view beat.CoverViewState
+---@field debug beat.OverlayState
+---@field equalizer beat.EqualizerOverlayState
+---@field equalizer_rename beat.EqualizerRenameState
+---@field menu beat.MenuState
+---@field metadata_editor beat.MetadataEditorState
+---@field mobile_menu beat.OverlayState
+---@field more beat.MoreState
+---@field now_playing beat.NowPlayingState
+---@field playlist_adder beat.PlaylistAdderState
+---@field playlist_dialog beat.PlaylistDialogState
+---@field playlist_picker beat.PlaylistPickerState
+---@field queue beat.QueueState
+---@field sort_menu beat.OverlayState
+---@field tag_delete beat.TagDeleteState
+---@field tag_dialog beat.TagDialogState
+---@field tag_picker beat.TagPickerState
+---@field tasks beat.TasksPanelState
+---@field update beat.UpdateOverlayState
+---@field volume beat.VolumeState
+
 ---@class beat.OverlaySurface
 ---@field light boolean? # Closes on any message it does not handle itself: menus and popovers. A dialog is not light.
 ---@field anchored boolean? # Drawn by the screen that opened it, at the button that opened it, rather than by the shell
 ---@field fullscreen boolean? # Is the screen while it is open: the page and the shell around it are not drawn
 ---@field new fun(app: beat.App, params: beat.OverlayParams): beat.OverlayState? # The overlay's state, or nil to refuse to open
----@field update (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, message: beat.Message): boolean?)? # True when the message was this overlay's
+---@field update (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, message: beat.AnyMessage): boolean?)? # True when the message was this overlay's
 ---@field view (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, window: wonderland.RenderWindow): wonderland.Element?)?
 ---@field close (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What closing it undoes: a focused field, a draft
 
 --- What a context-menu action is made for. A menu sets the one field it was opened on — an album,
 --- a track, a playlist — and a callback reads that field; the menu name says which one is there.
----@class beat.MenuContext: table<string, any>
+---@class beat.MenuContext
+---@field [string] unknown?
 ---@field album beat.Album?
 ---@field track beat.Track?
 ---@field playlist beat.Playlist?
 
---- A destination in the sidebar and the phone's tabs, after the built-in ones.
+--- A destination in the sidebar and the phone's tabs, after the built-in ones. Its page is
+--- route-like rather than a `beat.Route`: a plugin names a kind of its own (`bandcamp:search`).
 ---@class beat.NavEntry
 ---@field id string # The plugin's name and the entry's own: `bandcamp:search`
 ---@field title string
 ---@field icon string # A glyph name from beat-ui's icon component
----@field page beat.Route
+---@field page beat.PageKey
 ---@field order number?
+
+--- A destination as the registry keeps it, with the plugin that made it and its place in the order.
+---@class beat.NavRegistration: beat.NavEntry
+---@field order number
+---@field plugin beat.Plugin
+---@field index number
 
 --- One entry of a context menu. The message may be made when the menu opens, so it can name the
 --- album or track the menu is for.
@@ -83,7 +121,7 @@ local Log = require("beat.log")
 ---@field order number?
 ---@field tone string? # A colour name from the theme; `danger` is the one built-in menus use
 ---@field when (fun(ctx: beat.MenuContext, app: beat.App): boolean?)?
----@field message beat.Message|fun(ctx: beat.MenuContext, app: beat.App): beat.Message?
+---@field message beat.AnyMessage|fun(ctx: beat.MenuContext, app: beat.App): beat.AnyMessage?
 
 --- An action as the registry keeps it: the entry it was, the plugin that made it, and where it
 --- sits in registration order.
@@ -94,30 +132,51 @@ local Log = require("beat.log")
 ---@field order number
 ---@field tone string?
 ---@field when (fun(ctx: table, app: beat.App): boolean?)?
----@field message beat.Message|fun(ctx: table, app: beat.App): beat.Message?
+---@field message beat.AnyMessage|fun(ctx: table, app: beat.App): beat.AnyMessage?
 ---@field plugin beat.Plugin
 ---@field index number
+
+--- What a menu shows for one action: the title, glyph and tone of it, and the message its row
+--- sends, built when the menu opens. A menu adds an entry of its own in the same shape.
+---@class beat.MenuAction
+---@field title string
+---@field icon string?
+---@field message beat.AnyMessage
+---@field tone string?
+
+--- An action of a menu as it is built: the registration, its message and its place.
+---@class beat.MenuActionSlot
+---@field entry beat.ActionEntry
+---@field index number
+---@field message beat.AnyMessage
+---@field order number
 
 --- One change a plugin asked for: a wrap sees the value it changes, a replace does not.
 ---@class beat.Wrap
 ---@field kind "wrap"
----@field fn fun(original: any): any
+---@field fn fun(original: unknown): unknown
 ---@field plugin beat.Plugin
 
 ---@class beat.Replace
 ---@field kind "replace"
----@field value any
+---@field value unknown
 ---@field plugin beat.Plugin
 
 ---@alias beat.Mod beat.Wrap|beat.Replace
 
+--- A message listener: what a plugin's `on` gets after the message is delivered.
+---@alias beat.Listener fun(message: beat.AnyMessage, app: beat.App)
+
+--- An interceptor: it sees the message first and calls `continue` to pass it on.
+---@alias beat.Interceptor fun(message: beat.AnyMessage, app: beat.App, continue: fun(message: beat.AnyMessage?))
+
 --- One listener or interceptor, and the plugin it belongs to.
 ---@class beat.ListenerEntry
----@field fn fun(message: beat.Message, app: beat.App)
+---@field fn beat.Listener
 ---@field plugin beat.Plugin
 
 ---@class beat.InterceptorEntry
----@field fn fun(message: beat.Message, app: beat.App, continue: fun(message: beat.Message?))
+---@field fn beat.Interceptor
 ---@field plugin beat.Plugin
 
 --- A plugin while it is loaded, and what the plugins page shows about it. Built-in plugins are
@@ -150,15 +209,15 @@ local Log = require("beat.log")
 --- the message so a control can use it for a click or a field's `oninput`.
 ---@class beat.PluginSettingsContext
 ---@field plugin string
----@field values table<string, any>
+---@field values table<string, unknown>
 ---@field width number # The inner width the view can use, in the same pixels as a window's width
----@field set fun(key: string, value: any): beat.Message
+---@field set fun(key: string, value: unknown): beat.AnyMessage
 
 --- What a plugin asks the Plugins page to show under the installed list: a title, the values it
 --- starts with, and the view and height of the card. The height is in the same pixels as `width`.
 ---@class beat.PluginSettingsDefinition
 ---@field title string?
----@field defaults table<string, any>
+---@field defaults table<string, unknown>
 ---@field view fun(app: beat.App, ctx: beat.PluginSettingsContext): wonderland.Element
 ---@field height fun(app: beat.App, ctx: beat.PluginSettingsContext): number
 
@@ -166,7 +225,7 @@ local Log = require("beat.log")
 ---@class beat.PluginSettings
 ---@field plugin beat.Plugin
 ---@field title string
----@field defaults table<string, any>
+---@field defaults table<string, unknown>
 ---@field view fun(app: beat.App, ctx: beat.PluginSettingsContext): wonderland.Element
 ---@field height fun(app: beat.App, ctx: beat.PluginSettingsContext): number
 ---@field index number
@@ -176,33 +235,35 @@ local Log = require("beat.log")
 ---@class beat.PluginHandle
 ---@field settings fun(definition: beat.PluginSettingsDefinition)
 ---@field service fun(name: string, module: beat.Service)
----@field page fun(kind: string, surface: beat.PageSurface)
----@field overlay fun(name: string, surface: beat.OverlaySurface)
+---@field page fun(kind: string, surface: beat.PageSurface|string) # A surface, or the module name it is read from when first shown
+---@field overlay fun(name: string, surface: beat.OverlaySurface|string)
 ---@field action fun(action: beat.Action)
----@field on fun(kind: string, listener: fun(message: table, app: beat.App))
----@field intercept fun(kind: string, interceptor: fun(message: table, app: beat.App, continue: fun(message: table?)))
----@field wrap fun(name: string, fn: fun(original: any): any)
----@field replace fun(name: string, value: any)
+---@field nav fun(entry: beat.NavEntry)
+---@field on fun(kind: string, listener: beat.Listener)
+---@field intercept fun(kind: string, interceptor: beat.Interceptor)
+---@field wrap fun(name: string, fn: fun(original: unknown): unknown)
+---@field replace fun(name: string, value: unknown)
 
----@class beat.Registration
----@field value any
+---@class beat.Registration<V>
+---@field value V
 ---@field plugin beat.Plugin
 ---@field handles string[]?
+---@field index number?
 
 ---@class beat.Registry
 ---@field app beat.App
 ---@field plugins beat.Plugin[]
 ---@field pluginsByName table<string, beat.Plugin> # The loaded plugins, by name, so asking is a lookup
----@field services table<string, beat.Registration>
----@field pages table<string, beat.Registration>
----@field overlays table<string, beat.Registration>
+---@field services table<string, beat.Registration<beat.Service>>
+---@field pages table<string, beat.Registration<beat.PageSurface|string>>
+---@field overlays table<string, beat.Registration<beat.OverlaySurface|string>>
 ---@field modsByField table<string, table<string, beat.Mod[]>> # By `page:home`, `overlay:queue`, `service:playback`
 ---@field navCache beat.NavEntry[]? # The sidebar's entries, sorted, until a registration or a plugin changes
 ---@field settingsCache beat.PluginSettings[]? # The settings cards, until a registration or a plugin changes
----@field disableFn fun(plugin: beat.Plugin, reason: any) # What `applyMod` is handed, made once
+---@field disableFn fun(plugin: beat.Plugin, reason: string) # What `applyMod` is handed, made once
 ---@field handled table<string, beat.Registration> # The service that answers each message type
 ---@field actionsList beat.ActionEntry[] # In registration order; sorted when a menu asks
----@field navList table[] # Sidebar entries in registration order; sorted when a sidebar asks
+---@field navList beat.NavRegistration[] # Sidebar entries in registration order; sorted when a sidebar asks
 ---@field settingsList beat.PluginSettings[] # In registration order, which is the card order
 ---@field settingsByName table<string, beat.PluginSettings>
 ---@field listeners table<string, beat.ListenerEntry[]>
@@ -218,7 +279,11 @@ local KINDS = { service = "services", page = "pages", overlay = "overlays" }
 ---@param app beat.App
 ---@return beat.Registry
 function Registry.new(app)
+	---@type beat.Registry
 	local registry
+	---@param plugin beat.Plugin
+	---@param reason string
+	local function disable(plugin, reason) registry:disable(plugin, reason) end
 	registry = setmetatable({
 		app = app,
 		plugins = {},
@@ -235,11 +300,11 @@ function Registry.new(app)
 		listeners = {},
 		interceptors = {},
 		reports = {},
-		toasts = nil
+		toasts = nil,
+		-- The one closure a resolve hands `applyMod`, made here rather than per stored mod of every
+		-- frame: a page or an overlay is looked up while the frame is being built.
+		disableFn = disable
 	}, Registry)
-	-- The one closure a resolve hands `applyMod`, made here rather than per stored mod of every
-	-- frame: a page or an overlay is looked up while the frame is being built.
-	registry.disableFn = function(plugin, reason) registry:disable(plugin, reason) end
 	return registry
 end
 
@@ -281,7 +346,7 @@ end
 --- registrations it already has, because taking a running service out from under the app would
 --- fail harder than the mistake did.
 ---@param plugin beat.Plugin
----@param err any
+---@param err string # The failure, as text: what a pcall hands back is stringified at the call
 function Registry:disable(plugin, err)
 	if plugin.builtin then error(err, 0) end
 	if plugin.disabled then return end
@@ -304,34 +369,70 @@ local function namespace(plugin, kind, name)
 	end
 end
 
----@param value any
----@return boolean
+--- Why a value is not a page surface, or nil when it is one.
+---@param value unknown
 ---@return string?
+local function pageProblem(value)
+	if type(value) ~= "table" then return "a page must be a table" end
+	if type(value.view) ~= "function" then return "a page needs view(app, page, window)" end
+	return nil
+end
+
+--- Whether a value is a page surface.
+---@param value unknown
+---@return value is beat.PageSurface
 local function pageShape(value)
-	if type(value) ~= "table" then return false, "a page must be a table" end
-	if type(value.view) ~= "function" then return false, "a page needs view(app, page, window)" end
-	return true
+	if type(value) ~= "table" then return false end
+	return type(value.view) == "function"
 end
 
----@param value any
----@return boolean
+--- Checks a module loaded by name, returning the page surface or why it is not one.
+---@param value unknown
+---@return beat.PageSurface? surface
+---@return string? reason
+local function checkedPage(value)
+	if not pageShape(value) then return nil, pageProblem(value) end
+	return value
+end
+
+--- Why a value is not an overlay surface, or nil when it is one.
+---@param value unknown
 ---@return string?
-local function overlayShape(value)
-	if type(value) ~= "table" then return false, "an overlay must be a table" end
-	if type(value.new) ~= "function" then return false, "an overlay needs new(app, params)" end
-	return true
+local function overlayProblem(value)
+	if type(value) ~= "table" then return "an overlay must be a table" end
+	if type(value.new) ~= "function" then return "an overlay needs new(app, params)" end
+	return nil
 end
 
----@param value any
+--- Whether a value is an overlay surface.
+---@param value unknown
+---@return value is beat.OverlaySurface
+local function overlayShape(value)
+	if type(value) ~= "table" then return false end
+	return type(value.new) == "function"
+end
+
+--- Checks a module loaded by name, returning the overlay surface or why it is not one.
+---@param value unknown
+---@return beat.OverlaySurface? surface
+---@return string? reason
+local function checkedOverlay(value)
+	if not overlayShape(value) then return nil, overlayProblem(value) end
+	return value
+end
+
+---@param value unknown
 ---@return boolean
 ---@return string?
 local function serviceShape(value)
 	if type(value) ~= "table" then return false, "a service must be a table" end
 	if type(value.new) ~= "function" then return false, "a service needs new(deps)" end
-	if value.needs ~= nil and type(value.needs) ~= "table" then return false, "a service's needs must be a list" end
-	if value.on ~= nil then
-		if type(value.on) ~= "table" then return false, "a service's on must be a table of handlers" end
-		for kind, handle in pairs(value.on) do
+	local needs = value.needs
+	if needs ~= nil and type(needs) ~= "table" then return false, "a service's needs must be a list" end
+	local on = value.on
+	if on ~= nil then
+		if type(on) ~= "table" then return false, "a service's on must be a table of handlers" end
+		for kind, handle in pairs(on) do
 			if type(kind) ~= "string" then return false, "a service's on must be keyed by message type" end
 			if type(handle) ~= "function" then return false, "the handler for " .. kind .. " must be a function" end
 		end
@@ -353,19 +454,16 @@ local function guardService(self, module, plugin)
 	-- the app's to copy, and the guard is about the calls the plugin wrote.
 	---@type table<string, beat.Handler>
 	local on = {}
-	for kind, handle in pairs(module.on or {}) do
+	for kind, handle in pairs(ServiceCollection.handlers(module)) do
 		on[kind] = function(service, message)
 			if plugin.disabled then return end
 			local ok, err = pcall(handle, service, message)
-			if not ok then self:disable(plugin, err) end
+			if not ok then self:disable(plugin, tostring(err)) end
 		end
 	end
-	---@type beat.Service
-	local guarded = { needs = module.needs, on = on }
-
-	---@param ... any
+	---@param ... unknown
 	---@return beat.ServiceInstance?
-	guarded.new = function(...)
+	local function guardedNew(...)
 		local instance = module.new(...)
 		if instance == nil then return nil end
 
@@ -375,7 +473,7 @@ local function guardService(self, module, plugin)
 				if plugin.disabled then return nil, false end
 				local ok, changed, busy = pcall(step, service, now)
 				if not ok then
-					self:disable(plugin, changed)
+					self:disable(plugin, tostring(changed))
 					return nil, false
 				end
 				return changed, busy
@@ -385,11 +483,13 @@ local function guardService(self, module, plugin)
 		return instance
 	end
 
+	---@type beat.Service
+	local guarded = { needs = module.needs, on = on, new = guardedNew }
 	return guarded
 end
 
 ---@param name string
----@param module table
+---@param module beat.Service
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addService(name, module, plugin)
@@ -403,7 +503,7 @@ function Registry:addService(name, module, plugin)
 	---@type string[]
 	local handles = {}
 	for kind in pairs(module.on or {}) do
-		handles[#handles + 1] = kind --[[@as string]]
+		handles[#handles + 1] = kind
 	end
 	table.sort(handles)
 	for _, kind in ipairs(handles) do
@@ -424,18 +524,18 @@ function Registry:addService(name, module, plugin)
 end
 
 ---@param kind string
----@param surface beat.PageSurface
+---@param surface beat.PageSurface|string
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addPage(kind, surface, plugin)
 	namespace(plugin, "page", kind)
 	-- A module name defers reading the page until it is first asked for; a table is checked now.
 	if type(surface) ~= "string" then
-		local ok, err = pageShape(surface)
-		if not ok then error(err, 0) end
+		if not pageShape(surface) then error(pageProblem(surface), 0) end
 	end
 	if self.pages[kind] ~= nil then error("page " .. kind .. " is registered twice", 0) end
 
+	---@type beat.Registration<beat.PageSurface|string>
 	local registration = { value = surface, plugin = plugin }
 	self.pages[kind] = registration
 	return function()
@@ -444,17 +544,17 @@ function Registry:addPage(kind, surface, plugin)
 end
 
 ---@param name string
----@param surface beat.OverlaySurface
+---@param surface beat.OverlaySurface|string
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addOverlay(name, surface, plugin)
 	namespace(plugin, "overlay", name)
 	if type(surface) ~= "string" then
-		local ok, err = overlayShape(surface)
-		if not ok then error(err, 0) end
+		if not overlayShape(surface) then error(overlayProblem(surface), 0) end
 	end
 	if self.overlays[name] ~= nil then error("overlay " .. name .. " is registered twice", 0) end
 
+	---@type beat.Registration<beat.OverlaySurface|string>
 	local registration = { value = surface, plugin = plugin }
 	self.overlays[name] = registration
 	return function()
@@ -602,7 +702,7 @@ function Registry:settings()
 end
 
 ---@param kind string
----@param listener fun(message: beat.Message, app: beat.App)
+---@param listener beat.Listener
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addListener(kind, listener, plugin)
@@ -625,7 +725,7 @@ function Registry:addListener(kind, listener, plugin)
 end
 
 ---@param kind string
----@param interceptor fun(message: beat.Message, app: beat.App, continue: fun(message: beat.Message?))
+---@param interceptor beat.Interceptor
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addInterceptor(kind, interceptor, plugin)
@@ -653,21 +753,25 @@ end
 local function splitName(name)
 	local kind, target = name:match("^(%a+):(.+)$")
 	local field = kind ~= nil and KINDS[kind] or nil
-	if field == nil then error("wrap and replace name a service:, page: or overlay:, not " .. tostring(name), 0) end
+	if field == nil or target == nil then error("wrap and replace name a service:, page: or overlay:, not " .. tostring(name), 0) end
 	return field, target
 end
 
 ---@param name string
----@param fn fun(original: any): any
+---@param fn fun(original: unknown): unknown
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addWrap(name, fn, plugin)
 	if type(fn) ~= "function" then error("wrap needs a function", 0) end
 	local field, target = splitName(name)
-	if self[field][target] == nil then error("nothing is registered as " .. name, 0) end
+	---@type table<string, table<string, beat.Registration<unknown>>>
+	local tables = { services = self.services, pages = self.pages, overlays = self.overlays }
+	local table_ = tables[field]
+	if table_ == nil or table_[target] == nil then error("nothing is registered as " .. name, 0) end
 
 	local mod = { kind = "wrap", fn = fn, plugin = plugin }
 	local byName = self.modsByField[field]
+	if byName == nil then error("unknown registration field " .. field, 0) end
 	local list = byName[target]
 	if list == nil then
 		list = {}
@@ -686,16 +790,20 @@ function Registry:addWrap(name, fn, plugin)
 end
 
 ---@param name string
----@param value any
+---@param value unknown
 ---@param plugin beat.Plugin
 ---@return fun() undo
 function Registry:addReplace(name, value, plugin)
 	if value == nil then error("replace needs a value", 0) end
 	local field, target = splitName(name)
-	if self[field][target] == nil then error("nothing is registered as " .. name, 0) end
+	---@type table<string, table<string, beat.Registration<unknown>>>
+	local tables = { services = self.services, pages = self.pages, overlays = self.overlays }
+	local table_ = tables[field]
+	if table_ == nil or table_[target] == nil then error("nothing is registered as " .. name, 0) end
 
 	local mod = { kind = "replace", value = value, plugin = plugin }
 	local byName = self.modsByField[field]
+	if byName == nil then error("unknown registration field " .. field, 0) end
 	local list = byName[target]
 	if list == nil then
 		list = {}
@@ -714,16 +822,18 @@ function Registry:addReplace(name, value, plugin)
 end
 
 --- One plugin's change to a registered value: a replace ignores what was there, a wrap sees it.
+---@generic T
 ---@param mod beat.Mod
----@param value any
----@param disable fun(plugin: beat.Plugin, reason: any)
+---@param value T
+---@param disable fun(plugin: beat.Plugin, reason: string)
 ---@param name string
+---@return T
 local function applyMod(mod, value, disable, name)
 	if mod.kind == "replace" then return mod.value end
 	if mod.plugin.builtin then return mod.fn(value) end
 	local ok, wrapped = pcall(mod.fn, value)
 	if not ok then
-		disable(mod.plugin, wrapped)
+		disable(mod.plugin, tostring(wrapped))
 	elseif wrapped == nil then
 		disable(mod.plugin, "wrap returned nothing for " .. name)
 	else
@@ -732,25 +842,17 @@ local function applyMod(mod, value, disable, name)
 	return value
 end
 
+--- The mods registered for one value, applied over it in registration order.
+---@generic T
 ---@param self beat.Registry
----@param field string
+---@param field "services"|"pages"|"overlays"
 ---@param name string
----@return any
-local function resolve(self, field, name)
-	local registration = self[field][name]
-	if registration == nil then return nil end
-	local value = registration.value
-	-- A page or overlay registered by module name is read the first time something asks for it,
-	-- so a launch does not compile every screen the app can open.
-	if type(value) == "string" then
-		value = require(value)
-		local ok, err = field == "pages" and pageShape(value) or overlayShape(value)
-		if not ok then error(err, 0) end
-		registration.value = value
-	end
-	-- The mods are kept by field and target, so a lookup a frame makes does not build `page:home`
-	-- from a string every time.
-	local list = self.modsByField[field][name]
+---@param value T
+---@return T
+local function applyMods(self, field, name, value)
+	local byName = self.modsByField[field]
+	if byName == nil then return value end
+	local list = byName[name]
 	if list ~= nil then
 		local disable = self.disableFn
 		for _, mod in ipairs(list) do
@@ -762,16 +864,66 @@ local function resolve(self, field, name)
 	return value
 end
 
+--- The page surface registered as `kind`, read from its module name on the first ask, with the
+--- wraps and replacements plugins asked for.
+---@param self beat.Registry
 ---@param kind string
+---@return beat.PageSurface?
+local function resolvePage(self, kind)
+	local registration = self.pages[kind]
+	if registration == nil then return nil end
+	local value = registration.value
+	-- A page registered by module name is read the first time something asks for it, so a launch
+	-- does not compile every screen the app can open.
+	if type(value) == "string" then
+		local module, problem = checkedPage(require(value))
+		if module == nil then error(problem, 0) end
+		value = module
+		registration.value = module
+	end
+	return applyMods(self, "pages", kind, value)
+end
+
+--- The overlay surface registered as `name`, read from its module name on the first ask, with the
+--- wraps and replacements plugins asked for.
+---@param self beat.Registry
+---@param name string
+---@return beat.OverlaySurface?
+local function resolveOverlay(self, name)
+	local registration = self.overlays[name]
+	if registration == nil then return nil end
+	local value = registration.value
+	if type(value) == "string" then
+		local module, problem = checkedOverlay(require(value))
+		if module == nil then error(problem, 0) end
+		value = module
+		registration.value = module
+	end
+	return applyMods(self, "overlays", name, value)
+end
+
+--- The service module registered as `name`, with the wraps and replacements plugins asked for.
+---@param self beat.Registry
+---@param name string
+---@return beat.Service?
+local function resolveService(self, name)
+	local registration = self.services[name]
+	if registration == nil then return nil end
+	return applyMods(self, "services", name, registration.value)
+end
+
+---@param kind string
+---@return beat.PageSurface
 function Registry:page(kind)
-	local surface = resolve(self, "pages", kind) --[[@as beat.PageSurface?]]
+	local surface = resolvePage(self, kind)
 	if surface == nil then error("no page is registered for " .. tostring(kind), 2) end
 	return surface
 end
 
 ---@param name string
+---@return beat.OverlaySurface
 function Registry:overlay(name)
-	local surface = resolve(self, "overlays", name) --[[@as beat.OverlaySurface?]]
+	local surface = resolveOverlay(self, name)
 	if surface == nil then error("no overlay is registered as " .. tostring(name), 2) end
 	return surface
 end
@@ -781,7 +933,10 @@ end
 ---@return table<string, beat.Service>
 function Registry:serviceModules()
 	local services = {}
-	for name in pairs(self.services) do services[name] = resolve(self, "services", name) end
+	for name in pairs(self.services) do
+		local service = resolveService(self, name)
+		if service ~= nil then services[name] = service end
+	end
 	return services
 end
 
@@ -798,9 +953,10 @@ end
 --- The entries a menu shows, in order. An entry whose plugin has been switched off, or whose
 --- `when` says no, is not there.
 ---@param menu string
----@param ctx table
----@return { title: string, icon: string?, message: table, tone: string? }[]
+---@param ctx beat.MenuContext
+---@return beat.MenuAction[]
 function Registry:actions(menu, ctx)
+	---@type beat.MenuActionSlot[]
 	local shown = {}
 	for _, entry in ipairs(self.actionsList) do
 		if entry.menu == menu and not entry.plugin.disabled then
@@ -811,7 +967,7 @@ function Registry:actions(menu, ctx)
 				else
 					local ok, result = pcall(entry.when, ctx, self.app)
 					if not ok then
-						self:disable(entry.plugin, result)
+						self:disable(entry.plugin, tostring(result))
 						visible = false
 					else
 						visible = result == true
@@ -827,7 +983,7 @@ function Registry:actions(menu, ctx)
 					else
 						local ok, result = pcall(message, ctx, self.app)
 						if not ok then
-							self:disable(entry.plugin, result)
+							self:disable(entry.plugin, tostring(result))
 							message = nil
 						else
 							message = result
@@ -843,8 +999,10 @@ function Registry:actions(menu, ctx)
 
 	table.sort(shown, byOrder)
 
+	---@type beat.MenuAction[]
 	local actions = {}
-	for at, item in ipairs(shown) do
+	for at = 1, #shown do
+		local item = shown[at]
 		actions[at] = {
 			title = item.entry.title,
 			icon = item.entry.icon,
@@ -862,6 +1020,7 @@ function Registry:nav()
 	local cached = self.navCache
 	if cached ~= nil then return cached end
 
+	---@type beat.NavRegistration[]
 	local entries = {}
 	for _, entry in ipairs(self.navList) do
 		if not entry.plugin.disabled then entries[#entries + 1] = entry end
@@ -876,12 +1035,12 @@ end
 --- closure of its own.
 ---@param self beat.Registry
 ---@param list beat.InterceptorEntry[]
----@param message beat.Message
+---@param message beat.AnyMessage
 ---@param app beat.App
 ---@param at number
----@param current beat.Message
+---@param current beat.AnyMessage
 ---@return boolean proceed
----@return beat.Message message
+---@return beat.AnyMessage message
 local function runInterceptors(self, list, message, app, at, current)
 	while at <= #list do
 		local entry = list[at]
@@ -889,14 +1048,14 @@ local function runInterceptors(self, list, message, app, at, current)
 			at += 1
 		else
 			local proceeded, result, delivered = false, true, current
-			---@param next beat.Message?
+			---@param next beat.AnyMessage?
 			---@return boolean proceed
-			---@return beat.Message message
+			---@return beat.AnyMessage message
 			local function proceed(next)
-				if proceeded then return result end
+				if proceeded then return result, delivered end
 				proceeded = true
 				result, delivered = runInterceptors(self, list, message, app, at + 1, next or current)
-				return result
+				return result, delivered
 			end
 
 			if entry.plugin.builtin then
@@ -904,7 +1063,7 @@ local function runInterceptors(self, list, message, app, at, current)
 			else
 				local ok, err = pcall(entry.fn, current, app, proceed)
 				if not ok then
-					self:disable(entry.plugin, err)
+					self:disable(entry.plugin, tostring(err))
 					if not proceeded then
 						proceeded = true
 						result, delivered = runInterceptors(self, list, message, app, at + 1, current)
@@ -921,10 +1080,10 @@ end
 
 --- Runs the interceptors for a message before it is delivered. `continue` is how one passes the
 --- message on, possibly changed; not calling it cancels the message for everything below.
----@param message beat.Message
+---@param message beat.AnyMessage
 ---@param app beat.App
 ---@return boolean proceed
----@return beat.Message message
+---@return beat.AnyMessage message
 function Registry:intercept(message, app)
 	local list = self.interceptors[message.type]
 	if list == nil then return true, message end
@@ -932,7 +1091,7 @@ function Registry:intercept(message, app)
 end
 
 --- Calls the listeners for a message after it has been delivered.
----@param message beat.Message
+---@param message beat.AnyMessage
 ---@param app beat.App
 function Registry:notify(message, app)
 	local list = self.listeners[message.type]
@@ -943,7 +1102,7 @@ function Registry:notify(message, app)
 				entry.fn(message, app)
 			else
 				local ok, err = pcall(entry.fn, message, app)
-				if not ok then self:disable(entry.plugin, err) end
+				if not ok then self:disable(entry.plugin, tostring(err)) end
 			end
 		end
 	end

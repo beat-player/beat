@@ -13,6 +13,21 @@ local threading = require("threading")
 local platform = require("beat.platform")
 local winit = require("winit")
 
+--- The winit module as it arrives on a worker thread, or nil when it could not be loaded.
+---@class beat.WorkerFileDialog
+---@field pickFile fun(window: unknown, opts: { title: string?, filters: winit.FileFilter[]? }?): string?
+---@field pickFolder fun(window: unknown, opts: { title: string? }?): string?
+
+---@class beat.WorkerWinit
+---@field FileDialog beat.WorkerFileDialog?
+
+---@return beat.WorkerWinit?
+local function loadWinit()
+	local ok, module = pcall(require, "winit")
+	if not ok then return nil end
+	return module
+end
+
 local picker = {}
 
 ---@class beat.FolderPick
@@ -56,9 +71,13 @@ local function dialogJob(file, title, kind, windowId, filters)
 			if workerFs.write(part, value) then workerFs.move(part, file) end
 		end
 
-		local loaded, winitModule = pcall(require, "winit")
-		local dialog = loaded and winitModule.FileDialog or nil
-		local pick = dialog ~= nil and (kind == "file" and dialog.pickFile or dialog.pickFolder) or nil
+		local winitModule = loadWinit()
+		local dialog = winitModule ~= nil and winitModule.FileDialog or nil
+		---@type (fun(window: unknown, opts: { title: string?, filters: winit.FileFilter[]? }?): string?)?
+		local pick
+		if dialog ~= nil then
+			if kind == "file" then pick = dialog.pickFile else pick = dialog.pickFolder end
+		end
 		if pick == nil then
 			answer("__NO_PICKER__")
 			return

@@ -3,31 +3,38 @@
 -- service is made after everything it needs, and a mistake in what they declare stops the app at
 -- start with a message saying which service and what.
 
---- What answers one kind of message: the service it belongs to, and the message. Each handler
---- names its own message class for its parameter, so the fields it reads are checked.
----@alias beat.Handler fun(self: beat.ServiceInstance, message: beat.Message)
+--- What answers one kind of message: the service it belongs to, and the message. Which message
+--- class a key carries is known only to the handler registered under it, so the registry cannot
+--- name the parameter types here: each handler names its own, and the fields it reads are checked.
+---@alias beat.Handler fun(self: unknown, message: unknown): unknown # What it answers is ignored
+
+--- A handler that takes every message and narrows it to the one its key names: what a service's
+--- map is read through when only the type string is known.
+---@alias beat.MessageHandler fun(self: beat.ServiceInstance, message: beat.AnyMessage): unknown
 
 ---@class beat.Service: beat.ServiceInstance
 ---@field needs string[]? # Services, or provided values, this one is made with
----@field on table<string, beat.Handler>? # The message types it answers, each with its handler; each type has one owner
+---@field on table<string, unknown>? # The message types it answers, each with its handler; each type has one owner. Each service names its handlers' own types on its class, because a handler takes the message class its key names
 ---@field new fun(...): beat.ServiceInstance? # The instance: its state and its methods
----@field step (fun(self: beat.ServiceInstance, now: number): boolean?, boolean?, boolean?)? # For a service that keeps none of its state on the instance
+---@field step (fun(self: beat.ServiceInstance, now: number): boolean?, boolean|number?, boolean?)? # For a service that keeps none of its state on the instance
 
 --- What a service's `new` returns. Every field past the state is optional: a service takes only
 --- the calls it has something to do for.
 ---@class beat.ServiceInstance
----@field step (fun(self: beat.ServiceInstance, now: number): boolean?, boolean?, boolean?)? # Called every tick, after everything it needs: whether the screen must be built again, whether to come back at the frame rate, and whether only what canvases draw moved (a repaint, no rebuild)
+---@field step (fun(self: beat.ServiceInstance, now: number): boolean?, boolean|number?, boolean?)? # Called every tick, after everything it needs: whether the screen must be built again, whether to come back at the frame rate (true) or after a delay in seconds, and whether only what canvases draw moved (a repaint, no rebuild)
 ---@field flush (fun(self: beat.ServiceInstance))? # Writes anything deferred before the app goes
 ---@field close (fun(self: beat.ServiceInstance))? # The app is being set up again
+---@field release (fun(self: beat.ServiceInstance))? # Gives back what only the process ending would have: threads, a phone session
 
 --- The service a message type is delivered to, and the handler that takes it there.
 ---@class beat.Owner
 ---@field service beat.ServiceInstance
----@field handle beat.Handler
+---@field handle beat.MessageHandler
 
 ---@class beat.ServiceCollection
 ---@field modules table<string, beat.Service>
----@field provided table<string, any>
+---@field provided table<string, unknown>
+---@field built table<string, unknown>? # What the last build made, by name, for the typed getter
 local Collection = {}
 Collection.__index = Collection
 
@@ -38,7 +45,18 @@ Collection.__index = Collection
 
 ---@return beat.ServiceCollection
 function Collection.new()
-	return setmetatable({ modules = {}, provided = {} }, Collection)
+	return setmetatable({ modules = {}, provided = {}, built = nil }, Collection)
+end
+
+--- One built service by its name, as the app's `beat.Services` view knows it. The collection
+--- builds whatever modules were added; a caller that names a built-in service gets its class.
+---@generic K: keyof beat.Services
+---@param name K
+---@return beat.Services[K]
+function Collection:get(name)
+	local built = self.built
+	if built == nil then error("services have not been built", 2) end
+	return built[name]
 end
 
 ---@param name string
@@ -51,10 +69,26 @@ end
 --- Something that is not a service but can be needed like one: the app's `emit`, or a stand-in
 --- in a test.
 ---@param name string
----@param value any
+---@param value unknown
 function Collection:provide(name, value)
 	assert(self.modules[name] == nil and self.provided[name] == nil, name .. " is added twice")
 	self.provided[name] = value
+end
+
+--- The handlers a service answers with, kept only where a key names one: a service's map is typed
+--- with the message class each key carries, so this is where the dispatch, which knows only the
+--- type string, reads it.
+---@param module beat.Service
+---@return table<string, beat.Handler>
+function Collection.handlers(module)
+	---@type table<string, beat.Handler>
+	local handlers = {}
+	local on = module.on
+	if on == nil then return handlers end
+	for kind, handle in pairs(on) do
+		if type(kind) == "string" and type(handle) == "function" then handlers[kind] = handle end
+	end
+	return handlers
 end
 
 --- What a service is made with: exactly what it listed. Asking for anything else is an error
@@ -64,8 +98,8 @@ end
 ---@type table<table, string>
 local depsOwner = setmetatable({}, { __mode = "k" })
 
----@param deps table
----@param key any
+---@param deps table<string, beat.ServiceInstance>
+---@param key unknown
 local function missingDependency(deps, key)
 	error((depsOwner[deps] or "a service") .. " uses " .. tostring(key) .. " but does not list it in needs", 2)
 end
@@ -74,8 +108,8 @@ local DEPS_META = { __index = missingDependency }
 
 ---@param name string
 ---@param needs string[]
----@param built table<string, any>
----@return table
+---@param built table<string, unknown>
+---@return table<string, unknown>
 local function depsFor(name, needs, built)
 	local deps = {}
 	for _, dependency in ipairs(needs) do deps[dependency] = built[dependency] end
@@ -85,9 +119,11 @@ end
 
 ---@return beat.BuiltServices
 function Collection:build()
-	---@type table<string, any>
+	---@type table<string, unknown>
 	local built = {}
 	for name, value in pairs(self.provided) do built[name] = value end
+	---@type table<string, beat.ServiceInstance>
+	local instances = {}
 	---@type table<string, "making"|"made">
 	local state = {}
 	local order = {}
@@ -109,8 +145,12 @@ function Collection:build()
 		for _, dependency in ipairs(module.needs or {}) do make(dependency, path) end
 		path[#path] = nil
 
-		built[name] = module.new(depsFor(name, module.needs or {}, built))
-		order[#order + 1] = built[name]
+		local instance = module.new(depsFor(name, module.needs or {}, built))
+		built[name] = instance
+		if instance ~= nil then
+			instances[name] = instance
+			order[#order + 1] = instance
+		end
 		state[name] = "made"
 	end
 
@@ -123,14 +163,19 @@ function Collection:build()
 
 	local owners = {}
 	for _, name in ipairs(names) do
-		for kind, handle in pairs(self.modules[name].on or {}) do
-			if owners[kind] ~= nil then error(kind .. " is handled by two services", 0) end
-			owners[kind] = { service = built[name], handle = handle }
+		local module = self.modules[name]
+		if module ~= nil then
+			for kind, handle in pairs(Collection.handlers(module)) do
+				if owners[kind] ~= nil then error(kind .. " is handled by two services", 0) end
+				local instance = assert(instances[name], name .. " built no instance")
+				owners[kind] = { service = instance, handle = handle }
+			end
 		end
 	end
 
 	local byName = {}
-	for _, name in ipairs(names) do byName[name] = built[name] end
+	for _, name in ipairs(names) do byName[name] = assert(instances[name], name .. " built no instance") end
+	self.built = byName
 	return { byName = byName, order = order, owners = owners }
 end
 

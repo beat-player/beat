@@ -13,7 +13,12 @@ local time = wonderland.time
 -- turns in steps, and the ease that follows is what `animating` covers.
 local MOVING_AFTER = 0.12
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.ScrollHandlers
+---@field scroll fun(self: beat.ScrollService, message: beat.ScrollMessage)
+
 ---@class beat.ScrollService: beat.Service
+---@field on beat.ScrollHandlers?
 ---@field appearance beat.AppearanceService
 ---@field offsets table<string, number>
 ---@field targets table<string, number>

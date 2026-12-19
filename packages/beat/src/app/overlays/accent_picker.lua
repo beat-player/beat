@@ -29,6 +29,7 @@ end
 ---@param hue number # From nought to one
 ---@param saturation number
 ---@param value number
+---@return string
 local function hsvColour(hue, saturation, value)
 	local at = hue * 6
 	local index = math.floor(at) % 6
@@ -93,7 +94,7 @@ local function clamp01(value)
 	return math.max(0, math.min(1, value))
 end
 
----@class beat.AccentPickerState
+---@class beat.AccentPickerState: beat.OverlayState
 ---@field h number # Hue, from nought to one
 ---@field s number # Saturation, from nought to one
 ---@field v number # Brightness, from nought to one
@@ -120,20 +121,14 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.AccentPickerState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function accentPicker.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "pickHsv" then
-		local pick = message --[[@as { h: number?, s: number?, v: number? }]]
-		if type(pick.h) == "number" then
-			state.h = clamp01(pick.h)
-		end
-		if type(pick.s) == "number" then
-			state.s = clamp01(pick.s)
-		end
-		if type(pick.v) == "number" then
-			state.v = clamp01(pick.v)
-		end
+		local h, s, v = message.h, message.s, message.v
+		if type(h) == "number" then state.h = clamp01(h) end
+		if type(s) == "number" then state.s = clamp01(s) end
+		if type(v) == "number" then state.v = clamp01(v) end
 		state.draft = hsvColour(state.h, state.s, state.v)
 		app:refresh()
 	elseif message.type == "pickAccent" then
@@ -225,6 +220,7 @@ function accentPicker.view(app, overlay, window)
 	local square = div()
 		:style(sty():w(inner):h(squareHeight):radius(theme:radius("md")))
 		:canvas(
+			---@param canvas wonderland.Canvas
 			function(canvas)
 				local cellWidth = canvas.width / COLS
 				local cellHeight = canvas.height / ROWS

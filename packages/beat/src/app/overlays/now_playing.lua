@@ -19,19 +19,30 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 -- The shuffle button's mode menu and the skip button's group menu, and the mark that says an
 -- album or artist shuffle is on.
+---@type beat.OpenMessage
 local SHUFFLE_MENU = { type = "open", overlay = "menu", menu = "shuffle" }
+---@type beat.OpenMessage
 local SKIP_MENU = { type = "open", overlay = "menu", menu = "skip" }
+---@type beat.ShuffleMessage
 local SHUFFLE = { type = "shuffle" }
 
 -- The screen's own controls: fixed messages, made once rather than once per frame the screen is
 -- built again while the playhead moves.
+---@type beat.ExpandNowPlayingMessage
 local EXPAND = { type = "expandNowPlaying", open = false }
+---@type beat.ToggleQueueMessage
 local TOGGLE_QUEUE = { type = "toggleQueue" }
+---@type beat.ToggleMoreMessage
 local TOGGLE_MORE = { type = "toggleMore" }
+---@type beat.ToggleEqualizerMessage
 local TOGGLE_EQUALIZER = { type = "toggleEqualizer" }
+---@type beat.TogglePlayMessage
 local TOGGLE_PLAY = { type = "togglePlay" }
+---@type beat.RepeatMessage
 local REPEAT = { type = "repeat" }
+---@type beat.NextMessage
 local NEXT = { type = "next" }
+---@type beat.PreviousMessage
 local PREVIOUS = { type = "previous" }
 
 -- The glyph on the shuffle button's corner badge: the kind of shuffle that is on. A plain track
@@ -98,7 +109,7 @@ end
 ---@param ctx beat.ui.Context
 ---@param size number
 ---@param hit number
----@param onClick any
+---@param onClick beat.Message
 ---@param active boolean?
 local function moreButton(app, ctx, size, hit, onClick, active)
 	local theme = app.services.appearance.theme
@@ -120,6 +131,13 @@ local function moreButton(app, ctx, size, hit, onClick, active)
 	})
 end
 
+--- The boxes of the grouped shuffle's mark at one size.
+---@class beat.NowPlayingShuffleMark
+---@field content wonderland.StyleBuilder
+---@field glyph wonderland.StyleBuilder
+---@field badge wonderland.StyleBuilder
+---@field badgeGlyph number
+
 --- The shuffle control. A plain on/off shuffle is the tap button every other tool is; a grouped
 --- shuffle adds the mode's small glyph on a filled circle at the button's corner, so the icon says
 --- which kind of shuffle is running.
@@ -138,7 +156,7 @@ local function shuffleButton(app, ctx, size, hit, mode)
 	local theme = app.services.appearance.theme
 	local glyphSize = math.max(18, math.floor(size * 0.8 + 0.5))
 	local badgeSize = math.max(theme:px(13), math.floor(size * 0.5 + 0.5))
-	local byKey = styles.of(theme, "nowPlayingShuffleMark", hit) --[[@as table<string, any>]]
+	local byKey = styles.of(theme, "nowPlayingShuffleMark", hit) --[[@as table<string, beat.NowPlayingShuffleMark>]]
 	local key = glyphSize .. ":" .. badgeSize
 	local set = byKey[key]
 	if set == nil then
@@ -176,7 +194,7 @@ end
 ---@param ctx beat.ui.Context
 ---@param size number
 ---@param hit number
----@param onClick any
+---@param onClick beat.Message
 ---@param active boolean?
 local function equalizerButton(app, ctx, size, hit, onClick, active)
 	local theme = app.services.appearance.theme
@@ -244,7 +262,7 @@ end
 --- how big it is.
 ---@param app beat.App
 ---@param name string
----@param anchor table
+---@param anchor table<string, unknown>
 ---@param window wonderland.RenderWindow
 local function anchored(app, name, anchor, window)
 	local overlay = app:overlay(name)
@@ -261,9 +279,6 @@ end
 ---@field queueAnchor table?
 ---@field menuAnchor table?
 
----@class beat.NowPlayingOverlay: beat.OverlaySurface
----@field toolPanel fun(app: beat.App, panel: wonderland.Element, x: number, width: number, height: number, room: beat.ToolRoom, key: string): wonderland.Element
-
 --- The styles of the screen that depend on the theme alone: the tool row and the marks in it are
 --- the same for every track and every window size, and this screen is built again whenever what is
 --- playing changes, so they are kept on the theme rather than made again with it.
@@ -278,15 +293,19 @@ end
 ---@field toolRow wonderland.StyleBuilder
 ---@field screen wonderland.StyleBuilder
 
+---@param value unknown
+---@return value is beat.NowPlayingStyles
+local function isNowPlayingStyles(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 ---@param mobile boolean
 ---@return beat.NowPlayingStyles
 local function screenStyles(theme, mobile)
-	---@type table<string, any>
 	local cache = theme:cache()
-	local key = mobile and "nowPlayingMobile" or "nowPlaying"
-	local styles = cache[key] --[[@as beat.NowPlayingStyles?]]
-	if styles ~= nil then return styles end
+	local styles = mobile and cache.nowPlayingMobile or cache.nowPlaying
+	if isNowPlayingStyles(styles) then return styles end
 
 	local toolSize = theme:px(28)
 	local toolGap = theme:px(4)
@@ -308,7 +327,7 @@ local function screenStyles(theme, mobile)
 		screen = sty()
 			:fill():offset(0, 0):z(100):column():bg(theme:color("bg")):fg(theme:color("text")):font(theme.fontFamily)
 	}
-	cache[key] = styles
+	if mobile then cache.nowPlayingMobile = styles else cache.nowPlaying = styles end
 
 	return styles
 end
@@ -444,44 +463,110 @@ end
 ---@field main wonderland.StyleBuilder
 ---@field textColumn wonderland.StyleBuilder
 
----@param theme beat.Theme
----@param mobile boolean
----@param width number
----@return beat.NowPlayingStage
-local function stageRecord(theme, mobile, width)
-	local byMobile = styles.of(theme, "nowPlayingStage", width)
-	local key = mobile and 1 or 0
-	local record = byMobile[key] --[[@as beat.NowPlayingStage?]]
-	if record == nil then
-		record = { width = width, stacked = false }
-		byMobile[key] = record
-	end
-	return record
+---@param value unknown
+---@return value is beat.NowPlayingStage
+local function isStage(value)
+	return type(value) == "table"
 end
 
 ---@param theme beat.Theme
----@param stage beat.NowPlayingStage
+---@param mobile boolean
+---@param width number
 ---@param stacked boolean
-local function buildStage(theme, stage, stacked)
+---@param availableHeight number
+---@param mainPad number
+---@param gap number
+---@param stageGap number
+---@param coverSize number
+---@param textHeight number
+---@param stageHeight number
+---@param controlHeight number
+---@param playSize number
+---@param skipHit number
+---@param controlGap number
+---@param margin number
+---@param topInset number
+---@return beat.NowPlayingStage
+local function stageRecord(
+	theme,
+	mobile,
+	width,
+	stacked,
+	availableHeight,
+	mainPad,
+	gap,
+	stageGap,
+	coverSize,
+	textHeight,
+	stageHeight,
+	controlHeight,
+	playSize,
+	skipHit,
+	controlGap,
+	margin,
+	topInset
+)
+	local byMobile = styles.of(theme, "nowPlayingStage", width)
+	local key = mobile and 1 or 0
+	local record = byMobile[key]
+	if
+		isStage(record)
+		and record.stacked == stacked
+		and record.availableHeight == availableHeight
+		and record.mainPad == mainPad
+		and record.gap == gap
+		and record.stageGap == stageGap
+		and record.coverSize == coverSize
+		and record.textHeight == textHeight
+		and record.stageHeight == stageHeight
+		and record.controlHeight == controlHeight
+		and record.playSize == playSize
+		and record.skipHit == skipHit
+		and record.controlGap == controlGap
+		and record.margin == margin
+		and record.topInset == topInset
+	then
+		return record
+	end
+
 	local radius = theme:radius("full")
-	stage.cover = sty():size(stage.coverSize, stage.coverSize):shadow(0, 8, 14, "#00000038")
-	stage.spacer = sty():w("auto"):h(stage.controlHeight)
-	stage.playGroup = sty()
-		:row():w(stage.skipHit * 2 + stage.playSize + stage.controlGap * 2):h(stage.controlHeight)
-		:gap(stage.controlGap):align("center"):justify("center")
-	stage.playCircle = sty():size(stage.playSize, stage.playSize):radius(radius):bg(theme:color("accent")):align("center")
-		:justify("center")
-	stage.controls = sty():row():wrel(1.0):h(stage.controlHeight):align("center")
-	stage.main = stacked
-			and sty()
-				:h(stage.availableHeight):column():align("center"):justify("center"):gap(stage.stageGap)
-				:pad(stage.mainPad, 0, stage.mainPad, 0)
-		or sty()
-			:h(stage.availableHeight):row():align("center"):justify("center"):gap(stage.gap)
-			:pad(stage.mainPad, 0, stage.mainPad, 0)
-	stage.textColumn = stacked
-			and sty():column():h(stage.textHeight):gap(stage.stageGap):w(stage.width)
-		or sty():column():h(stage.stageHeight):justify("center"):gap(stage.stageGap):w(stage.width)
+	record = {
+		width = width,
+		stacked = stacked,
+		availableHeight = availableHeight,
+		mainPad = mainPad,
+		gap = gap,
+		stageGap = stageGap,
+		coverSize = coverSize,
+		textHeight = textHeight,
+		stageHeight = stageHeight,
+		controlHeight = controlHeight,
+		playSize = playSize,
+		skipHit = skipHit,
+		controlGap = controlGap,
+		margin = margin,
+		topInset = topInset,
+		cover = sty():size(coverSize, coverSize):shadow(0, 8, 14, "#00000038"),
+		spacer = sty():w("auto"):h(controlHeight),
+		playGroup = sty()
+			:row():w(skipHit * 2 + playSize + controlGap * 2):h(controlHeight)
+			:gap(controlGap):align("center"):justify("center"),
+		playCircle = sty():size(playSize, playSize):radius(radius):bg(theme:color("accent")):align("center")
+			:justify("center"),
+		controls = sty():row():wrel(1.0):h(controlHeight):align("center"),
+		main = stacked
+				and sty()
+					:h(availableHeight):column():align("center"):justify("center"):gap(stageGap)
+					:pad(mainPad, 0, mainPad, 0)
+			or sty()
+				:h(availableHeight):row():align("center"):justify("center"):gap(gap)
+				:pad(mainPad, 0, mainPad, 0),
+		textColumn = stacked
+				and sty():column():h(textHeight):gap(stageGap):w(width)
+			or sty():column():h(stageHeight):justify("center"):gap(stageGap):w(width)
+	}
+	byMobile[key] = record
+	return record
 end
 
 --- The padded content around the stage, for the margin and the status bar it has to clear.
@@ -499,7 +584,8 @@ local function contentStyle(theme, top, side)
 	return style
 end
 
----@type beat.NowPlayingOverlay
+---@class beat.NowPlayingOverlay: beat.OverlaySurface
+---@field toolPanel fun(app: beat.App, panel: wonderland.Element, x: number, width: number, height: number, room: beat.ToolRoom, key: string): wonderland.Element
 local nowPlaying = { fullscreen = true }
 
 nowPlaying.toolPanel = toolPanel
@@ -518,7 +604,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.NowPlayingState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function nowPlaying.update(app, overlay, message)
 	if message.type == "expandNowPlaying" then
 		-- The screen's own chevron. It closes this screen and every panel opened from it, not just
@@ -539,7 +625,7 @@ function nowPlaying.update(app, overlay, message)
 end
 
 ---@param app beat.App
----@param _overlay beat.OverlayInstance<beat.NowPlayingState>
+---@param overlay beat.OverlayInstance<beat.NowPlayingState>
 ---@param window wonderland.RenderWindow
 ---@return wonderland.Element
 function nowPlaying.view(app, overlay, window)
@@ -616,36 +702,25 @@ function nowPlaying.view(app, overlay, window)
 		local progressHeight = progress.height(theme, mobile)
 		local textHeight = titleSize + subtitleType + screen.toolRowHeight + progressHeight + controlHeight + stageGap * 4
 
-		local stage = stageRecord(theme, mobile, progressWidth)
-		local rebuild = stage.stacked ~= stacked
-			or stage.availableHeight ~= availableHeight
-			or stage.mainPad ~= mainPad
-			or stage.gap ~= gap
-			or stage.stageGap ~= stageGap
-			or stage.coverSize ~= coverSize
-			or stage.textHeight ~= textHeight
-			or stage.stageHeight ~= stageHeight
-			or stage.controlHeight ~= controlHeight
-			or stage.playSize ~= playSize
-			or stage.skipHit ~= skipHit
-			or stage.controlGap ~= controlGap
-			or stage.margin ~= margin
-			or stage.topInset ~= topInset
-		stage.stacked = stacked
-		stage.availableHeight = availableHeight
-		stage.mainPad = mainPad
-		stage.gap = gap
-		stage.stageGap = stageGap
-		stage.coverSize = coverSize
-		stage.textHeight = textHeight
-		stage.stageHeight = stageHeight
-		stage.controlHeight = controlHeight
-		stage.playSize = playSize
-		stage.skipHit = skipHit
-		stage.controlGap = controlGap
-		stage.margin = margin
-		stage.topInset = topInset
-		if rebuild then buildStage(theme, stage, stacked) end
+		local stage = stageRecord(
+			theme,
+			mobile,
+			progressWidth,
+			stacked,
+			availableHeight,
+			mainPad,
+			gap,
+			stageGap,
+			coverSize,
+			textHeight,
+			stageHeight,
+			controlHeight,
+			playSize,
+			skipHit,
+			controlGap,
+			margin,
+			topInset
+		)
 
 		local coverFrame = div():style(stage.cover):onClick(navigateAlbum(album)):onContextMenu(albumCard.actions(album).menu):children(
 			cover.view(app, { album = album, size = coverSize, radius = theme:radius("lg"), glow = true })

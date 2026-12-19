@@ -4,9 +4,17 @@
 --
 -- Private to the motion service: the clock, its curves and the one-shot progress. Views get the
 -- service's `ease` and `progress` instead, so there is one ticker and one owner.
+---@class beat.MotionEase
+---@field linear fun(t: number): number
+---@field outCubic fun(t: number): number
+---@field inCubic fun(t: number): number
+---@field inOutCubic fun(t: number): number
+---@field outQuint fun(t: number): number
+---@field outBack fun(t: number): number
+
 ---@class beat.MotionClock
 ---@field new fun(reduce: boolean?): beat.Motion
----@field ease table<string, fun(t: number): number>
+---@field ease beat.MotionEase
 ---@field progress fun(start: number, duration: number, now: number, easing: fun(t: number): number?): number
 local motion = {}
 
@@ -70,7 +78,7 @@ end
 ---@param key string
 ---@param target number
 ---@param duration number
----@param easing fun(t: number): number?
+---@param easing (fun(t: number): number)?
 function Motion:animate(key, target, duration, easing)
 	local known = self.values[key]
 	local from = known?.value or target
@@ -111,6 +119,7 @@ end
 --- Moves the clock to `now`. Returns whether anything moved: an animation still running, or one
 --- that reached its end on this step -- its last frame is a change too, and a ticker that only
 --- woke after the animation's whole length still has to build the frame that shows it done.
+---@param now number
 ---@return boolean
 function Motion:update(now)
 	self.now = now

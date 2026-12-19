@@ -11,7 +11,7 @@ local progressBar = {}
 
 --- Clamps a progress value to 0..1. A value that is not a number -- or is NaN -- means "no value",
 --- which draws an empty track unless `indeterminate` asks for the moving band.
----@param value any
+---@param value unknown
 ---@return number?
 function progressBar.fraction(value)
 	if type(value) ~= "number" or value ~= value then return nil end

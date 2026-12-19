@@ -91,7 +91,7 @@ local function collectNear(word, limit, vocabulary, letterSets, list)
 		local candidate = vocabulary[at]
 		local size = #candidate
 		if size >= length - limit and size <= length + limit and size <= MAX_WORD then
-			local missing = band(letters, bnot(letterSets[at]))
+			local missing = band(letters, bnot(letterSets[at] or 0))
 			local off = 0
 			while missing ~= 0 and off <= limit do
 				missing = band(missing, missing - 1)
@@ -140,13 +140,16 @@ function match.score(text)
 	if text == nil or wordCount == 0 then return 0 end
 	local score = 2
 	for at = 1, wordCount do
-		if not find(text, words[at], 1, true) then
-			local list, count = nearWords[at], nearCounts[at]
+		if not find(text, words[at] or "", 1, true) then
+			local list = nearWords[at]
+			local count = nearCounts[at] or 0
 			local found = false
-			for candidate = 1, count do
-				if find(text, list[candidate], 1, true) then
-					found = true
-					break
+			if list ~= nil then
+				for candidate = 1, count do
+					if find(text, list[candidate] or "", 1, true) then
+						found = true
+						break
+					end
 				end
 			end
 			if not found then return 0 end

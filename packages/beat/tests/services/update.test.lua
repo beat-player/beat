@@ -163,10 +163,28 @@ end)
 --- A service with only what a check reads, and an http stand-in that answers GitHub's compare
 --- endpoint with `comparison` ("ahead", "behind", "identical", or nil for a commit GitHub does
 --- not know).
+--- The part of the update service these tests drive: the check's state, and the method that reads
+--- the answer it is given. The real class is the metatable's `__index`.
+
 ---@param installed string
 ---@param comparison string?
+---@return beat.UpdateService
+---@return string[]
 local function checking(installed, comparison)
 	local asked = {} ---@type string[]
+	---@param _ unknown
+	---@param request { url: string, onDone: fun(response: { status: number, body: string }) }
+	---@return { cancel: fun() }
+	local function request(_, request)
+		asked[#asked + 1] = request.url
+		if comparison == nil then
+			request.onDone({ status = 404, body = json.encode({ message = "Not Found" }) })
+		else
+			request.onDone({ status = 200, body = json.encode({ status = comparison }) })
+		end
+		return { cancel = function() end }
+	end
+	---@type beat.UpdateService
 	local service = setmetatable({
 		installed = update.parseVersion(installed),
 		installedVersion = installed,
@@ -174,18 +192,7 @@ local function checking(installed, comparison)
 		toasts = { show = function() end },
 		offered = true,
 		dirty = false,
-		http = {
-			---@param request { url: string, onDone: fun(response: table) }
-			request = function(_, request)
-				asked[#asked + 1] = request.url
-				if comparison == nil then
-					request.onDone({ status = 404, body = json.encode({ message = "Not Found" }) })
-				else
-					request.onDone({ status = 200, body = json.encode({ status = comparison }) })
-				end
-				return { cancel = function() end }
-			end
-		}
+		http = { request = request }
 	}, { __index = update })
 	return service, asked
 end
@@ -208,7 +215,7 @@ test.it("offers a nightly only when its commit comes after the installed one", f
 	local ahead, asked = checking("0.1.0-nightly+0000000", "ahead")
 	ahead:checked({ status = 200, body = body }, true)
 	test.equal(ahead.status, "available", "a later nightly is offered")
-	test.truthy(asked[1]:find("0000000..." .. NIGHTLY_SHA:sub(1, 7), 1, true), "installed first, nightly second")
+	test.truthy(assert(asked[1]):find("0000000..." .. NIGHTLY_SHA:sub(1, 7), 1, true), "installed first, nightly second")
 
 	local behind = checking("0.1.0-nightly+0000000", "behind")
 	behind:checked({ status = 200, body = body }, true)
@@ -223,8 +230,10 @@ end)
 --- A service in the middle of a download, with only what its step reads.
 ---@param open boolean # Whether the dialog is on screen
 ---@param total number? # The file's length, when the server gave one
+---@return beat.UpdateService
 local function downloading(open, total)
-	return setmetatable(
+	---@type beat.UpdateService
+	local service = setmetatable(
 		{
 			status = "downloading",
 			progressTotal = total,
@@ -237,6 +246,7 @@ local function downloading(open, total)
 		},
 		{ __index = update }
 	)
+	return service
 end
 
 test.it("ticks the indeterminate bar at the frame rate and the determinate one four times a second", function()
@@ -249,16 +259,19 @@ test.it("ticks the indeterminate bar at the frame rate and the determinate one f
 	local _, closed = downloading(false, nil):step(100)
 	test.equal(closed, 0.25, "with no dialog there is nothing to slide")
 
-	local _, appless = setmetatable(
+	---@type beat.UpdateService
+	local applessService = setmetatable(
 		{ status = "downloading", checkedAutomatically = true, createdAt = 0, dirty = false },
 		{ __index = update }
-	):step(100)
+	)
+	local _, appless = applessService:step(100)
 	test.equal(appless, 0.25, "a service without an app still ticks the download")
 end)
 
 test.it("keeps the bytes the transfer reports beside its fraction", function()
 	local key = "beat.app.services.update.install"
 	local saved = package.loaded[key]
+	---@type beat.UpdateService
 	local service = setmetatable(
 		{
 			app = {},

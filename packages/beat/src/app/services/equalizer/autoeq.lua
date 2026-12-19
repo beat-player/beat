@@ -15,8 +15,10 @@
 -- at start, and the equalizer service reads a picked one.
 local autoeq = {}
 
+---@alias beat.EqualizerFilterType "peak"|"lowshelf"|"highshelf"|"lowpass"|"highpass"
+
 ---@class beat.EqualizerFilter
----@field type "peak"|"lowshelf"|"highshelf"|"lowpass"|"highpass"
+---@field type beat.EqualizerFilterType
 ---@field frequency number # Hertz
 ---@field gain number # dB at the centre or shelf; ignored by low and high pass
 ---@field q number
@@ -24,6 +26,13 @@ local autoeq = {}
 ---@class beat.EqualizerProfile
 ---@field name string
 ---@field preamp number # dB, the profile's own correction for the boosts below
+---@field filters beat.EqualizerFilter[]
+
+--- A profile as a file or clipboard text gives it: the name is the caller's to give, so it may
+--- not have one yet.
+---@class beat.ParsedEqualizerProfile
+---@field name string?
+---@field preamp number
 ---@field filters beat.EqualizerFilter[]
 
 -- What a profile can hold. The same cap the settings model applies keeps a hand-edited file from
@@ -42,6 +51,7 @@ autoeq.frequencyMinimum = 10
 autoeq.frequencyMaximum = 20000
 
 -- EqualizerAPO's names for the shapes the player takes.
+---@type table<string, beat.EqualizerFilterType>
 local TYPES = {
 	PK = "peak",
 	LS = "lowshelf",
@@ -56,6 +66,7 @@ local TYPES = {
 
 -- A high or low pass has no bandwidth of its own to name, so a file that leaves Q out gets the
 -- Butterworth value: the flattest passband rather than a resonance nobody asked for.
+---@type table<string, number>
 local DEFAULT_Q = {
 	peak = 1.0,
 	lowshelf = 0.707,
@@ -64,7 +75,7 @@ local DEFAULT_Q = {
 	highpass = 0.707
 }
 
----@param value any
+---@param value unknown
 ---@param fallback number
 ---@return number
 local function number(value, fallback)
@@ -84,8 +95,8 @@ end
 
 --- Whether a name is one of the player's shapes, in either spelling a file may hold: the
 --- EqualizerAPO short name (`LSC`) or the player's own (`lowshelf`).
----@param text any
----@return string?
+---@param text unknown
+---@return beat.EqualizerFilterType?
 local function filterType(text)
 	if type(text) ~= "string" then return nil end
 	local upper = text:upper()
@@ -104,10 +115,10 @@ end
 
 --- One filter, held to the ranges the player accepts. Nil when the shape is unknown or the
 --- frequency is not a frequency: a band at 0 Hz is not something to rescue by guessing.
----@param kind string
----@param frequency any
----@param gain any
----@param q any
+---@param kind unknown
+---@param frequency unknown
+---@param gain unknown
+---@param q unknown
 ---@return beat.EqualizerFilter?
 function autoeq.filter(kind, frequency, gain, q)
 	local shape = filterType(kind)
@@ -132,6 +143,7 @@ end
 local function field(body, name)
 	local found = body:match(name .. "%s*:%s*([+-]?[%d%.]+)")
 	if found == nil then found = body:match(name .. "%s+([+-]?[%d%.]+)") end
+	if type(found) ~= "string" then return nil end
 	return tonumber(found)
 end
 
@@ -145,20 +157,53 @@ end
 
 --- A stored or imported profile, cleaned. A profile whose name or filters are not usable is nil:
 --- a chip with no name and a bank with no bands are not profiles.
----@param profile any
+--- A stored profile as the JSON file gives it: every field is checked before use.
+---@class beat.EqualizerProfileData
+---@field name unknown
+---@field preamp unknown
+---@field filters unknown
+
+---@param value unknown
+---@return value is beat.EqualizerProfileData
+local function isProfileData(value)
+	return type(value) == "table"
+end
+
+---@class beat.EqualizerFilterData
+---@field type unknown
+---@field frequency unknown
+---@field gain unknown
+---@field q unknown
+
+---@param value unknown
+---@return value is beat.EqualizerFilterData
+local function isFilterData(value)
+	return type(value) == "table"
+end
+
+---@param value unknown
+---@return value is unknown[]
+local function isList(value)
+	return type(value) == "table"
+end
+
+---@param profile unknown
 ---@return beat.EqualizerProfile?
 function autoeq.sanitize(profile)
-	if type(profile) ~= "table" then return nil end
+	if not isProfileData(profile) then return nil end
 
-	local name = type(profile.name) == "string" and profile.name:match("^%s*(.-)%s*$") or ""
+	local rawName = profile.name
+	local name = type(rawName) == "string" and rawName:match("^%s*(.-)%s*$") or ""
 	if name == "" then return nil end
 	if #name > 80 then name = name:sub(1, 80) end
 
 	local preamp = clamp(number(profile.preamp, 0), autoeq.preampMinimum, autoeq.preampMaximum)
+	---@type beat.EqualizerFilter[]
 	local filters = {}
-	if type(profile.filters) == "table" then
-		for _, item in ipairs(profile.filters) do
-			local filter = type(item) == "table" and autoeq.filter(item.type, item.frequency, item.gain, item.q) or nil
+	local rawFilters = profile.filters
+	if isList(rawFilters) then
+		for _, item in ipairs(rawFilters) do
+			local filter = isFilterData(item) and autoeq.filter(item.type, item.frequency, item.gain, item.q) or nil
 			if filter ~= nil then filters[#filters + 1] = filter end
 			if #filters >= autoeq.maximumFilters then break end
 		end
@@ -172,14 +217,15 @@ end
 
 --- Reads a profile out of the file's text. The name is the caller's to give: the parser sees the
 --- file, not the name it arrived under.
----@param text any
----@return beat.EqualizerProfile?
+---@param text unknown
+---@return beat.ParsedEqualizerProfile?
 ---@return string? err
 function autoeq.parse(text)
 	if type(text) ~= "string" or text:find("%S") == nil then return nil, "the profile text is empty" end
 
 	local preamp = 0
 	local sawPreamp = false
+	---@type beat.EqualizerFilter[]
 	local filters = {}
 
 	-- Windows line endings and comments go before anything is matched, so a line pattern only has

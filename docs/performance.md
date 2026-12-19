@@ -105,6 +105,9 @@ with the screen in the same state, because a dozing phone runs its cores slower.
 
 ## Measuring
 
+- `BEAT_INTERP=1` turns the JIT off in every Lua state (the app's and each worker thread's), so
+  `lde run` and the bench run interpreter-only, as on iOS or wherever a trace fails to compile.
+  Compare a scenario with and without it to see what the interpreter costs.
 - `tools/bench.lua` drives the app headless. `BEAT_BENCH_MODE=idle|redraw|scroll|playing`,
   `BEAT_BENCH_PAGE=...`, `BEAT_BENCH_FRAMES=...`; it prints KiB allocated per frame and frame
   times. Read its header for the rest.

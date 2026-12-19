@@ -4,6 +4,7 @@ local wonderland = require("wonderland")
 local path = require("path")
 local cache = require("beat-ui.cache")
 local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local format = require("beat.app.components.helpers.format")
 local metrics = require("beat.app.components.helpers.metrics")
 local playingBars = require("beat.app.components.playing_bars")
@@ -20,6 +21,7 @@ local BOTTOM_STRIP_SEGMENTS = 8
 ---@param width number
 ---@param height number
 ---@param radius number
+---@return number[]
 local function bottomStrip(width, height, radius)
 	local r = math.min(radius, width / 2)
 	if r <= 0 or height <= 0 then
@@ -85,20 +87,24 @@ local function clipAtX(points, maxX)
 	local count = math.floor(#points / 2)
 
 	for at = 1, count do
-		local x1, y1 = points[at * 2 - 1], points[at * 2]
+		local x1 = points[at * 2 - 1]
+		local y1 = points[at * 2]
 		local nextAt = (at % count) + 1
-		local x2, y2 = points[nextAt * 2 - 1], points[nextAt * 2]
-		local inside1, inside2 = x1 <= maxX, x2 <= maxX
+		local x2 = points[nextAt * 2 - 1]
+		local y2 = points[nextAt * 2]
+		if x1 ~= nil and y1 ~= nil and x2 ~= nil and y2 ~= nil then
+			local inside1, inside2 = x1 <= maxX, x2 <= maxX
 
-		if inside1 then
-			clipped[#clipped + 1] = x1
-			clipped[#clipped + 1] = y1
-		end
+			if inside1 then
+				clipped[#clipped + 1] = x1
+				clipped[#clipped + 1] = y1
+			end
 
-		if inside1 ~= inside2 and x2 ~= x1 then
-			local t = (maxX - x1) / (x2 - x1)
-			clipped[#clipped + 1] = maxX
-			clipped[#clipped + 1] = y1 + (y2 - y1) * t
+			if inside1 ~= inside2 and x2 ~= x1 then
+				local t = (maxX - x1) / (x2 - x1)
+				clipped[#clipped + 1] = maxX
+				clipped[#clipped + 1] = y1 + (y2 - y1) * t
+			end
 		end
 	end
 
@@ -125,8 +131,12 @@ local function bottomBar(canvas, opts)
 
 	local points = bottomStrip(opts.width, opts.height, opts.radius)
 	for at = 1, #points, 2 do
-		points[at] += opts.x
-		points[at + 1] += opts.y
+		local x = points[at]
+		local y = points[at + 1]
+		if x ~= nil and y ~= nil then
+			points[at] = x + opts.x
+			points[at + 1] = y + opts.y
+		end
 	end
 
 	canvas:polygon(points, opts.trackColour)
@@ -267,7 +277,8 @@ function scanStatus.island(app, props)
 	local radius = theme:radius("md")
 	local margin = metrics.mobile(app, width) ? metrics.pad(app, width) : (theme:space(24))
 	local current = nil
-	if type(progress.current) == "string" then current = path.basename(progress.current) end
+	local rawCurrent = progress.current
+	if type(rawCurrent) == "string" then current = path.basename(rawCurrent) end
 	local label = progress.phase == "enumerate" ? "Finding music" : "Reading metadata"
 
 	-- One island, one width: the card's own box and rows are values of the theme and the window,
@@ -349,7 +360,7 @@ function scanStatus.summary(app, props)
 
 	return div():style(box):onClick({ type = "dismissScanSummary" }):canvas(drawing.draw):children({
 		div():style(card.row):children({
-			ui.icon(ctx, { name = "check", size = theme:px(18), colour = theme:color("accent") }),
+			iconGlyph(ctx, "check", theme:px(18), theme:color("accent")),
 			text("Scan complete"):style(card.title)
 		}),
 		text(format.count(summary.tracks, "track") .. " · " .. format.count(summary.albums, "album")):style(card.counts),

@@ -30,6 +30,7 @@ local function byQueueIndex(a, b)
 end
 
 ---@param value string?
+---@return string
 local function trim(value)
 	return (value or ""):match("^%s*(.-)%s*$")
 end
@@ -37,6 +38,50 @@ end
 ---@class beat.LastfmHandlers
 ---@field onToast fun(text: string, tone: string?)? # What the app says when auth or a scrobble fails
 ---@field onSave fun()? # Persist settings after a session key arrives or is cleared
+
+--- One call waiting on the batch.
+---@class beat.LastfmPending
+---@field kind string
+---@field onDone fun(value: beat.LastfmResponse?, err: string?, code: number?)
+
+--- What a finished transfer's slot in `order` says about it.
+---@class beat.LastfmResult
+---@field ok boolean?
+---@field status number?
+---@field body string?
+---@field err string?
+
+--- One finished call: the batch slot, the call waiting on it, and its result.
+---@class beat.LastfmDone
+---@field index number
+---@field item beat.LastfmPending
+---@field result beat.LastfmResult
+
+--- The multi handle a batch is, as far as this client asks.
+---@class beat.LastfmBatch
+---@field add fun(self: beat.LastfmBatch, url: string, opts: table): number?
+---@field pump fun(self: beat.LastfmBatch)
+---@field close fun(self: beat.LastfmBatch)
+---@field order { result: beat.LastfmResult? }[]?
+
+--- What curl-sys's module is: a batch made for it.
+---@class beat.LastfmCurl
+---@field batch fun(self: beat.LastfmCurl): unknown, string?
+
+---@param value unknown
+---@return value is beat.LastfmCurl
+local function isCurlModule(value)
+	return type(value) == "table" and type(value.batch) == "function"
+end
+
+---@param value unknown
+---@return value is beat.LastfmBatch
+local function isBatch(value)
+	return type(value) == "table"
+		and type(value.add) == "function"
+		and type(value.pump) == "function"
+		and type(value.close) == "function"
+end
 
 ---@class beat.LastfmClient
 ---@field settings beat.Settings
@@ -47,9 +92,9 @@ end
 ---@field apiRoot string
 ---@field authPage string
 ---@field openBrowser fun(url: string): boolean
----@field curl table?
----@field batch table?
----@field pending table<number, { kind: string, onDone: fun(value: table?, err: string?, code: number?) }>
+---@field curl unknown
+---@field batch beat.LastfmBatch?
+---@field pending table<number, beat.LastfmPending>
 ---@field pendingCount number
 ---@field state "idle"|"token"|"waiting"|"connected"|"error"
 ---@field token string?
@@ -68,17 +113,18 @@ local Client = {}
 Client.__index = Client
 
 ---@class beat.LastfmOptions
----@field now fun(): number?
+---@field now (fun(): number)?
 ---@field apiRoot string?
 ---@field authPage string?
 ---@field apiKey string?
 ---@field apiSecret string?
----@field openBrowser fun(url: string): boolean?
+---@field openBrowser (fun(url: string): boolean)?
 ---@field curl table?
 
 ---@param settings beat.Settings
 ---@param handlers beat.LastfmHandlers?
 ---@param opts beat.LastfmOptions?
+---@return beat.LastfmClient
 local function new(settings, handlers, opts)
 	opts = opts or {}
 	local self = setmetatable({
@@ -91,7 +137,7 @@ local function new(settings, handlers, opts)
 		authPage = opts.authPage or AUTH_PAGE,
 		-- What opens the authorization page comes from outside: the client is the network, not the
 		-- desktop. A caller that leaves it out simply cannot open one.
-		openBrowser = opts.openBrowser or || -> false,
+		openBrowser = opts.openBrowser or |_| -> false,
 		curl = opts.curl or (curlOk and curl or nil),
 		batch = nil,
 		pending = {},
@@ -121,20 +167,26 @@ end
 
 ---@return boolean
 function Client:newBatch()
-	if self.curl == nil then
+	local module = self.curl
+	if module == nil then
 		self.batch = nil
 		self.error = self.error or "curl-sys is not available"
 		return false
 	end
 
-	local batch, err = self.curl.batch()
-	if batch == nil then
+	if not isCurlModule(module) then
+		self.batch = nil
+		self.error = "curl-sys is not a module"
+		return false
+	end
+
+	local batch, err = module.batch(module)
+	if not isBatch(batch) then
 		self.batch = nil
 		self.error = err or "curl-sys could not start"
 		return false
 	end
 
-	---@cast batch table
 	-- libcurl calls back into Lua -- each response body -- from inside `curl_multi_perform`, and
 	-- LuaJIT cannot take a callback from C that compiled code called: the process panics with
 	-- "bad callback". The pump is kept out of every trace, so the call into C always comes from the
@@ -196,16 +248,17 @@ function Client:statusTone()
 end
 
 ---@param kind string
----@param params table<string, any>
----@param onDone fun(value: table?, err: string?, code: number?)
+---@param params beat.LastfmParams
+---@param onDone fun(value: beat.LastfmResponse?, err: string?, code: number?)
 ---@return boolean
 ---@return string?
 function Client:send(kind, params, onDone)
-	if self.batch == nil then return false, self.error or "Last.fm network is unavailable" end
+	local batch = self.batch
+	if batch == nil then return false, self.error or "Last.fm network is unavailable" end
 
 	local ok, index = pcall(
-		self.batch.add,
-		self.batch,
+		batch.add,
+		batch,
 		self.apiRoot,
 		{
 			method = "POST",
@@ -222,8 +275,8 @@ function Client:send(kind, params, onDone)
 	return true
 end
 
----@param result table
----@return table? value
+---@param result beat.LastfmResult
+---@return beat.LastfmResponse? value
 ---@return string? err
 ---@return number? code
 local function resultOf(result)
@@ -274,6 +327,7 @@ function Client:pump()
 		return true
 	end
 
+	---@type beat.LastfmDone[]
 	local done = {}
 	for index, item in pairs(self.pending) do
 		local state = batch.order?.[index]
@@ -283,7 +337,8 @@ function Client:pump()
 
 	table.sort(done, byQueueIndex)
 
-	for _, entry in ipairs(done) do
+	for at = 1, #done do
+		local entry = done[at]
 		self.pending[entry.index] = nil
 		self.pendingCount -= 1
 		local value, err, code = resultOf(entry.result)
@@ -382,8 +437,8 @@ function Client:poll(now)
 		return true
 	end
 
-	local apiKey, secret = self.apiKey, self.apiSecret
-	if apiKey == "" or secret == "" or self.token == nil then
+	local apiKey, secret, token = self.apiKey, self.apiSecret, self.token
+	if apiKey == "" or secret == "" or token == nil then
 		self:failAuth("the app credentials are missing")
 		return true
 	end
@@ -392,7 +447,7 @@ function Client:poll(now)
 	self.authInFlight = true
 	local epoch = self.authEpoch
 
-	local ok, err = self:send("session", protocol.sessionParams(apiKey, secret, self.token), function(value, message, code)
+	local ok, err = self:send("session", protocol.sessionParams(apiKey, secret, token), function(value, message, code)
 		self.authInFlight = false
 		if epoch ~= self.authEpoch then return end
 
@@ -403,14 +458,14 @@ function Client:poll(now)
 		end
 
 		local session = value?.session
-		local sessionKey = type(session) == "table" and session.key or nil
+		local sessionKey = session?.key
 		if type(sessionKey) ~= "string" or sessionKey == "" then
 			self:failAuth("Last.fm did not return a session key")
 			return
 		end
 
 		self.settings.lastfmSessionKey = sessionKey
-		self.settings.lastfmUsername = type(session.name) == "string" and session.name or ""
+		self.settings.lastfmUsername = session?.name or ""
 		self.state = "connected"
 		self.token = nil
 		self.authUrl = nil
@@ -465,8 +520,11 @@ function Client:flush()
 	if #self.scrobbles == 0 then return false end
 
 	local chunk = {}
-	local count = math.min(SCROBBLE_BATCH, #self.scrobbles)
-	for at = 1, count do chunk[at] = self.scrobbles[at] end
+	for _, scrobble in ipairs(self.scrobbles) do
+		if #chunk >= SCROBBLE_BATCH then break end
+		chunk[#chunk + 1] = scrobble
+	end
+	local count = #chunk
 	for _ = 1, count do table.remove(self.scrobbles, 1) end
 
 	local apiKey, secret = self.apiKey, self.apiSecret
@@ -501,7 +559,9 @@ function Client:flush()
 		self.scrobbleError = nil
 		self.retryAt = 0
 		local scrobbles = value?.scrobbles
-		local ignored = tonumber(scrobbles?.ignored) or 0
+		local ignoredValue = scrobbles?.ignored
+		local ignored = 0
+		if ignoredValue ~= nil then ignored = tonumber(ignoredValue) or 0 end
 		if ignored > 0 then
 			self:notify(tostring(ignored) .. " Last.fm scrobble(s) were ignored", "error")
 		end

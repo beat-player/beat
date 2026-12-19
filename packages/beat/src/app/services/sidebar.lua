@@ -20,7 +20,12 @@ local WIDTH_TIME = 0.19
 -- transition is a dozen styles, where one per frame is the arena growing with every toggle.
 local WIDTH_STEPS = 12
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.SidebarHandlers
+---@field hoverPlaylist fun(self: beat.SidebarService, message: beat.HoverPlaylistMessage)
+
 ---@class beat.SidebarService: beat.Service
+---@field on beat.SidebarHandlers?
 ---@field hover beat.SidebarHover?
 ---@field collections beat.CollectionsService
 ---@field motion beat.MotionService
@@ -29,15 +34,17 @@ local Sidebar = {}
 Sidebar.__index = Sidebar
 Sidebar.needs = { "collections", "messages", "motion" }
 
----@param deps { collections: beat.CollectionsService, messages: beat.Signal, motion: beat.MotionService }
+---@param deps { collections: beat.CollectionsService, messages: beat.Signal<beat.Message>, motion: beat.MotionService }
 ---@return beat.SidebarService
 function Sidebar.new(deps)
 	local self = setmetatable({ hover = nil, collections = deps.collections, motion = deps.motion }, Sidebar)
 	-- Messages are fired as they are delivered, before anything acts on them, so a hover left
 	-- behind by the last frame is gone before the frame that replaces it is built.
-	deps.messages:connect(function(message)
+	---@param message beat.AnyMessage
+	local function forgetHover(message)
 		if message.type ~= "hoverPlaylist" then self.hover = nil end
-	end)
+	end
+	deps.messages:connect(forgetHover)
 	return self
 end
 
@@ -116,9 +123,10 @@ function Sidebar:width(target, collapsed, now)
 		local from = widthAt(known, now)
 		clock:update(now)
 		clock:animate(WIDTH_KEY, target, WIDTH_TIME, self.motion.ease.outCubic)
-		known = clock.values[WIDTH_KEY]
-		known.from, known.value = from, from
-		return widthAt(known, now)
+		local nextKnown = clock.values[WIDTH_KEY]
+		if nextKnown == nil then return target end
+		nextKnown.from, nextKnown.value = from, from
+		return widthAt(nextKnown, now)
 	end
 
 	local active = known.duration > 0 and now < known.start + known.duration

@@ -36,17 +36,12 @@ local function track(at, file, duration)
 	return fixture
 end
 
--- A real treble.Player with the methods a test needs replaced: it stays a treble.Player, and
--- the replacement keeps the test's own state.
----@param overrides table<string, function>
+-- The backend a test drives: full methods so the interface is satisfied, and the ones a case
+-- cares about replaced.
+---@param overrides beat.AudioBackend
+---@return beat.AudioBackend
 local function fake(overrides)
-	local base = treble.Player.new()
-	setmetatable(base, { __index = function(_, key)
-		local override = overrides[key]
-		if override ~= nil then return override end
-		return treble.Player[key]
-	end })
-	return base
+	return overrides
 end
 
 local function standIn(player)
@@ -60,6 +55,9 @@ local function standIn(player)
 			stop = function() end,
 			update = function() end,
 			position = function() return 0 end,
+			duration = function() return 0 end,
+			playedFrames = function() return 0 end,
+			seek = function() end,
 			isPlaying = function() return true end,
 			setVolume = function(_, value) volumes[#volumes + 1] = value end
 		}
@@ -109,7 +107,7 @@ test.it("changes repeat and shuffle without touching the current audio", functio
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100), track(3, "/three.flac", 100) }
 	local touched = 0
 	local player = Player.new()
-	player.player = fake({ isPlaying = function() return true end, position = function() return 42 end, duration = function() return 100 end, close = function() touched = touched + 1 end, enqueue = function() touched = touched + 1 end, play = function() touched = touched + 1 end, pause = function() touched = touched + 1 end, seek = function() touched = touched + 1 end, stop = function() touched = touched + 1 end, update = function() end, setVolume = function() end })
+	player.player = fake({ isPlaying = function() return true end, position = function() return 42 end, duration = function() return 100 end, close = function() touched = touched + 1 end, enqueue = function() touched = touched + 1 end, play = function() touched = touched + 1 end, pause = function() touched = touched + 1 end, seek = function() touched = touched + 1 end, stop = function() touched = touched + 1 end, update = function() end, setVolume = function() end, playedFrames = function() return 0 end })
 	player:playTracks(tracks, 1)
 	touched = 0
 
@@ -127,7 +125,7 @@ test.it("hands a shuffle change over at the track boundary", function()
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100), track(3, "/three.flac", 100) }
 	local closes = 0
 	local player = Player.new()
-	player.player = fake({ isPlaying = function() return true end, position = function() return 100 end, duration = function() return 100 end, close = function() closes = closes + 1 end, enqueue = function() end, play = function() end, pause = function() end, seek = function() end, stop = function() end, update = function() end, setVolume = function() end })
+	player.player = fake({ isPlaying = function() return true end, position = function() return 100 end, duration = function() return 100 end, close = function() closes = closes + 1 end, enqueue = function() end, play = function() end, pause = function() end, seek = function() end, stop = function() end, update = function() end, setVolume = function() end, playedFrames = function() return 0 end })
 	player:playTracks(tracks, 1)
 	closes = 0
 
@@ -146,7 +144,7 @@ test.it("leaves a repeat-all change to the existing queue", function()
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100) }
 	local closes = 0
 	local player = Player.new()
-	player.player = fake({ isPlaying = function() return true end, position = function() return 100 end, duration = function() return 100 end, close = function() closes = closes + 1 end, enqueue = function() end, play = function() end, pause = function() end, seek = function() end, stop = function() end, update = function() end, setVolume = function() end })
+	player.player = fake({ isPlaying = function() return true end, position = function() return 100 end, duration = function() return 100 end, close = function() closes = closes + 1 end, enqueue = function() end, play = function() end, pause = function() end, seek = function() end, stop = function() end, update = function() end, setVolume = function() end, playedFrames = function() return 0 end })
 	player:playTracks(tracks, 1)
 	closes = 0
 
@@ -165,7 +163,7 @@ test.it("applies repeat-one at the boundary instead of on the button", function(
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100) }
 	local closes = 0
 	local player = Player.new()
-	player.player = fake({ isPlaying = function() return true end, position = function() return 100 end, duration = function() return 100 end, close = function() closes = closes + 1 end, enqueue = function() end, play = function() end, pause = function() end, seek = function() end, stop = function() end, update = function() end, setVolume = function() end })
+	player.player = fake({ isPlaying = function() return true end, position = function() return 100 end, duration = function() return 100 end, close = function() closes = closes + 1 end, enqueue = function() end, play = function() end, pause = function() end, seek = function() end, stop = function() end, update = function() end, setVolume = function() end, playedFrames = function() return 0 end })
 	player:playTracks(tracks, 1)
 	closes = 0
 
@@ -186,7 +184,12 @@ test.it("queues the next album without touching the current audio", function()
 	local touched = 0
 	local player = Player.new()
 	player.queue = Queue.new(tracks, 1, {})
-	player.player = fake({ close = function() touched = touched + 1 end, enqueue = function() touched = touched + 1 end, play = function() touched = touched + 1 end, pause = function() touched = touched + 1 end, seek = function() touched = touched + 1 end, setVolume = function() touched = touched + 1 end, isPlaying = function() return true end, position = function() return 40 end })
+	player.player = fake({ close = function() touched = touched + 1 end, enqueue = function() touched = touched + 1 end, play = function() touched = touched + 1 end, pause = function() touched = touched + 1 end, seek = function() touched = touched + 1 end, setVolume = function() touched = touched + 1 end, isPlaying = function() return true end, position = function() return 40 end,
+		stop = function() end,
+		duration = function() return 0 end,
+		playedFrames = function() return 0 end,
+		update = function() end
+	})
 
 	player:playNext({ tracks[3] })
 
@@ -204,7 +207,9 @@ local function device(player)
 	player.player = fake({ close = function()
 		calls.closes = calls.closes + 1
 		calls.enqueued = {}
-	end, enqueue = function(_, path) calls.enqueued[#calls.enqueued + 1] = path end, play = function() playing = true end, pause = function() playing = false end, stop = function() playing = false end, seek = function(_, seconds) calls.seeks[#calls.seeks + 1] = seconds end, update = function() end, position = function() return 0 end, isPlaying = function() return playing end, setVolume = function() end })
+	end, enqueue = function(_, path) calls.enqueued[#calls.enqueued + 1] = path end, play = function() playing = true end, pause = function() playing = false end, stop = function() playing = false end, seek = function(_, seconds) calls.seeks[#calls.seeks + 1] = seconds end, update = function() end, position = function() return 0 end, isPlaying = function() return playing end, setVolume = function() end, playedFrames = function() return 0 end,
+		duration = function() return 0 end
+	})
 	return calls
 end
 
@@ -247,20 +252,19 @@ end)
 
 test.it("keeps each band's shape and the preamp when it copies the equalizer", function()
 	local player = Player.new()
-	---@type treble.Equalizer.Band[]
-	local bands = {
-		{ type = "peak", frequency = 100, gain = 3, q = 1 },
-		{ type = "lowpass", frequency = 16000, gain = 0, q = 0.7 },
-		preamp = -2
-	}
+	---@type treble.Equalizer.Bands
+	local bands = {}
+	bands.preamp = -2
+	bands[1] = { type = "peak", frequency = 100, gain = 3, q = 1 }
+	bands[2] = { type = "lowpass", frequency = 16000, gain = 0, q = 0.7 }
 
 	player:setEqualizer(bands)
 	local kept = assert(player.equalizerBands)
 	test.truthy(kept ~= bands, "the player keeps its own copy")
 	test.equal(kept.preamp, -2, "the preamp survives a reload with the bands")
-	test.equal(kept[1].type, "peak")
-	test.equal(kept[2].type, "lowpass", "a shelf or a pass keeps its shape")
-	test.equal(kept[2].frequency, 16000)
+	test.equal(assert(kept[1]).type, "peak")
+	test.equal(assert(kept[2]).type, "lowpass", "a shelf or a pass keeps its shape")
+	test.equal(assert(kept[2]).frequency, 16000)
 end)
 
 test.it("counts a track still loading as playback the user wants, and pauses it", function()
@@ -291,7 +295,8 @@ test.it("counts a track still loading as playback the user wants, and pauses it"
 		isPlaying = function() return playing end,
 		isLoading = function() return loading end,
 		isAudible = function() return playing and not loading end,
-		setVolume = function() end
+		setVolume = function() end,
+		playedFrames = function() return 0 end
 	})
 	player:playTracks({ oneTrack }, 1)
 
@@ -352,7 +357,8 @@ test.it("starts a paused track again when it was paused at its end", function()
 	player:playTracks(album, 1)
 	player:pause()
 	-- The device reports the end of the track, as it does once the last frame has been heard.
-	player.player.position = function() return 120 end
+	local devicePlayer = assert(player.player)
+	devicePlayer.position = function() return 120 end
 	local closes = calls.closes
 	player:play()
 	test.truthy(player:isPlaying())
@@ -373,7 +379,8 @@ test.it("asks for a frame only when the playhead moves a pixel", function()
 		seek = function() end,
 		stop = function() end,
 		update = function() end,
-		setVolume = function() end
+		setVolume = function() end,
+		playedFrames = function() return 0 end
 	})
 	player:playTracks({ track(1, "/tmp/one.wav", 100) }, 1)
 	player.playheadWidth = 100
@@ -395,7 +402,7 @@ test.it("switches a grouped shuffle without touching the current audio", functio
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100), track(3, "/three.flac", 100) }
 	local touched = 0
 	local player = Player.new()
-	player.player = fake({ isPlaying = function() return true end, position = function() return 12 end, duration = function() return 100 end, close = function() touched = touched + 1 end, enqueue = function() touched = touched + 1 end, play = function() touched = touched + 1 end, pause = function() touched = touched + 1 end, seek = function() touched = touched + 1 end, stop = function() touched = touched + 1 end, update = function() end, setVolume = function() end })
+	player.player = fake({ isPlaying = function() return true end, position = function() return 12 end, duration = function() return 100 end, close = function() touched = touched + 1 end, enqueue = function() touched = touched + 1 end, play = function() touched = touched + 1 end, pause = function() touched = touched + 1 end, seek = function() touched = touched + 1 end, stop = function() touched = touched + 1 end, update = function() end, setVolume = function() end, playedFrames = function() return 0 end })
 	player:playTracks(tracks, 1)
 	touched = 0
 
@@ -421,7 +428,7 @@ test.it("removes an upcoming track and leaves the current one playing", function
 	local queue = assert(player.queue)
 	test.equal(assert(queue:current()).id, 1)
 	test.equal(#queue.order, 2)
-	test.equal(queue:upcoming(1)[1].id, 3, "the second upcoming track follows the current one")
+	test.equal(assert(queue:upcoming(1)[1]).id, 3, "the second upcoming track follows the current one")
 	test.truthy(player.orderDirty, "the shorter order reaches treble at the boundary")
 	test.truthy(player.fadeActive, "the current track was not reloaded")
 end)
@@ -448,8 +455,8 @@ test.it("moves an upcoming track and keeps the current track playing", function(
 	player:moveQueued(2, 1)
 	local queue = assert(player.queue)
 	test.equal(assert(queue:current()).id, 1)
-	test.equal(queue:upcoming(2)[1].id, 3)
-	test.equal(queue:upcoming(2)[2].id, 2)
+	test.equal(assert(queue:upcoming(2)[1]).id, 3)
+	test.equal(assert(queue:upcoming(2)[2]).id, 2)
 	test.truthy(player.orderDirty)
 	test.truthy(player.fadeActive, "moving rows does not cut the current track")
 end)

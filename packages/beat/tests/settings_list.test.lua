@@ -3,10 +3,10 @@
 -- does. The styles are read back after they are interned, which is what the layout will see.
 local test = require("lde-test")
 local fs = require("fs")
-local wonderland = require("wonderland")
 local element = require("wonderland.element")
 local style = require("wonderland.style")
 local paths = require("beat.paths")
+local App = require("beat.app")
 local Settings = require("beat.app.services.settings")
 local Motion = require("beat.app.services.motion")
 local Appearance = require("beat.app.services.appearance")
@@ -25,17 +25,18 @@ test.afterAll(function()
 end)
 
 --- An app with the real theme service, which is all a row's styles are built from.
----@return beat.App
 local function app()
 	local settings = Settings.new()
 	local motion = Motion.new({ settings = settings })
-	motion.clock.reduce = false
-	return { services = { appearance = Appearance.new({ settings = settings, motion = motion }) } } --[[@as beat.App]]
+	local clock = motion.clock
+	clock.reduce = false
+	App:init({ scan = false })
+	App.services.appearance = Appearance.new({ settings = settings, motion = motion })
+	return App
 end
 
 ---@param parent wonderland.Element
 ---@param at number
----@return wonderland.Element
 local function childAt(parent, at)
 	local child = element.at(parent.childFirst)
 	for _ = 2, at do child = element.at(child.nextSibling) end
@@ -43,7 +44,6 @@ local function childAt(parent, at)
 end
 
 ---@param el wonderland.Element
----@return wonderland.StyleSlot
 local function styleOf(el)
 	return style.at(el.baseStyle)
 end
@@ -53,7 +53,9 @@ test.it("a clickable row's hover covers the padding the row owns", function()
 	local instance = app()
 	local theme = instance.services.appearance.theme
 	local width = theme:px(400)
-	local item = settingsList.row(instance, { label = "Plugins", width = width, onClick = { type = "x" } })
+	---@type beat.KeepMessage
+	local click = { type = "keep" }
+	local item = settingsList.row(instance, { label = "Plugins", width = width, onClick = click })
 	local base = styleOf(item.element)
 	local hover = style.at(item.element.hoverStyle)
 
@@ -117,7 +119,9 @@ test.it("marks exactly the sidebar width option in force as chosen", function()
 	App:init({ scan = false })
 	local values = App.services.settings.values
 	local window = { width = 1200, height = 720 }
+	---@type table<string, boolean>
 	local labels = { ["Narrow"] = true, ["Balanced"] = true, ["Wide"] = true, ["Collapse"] = true }
+	---@type { width: number, collapsed: boolean, chosen: string }[]
 	local cases = {
 		{ width = 220, collapsed = false, chosen = "Narrow" },
 		{ width = 264, collapsed = false, chosen = "Balanced" },
@@ -127,11 +131,19 @@ test.it("marks exactly the sidebar width option in force as chosen", function()
 		{ width = 220, collapsed = true, chosen = "Collapse" }
 	}
 
+	---@class SettingsListTest.PageState: beat.PageState
+	local settingsState = {}
+	---@type beat.PageInstance<SettingsListTest.PageState>
+	local settingsPage = { kind = "settings", state = settingsState }
 	for _, case in ipairs(cases) do
 		values.sidebarWidth, values.sidebarCollapsed = case.width, case.collapsed
 		element.beginFrame()
-		local root = page.view(App, { kind = "settings" }, window)
-		local seen, active, activeCount = {}, {}, 0
+		local root = page.view(App, settingsPage, window)
+		---@type table<string, boolean>
+		local seen = {}
+		---@type table<string, boolean>
+		local active = {}
+		local activeCount = 0
 		local function walk(node, parent)
 			local label = element.textOf(node)
 			if label ~= nil and labels[label] then
@@ -151,7 +163,9 @@ test.it("marks exactly the sidebar width option in force as chosen", function()
 		end
 		walk(root, nil)
 
-		for label in pairs(labels) do
+		---@type string[]
+		local labelList = { "Narrow", "Balanced", "Wide", "Collapse" }
+		for _, label in ipairs(labelList) do
 			test.truthy(seen[label], "the " .. label .. " option is on the page")
 		end
 		test.equal(activeCount, 1, "one option is the accent when collapsed is " .. tostring(case.collapsed))

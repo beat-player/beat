@@ -10,6 +10,7 @@
 -- The reader owns the ring it allocated, so it is the reader that frees it when it stops; the app
 -- side only ever maps the address. Counters cross as channel messages, which is also what makes
 -- the writes visible: the reader pushes after writing, the audio side pops before reading.
+require("beat.interp") -- a reader thread's state honours BEAT_INTERP too
 local ffi = require("ffi")
 local threading = require("threading")
 local treble = require("treble")
@@ -62,6 +63,54 @@ end
 ---@type beat.PrefetchStopped
 local stopped = { records = {} }
 
+--- A command the audio side sends a reader: what to read, seek to, or stop.
+---@class beat.PrefetchCommand
+---@field kind string
+---@field read number?
+---@field generation number?
+---@field frame number?
+
+---@param value unknown
+---@return value is beat.PrefetchCommand
+local function isPrefetchCommand(value)
+	if type(value) ~= "table" or type(value.kind) ~= "string" then return false end
+	if value.read ~= nil and type(value.read) ~= "number" then return false end
+	if value.generation ~= nil and type(value.generation) ~= "number" then return false end
+	return value.frame == nil or type(value.frame) == "number"
+end
+
+--- A message a reader sends the audio side: its ring, progress, or the end of the file.
+---@class beat.PrefetchEvent
+---@field kind string
+---@field address string?
+---@field capacity number?
+---@field channels number?
+---@field sampleRate number?
+---@field frameCount number?
+---@field generation number?
+---@field written number?
+---@field message string?
+
+---@param value unknown
+---@return value is beat.PrefetchEvent
+local function isPrefetchEvent(value)
+	if type(value) ~= "table" or type(value.kind) ~= "string" then return false end
+	if value.address ~= nil and type(value.address) ~= "string" then return false end
+	if value.message ~= nil and type(value.message) ~= "string" then return false end
+	for _, key in ipairs({ "capacity", "channels", "sampleRate", "frameCount", "generation", "written" }) do
+		local field = value[key]
+		if field ~= nil and type(field) ~= "number" then return false end
+	end
+	return true
+end
+
+--- The oldest message on a channel, as a value whose fields the predicates above check.
+---@param channel threading.Channel
+---@return unknown
+local function popMessage(channel)
+	return channel:pop()
+end
+
 --- Joins the readers that have finished since the last look. Cheap when there are none.
 function Prefetch.reap()
 	local records = stopped.records
@@ -79,8 +128,12 @@ function Prefetch.reap()
 	end
 end
 
+---@param ring ffi.cdata*
 ---@param length number
 ---@param channels number
+---@param at number
+---@param source ffi.cdata*
+---@param frames number
 local function copyToRing(ring, length, channels, at, source, frames)
 	local first = math.min(frames, length - at)
 	ffi.copy(ring + at * channels, source, first * channels * 2)
@@ -163,8 +216,9 @@ function Prefetch.run(path, commandAddress, eventAddress, startFrame)
 
 	while not quit do
 		while true do
-			local command = commands:pop() --[[@as table?]]
+			local command = popMessage(commands)
 			if command == nil then break end
+			if not isPrefetchCommand(command) then break end
 			local kind = command.kind
 			if kind == "quit" or kind == "release" then
 				quit = true
@@ -247,6 +301,14 @@ end
 ---@field prefetched boolean
 ---@field startFrame number
 ---@field heldFrame number? # A held seek's frame, until treble adopts the track it is for
+---@field tags treble.Tags? # Never set: a prefetched source is not a file treble parses
+---@field read fun(self: beat.PrefetchSource|treble.Source, out: ffi.cdata*, frames: number): number? # Frames read, or nil and the message a failed source reports (treble's own read is typed number, which drops that)
+---@field seek fun(self: beat.PrefetchSource|treble.Source, frame: number): boolean
+---@field close fun(self: beat.PrefetchSource)
+---@field available fun(self: beat.PrefetchSource|treble.Source): number # Frames decoded ahead, ready to read
+---@field ready fun(self: beat.PrefetchSource|treble.Source): boolean
+---@field finished fun(self: beat.PrefetchSource|treble.Source): boolean
+---@field prefetch fun(self: beat.PrefetchSource|treble.Source): boolean
 local Source = {}
 Source.__index = Source
 
@@ -337,8 +399,9 @@ function Source:take()
 	if events == nil then return end
 
 	for _ = 1, 256 do
-		local event = events:pop() --[[@as table?]]
+		local event = popMessage(events)
 		if event == nil then break end
+		if not isPrefetchEvent(event) then break end
 		local kind = event.kind
 		if kind == "ready" then
 			local address = event.address
@@ -352,8 +415,9 @@ function Source:take()
 			if self.channels <= 0 then self.channels = event.channels or 0 end
 			if self.frameCount <= 0 then self.frameCount = event.frameCount or 0 end
 		elseif kind == "buffered" then
-			if event.generation == self.generation and (event.written or 0) > self.buffered then
-				self.buffered = event.written
+			local written = event.written
+			if event.generation == self.generation and written ~= nil and written > self.buffered then
+				self.buffered = written
 			end
 		elseif kind == "reset" then
 			if event.generation == self.generation then
@@ -540,6 +604,13 @@ function Prefetch.closeAll(sources)
 			sources[at] = nil
 		end
 	end
+end
+
+--- Whether a value is one of this module's sources: a table that can be asked what it has decoded.
+---@param value unknown
+---@return value is beat.PrefetchSource
+function Prefetch.isSource(value)
+	return type(value) == "table" and type(value.available) == "function"
 end
 
 return Prefetch

@@ -21,30 +21,38 @@ local realAlloc, realFree = coverPixels.alloc, coverPixels.free
 
 -- One buffer is outstanding when the bytes it holds have not been given back, and a decode that
 -- returns is balanced when both reach zero again.
-local liveBytes, liveCount, freedCount = 0, 0, 0
+---@class CoversTest.Live
+---@field bytes number
+---@field count number
+---@field freed number
+---@type CoversTest.Live
+local live = { bytes = 0, count = 0, freed = 0 }
+---@type table<string, number>
 local sizes = {}
 
 --- Watches both sides: what this state allocates and frees -- the decode run in place, and the
 --- buffers a fake service answer holds -- so an unbalanced path is a number rather than a leak in
 --- a process that ends.
 local function watchAllocations()
+	---@param bytes number
 	coverPixels.alloc = function(bytes)
 		local address = realAlloc(bytes)
 		if address ~= nil then
 			sizes[address] = bytes
-			liveBytes += bytes
-			liveCount += 1
+			live.bytes += bytes
+			live.count += 1
 		end
 		return address
 	end
+	---@param address string?
 	coverPixels.free = function(address)
 		if address ~= nil then
-			freedCount += 1
+			live.freed += 1
 			local bytes = sizes[address]
 			if bytes ~= nil then
 				sizes[address] = nil
-				liveBytes -= bytes
-				liveCount -= 1
+				live.bytes -= bytes
+				live.count -= 1
 			end
 		end
 		return realFree(address)
@@ -55,8 +63,9 @@ end
 --- and is therefore not this state's to count: every answer that comes back must still be freed
 --- exactly once.
 local function watchFrees()
+	---@param address string?
 	coverPixels.free = function(address)
-		if address ~= nil then freedCount += 1 end
+		if address ~= nil then live.freed += 1 end
 		return realFree(address)
 	end
 end
@@ -64,7 +73,7 @@ end
 test.afterEach(function()
 	coverPixels.alloc = realAlloc
 	coverPixels.free = realFree
-	liveBytes, liveCount, freedCount = 0, 0, 0
+	live.bytes, live.count, live.freed = 0, 0, 0
 	sizes = {}
 end)
 
@@ -79,7 +88,7 @@ local function coverFile(name)
 end
 
 ---@param onUpload fun(decoded: { width: number, height: number, pixels: ffi.cdata* })?
----@return { upload: fun(self: any, decoded: any): any, release: fun(self: any, asset: any): any }
+---@return { upload: fun(self: unknown, decoded: unknown): unknown, release: fun(self: unknown, asset: unknown): unknown }
 local function assetsWith(onUpload)
 	return {
 		upload = function(_, pixels)
@@ -93,17 +102,17 @@ end
 
 --- A scroll service that is never moving, so a step decodes and joins instead of waiting for a
 --- page to settle.
----@return beat.ScrollService
+---@return beat.CoverScroll
 local function idleScroll()
-	return { isMoving = function() return false end } --[[@as beat.ScrollService]]
+	return { isMoving = function() return false end }
 end
 
 --- The only part of an album the cover service reads.
 ---@param id number
 ---@param file string
----@return beat.Album
+---@return beat.CoverAlbum
 local function album(id, file)
-	return { id = id, coverCache = file } --[[@as beat.Album]]
+	return { id = id, coverCache = file }
 end
 
 local function coversService()
@@ -148,19 +157,19 @@ test.it("decodes into one buffer and frees it once", function()
 	local width, height, address, colour = coverPixels.decode(file, 16)
 	test.equal(width, 16)
 	test.equal(height, 16)
-	test.equal(liveCount, 1, "the decode allocated exactly one buffer")
-	test.equal(liveBytes, 16 * 16 * 4)
+	test.equal(live.count, 1, "the decode allocated exactly one buffer")
+	test.equal(live.bytes, 16 * 16 * 4)
 
 	local pixels = coverPixels.pointer(address --[[@as string]])
 	test.equal(pixels[0], 10)
 	test.equal(pixels[1], 20)
 	test.equal(pixels[2], 30)
 	test.equal(pixels[3], 255)
-	test.equal(math.floor(colour.r * 255 + 0.5), 10)
+	test.equal(math.floor(assert(colour).r * 255 + 0.5), 10)
 
 	coverPixels.free(address)
-	test.equal(liveCount, 0)
-	test.equal(liveBytes, 0)
+	test.equal(live.count, 0)
+	test.equal(live.bytes, 0)
 end)
 
 test.it("uploads a worker's pixels from their address and frees them after", function()
@@ -183,7 +192,7 @@ test.it("uploads a worker's pixels from their address and frees them after", fun
 	test.equal(seen[4], 20)
 	test.equal(seen[5], 30)
 	test.equal(seen[6], 255)
-	test.equal(freedCount, 1, "the uploaded buffer was given back once")
+	test.equal(live.freed, 1, "the uploaded buffer was given back once")
 	test.truthy(covers:request(album(1, file), 16) ~= nil, "the cover is cached")
 	covers:close()
 end)
@@ -197,7 +206,7 @@ test.it("frees a decode the view has scrolled past", function()
 	test.truthy(startAndWaitForDecode(covers), "the worker decoded the cover")
 	covers:forget(7)
 	test.truthy(settle(covers), "the worker was joined")
-	test.equal(freedCount, 1, "the dropped cover's pixels were given back")
+	test.equal(live.freed, 1, "the dropped cover's pixels were given back")
 	test.equal(covers:request(album(7, file), 16), nil, "a forgotten cover is requested again")
 	covers:close()
 end)
@@ -210,32 +219,35 @@ test.it("frees pixels still on a worker when the service closes", function()
 	covers:request(album(8, file), 16)
 	test.truthy(startAndWaitForDecode(covers), "the worker decoded the cover")
 	covers:close()
-	test.equal(freedCount, 1, "closing joined the decode and gave its pixels back")
+	test.equal(live.freed, 1, "closing joined the decode and gave its pixels back")
 end)
 
 test.it("frees before raising when the upload fails", function()
 	watchFrees()
 	local file = coverFile("failing")
 	local covers = Covers.new({ scroll = idleScroll() })
-	covers:use({
+	local rawAssets = {
 		upload = function() error("the texture was refused") end,
 		release = function() end
-	} --[[@as wonderland.Assets]])
+	}
+	local assets = (rawAssets --[[@as wonderland.Assets]])
+	covers:use(assets)
 
 	covers:beginFrame()
 	covers:request(album(9, file), 16)
 	test.truthy(startAndWaitForDecode(covers), "the worker decoded the cover")
 	local ok = pcall(covers.step, covers, 0)
 	test.falsy(ok, "the upload error reached the caller")
-	test.equal(freedCount, 1, "the buffer was given back before the error")
+	test.equal(live.freed, 1, "the buffer was given back before the error")
 	covers:close()
-	test.equal(freedCount, 1, "the joined handle was not freed twice")
+	test.equal(live.freed, 1, "the joined handle was not freed twice")
 end)
 
 test.it("frees a buffer whose upload was dropped after joining", function()
 	watchAllocations()
 	local covers = coversService()
-	local job = { album = album(10, "unused"), size = 16, epoch = 0, seen = 1 } --[[@as beat.CoverJob]]
+	---@type beat.CoverJob
+	local job = { album = album(10, "unused"), size = 16, epoch = 0, seen = 1 }
 	covers.frame = 1
 	covers.pending[10] = { [16] = job }
 	covers.jobs[1] = job
@@ -244,8 +256,8 @@ test.it("frees a buffer whose upload was dropped after joining", function()
 	test.truthy(address ~= nil, "a buffer to hand over")
 	covers.frame = 2
 	test.falsy(covers:finish(job, covers.assets --[[@as wonderland.Assets]], true, 16, 16, address, nil), "a stale cover is dropped")
-	test.equal(liveCount, 0)
-	test.equal(liveBytes, 0)
+	test.equal(live.count, 0)
+	test.equal(live.bytes, 0)
 	covers:close()
 end)
 
@@ -264,7 +276,7 @@ test.it("does not upload or start covers while the window is hidden", function()
 	test.falsy(changed)
 	test.falsy(busy, "a hidden window asks for no tick")
 	test.equal(uploads, 0, "the finished decode waits on its worker")
-	test.equal(freedCount, 0, "and its pixels are still the worker's")
+	test.equal(live.freed, 0, "and its pixels are still the worker's")
 
 	covers:request(album(12, file), 16)
 	covers:step(2)
@@ -280,10 +292,10 @@ end)
 --- file it made is named by `file` whether or not anything is there.
 ---@param id number
 ---@param file string
----@param cover string
----@return beat.Album
+---@param cover string?
+---@return beat.CoverAlbum
 local function folderAlbum(id, file, cover)
-	return { id = id, coverCache = file, coverPath = cover, modified = 0, tracks = {} } --[[@as beat.Album]]
+	return { id = id, coverCache = file, coverPath = cover, modified = 0, tracks = {} }
 end
 
 test.it("makes a cached cover again on a worker when its file was deleted", function()
@@ -353,5 +365,182 @@ test.it("makes a cached cover again when its file cannot be read", function()
 	local remade = assert(image.load(cache, { channels = 4 }), "the cache file is a picture again")
 	test.equal(remade.width, remade.height, "and a square")
 	remade:close()
+	covers:close()
+end)
+
+--- A service whose assets record what was uploaded and released, so a test can tell a cache hit
+--- from a decode and see which textures were given back.
+---@param uploads { n: number }?
+---@param releases table<unknown, boolean>?
+---@return { upload: fun(self: unknown, decoded: unknown): unknown, release: fun(self: unknown, asset: unknown): unknown }
+local function watchingAssets(uploads, releases)
+	return {
+		upload = function(_, decoded)
+			if uploads ~= nil then uploads.n += 1 end
+			local sized = decoded --[[@as { width: number, height: number }]]
+			return { width = sized.width, height = sized.height, texture = 0 }
+		end,
+		release = function(_, asset)
+			if releases ~= nil then releases[asset] = true end
+		end
+	}
+end
+
+test.it("draws a box from the next power of two at or above its side", function()
+	test.equal(Covers.tierFor(1), 16, "nothing decodes below the smallest tier")
+	test.equal(Covers.tierFor(16), 16)
+	test.equal(Covers.tierFor(120), 128)
+	test.equal(Covers.tierFor(128), 128, "a box on a tier stays in it")
+	test.equal(Covers.tierFor(129), 256, "and one past it asks for the next")
+	test.equal(Covers.tierFor(300), 512)
+	test.equal(Covers.tierFor(5000), 2048, "a very large box is capped at the biggest tier")
+end)
+
+test.it("keeps the same texture when a box moves within one tier", function()
+	local file = coverFile("within-tier")
+	local uploads, releases = { n = 0 }, {}
+	local covers = Covers.new({ scroll = idleScroll() })
+	covers:use(watchingAssets(uploads, releases) --[[@as wonderland.Assets]])
+	covers:beginFrame()
+
+	-- 120 and 127 are both drawn from the 128 tier.
+	test.equal(covers:request(album(30, file), 120), nil)
+	test.truthy(settle(covers), "the first request decoded")
+	local asset = covers:request(album(30, file), 120)
+	test.truthy(asset, "the texture is cached")
+	test.equal(uploads.n, 1)
+
+	covers:beginFrame()
+	test.equal(covers:request(album(30, file), 127), asset, "the moved box keeps the same texture")
+	test.equal(#covers.jobs, 0, "no decode is queued inside a tier")
+	covers:sweep()
+	test.equal(uploads.n, 1, "the frame decoded nothing")
+	test.equal(releases[asset], nil, "the texture it draws is not released")
+	test.equal(assert(assert(assert(covers.entries[30])[128])).asset, asset)
+	covers:close()
+end)
+
+test.it("keeps drawing the old texture until the next tier is ready, then swaps and releases it", function()
+	local file = coverFile("grow-tier")
+	local uploads, releases = { n = 0 }, {}
+	local covers = Covers.new({ scroll = idleScroll() })
+	covers:use(watchingAssets(uploads, releases) --[[@as wonderland.Assets]])
+	covers:beginFrame()
+
+	test.equal(covers:request(album(31, file), 120), nil)
+	test.truthy(settle(covers), "the small tier decoded")
+	local small = assert(covers:request(album(31, file), 120))
+
+	-- The box grows past 128: the picture that is here keeps being drawn while 256 decodes.
+	covers:beginFrame()
+	test.equal(covers:request(album(31, file), 200), small, "the old texture stands in")
+	covers:step(0)
+	test.equal(covers:request(album(31, file), 200), small, "and keeps standing in while the worker runs")
+	covers:sweep()
+	test.equal(releases[small], nil, "the texture on screen is not released while the next tier decodes")
+	test.equal(assert(assert(assert(covers.entries[31])[128])).asset, small)
+	test.truthy(settle(covers), "the bigger tier decoded")
+
+	covers:beginFrame()
+	local big = covers:request(album(31, file), 200)
+	test.truthy(big, "the bigger texture is ready")
+	test.truthy(big ~= small, "the box swapped to it")
+	covers:sweep()
+	test.equal(releases[small], true, "the old tier was released after the swap")
+	test.equal(assert(covers.entries[31])[128], nil)
+	test.equal(assert(assert(assert(covers.entries[31])[256])).asset, big)
+	test.equal(uploads.n, 2)
+	covers:close()
+end)
+
+test.it("issues no decode when a box only shrinks", function()
+	local file = coverFile("shrink-tier")
+	local uploads, releases = { n = 0 }, {}
+	local covers = Covers.new({ scroll = idleScroll() })
+	covers:use(watchingAssets(uploads, releases) --[[@as wonderland.Assets]])
+	covers:beginFrame()
+
+	test.equal(covers:request(album(32, file), 300), nil)
+	test.truthy(settle(covers), "the big tier decoded")
+	local big = assert(covers:request(album(32, file), 300))
+
+	covers:beginFrame()
+	test.equal(covers:request(album(32, file), 200), big, "the bigger texture is still drawn")
+	test.equal(#covers.jobs, 0, "shrinking asks for no decode")
+	test.truthy(settle(covers), "nothing was left running")
+	test.equal(uploads.n, 1)
+	covers:sweep()
+	test.equal(releases[big], nil, "and the texture it draws stays")
+	test.equal(assert(assert(assert(covers.entries[32])[512])).asset, big)
+	covers:close()
+end)
+
+test.it("keeps every tier an album is drawn at, and releases the one it left", function()
+	local file = coverFile("album-keyed")
+	local uploads, releases = { n = 0 }, {}
+	local covers = Covers.new({ scroll = idleScroll() })
+	covers:use(watchingAssets(uploads, releases) --[[@as wonderland.Assets]])
+
+	covers:beginFrame()
+	test.equal(covers:request(album(33, file), 120), nil)
+	test.truthy(settle(covers), "the small tier decoded")
+	local small = assert(covers:request(album(33, file), 120))
+
+	covers:beginFrame()
+	test.equal(covers:request(album(33, file), 300), small, "the old texture stands in while the hero's tier decodes")
+	test.truthy(settle(covers), "the big tier decoded")
+
+	-- Both sizes are on screen: the grid tile keeps its tier and the hero keeps its own.
+	covers:beginFrame()
+	local tile = covers:request(album(33, file), 120)
+	local hero = covers:request(album(33, file), 300)
+	test.equal(tile, small)
+	test.truthy(hero and hero ~= small)
+	covers:sweep()
+	test.equal(releases[small], nil, "an album drawn at both tiers keeps both")
+	test.equal(assert(assert(assert(covers.entries[33])[128])).asset, small)
+	test.equal(assert(assert(assert(covers.entries[33])[512])).asset, hero)
+
+	-- The hero goes away: the tier it alone asked for is released, the tile's is kept.
+	covers:beginFrame()
+	test.equal(covers:request(album(33, file), 120), small)
+	covers:sweep()
+	test.equal(releases[hero], true, "the tier no longer drawn is released")
+	test.equal(assert(covers.entries[33])[512], nil)
+	test.equal(assert(assert(covers.entries[33])[128]).asset, small)
+	test.equal(uploads.n, 2)
+	covers:close()
+end)
+
+test.it("evicts the albums the view has left, whole, once over the margin", function()
+	local uploads, releases = { n = 0 }, {}
+	local covers = Covers.new({ scroll = idleScroll() })
+	covers:use(watchingAssets(uploads, releases) --[[@as wonderland.Assets]])
+
+	-- One album per frame, each asked for at two tiers so eviction has more than one texture of
+	-- the same album to give back, plus the visible one and the margin.
+	local first = coverFile("evict-first")
+	covers:beginFrame()
+	covers:request(album(40, first), 120)
+	test.truthy(settle(covers))
+	covers:beginFrame()
+	covers:request(album(40, first), 300)
+	test.truthy(settle(covers))
+	local oldSmall = assert(assert(assert(covers.entries[40])[128])).asset
+	local oldBig = assert(assert(assert(covers.entries[40])[512])).asset
+
+	for index = 1, 6 do
+		local file = coverFile("evict-" .. index)
+		covers:beginFrame()
+		covers:request(album(50 + index, file), 120)
+		test.truthy(settle(covers))
+		covers:beginFrame()
+		test.truthy(covers:request(album(50 + index, file), 120))
+		covers:sweep()
+	end
+
+	test.equal(covers.entries[40], nil, "the album the view left is evicted with both its tiers")
+	test.equal(releases[oldSmall], true)
+	test.equal(releases[oldBig], true)
 	covers:close()
 end)

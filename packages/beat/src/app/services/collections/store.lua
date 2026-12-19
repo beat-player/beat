@@ -37,9 +37,9 @@ end
 
 --- A version-1 file is read rather than dropped: it keyed tracks by path, and `Taxonomy:adopt`
 --- moves each entry onto the key of the track at that path as soon as a library holds one.
----@param version any
+---@param version unknown
 local function readable(version)
-	return version == 1 or version == VERSION
+	return type(version) == "number" and (version == 1 or version == VERSION)
 end
 
 --- Before the first version-2 write replaces a version-1 file, a copy is kept beside it. That file
@@ -124,7 +124,7 @@ function TagStore.save(taxonomy, dir)
 	TagStore.flush()
 
 	local file, encoded, err = prepare(taxonomy, dir)
-	if file == nil then return false, err end
+	if file == nil or encoded == nil then return false, err or "cannot write tags.json" end
 
 	if not fs.write(file, encoded) then
 		Log.write("error", "tags could not be written to " .. file)
@@ -142,7 +142,7 @@ end
 ---@return string? err
 function TagStore.saveAsync(taxonomy, dir)
 	local file, encoded, err = prepare(taxonomy, dir)
-	if file == nil then return false, err end
+	if file == nil or encoded == nil then return false, err or "cannot write tags.json" end
 
 	-- One write at a time: the previous one is a small file write, and letting two write the same
 	-- path would leave whichever finished last, which is not necessarily the newest.

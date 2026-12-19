@@ -7,7 +7,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.PlaylistDialogState
+---@class beat.PlaylistDialogState: beat.OverlayState
 ---@field smart boolean
 ---@field name string
 ---@field tagIds table<number, boolean>
@@ -36,7 +36,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.PlaylistDialogState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function playlistDialog.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "playlistDraft" then

@@ -9,7 +9,7 @@ local names = require("beat.music.names")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.PlaylistPickerState
+---@class beat.PlaylistPickerState: beat.OverlayState
 ---@field kind "album"|"track"
 ---@field id number
 
@@ -148,7 +148,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.PlaylistPickerState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function playlistPicker.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "addToPlaylist" then

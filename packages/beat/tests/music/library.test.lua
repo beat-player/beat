@@ -8,11 +8,32 @@ local names = require("beat.music.names")
 
 local ROOT = "/music"
 
+---@class MusicTest.Info: treble.audio.Inspect
+---@field format string
+---@field duration number
+---@field sampleRate number
+---@field channels number
+---@field hasPicture boolean
+---@field fingerprint string
+---@field tags treble.Tags
+
+---@class MusicTest.Entry
+---@field path string
+---@field dir string
+---@field name string
+---@field ext string
+---@field modifyTime number
+
 ---@param title string
 ---@param artist string
 ---@param track number
----@return table info
----@return table entry
+---@return MusicTest.Info info
+---@return MusicTest.Entry entry
+---@class TestInspect: treble.audio.Inspect
+---@field tags treble.Tags
+
+---@return TestInspect
+---@return { path: string, dir: string, name: string, ext: string, modifyTime: number }
 local function file(title, artist, track)
 	local name = string.format("%02d - %s", track, title)
 	return {
@@ -44,25 +65,25 @@ test.it("reads every documented track field back", function()
 	addTrack(library, 1)
 	library:finish()
 
-	local track = library.tracks[1]
-	test.equal(track.title, "Song 1")
-	test.equal(track.artist, "Mira Vale")
-	test.equal(track.album, "Night Drive")
-	test.equal(track.albumArtist, "Mira Vale")
-	test.equal(track.albumId, library.albums[1].id)
-	test.equal(track.artistId, library.artists[1].id)
-	test.equal(track.number, 1)
-	test.equal(track.disc, 1)
-	test.equal(track.year, 2021)
-	test.equal(track.genre, "Ambient")
-	test.equal(track.duration, 200)
-	test.equal(track.format, "FLAC")
-	test.equal(track.sampleRate, 44100)
-	test.equal(track.channels, 2)
-	test.equal(track.hasPicture, true)
-	test.equal(track.modified, 1600000000)
-	test.equal(track.fingerprint, "fingerprint-Song 1")
-	test.equal(track.coverCache, nil)
+	local track = assert(library.tracks[1])
+	test.equal(assert(track).title, "Song 1")
+	test.equal(assert(track).artist, "Mira Vale")
+	test.equal(assert(track).album, "Night Drive")
+	test.equal(assert(track).albumArtist, "Mira Vale")
+	test.equal(assert(track).albumId, assert(library.albums[1]).id)
+	test.equal(assert(track).artistId, assert(library.artists[1]).id)
+	test.equal(assert(track).number, 1)
+	test.equal(assert(track).disc, 1)
+	test.equal(assert(track).year, 2021)
+	test.equal(assert(track).genre, "Ambient")
+	test.equal(assert(track).duration, 200)
+	test.equal(assert(track).format, "FLAC")
+	test.equal(assert(track).sampleRate, 44100)
+	test.equal(assert(track).channels, 2)
+	test.equal(assert(track).hasPicture, true)
+	test.equal(assert(track).modified, 1600000000)
+	test.equal(assert(track).fingerprint, "fingerprint-Song 1")
+	test.equal(assert(track).coverCache, nil)
 end)
 
 test.it("keeps a track to the fields its rows read, and answers the rest from a column", function()
@@ -71,9 +92,9 @@ test.it("keeps a track to the fields its rows read, and answers the rest from a 
 	library:finish()
 
 	local own = 0
-	for _ in pairs(library.tracks[1]) do own += 1 end
+	for _ in pairs(assert(library.tracks[1])) do own += 1 end
 	test.equal(own, 8, "a track's own table holds what a row reads; the rest is a column")
-	test.truthy(library.columns.fingerprint[library.tracks[1].id], "the fingerprint is in a column")
+	test.truthy(assert(library.columns.fingerprint)[assert(library.tracks[1]).id], "the fingerprint is in a column")
 end)
 
 test.it("computes an album's length and count from its tracks", function()
@@ -82,10 +103,10 @@ test.it("computes an album's length and count from its tracks", function()
 	addTrack(library, 2)
 	library:finish()
 
-	local album = library.albums[1]
-	test.equal(album.trackCount, 2)
-	test.equal(album.duration, 400)
-	test.equal(album.single, nil, "an album tag names an album, not a single")
+	local album = assert(library.albums[1])
+	test.equal(assert(album).trackCount, 2)
+	test.equal(assert(album).duration, 400)
+	test.equal(assert(album).single, nil, "an album tag names an album, not a single")
 
 	-- The values follow the track list they are read from, so a folder dropped from the library
 	-- shortens the album it was part of without anything rebuilding a sum.
@@ -99,14 +120,14 @@ test.it("keeps a value written after the track was built", function()
 	addTrack(library, 1)
 	library:finish()
 
-	local album = library.albums[1]
-	album.coverCache = "/tmp/cover.jpg"
+	local album = assert(library.albums[1])
+	assert(album).coverCache = "/tmp/cover.jpg"
 	test.equal(album.coverCache, "/tmp/cover.jpg")
 
-	local track = library.tracks[1]
-	track.searchText = "song 1"
+	local track = assert(library.tracks[1])
+	assert(track).searchText = "song 1"
 	test.equal(track.searchText, "song 1")
-	test.equal(library.columns.searchText[track.id], "song 1")
+	test.equal(assert(library.columns.searchText)[assert(track).id], "song 1")
 end)
 
 test.it("gives back a removed track's columns", function()
@@ -114,10 +135,10 @@ test.it("gives back a removed track's columns", function()
 	addTrack(library, 1)
 	addTrack(library, 2)
 	library:finish()
-	local id = library.tracks[1].id
+	local id = assert(library.tracks[1]).id
 
 	test.equal(library:removeUnder(ROOT), true)
-	test.equal(library.columns.fingerprint[id], nil, "the removed track's column value is gone")
+	test.equal(assert(library.columns.fingerprint)[id], nil, "the removed track's column value is gone")
 	test.equal(#library.tracks, 0)
 end)
 
@@ -129,7 +150,7 @@ test.it("folds the search text once and gives it back when the query empties", f
 	local albums, _, tracks = library:search("night")
 	test.equal(#albums, 1)
 	test.equal(#tracks, 1)
-	test.equal(library.columns.searchText[library.tracks[1].id], "song 1 mira vale night drive")
+	test.equal(assert(library.columns.searchText)[assert(library.tracks[1]).id], "song 1 mira vale night drive")
 
 	library:forgetSearch()
 	test.equal(library.columns.searchText, nil, "an empty query keeps no folded text")
@@ -150,9 +171,18 @@ end
 ---@param tracks beat.Track[]
 ---@return string[]
 local function titles(tracks)
+	---@type string[]
 	local list = {}
-	for at, track in ipairs(tracks) do list[at] = track.title end
+	for at = 1, #tracks do local track = tracks[at]; list[at] = track.title end
 	return list
+end
+
+---@param library beat.Library
+---@param query string
+---@return beat.Track[]
+local function search(library, query)
+	local _, _, tracks = library:search(query)
+	return tracks
 end
 
 test.it("finds a name without its accents, in any case and word order", function()
@@ -162,11 +192,11 @@ test.it("finds a name without its accents, in any case and word order", function
 	addNamed(library, "Don't Stop Me Now", "Queen")
 	library:finish()
 
-	test.deepEqual(titles(select(3, library:search("marias"))), { "Over The Moon" })
-	test.deepEqual(titles(select(3, library:search("the marias"))), { "Over The Moon" })
-	test.deepEqual(titles(select(3, library:search("MARÍAS moon"))), { "Over The Moon" })
-	test.deepEqual(titles(select(3, library:search("beyonce"))), { "Halo" })
-	test.deepEqual(titles(select(3, library:search("dont stop"))), { "Don't Stop Me Now" })
+	test.deepEqual(titles(search(library, "marias")), { "Over The Moon" })
+	test.deepEqual(titles(search(library, "the marias")), { "Over The Moon" })
+	test.deepEqual(titles(search(library, "MARÍAS moon")), { "Over The Moon" })
+	test.deepEqual(titles(search(library, "beyonce")), { "Halo" })
+	test.deepEqual(titles(search(library, "dont stop")), { "Don't Stop Me Now" })
 	test.equal(#select(2, library:search("marías")), 1, "the artist is found too")
 end)
 
@@ -177,9 +207,9 @@ test.it("finds a word typed with a typo, after the ones typed right", function()
 	addNamed(library, "Abc", "Xyz")
 	library:finish()
 
-	test.deepEqual(titles(select(3, library:search("radiohead"))), { "Creep", "Radiohaed" }, "exact first, then the typo")
-	test.deepEqual(titles(select(3, library:search("radioheda"))), { "Creep", "Radiohaed" })
-	test.deepEqual(titles(select(3, library:search("rdiohead"))), { "Creep", "Radiohaed" })
+	test.deepEqual(titles(search(library, "radiohead")), { "Creep", "Radiohaed" }, "exact first, then the typo")
+	test.deepEqual(titles(search(library, "radioheda")), { "Creep", "Radiohaed" })
+	test.deepEqual(titles(search(library, "rdiohead")), { "Creep", "Radiohaed" })
 	test.equal(#select(3, library:search("abd")), 0, "a short word is only found as typed")
 	test.equal(#select(3, library:search("zzzzzzzz")), 0)
 end)
@@ -193,7 +223,7 @@ local function addShaped(library, at)
 	local titles = { "Zulu", "Alpha", "Mike", "Bravo", "Yankee", "Charlie", "Delta", "Echo" }
 	local artists = { "Zed", "Amy", "Zed", "Émile", "Aster", "Aster", "Amy", "Émile" }
 	local albums = { "Same Album", "Alpha Album", "Same Album", "Bravo Album", "Same Album", "Alpha Album", "Bravo Album", "Émile Album" }
-	local title, artist, album = titles[at], artists[at], albums[at]
+	local title, artist, album = assert(titles[at]), assert(artists[at]), assert(albums[at])
 	local info, entry = file(title, artist, (at * 7) % 5 + 1)
 	info.tags.album = album
 	info.tags.albumArtist = artist

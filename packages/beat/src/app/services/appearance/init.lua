@@ -40,7 +40,14 @@ local function themeFor(values)
 	return theme.new(resolveName(values.theme), values.accent, values.uiScale * platform.screen().density)
 end
 
+--- The messages this service answers, each with the handler that takes it.
+---@class beat.AppearanceHandlers
+---@field theme fun(self: beat.AppearanceService, message: beat.ThemeMessage)
+---@field accent fun(self: beat.AppearanceService, message: beat.AccentMessage)
+---@field uiScale fun(self: beat.AppearanceService, message: beat.UiScaleMessage)
+
 ---@class beat.AppearanceService: beat.Service
+---@field on beat.AppearanceHandlers?
 ---@field settings beat.SettingsService
 ---@field motion beat.MotionService
 ---@field theme beat.Theme

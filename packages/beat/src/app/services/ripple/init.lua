@@ -9,11 +9,11 @@
 -- pressed.
 local ripple = require("beat-ui.ripple")
 
----@class beat.RippleService: beat.ServiceInstance
+---@class beat.RippleService: beat.Service
 ---@field settings beat.SettingsService
 ---@field app beat.App
----@field page any # The page the marks were last cleared against
----@field overlay any # And the top overlay, so opening or closing one clears the marks drawn under it
+---@field page beat.PageInstance? # The page the marks were last cleared against
+---@field overlay beat.OverlayInstance<beat.OverlayState>? # And the top overlay, so opening or closing one clears the marks drawn under it
 ---@field seen number # The marks' generation the last frame was built for
 local Ripple = {}
 Ripple.__index = Ripple

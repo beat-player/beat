@@ -93,7 +93,7 @@ local settingsFile = path.join(config, "settings.json")
 local stored = {}
 local bytes = fs.read(settingsFile)
 if bytes ~= nil then
-	local ok, decoded = pcall(function() return json.decode(bytes):unpack() end)
+	local ok, decoded = pcall(function() return json.decode(assert(bytes)):unpack() end)
 	if ok and type(decoded) == "table" then stored = decoded end
 end
 for key, value in pairs(overrides) do stored[key] = value end
@@ -132,7 +132,7 @@ end
 if overlayName ~= nil and overlayName ~= "" then
 	local params = {}
 	if overlayParamsText ~= nil and overlayParamsText ~= "" then
-		local ok, decoded = pcall(function() return json.decode(overlayParamsText):unpack() end)
+		local ok, decoded = pcall(function() return json.decode(assert(overlayParamsText)):unpack() end)
 		if not ok or type(decoded) ~= "table" then
 			error("shot: SHOT_OVERLAY_PARAMS is not a JSON object: " .. overlayParamsText)
 		end
@@ -167,7 +167,7 @@ end
 
 -- A pointer where the caller asked for it: moving with no frame after it would leave the shot
 -- showing what was hovered before the move, so the move is followed by a draw that picks it up.
-if mouseX ~= nil then
+if mouseX ~= nil and mouseY ~= nil then
 	screen:event({ name = "mouseMove", window = screen.window, x = mouseX, y = mouseY })
 end
 screen:draw()

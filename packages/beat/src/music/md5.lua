@@ -4,6 +4,7 @@
 local bit = require("bit")
 
 --- floor(abs(sin(i + 1)) * 2^32), the RFC 1321 constant table.
+---@type number[]
 local K = {
 	0xd76aa478,
 	0xe8c7b756,
@@ -72,6 +73,7 @@ local K = {
 }
 
 -- Per-round left-rotation amounts.
+---@type number[]
 local S = {
 	7,
 	12,
@@ -141,6 +143,7 @@ local S = {
 
 ---@param a number
 ---@param b number
+---@return number
 local function add(a, b)
 	return bit.tobit(a + b)
 end
@@ -173,6 +176,7 @@ local function blockDigest(message)
 
 	for blockStart = 1, #data, 64 do
 		-- 16 little-endian 32-bit words of this block.
+		---@type number[]
 		local x = {}
 		local byte = blockStart
 		for i = 1, 16 do
@@ -193,8 +197,10 @@ local function blockDigest(message)
 			else
 				f, g = c ~ (b | ~d), (7 * i - 7) % 16 + 1
 			end
-			f = add(f, add(add(a, K[i]), x[g]))
-			a, b, c, d = d, add(b, bit.rol(f, S[i])), b, c
+			local constant = K[i] or 0
+			local word = x[g] or 0
+			f = add(f, add(add(a, constant), word))
+			a, b, c, d = d, add(b, bit.rol(f, S[i] or 1)), b, c
 		end
 
 		a0, b0, c0, d0 = add(a0, a), add(b0, b), add(c0, c), add(d0, d)

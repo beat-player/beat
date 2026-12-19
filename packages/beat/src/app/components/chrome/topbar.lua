@@ -2,6 +2,7 @@
 -- phone has no bar of its own: the search page carries a field and the bottom menu has settings.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 local metrics = require("beat.app.components.helpers.metrics")
 local searchField = require("beat.app.components.search_field")
@@ -11,9 +12,13 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local topbar = {}
 
 -- The messages the bar sends, made once: a click hands over the table the element holds.
+---@type beat.BackMessage
 local BACK = { type = "back" }
+---@type beat.ForwardMessage
 local FORWARD = { type = "forward" }
+---@type beat.OpenMessage
 local OPEN_TASKS = { type = "open", overlay = "tasks" }
+---@type beat.NavigateMessage
 local OPEN_SETTINGS = { type = "navigate", page = { kind = "settings" } }
 
 ---@class beat.components.chrome.TasksStyles
@@ -99,11 +104,9 @@ local function tasksButton(app, ctx, size)
 
 	local content = div():style(set.content)
 	content:children({
-		div():style(set.glyph):children(ui.icon(ctx, {
-			name = "queue",
-			size = glyphSize,
-			colour = runningCount > 0 and theme:color("text") or theme:color("muted")
-		})),
+		div():style(set.glyph):children(
+			iconGlyph(ctx, "queue", glyphSize, runningCount > 0 and theme:color("text") or theme:color("muted"))
+		),
 		div():style(set.badge):children(text(count > 9 and "9+" or tostring(count)):style(set.badgeText))
 	})
 
@@ -131,7 +134,8 @@ end
 ---@param enabled boolean
 ---@return wonderland.Element
 local function navButton(ctx, size, name, action, enabled)
-	return ui.iconButton(ctx, { name = name, size = size, onClick = enabled and action or nil, active = enabled })
+	if not enabled then return ui.iconButton(ctx, { name = name, size = size, active = false }) end
+	return ui.iconButton(ctx, { name = name, size = size, onClick = action, active = true })
 end
 
 ---@class beat.components.chrome.TopbarProps

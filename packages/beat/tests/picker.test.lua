@@ -103,12 +103,22 @@ end)
 
 test.it("asks for a folder answer four times a second while the dialog is open", function()
 	local Scan = require("beat.app.services.scan")
+	---@type table
+	local settings = { values = {} }
+	---@type table
+	local library = {}
+	---@type table
+	local covers = {}
+	---@type table
+	local playback = {}
+	---@type table
+	local toasts = { show = function() end }
 	local scan = Scan.new({
-		settings = { values = {} },
-		library = {},
-		covers = {},
-		playback = {},
-		toasts = { show = function() end },
+		settings = settings,
+		library = library,
+		covers = covers,
+		playback = playback,
+		toasts = toasts,
 		emit = function() end,
 		window = function() return nil end,
 		options = {}

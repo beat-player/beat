@@ -2,6 +2,7 @@
 -- volume, and the phone's one row that opens the individual track view.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
 local progress = require("beat.app.components.progress")
@@ -21,15 +22,24 @@ local playerBar = {}
 ---@type table<beat.App, fun(): table?>
 local hoverClearHandlers = setmetatable({}, { __mode = "k" })
 
+--- The handler itself, made where it is asked for: a function that makes a closure is one the
+--- compiler has to close an upvalue on, so the frame that only looks the handler up does not make
+--- it.
+---@param app beat.App
+---@return fun(): table?
+local function makeHoverClear(app)
+	return function()
+		if app.services.sidebar.hover ~= nil then return { type = "hoverPlaylist", id = nil } end
+		return nil
+	end
+end
+
 ---@param app beat.App
 ---@return fun(): table?
 local function hoverClearFor(app)
 	local handler = hoverClearHandlers[app]
 	if handler == nil then
-		handler = function()
-			if app.services.sidebar.hover ~= nil then return { type = "hoverPlaylist", id = nil } end
-			return nil
-		end
+		handler = makeHoverClear(app)
 		hoverClearHandlers[app] = handler
 	end
 	return handler
@@ -39,9 +49,11 @@ end
 -- frame it is on, and a message names the action rather than the frame.
 local TOGGLE_PLAY = { type = "togglePlay" }
 local PREVIOUS = { type = "previous" }
+---@type beat.NextMessage
 local NEXT = { type = "next" }
 local SHUFFLE = { type = "shuffle" }
 local SHUFFLE_MENU = { type = "open", overlay = "menu", menu = "shuffle" }
+---@type beat.OpenMessage
 local SKIP_MENU = { type = "open", overlay = "menu", menu = "skip" }
 local REPEAT = { type = "repeat" }
 local OPEN_NOW_PLAYING = { type = "open", overlay = "now_playing" }
@@ -54,14 +66,28 @@ local SHUFFLE_BADGES = { albums = "disc", artists = "person" }
 -- mode's own glyph at its corner, so the button says which kind of shuffle is running without
 -- opening its menu. A filled circle in the bar's own colour behind the glyph keeps it legible at
 -- badge size. The boxes are the same for every frame at one size and are kept on the theme.
+---@class beat.components.chrome.PlayerBarShuffleMark
+---@field size number
+---@field background string
+---@field content wonderland.StyleBuilder
+---@field glyph wonderland.StyleBuilder
+---@field badge wonderland.StyleBuilder
+---@field badgeGlyph number
+
+---@param value unknown
+---@return value is beat.components.chrome.PlayerBarShuffleMark
+local function isShuffleMark(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 ---@param size number
 ---@param background string # The colour behind the badge, the bar's own
----@return { size: number, background: string, content: wonderland.StyleBuilder, glyph: wonderland.StyleBuilder, badge: wonderland.StyleBuilder, badgeGlyph: number }
+---@return beat.components.chrome.PlayerBarShuffleMark
 local function shuffleMarkStyles(theme, size, background)
 	local cache = theme:cache()
 	local kept = cache.playerBarShuffleMark
-	if kept ~= nil and kept.size == size and kept.background == background then return kept end
+	if isShuffleMark(kept) and kept.size == size and kept.background == background then return kept end
 
 	local glyphSize = math.max(16, math.floor(size * 0.8 + 0.5))
 	local badgeSize = math.max(theme:px(13), math.floor(size * 0.5 + 0.5))
@@ -86,7 +112,19 @@ end
 -- The album a bar draws when the track's own is not in the library. Its fields are written again
 -- each frame rather than into a table a frame; a cover and a title only read them.
 ---@type beat.Album
-local fallbackAlbum = { id = 0, title = "", artist = "", tracks = {}, coverPath = nil, coverTrack = nil }
+local fallbackAlbum = {
+	id = 0,
+	key = "",
+	title = "",
+	artist = "",
+	artistId = 0,
+	tracks = {},
+	modified = 0,
+	trackCount = 0,
+	duration = 0,
+	coverPath = nil,
+	coverTrack = nil
+}
 
 ---@param app beat.App
 ---@param track beat.Track
@@ -105,12 +143,12 @@ end
 
 -- The props the bar's cover, clocks and volume are built from, written again each frame: the
 -- views read them and keep nothing, so one record each is enough.
----@type table<string, any>
-local coverProps = {}
----@type table<string, any>
-local progressProps = {}
----@type table<string, any>
-local volumeProps = {}
+---@type beat.components.CoverProps
+local coverProps = { album = fallbackAlbum, size = 0 }
+---@type beat.components.ProgressProps?
+local progressProps
+---@type beat.components.VolumeProps?
+local volumeProps
 
 --- The styles the desktop bar is built from, which depend on the theme and on the window's width
 --- and on nothing else: they are kept on the theme for the width they were built for rather than
@@ -132,24 +170,37 @@ local volumeProps = {}
 ---@field bar wonderland.StyleBuilder
 ---@field row wonderland.StyleBuilder
 
+---@param value unknown
+---@return value is beat.components.chrome.PlayerBarStyles
+local function isPlayerBarStyles(value)
+	return type(value) == "table"
+end
+
+---@param value unknown
+---@return value is wonderland.StyleBuilder
+local function isStyleBuilder(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 ---@param width number
 ---@return beat.components.chrome.PlayerBarStyles
 local function barStyles(theme, width)
-	---@type table<string, any>
 	local cache = theme:cache()
-	local styles = cache.playerBar --[[@as beat.components.chrome.PlayerBarStyles?]]
-	if styles ~= nil and styles.width == width then return styles end
+	local styles = cache.playerBar
+	if isPlayerBarStyles(styles) and styles.width == width then return styles end
 
 	local wide = width > 1180
 	local progressWidth = wide ? (theme:px(240)) : (theme:px(160))
 	local sideWidth = math.max(theme:px(280), progressWidth + theme:px(44))
+	local empty = cache.playerBarEmpty
+	if not isStyleBuilder(empty) then empty = sty():h(0) end
 
 	styles = {
 		width = width,
 		progressWidth = progressWidth,
 		volumeTrackWidth = progressWidth - theme:px(34) * 2 - theme:px(8) * 2,
-		empty = cache.playerBarEmpty or sty():h(0),
+		empty = empty,
 		controls = sty():row():align("center"):justify("center"):gap(theme:px(10)),
 		play = sty()
 			:size(theme:px(38), theme:px(38)):radius(theme:radius("full")):bg(theme:color("accent")):align("center")
@@ -198,7 +249,7 @@ function playerBar.view(app, props)
 	local loading = player:isLoading()
 	local playMark = loading
 			and spinner.view(app, theme:px(20), theme.accentInk)
-		or ui.icon(ctx, { name = isPlaying ? "pause" : "play", size = theme:px(20), colour = theme.accentInk })
+		or iconGlyph(ctx, isPlaying ? "pause" : "play", theme:px(20), theme.accentInk)
 	local queue = player.queue
 	local shuffleMode = queue ~= nil and queue.shuffleMode or "off"
 	local shuffleSize = theme:px(28)
@@ -209,16 +260,10 @@ function playerBar.view(app, props)
 		shuffleButton = ui.iconButton(ctx, {
 			size = shuffleSize,
 			content = div():style(mark.content):children({
-				div():style(mark.glyph):children(ui.icon(ctx, {
-					name = "shuffle",
-					size = math.max(16, math.floor(shuffleSize * 0.8 + 0.5)),
-					colour = theme:color("text")
-				})),
-				div():style(mark.badge):children(ui.icon(ctx, {
-					name = badge,
-					size = mark.badgeGlyph,
-					colour = theme:color("accent")
-				}))
+				div():style(mark.glyph):children(
+					iconGlyph(ctx, "shuffle", math.max(16, math.floor(shuffleSize * 0.8 + 0.5)), theme:color("text"))
+				),
+				div():style(mark.badge):children(iconGlyph(ctx, badge, mark.badgeGlyph, theme:color("accent")))
 			}),
 			onClick = SHUFFLE
 		})
@@ -258,12 +303,24 @@ function playerBar.view(app, props)
 			text(track.artist):style(styles.artist)
 		})
 	})
-	progressProps.track, progressProps.player, progressProps.width = track, player, progressWidth
-	volumeProps.width, volumeProps.trackWidth, volumeProps.ui = progressWidth, styles.volumeTrackWidth, ctx
+	local currentProgress = progressProps
+	if currentProgress == nil then
+		currentProgress = { track = track, player = player, width = progressWidth }
+		progressProps = currentProgress
+	else
+		currentProgress.track, currentProgress.player, currentProgress.width = track, player, progressWidth
+	end
+	local currentVolume = volumeProps
+	if currentVolume == nil then
+		currentVolume = { width = progressWidth, trackWidth = styles.volumeTrackWidth, ui = ctx }
+		volumeProps = currentVolume
+	else
+		currentVolume.width, currentVolume.trackWidth, currentVolume.ui = progressWidth, styles.volumeTrackWidth, ctx
+	end
 	local right = div():style(styles.right):children({
 		div():style(styles.clocks):children({
-			progress.view(app, progressProps --[[@as beat.components.ProgressProps]]),
-			volume.view(app, volumeProps --[[@as beat.components.VolumeProps]])
+			progress.view(app, currentProgress),
+			volume.view(app, currentVolume)
 		}),
 		ui.iconButton(ctx, { name = "chevronUp", size = theme:px(30), onClick = OPEN_NOW_PLAYING })
 	})
@@ -292,14 +349,19 @@ end
 ---@field line string
 ---@field played string
 
+---@param value unknown
+---@return value is beat.components.chrome.PlayerBarMobileStyles
+local function isPlayerBarMobileStyles(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 ---@param width number
 ---@return beat.components.chrome.PlayerBarMobileStyles
 local function mobileStyles(theme, width)
-	---@type table<string, any>
 	local cache = theme:cache()
-	local styles = cache.playerBarMobile --[[@as beat.components.chrome.PlayerBarMobileStyles?]]
-	if styles ~= nil and styles.width == width then return styles end
+	local styles = cache.playerBarMobile
+	if isPlayerBarMobileStyles(styles) and styles.width == width then return styles end
 
 	local pad = theme:space(12)
 	local artSize = theme:px(42)
@@ -311,13 +373,15 @@ local function mobileStyles(theme, width)
 	local nextHit = math.max(nextSize, theme:px(56))
 	local gap = theme:space(10)
 	local textWidth = math.max(theme:px(70), width - pad * 2 - artSize - playHit - nextHit - gap * 3)
+	local empty = cache.playerBarEmpty
+	if not isStyleBuilder(empty) then empty = sty():h(0) end
 
 	styles = {
 		width = width,
 		artSize = artSize,
 		nextSize = nextSize,
 		nextHit = nextHit,
-		empty = cache.playerBarEmpty or sty():h(0),
+		empty = empty,
 		-- The bar's background is a box of its own so the meter, a layer behind the row, is not
 		-- inset by the row's padding: the same shape as the desktop bar.
 		bar = sty():row():wrel(1.0):h(theme:px(64)):bg(theme:color("surface")),
@@ -347,12 +411,21 @@ end
 -- What the phone bar's playhead strip draws from, written when the bar is built and read when the
 -- strip is drawn: the bar is rebuilt every frame, and a closure made in the view is one the trace
 -- compiler gives up on.
+---@class beat.components.chrome.PlayerBarProgressDraw
+---@field playback beat.PlaybackService?
+---@field track beat.Track?
+---@field lineHeight number
+---@field line string
+---@field played string
+
+---@type beat.components.chrome.PlayerBarProgressDraw
 local progressDraw = { playback = nil, track = nil, lineHeight = 0, line = "", played = "" }
 
 ---@param canvas wonderland.Canvas
 local function drawProgress(canvas)
 	local playback = progressDraw.playback
 	local track = progressDraw.track
+	if playback == nil or track == nil then return end
 	-- The place in the track is read when the strip is drawn, not when the view was built: a
 	-- repaint moves it without the row being laid out again.
 	local duration = track.duration > 0 and track.duration or playback.player:duration()
@@ -367,11 +440,12 @@ local function drawProgress(canvas)
 end
 
 -- The props the phone bar's next control is built from, written again each frame.
----@type table<string, any>
-local nextProps = {}
+---@type beat.components.TapButtonProps?
+local nextControlProps
 
 --- The phone bar's play control: a circle in a larger transparent box, so the glyph can be small
 --- and the thumb's target still its own.
+---@param app beat.App
 ---@param ctx beat.ui.Context
 ---@param theme beat.Theme
 ---@param playing boolean
@@ -380,7 +454,7 @@ local nextProps = {}
 local function playControl(app, ctx, theme, playing, loading, styles)
 	local mark = loading
 			and spinner.view(app, theme:px(19), theme.accentInk)
-		or ui.icon(ctx, { name = playing ? "pause" : "play", size = theme:px(19), colour = theme.accentInk })
+		or iconGlyph(ctx, playing ? "pause" : "play", theme:px(19), theme.accentInk)
 	return div():style(styles.playHit):onClick(TOGGLE_PLAY):children(
 		div():style(styles.play):children(mark)
 	)
@@ -400,8 +474,14 @@ local function mobileRow(app, ctx, theme, styles, track, album, playing, loading
 	progressDraw.playback, progressDraw.track = playback, track
 	progressDraw.lineHeight, progressDraw.line, progressDraw.played = styles.lineHeight, styles.line, styles.played
 	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm")
-	nextProps.name, nextProps.size, nextProps.hit, nextProps.onClick = "next", styles.nextSize, styles.nextHit, NEXT
-	local nextButton = tapButton.view(ctx, nextProps --[[@as beat.components.TapButtonProps]])
+	local nextProps = nextControlProps
+	if nextProps == nil then
+		nextProps = { name = "next", size = styles.nextSize, hit = styles.nextHit, onClick = NEXT }
+		nextControlProps = nextProps
+	else
+		nextProps.name, nextProps.size, nextProps.hit, nextProps.onClick = "next", styles.nextSize, styles.nextHit, NEXT
+	end
+	local nextButton = tapButton.view(ctx, nextProps)
 	nextButton:onContextMenu(SKIP_MENU)
 	return div():style(styles.row):canvas(drawProgress):children(
 		cover.view(app, coverProps --[[@as beat.components.CoverProps]]),

@@ -7,7 +7,7 @@ local format = require("beat.app.components.helpers.format")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
----@class beat.TagDeleteState
+---@class beat.TagDeleteState: beat.OverlayState
 ---@field id number
 
 ---@class beat.TagDeleteOverlay: beat.OverlaySurface
@@ -24,7 +24,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.TagDeleteState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function tagDelete.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "confirmDeleteTag" then

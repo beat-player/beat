@@ -54,6 +54,6 @@ local list = {}
 for key, count in pairs(counts) do list[#list + 1] = { key = key, count = count } end
 table.sort(list, bySamples)
 for at = 1, math.min(lines, #list) do
-	local item = list[at]
+	local item = assert(list[at])
 	io.stderr:write(string.format("%6d %5.1f%%  %s\n", item.count, 100 * item.count / all, item.key))
 end

@@ -14,7 +14,7 @@ local iconButton = {}
 ---@field name string? # The icon face's name; required when `content` is absent
 ---@field content wonderland.Element? # Drawn instead of a glyph
 ---@field size number # The hit area, and the box the glyph sits in
----@field onClick any # The message a click sends
+---@field onClick beat.ui.Click? # The message a click sends; absent on a disabled button
 ---@field active boolean? # Draws the glyph in the text colour rather than muted
 ---@field key string? # Keeps the press mark on this button across frames; default its place in the frame
 
@@ -44,7 +44,7 @@ function iconButton.view(ctx, props)
 	if content == nil then
 		local name = assert(props.name, "an icon button needs a name or content")
 		local glyphSize = math.max(18, math.floor(props.size * 0.8 + 0.5))
-		content = icon.view(ctx, { name = name, size = glyphSize, colour = colour })
+		content = icon.glyph(ctx, name, glyphSize, colour)
 	end
 
 	local styles = cache.of(ctx, iconButtonStyles, "iconButton", props.size) --[[@as beat.ui.IconButtonStyles]]

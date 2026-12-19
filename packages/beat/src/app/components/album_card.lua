@@ -10,9 +10,9 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local TOGGLE_PLAY = { type = "togglePlay" }
 
 ---@class beat.components.AlbumActions
----@field open table # Navigate to the album's page
----@field play table # Play the album
----@field menu table # Open the album's menu where the pointer is
+---@field open beat.Message # Navigate to the album's page
+---@field play beat.Message # Play the album
+---@field menu beat.Message # Open the album's menu where the pointer is
 
 -- What an album's card or row sends, made once per album rather than once per card per frame.
 ---@type table<beat.Album, beat.components.AlbumActions>
@@ -22,7 +22,12 @@ local albumCard = {}
 
 --- The props a card is built from, kept per album: every shelf builds its cards again on each
 --- frame of a scroll, and only the room the card has and the context it draws in change.
----@type table<beat.Album, { album: beat.Album, cover: table<string, any> }>
+---@class beat.components.AlbumKept
+---@field album beat.Album
+---@field cover beat.components.CoverProps
+---@field icon beat.ui.IconProps
+
+---@type table<beat.Album, beat.components.AlbumKept>
 local propsOf = setmetatable({}, { __mode = "k" })
 
 --- The messages a card or a row of one album sends, shared by every view that shows the album.
@@ -82,11 +87,6 @@ end
 ---@param ctx beat.ui.Context
 ---@return wonderland.Element
 function albumCard.view(app, album, width, ctx)
-	local kept = propsOf[album]
-	if kept == nil then
-		kept = { album = album, cover = { album = album, sheen = true } }
-		propsOf[album] = kept
-	end
 	local theme = app.services.appearance.theme
 	local actions = albumCard.actions(album)
 	local current = app.services.playback:current()
@@ -116,8 +116,23 @@ function albumCard.view(app, album, width, ctx)
 	-- The cover's props are kept with the card and only the size is written again: a cover is
 	-- asked for on every card of every frame, and a props table it is only read from is not one
 	-- the frame has to make.
-	local coverProps = kept.cover --[[@as table<string, any>]]
+	local kept = propsOf[album]
+	if kept == nil then
+		kept = {
+			album = album,
+			cover = { album = album, size = width, radius = s.radius, sheen = true },
+			icon = { name = playing ? "pause" : "play", size = s.iconSize, colour = theme.accentInk }
+		}
+		propsOf[album] = kept
+	end
+	local coverProps = kept.cover
 	coverProps.album, coverProps.size, coverProps.radius = album, width, s.radius
+
+	-- The play glyph's props are kept with the card too: the name of the glyph and the two lengths
+	-- are all that change, and a props table made for every card of every frame is a table the
+	-- frame collects.
+	local iconProps = kept.icon
+	iconProps.name, iconProps.size, iconProps.colour = playing ? "pause" : "play", s.iconSize, theme.accentInk
 
 	-- The children are handed over one at a time rather than as a table: this runs for every card of
 	-- every frame, and a table a card is only a list of is a table that frame no longer needs.
@@ -128,12 +143,8 @@ function albumCard.view(app, album, width, ctx)
 			div()
 				:style(s.art)
 				:children(
-					cover.view(app, coverProps --[[@as beat.components.CoverProps]]),
-					div()
-						:style(s.play):onClick(onPlay)
-						:children(
-							ui.icon(ctx, { name = playing ? "pause" : "play", size = s.iconSize, colour = theme.accentInk })
-						)
+					cover.view(app, coverProps),
+					div():style(s.play):onClick(onPlay):children(ui.icon(ctx, iconProps))
 				),
 			div()
 				:style(s.block)

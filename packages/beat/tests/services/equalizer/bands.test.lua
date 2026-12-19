@@ -18,10 +18,10 @@ end)
 
 test.it("turns gains into the bands the audio player expects", function()
 	local bands = equalizer.bands({ 4, -2, 0, 7, 1 })
-	test.equal(bands[1].frequency, 60)
-	test.equal(bands[1].gain, 4)
-	test.equal(bands[5].frequency, 14000)
-	test.equal(bands[5].gain, 1)
+	test.equal(assert(bands[1]).frequency, 60)
+	test.equal(assert(bands[1]).gain, 4)
+	test.equal(assert(bands[5]).frequency, 14000)
+	test.equal(assert(bands[5]).gain, 1)
 end)
 
 test.it("gives every preset the same gain count and a unique id", function()
@@ -49,16 +49,18 @@ test.it("combines the faders, the profile's filters and the preamp", function()
 	}
 	local bank = equalizer.combine({ 1, 2, 3, 4, 5 }, 2, profile)
 	test.equal(#bank, 7)
-	test.equal(bank[1].type, "peak")
-	test.equal(bank[1].gain, 1)
-	test.equal(bank[6].frequency, 105)
-	test.equal(bank[6].type, "peak")
-	test.equal(bank[7].type, "lowpass")
+	test.equal(assert(bank[1]).type, "peak")
+	test.equal(assert(bank[1]).gain, 1)
+	test.equal(assert(bank[6]).frequency, 105)
+	test.equal(assert(bank[6]).type, "peak")
+	test.equal(assert(bank[7]).type, "lowpass")
 	test.equal(bank.preamp, -1, "the fader's 2 dB and the profile's -3 dB")
 
 	test.equal(equalizer.combine({}, 99, nil).preamp, 6, "the fader is held to its own range")
-	test.equal(equalizer.combine({}, 0, { preamp = 12, filters = {} }).preamp, 12)
-	test.equal(equalizer.combine({}, 6, { preamp = 12, filters = {} }).preamp, 12, "the sum is held to the player's")
+	---@type beat.EqualizerProfile
+	local flat = { name = "Flat", preamp = 12, filters = {} }
+	test.equal(equalizer.combine({}, 0, flat).preamp, 12)
+	test.equal(equalizer.combine({}, 6, flat).preamp, 12, "the sum is held to the player's")
 end)
 
 test.it("draws the summed response, not a curve through the fader gains", function()
@@ -77,8 +79,8 @@ test.it("draws the summed response, not a curve through the fader gains", functi
 	local shifted = equalizer.response(preamp)
 	local at = 1 + math.floor(equalizer.curveFraction(1000) * (points - 1) + 0.5)
 	-- The samples are a little either side of 1 kHz; a Q of 1.4 keeps the peak broad.
-	test.truthy(curve[at] > 5.5 and curve[at] < 6.5, "the curve peaks near the band's +6 dB")
-	test.truthy(math.abs(shifted[at] - (curve[at] - 6)) < 0.01, "the preamp shifts the whole response")
+	test.truthy(assert(curve[at]) > 5.5 and assert(curve[at]) < 6.5, "the curve peaks near the band's +6 dB")
+	test.truthy(math.abs(assert(shifted[at]) - (assert(curve[at]) - 6)) < 0.01, "the preamp shifts the whole response")
 
 	-- A low pass falls away above its corner and leaves the low end alone.
 	local pass = equalizer.combine({}, 0, { name = "Pass", preamp = 0, filters = { { type = "lowpass", frequency = 1000, gain = 0, q = 0.707 } } })

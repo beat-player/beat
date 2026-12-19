@@ -8,6 +8,7 @@
 -- channel and waits when the app is behind, so neither table is read from a thread that does not
 -- own it. An inspector gets its shard, the records the library already has for it, and the
 -- channel's address as copies made when the thread starts.
+require("beat.interp") -- the walker thread's state honours BEAT_INTERP too
 local json = require("json")
 local threading = require("threading")
 local Log = require("beat.log")
@@ -103,16 +104,19 @@ local function shard(entries, count)
 	local units = {}
 	for _, dir in ipairs(dirs) do
 		local list = byDir[dir]
-		if #list <= MAX_DIRECTORY_UNIT or count == 1 then
-			units[#units + 1] = list
-		else
-			for at = 1, #list, MAX_DIRECTORY_UNIT do
-				---@type beat.ScanEntry[]
-				local chunk = {}
-				for index = at, math.min(#list, at + MAX_DIRECTORY_UNIT - 1) do
-					chunk[#chunk + 1] = list[index]
+		if list ~= nil then
+			if #list <= MAX_DIRECTORY_UNIT or count == 1 then
+				units[#units + 1] = list
+			else
+				for at = 1, #list, MAX_DIRECTORY_UNIT do
+					---@type beat.ScanEntry[]
+					local chunk = {}
+					for index = at, math.min(#list, at + MAX_DIRECTORY_UNIT - 1) do
+						local entry = list[index]
+						if entry ~= nil then chunk[#chunk + 1] = entry end
+					end
+					units[#units + 1] = chunk
 				end
-				units[#units + 1] = chunk
 			end
 		end
 	end
@@ -134,8 +138,10 @@ local function shard(entries, count)
 		end
 
 		local into = shards[best]
-		for _, entry in ipairs(unit) do into[#into + 1] = entry end
-		loads[best] += #unit
+		if into ~= nil then
+			for _, entry in ipairs(unit) do into[#into + 1] = entry end
+			loads[best] += #unit
+		end
 	end
 
 	return shards
@@ -153,6 +159,83 @@ end
 ---@field error string?
 ---@field events threading.Channel # This shard's tracks and messages
 ---@field control threading.Channel # The channel a cancel is pushed into
+
+--- One inspector's progress report.
+---@class beat.ScanProgressEvent
+---@field type "progress"
+---@field worker number
+---@field inspected number
+---@field tracks number
+---@field skipped number
+---@field current string?
+
+--- One inspector's last word.
+---@class beat.ScanDoneEvent
+---@field type "done"
+---@field worker number
+---@field inspected number
+---@field tracks number
+---@field skipped number
+---@field errors { path: string, message: string }[]
+---@field covers string[]
+
+--- One inspector failed.
+---@class beat.ScanErrorEvent
+---@field type "error"
+---@field worker number
+---@field message string?
+
+--- Anything an inspector sends: a file, a progress report, or its end.
+---@alias beat.ScanInspectorEvent beat.ScanTrackEvent|beat.ScanReusedEvent|beat.ScanProgressEvent|beat.ScanDoneEvent|beat.ScanErrorEvent
+
+--- A batch the walker sends: entries it has read so far.
+---@class beat.ScanWalkEntries
+---@field type "entries"
+---@field entries beat.ScanEntry[]
+
+--- A progress report from the walker.
+---@class beat.ScanWalkProgress
+---@field type "progress"
+---@field files number?
+---@field skipped number?
+---@field current string?
+
+--- The walker's last message.
+---@class beat.ScanWalkDone
+---@field type "done"
+---@field skipped number?
+---@field errors { path: string, message: string }[]?
+
+---@param value unknown
+---@return value is beat.ScanWalkEntries
+local function isWalkEntries(value)
+	if type(value) ~= "table" or value.type ~= "entries" then return false end
+	return type(value.entries) == "table"
+end
+
+---@param value unknown
+---@return value is beat.ScanWalkProgress
+local function isWalkProgress(value)
+	if type(value) ~= "table" or value.type ~= "progress" then return false end
+	if value.files ~= nil and type(value.files) ~= "number" then return false end
+	if value.skipped ~= nil and type(value.skipped) ~= "number" then return false end
+	return value.current == nil or type(value.current) == "string"
+end
+
+---@param value unknown
+---@return value is beat.ScanWalkDone
+local function isWalkDone(value)
+	if type(value) ~= "table" or value.type ~= "done" then return false end
+	if value.skipped ~= nil and type(value.skipped) ~= "number" then return false end
+	return value.errors == nil or type(value.errors) == "table"
+end
+
+--- The oldest event on a channel, as a value whose fields the predicates below check.
+---@param channel threading.Channel
+---@return unknown
+local function popEvent(channel)
+	return channel:pop()
+end
 
 --- A cancelled job's threads are joined on a later start rather than holding a frame still. The
 --- handles are kept because a `threading.Handle` that is dropped is never joined, and the channels
@@ -189,9 +272,6 @@ local function reap()
 	end
 end
 
-local ScanJob = {}
-ScanJob.__index = ScanJob
-
 ---@class beat.ScanJob
 ---@field root string
 ---@field walker threading.Handle? # The thread walking the folder, until it has finished
@@ -212,6 +292,8 @@ ScanJob.__index = ScanJob
 ---@field done boolean
 ---@field error string?
 ---@field changed boolean
+local ScanJob = {}
+ScanJob.__index = ScanJob
 
 ---@param root string
 ---@return beat.ScanJob
@@ -353,7 +435,8 @@ function ScanJob:startWalk()
 	local events = threading.channel()
 	local control = threading.channel()
 	local root = self.root
-	local eventsAddress, controlAddress = events:address(), control:address()
+	local eventsAddress = (events:address() --[[@as unknown]])
+	local controlAddress = (control:address() --[[@as unknown]])
 	local ok, handle = pcall(threading.spawn, function()
 		require("beat.app.services.scan.job").walk(root, eventsAddress, controlAddress)
 	end)
@@ -386,13 +469,15 @@ function ScanJob:pollWalk()
 
 	local changed = false
 	while true do
-		local message = channel:pop()
+		local message = popEvent(channel)
 		if message == nil then break end
 
-		local kind = message.type
-		if kind == "entries" then
+		if isWalkEntries(message) then
 			local entries = self.entries
-			---@cast entries -nil
+			if entries == nil then
+				entries = {}
+				self.entries = entries
+			end
 			local batch = message.entries
 			for at = 1, #batch do
 				local entry = batch[at]
@@ -405,7 +490,7 @@ function ScanJob:pollWalk()
 			end
 			changed = true
 			break
-		elseif kind == "progress" then
+		elseif isWalkProgress(message) then
 			local latest = self.latest
 			local files, skipped, current = message.files, message.skipped, message.current
 			if latest.files ~= files or latest.skipped ~= skipped or latest.current ~= current then
@@ -415,7 +500,7 @@ function ScanJob:pollWalk()
 				latest.current = current
 				changed = true
 			end
-		elseif kind == "done" then
+		elseif isWalkDone(message) then
 			self.walkDone = true
 			self.walkReported = true
 			self.enumSkipped += message.skipped or 0
@@ -478,7 +563,9 @@ function ScanJob:startNextInspector()
 	while self.shardCursor < #shards do
 		self.shardCursor += 1
 		local shardEntries = shards[self.shardCursor]
+		if shardEntries == nil then break end
 		if #shardEntries > 0 then
+			---@type table<string, table>
 			local shardKnown = {}
 			for _, entry in ipairs(shardEntries) do
 				local record = known[entry.path]
@@ -489,7 +576,8 @@ function ScanJob:startNextInspector()
 			-- it, so the first shard to finish would stop the others if they shared one.
 			local events = threading.channel()
 			local control = threading.channel()
-			local eventsAddress, controlAddress = events:address(), control:address()
+			local eventsAddress = (events:address() --[[@as unknown]])
+			local controlAddress = (control:address() --[[@as unknown]])
 			local workerIndex = #self.workers + 1
 			local ok, handle = pcall(threading.spawn, function()
 				require("beat.app.services.scan.inspect").run(
@@ -508,6 +596,7 @@ function ScanJob:startNextInspector()
 				events:close()
 				control:close()
 				local handles = {}
+				---@type threading.Channel[]
 				local channels = {}
 				for _, worker in ipairs(self.workers) do
 					worker.joined = true
@@ -517,7 +606,9 @@ function ScanJob:startNextInspector()
 					worker.control:push(true)
 				end
 				abandon(handles, channels)
-				self.workers = {}
+				---@type beat.ScanInspector[]
+				local noWorkers = {}
+				self.workers = noWorkers
 				self.shards = nil
 				self.done = true
 				self.error = "could not start the scan: " .. tostring(handle)
@@ -526,6 +617,7 @@ function ScanJob:startNextInspector()
 				return
 			end
 
+			---@type beat.ScanInspector
 			self.workers[workerIndex] = {
 				handle = handle --[[@as threading.Handle]],
 				events = events,
@@ -619,7 +711,9 @@ function ScanJob:checkFinished()
 	local errors = {}
 	for _, failure in ipairs(self.enumErrors) do errors[#errors + 1] = failure end
 	local inspected, tracks, skipped = 0, 0, self.enumSkipped
-	for _, worker in ipairs(self.workers) do
+	---@type beat.ScanInspector[]
+	local inspectors = self.workers
+	for _, worker in ipairs(inspectors) do
 		inspected += worker.inspected
 		tracks += worker.tracks
 		skipped += worker.skipped
@@ -641,9 +735,17 @@ end
 
 --- The tracks and progress the app has not seen yet. At most `limit` messages are taken in one
 --- tick, so a fast local scan cannot make a single frame add thousands of rows.
+---@param value unknown
+---@return value is beat.ScanInspectorEvent
+local function isInspectorEvent(value)
+	if type(value) ~= "table" then return false end
+	local kind = value.type
+	return kind == "track" or kind == "reused" or kind == "progress" or kind == "done" or kind == "error"
+end
+
 ---@param limit number?
 ---@param self beat.ScanJob
----@return table[] events
+---@return beat.ScanInspectorEvent[] events
 ---@return boolean changed
 function ScanJob:poll(limit)
 	limit = limit or 32
@@ -669,25 +771,26 @@ function ScanJob:poll(limit)
 		if self:pollWalk() then changed = true end
 	end
 
+	---@type beat.ScanInspectorEvent[]
 	local events = {}
 	local budget = limit
 	for _, worker in ipairs(self.workers) do
 		local channel = worker.events
 		while budget > 0 do
-			local message = channel:pop()
+			local rawMessage = channel:pop()
+			local message = (rawMessage --[[@as unknown]])
 			if message == nil then break end
 			budget -= 1
 
-			if type(message) == "table" then
-				local kind = message.type
-				if kind == "track" or kind == "reused" then
+			if isInspectorEvent(message) then
+				if message.type == "track" or message.type == "reused" then
 					events[#events + 1] = message
-				elseif kind == "progress" then
+				elseif message.type == "progress" then
 					worker.inspected = message.inspected or worker.inspected
 					worker.tracks = message.tracks or worker.tracks
 					worker.skipped = message.skipped or worker.skipped
 					worker.current = message.current
-				elseif kind == "done" then
+				elseif message.type == "done" then
 					if not worker.reported then
 						worker.reported = true
 						worker.inspected = message.inspected or worker.inspected
@@ -699,7 +802,7 @@ function ScanJob:poll(limit)
 							self.usedCovers[cover] = true
 						end
 					end
-				elseif kind == "error" then
+				elseif message.type == "error" then
 					if worker.error == nil then
 						worker.error = message.message or "the scan inspector failed"
 					end
@@ -766,20 +869,22 @@ function ScanJob:cancel()
 	self.shards = nil
 
 	local handles = {}
+	---@type threading.Channel[]
 	local channels = {}
 	if self.walker ~= nil then
 		handles[#handles + 1] = self.walker
-		channels[#channels + 1] = self.walkEvents
-		channels[#channels + 1] = self.walkControl
-		self.walkControl:push(true)
+		if self.walkEvents ~= nil then channels[#channels + 1] = self.walkEvents end
+		if self.walkControl ~= nil then channels[#channels + 1] = self.walkControl end
+		local control = self.walkControl
+		if control ~= nil then control:push(true) end
 		self.walker, self.walkEvents, self.walkControl = nil, nil, nil
 	end
 	for _, worker in ipairs(self.workers) do
 		if not worker.joined then
 			worker.joined = true
 			handles[#handles + 1] = worker.handle
-			channels[#channels + 1] = worker.events
-			channels[#channels + 1] = worker.control
+			if worker.events ~= nil then channels[#channels + 1] = worker.events end
+			if worker.control ~= nil then channels[#channels + 1] = worker.control end
 			worker.control:push(true)
 		end
 	end

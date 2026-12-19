@@ -12,12 +12,12 @@ local time = require("wonderland.time")
 local TONE = assert(fs.read("tests/fixtures/tone.wav"))
 
 ---@param suffix string
----@return string
 local function folder(suffix)
 	-- Normalized, as the scanner normalizes the root it is given: a temporary directory can come
 	-- back with a doubled separator (macOS's TMPDIR ends in one), and a path built from it would
 	-- not be the path the scan reports for the same file.
 	local root = path.normalize(os.tmpname() .. suffix)
+	if type(root) ~= "string" then error("the scanner's path is not a string") end
 	os.remove(root)
 	fs.mkdirAll(root)
 	return root
@@ -35,8 +35,9 @@ end
 --- Polls a job until it ends, collecting what it hands over. The threads need the scheduler
 --- between polls, so an empty poll waits a millisecond rather than spinning.
 ---@param job beat.ScanJob
----@return table[] events
+---@return beat.ScanInspectorEvent[] events
 local function drain(job)
+	---@type beat.ScanInspectorEvent[]
 	local events = {}
 	local started = time.now()
 
@@ -72,6 +73,7 @@ test.it("reads a folder on inspector threads and reports every track", function(
 
 	local names = {}
 	for _, event in ipairs(events) do
+		if event.type ~= "track" then error("a track scan reported " .. event.type) end
 		test.equal(event.type, "track")
 		test.equal(event.info.format, "WAV")
 		names[event.entry.name] = true

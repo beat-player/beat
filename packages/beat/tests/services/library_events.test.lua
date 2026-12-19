@@ -3,17 +3,53 @@
 -- to hear that every id from the old library is gone.
 local test = require("lde-test")
 local LibraryService = require("beat.app.services.library")
+local SettingsService = require("beat.app.services.settings")
 local Library = require("beat.music.library")
+
+--- The settings values every service reads, with each field the file holds and the root given.
+---@param root string?
+---@return beat.Settings
+local function settingsValues(root)
+	return {
+		root = root,
+		theme = "night",
+		accent = "lime",
+		volume = 1,
+		isMuted = false,
+		pauseForOtherAudio = true,
+		sort = "title",
+		view = "grid",
+		sidebarWidth = 264,
+		sidebarCollapsed = false,
+		uiScale = 1,
+		reduceMotion = false,
+		minimizeToTray = false,
+		checkUpdates = false,
+		lastfmSessionKey = "",
+		lastfmUsername = "",
+		lastfmEnabled = false,
+		equalizerPreamp = 0,
+		disabledPlugins = {},
+		pluginDefaultsVersion = 0,
+		plugins = {}
+	}
+end
+
+---@return beat.SettingsService
+local function settingsStub()
+	return SettingsService.new({ settingsValues = settingsValues(nil) })
+end
+
 
 test.it("announces the library a scan starts from", function()
 	---@type beat.Message[]
 	local emitted = {}
-	local service = LibraryService.new({ settings = { values = {} }, options = { scan = false }, emit = function(message) emitted[#emitted + 1] = message end })
+	local service = LibraryService.new({ settings = settingsStub(), options = { scan = false }, emit = function(message) emitted[#emitted + 1] = message end })
 
 	service:replace("/roots/one")
 
 	test.equal(#emitted, 1)
-	test.equal(emitted[1].type, "libraryReplaced")
+	test.equal(assert(emitted[1]).type, "libraryReplaced")
 	local current = assert(service.current)
 	test.equal(current.root, "/roots/one")
 end)
@@ -21,21 +57,24 @@ end)
 test.it("announces every replacement, not only the first", function()
 	---@type beat.Message[]
 	local emitted = {}
-	local service = LibraryService.new({ settings = { values = {} }, options = { scan = false }, emit = function(message) emitted[#emitted + 1] = message end })
+	local service = LibraryService.new({ settings = settingsStub(), options = { scan = false }, emit = function(message) emitted[#emitted + 1] = message end })
 
 	service:replace("/roots/one")
 	service:replace("/roots/two")
 
 	test.equal(#emitted, 2)
-	test.equal(emitted[2].type, "libraryReplaced")
+	test.equal(assert(emitted[2]).type, "libraryReplaced")
 	local current = assert(service.current)
 	test.equal(current.root, "/roots/two")
 end)
 
+
 ---@param root string
----@return beat.LibraryService
 local function service(root)
-	return LibraryService.new({ settings = { values = { root = root } }, options = {}, emit = function() end })
+	local settings = SettingsService.new({ settingsValues = settingsValues(root) })
+	---@type { library: { current: beat.Library, outdated: string[]? }?, scan: boolean? }
+	local options = {}
+	return LibraryService.new({ settings = settings, options = options, emit = function() end })
 end
 
 --- Adds a track under an album of its own so a sort has something to order.
@@ -43,11 +82,16 @@ end
 ---@param title string
 local function addTrack(library, title)
 	local path = "/roots/one/" .. title .. ".flac"
-	library:add({
+	---@type treble.audio.Inspect
+	local info = {
 		format = "FLAC",
+		sampleRate = 44100,
+		channels = 2,
+		hasPicture = false,
 		duration = 100,
 		tags = { title = title, artist = "Artist", album = title .. " Album" }
-	}, { path = path, dir = "/roots/one", name = title .. ".flac", ext = "flac" })
+	}
+	library:add(info, { path = path, dir = "/roots/one", name = title .. ".flac", ext = "flac" })
 end
 
 test.it("holds a rebuild to eight a second while the cache comes in", function()

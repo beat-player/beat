@@ -3,10 +3,13 @@
 -- panel reaches the services without closing it. The app is headless here, so the pictures are
 -- the test.
 local test = require("lde-test")
+
 local fs = require("fs")
 local wonderland = require("wonderland")
 local paths = require("beat.paths")
 local App = require("beat.app")
+
+---@class TasksUiTest.SettingsState: beat.PageState
 
 local configDirectory = os.tmpname() .. "-beat-tasks-ui"
 os.remove(configDirectory)
@@ -37,9 +40,17 @@ end
 local elements = require("wonderland.element")
 local metrics = require("beat.app.components.helpers.metrics")
 
+--- Whether a plugin is the one that lays the window out, which is where a drawn frame is read from.
+---@param plugin unknown
+---@return plugin is wonderland.plugin.Layout
+local function isLayout(plugin)
+	if type(plugin) ~= "table" then return false end
+	return type(plugin.contexts) == "table"
+end
+
 ---@param width number
 ---@param height number
----@param onMessage fun(message: any)?
+---@param onMessage fun(message: beat.Message)?
 local function screen(width, height, onMessage)
 	return wonderland.headless.new(function(window, assets)
 		App.window = window
@@ -67,25 +78,29 @@ end
 ---@param value string
 local function hasText(screen, value)
 	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then return false end
 	local ctx
 	for _, context in pairs(layout.contexts) do ctx = context end
 	if ctx == nil then return false end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return false end
 
 	local found = false
 	local function walk(index)
 		if found then return end
-		local node = ctx.screen:node(index)
+		local node = tree:node(index)
 		local element = elements.pointers[node.element]
 		if element ~= nil and elements.textOf(element) == value then
 			found = true
 			return
 		end
 		for child = 0, node.childCount - 1 do
-			local nextIndex = ctx.screen.childIndices[node.firstChild + child - 1]
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
 			if nextIndex ~= nil then walk(nextIndex) end
 		end
 	end
-	walk(ctx.root)
+	walk(root)
 	return found
 end
 
@@ -99,15 +114,23 @@ end
 test.skipIf(not canRender)("shows the task button only while there are tasks", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
-	App.page = { kind = "settings" }
+	---@type TasksUiTest.SettingsState
+	local settingsState = {}
+	---@type beat.PageInstance<TasksUiTest.SettingsState>
+	local settingsPage = { kind = "settings", state = settingsState }
+	App.page = settingsPage
 
 	local previousLayout = App.layoutPlugin
+	---@type wonderland.Headless?
 	local rendered
 	rendered = screen(1200, 760, function(message)
 		App:act(message)
-		rendered:draw()
+		if rendered ~= nil then rendered:draw() end
 	end)
-	App.layoutPlugin = assert(rendered:getPlugin("layout"))
+	if rendered == nil then error("the headless screen was not made") end
+	local layout = rendered:getPlugin("layout")
+	if not isLayout(layout) then error("the headless screen has no layout plugin") end
+	App.layoutPlugin = layout
 	rendered:draw()
 	local x, y = taskButtonAt(App, 1200)
 
@@ -134,7 +157,11 @@ end)
 test.skipIf(not canRender)("draws the task panel at desktop and phone widths", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
-	App.page = { kind = "settings" }
+	---@type TasksUiTest.SettingsState
+	local settingsState = {}
+	---@type beat.PageInstance<TasksUiTest.SettingsState>
+	local settingsPage = { kind = "settings", state = settingsState }
+	App.page = settingsPage
 
 	local tasks = App.services.tasks
 	tasks:start({

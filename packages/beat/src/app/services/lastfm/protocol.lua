@@ -4,6 +4,12 @@
 local json = require("json")
 local md5 = require("beat.music.md5")
 
+--- A value Last.fm's form body carries: everything is written as text on the wire.
+---@alias beat.LastfmValue string|number|boolean
+
+--- One call's parameters, before they are signed or encoded.
+---@alias beat.LastfmParams table<string, beat.LastfmValue>
+
 local lastfm = {}
 
 local API_ROOT = "https://ws.audioscrobbler.com/2.0/"
@@ -18,7 +24,7 @@ end
 
 --- Percent-encode one form value. Last.fm signs the decoded value, so the signature is computed
 --- before this is applied.
----@param value any
+---@param value unknown
 ---@return string
 function lastfm.escape(value)
 	return (tostring(value):gsub("[^%w%-%._~]", |char| -> string.format("%%%02X", string.byte(char))))
@@ -26,7 +32,7 @@ end
 
 --- The api_sig for a set of parameters: names sorted by ASCII, concatenated as name..value with
 --- the shared secret appended, and hashed. `format` and `callback` are not included.
----@param params table<string, any>
+---@param params beat.LastfmParams
 ---@param secret string
 ---@return string
 function lastfm.sign(params, secret)
@@ -50,10 +56,10 @@ end
 ---@param method string
 ---@param apiKey string
 ---@param secret string
----@param extra table<string, any>?
----@return table<string, any>
+---@param extra beat.LastfmParams?
+---@return beat.LastfmParams
 function lastfm.params(method, apiKey, secret, extra)
-	---@type table<string, any>
+	---@type beat.LastfmParams
 	local params = { method = method, api_key = apiKey }
 
 	if extra ~= nil then
@@ -69,7 +75,7 @@ function lastfm.params(method, apiKey, secret, extra)
 end
 
 --- The form body Last.fm reads. The parameter order is fixed so a test can compare bodies.
----@param params table<string, any>
+---@param params beat.LastfmParams
 ---@return string
 function lastfm.encode(params)
 	local keys = {}
@@ -89,7 +95,7 @@ end
 --- Step 1 of desktop authentication: an unauthorized request token.
 ---@param apiKey string
 ---@param secret string
----@return table<string, any>
+---@return beat.LastfmParams
 function lastfm.tokenParams(apiKey, secret)
 	return lastfm.params("auth.getToken", apiKey, secret)
 end
@@ -107,13 +113,13 @@ end
 ---@param apiKey string
 ---@param secret string
 ---@param token string
----@return table<string, any>
+---@return beat.LastfmParams
 function lastfm.sessionParams(apiKey, secret, token)
 	return lastfm.params("auth.getSession", apiKey, secret, { token = token })
 end
 
 ---@param track beat.Track
----@param extra table<string, any>
+---@param extra beat.LastfmParams
 local function trackFields(track, extra)
 	if track.artist ~= nil and track.artist ~= "" then extra.artist = track.artist end
 	if track.title ~= nil and track.title ~= "" then extra.track = track.title end
@@ -131,9 +137,9 @@ end
 ---@param secret string
 ---@param sessionKey string
 ---@param track beat.Track
----@return table<string, any>
+---@return beat.LastfmParams
 function lastfm.nowPlayingParams(apiKey, secret, sessionKey, track)
-	---@type table<string, any>
+	---@type beat.LastfmParams
 	local extra = { sk = sessionKey }
 	trackFields(track, extra)
 
@@ -146,9 +152,9 @@ end
 ---@param secret string
 ---@param sessionKey string
 ---@param scrobbles beat.Scrobble[]
----@return table<string, any>
+---@return beat.LastfmParams
 function lastfm.scrobbleParams(apiKey, secret, sessionKey, scrobbles)
-	---@type table<string, any>
+	---@type beat.LastfmParams
 	local extra = { sk = sessionKey }
 
 	for index, scrobble in ipairs(scrobbles) do
@@ -174,16 +180,39 @@ function lastfm.scrobbleParams(apiKey, secret, sessionKey, scrobbles)
 	return lastfm.params("track.scrobble", apiKey, secret, extra)
 end
 
+--- The session a successful auth handshake answers with.
+---@class beat.LastfmSession
+---@field name string?
+---@field key string?
+
+--- How a scrobble batch went. Last.fm answers its counts as JSON strings and numbers both.
+---@class beat.LastfmScrobbles
+---@field ignored string|number?
+
+--- A decoded response: what the calls this client makes read back from it.
+---@class beat.LastfmResponse
+---@field token string? # The unauthorized request token `auth.getToken` answers with
+---@field session beat.LastfmSession?
+---@field scrobbles beat.LastfmScrobbles?
+---@field error number?
+---@field message string?
+
+---@param value unknown
+---@return value is beat.LastfmResponse
+local function isResponse(value)
+	return type(value) == "table"
+end
+
 --- A decoded response, or the error Last.fm sent. JSON failures and HTTP errors both become
 --- `message`, with `code` only where Last.fm named one.
 ---@param body string
----@return table<string, any>? value
+---@return beat.LastfmResponse? value
 ---@return string? message
 ---@return number? code
 function lastfm.response(body)
 	local ok, value = pcall(|| -> json.decode(body):unpack())
 
-	if not ok or type(value) ~= "table" then
+	if not ok or not isResponse(value) then
 		return nil, "Last.fm returned a response beat could not read"
 	end
 

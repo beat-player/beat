@@ -5,7 +5,7 @@
 local utf8 = require("utf8")
 local wonderland = require("wonderland")
 
-local div, sty = wonderland.div, wonderland.sty
+local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local icon = {}
 
@@ -56,6 +56,7 @@ local GLYPHS = {
 	listNumber = 0xE023
 }
 
+---@type table<string, string>
 local UTF8_GLYPHS = {}
 for name, codepoint in pairs(GLYPHS) do UTF8_GLYPHS[name] = utf8.char(codepoint) end
 
@@ -104,14 +105,32 @@ local function stylesFor(ctx, size, colour)
 	return styles
 end
 
+--- The glyph itself, in the text style it is drawn with. It is made by a function of its own so the
+--- box around it and the text inside it are two short traces rather than one chain the compiler's
+--- loop unroll gives up on.
+---@param glyph string
+---@param style wonderland.StyleBuilder
+---@return wonderland.Element
+local function glyphElement(glyph, style)
+	return text(glyph):style(style)
+end
+
+---@param ctx beat.ui.Context
+---@param name string # A glyph name from the face
+---@param size number # The square the glyph is drawn in
+---@param colour string # The glyph's foreground
+---@return wonderland.Element
+function icon.glyph(ctx, name, size, colour)
+	local styles = stylesFor(ctx, size, colour)
+	local glyph = UTF8_GLYPHS[name] or UTF8_GLYPHS.github or ""
+	return div():style(styles.box):children(glyphElement(glyph, styles.glyph))
+end
+
 ---@param ctx beat.ui.Context
 ---@param props beat.ui.IconProps
 ---@return wonderland.Element
 function icon.view(ctx, props)
-	local glyph = UTF8_GLYPHS[props.name] or UTF8_GLYPHS.github
-	local styles = stylesFor(ctx, props.size, props.colour)
-
-	return div():style(styles.box):children(wonderland.text(glyph):style(styles.glyph))
+	return icon.glyph(ctx, props.name, props.size, props.colour)
 end
 
-return { view = icon.view }
+return { view = icon.view, glyph = icon.glyph }

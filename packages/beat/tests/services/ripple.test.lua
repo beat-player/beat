@@ -2,26 +2,62 @@
 -- sleep when it is gone, the reduced-motion setting is what the marks read, and a mark held by a
 -- place in the screen goes when the screen does.
 local test = require("lde-test")
+
 local wonderland = require("wonderland")
 local ripple = require("beat-ui.ripple")
+local App = require("beat.app")
 local Ripple = require("beat.app.services.ripple")
+local SettingsService = require("beat.app.services.settings")
 
----@class RippleTestApp
----@field page table
----@field overlays table[]
+---@class RippleTest.HomeState: beat.PageState
+---@class RippleTest.LibraryState: beat.PageState
+---@class RippleTest.OverlayState: beat.OverlayState
+
+--- The settings values every service reads, with each field the file holds.
+---@param reduceMotion boolean
+---@return beat.Settings
+local function settingsValues(reduceMotion)
+	return {
+		root = nil,
+		theme = "night",
+		accent = "lime",
+		volume = 1,
+		isMuted = false,
+		pauseForOtherAudio = true,
+		sort = "title",
+		view = "grid",
+		sidebarWidth = 264,
+		sidebarCollapsed = false,
+		uiScale = 1,
+		reduceMotion = reduceMotion,
+		minimizeToTray = false,
+		checkUpdates = false,
+		lastfmSessionKey = "",
+		lastfmUsername = "",
+		lastfmEnabled = false,
+		equalizerPreamp = 0,
+		disabledPlugins = {},
+		pluginDefaultsVersion = 0,
+		plugins = {}
+	}
+end
 
 ---@param reduceMotion boolean?
----@return beat.RippleService, { values: { reduceMotion: boolean } }, RippleTestApp
+---@return beat.RippleService, beat.SettingsService, beat.App
 local function service(reduceMotion)
-	local settings = { values = { reduceMotion = reduceMotion == true } }
-	---@type RippleTestApp
-	local app = { page = { kind = "home" }, overlays = {} }
+	local settings = SettingsService.new({ settingsValues = settingsValues(reduceMotion == true) })
+	---@type RippleTest.HomeState
+	local homeState = {}
+	---@type beat.PageInstance<RippleTest.HomeState>
+	local homePage = { kind = "home", state = homeState }
+	App.page = homePage
+	App.overlays = {}
 
-	return Ripple.new({ settings = settings, app = app }), settings, app
+	return Ripple.new({ settings = settings, app = App }), settings, App
 end
 
 --- A control that is only a press mark, as a component hands one over.
----@param key any
+---@param key beat.ui.RippleKey
 local function control(key)
 	return ripple.attach(wonderland.div(), key, "#f4f6f9")
 end
@@ -70,7 +106,7 @@ test.it("the reduced-motion setting is what the marks read", function()
 
 	control("flat")
 	assert(ripple.press("flat", 4, 4, 80, 40, true, 100.0))
-	test.equal(ripple.slot("flat").flat, true)
+	test.equal(assert(ripple.slot("flat")).flat, true)
 
 	settings.values.reduceMotion = false
 	subject:step(100.05)
@@ -90,7 +126,11 @@ test.it("a mark held by a place in the screen goes when the page does, a named o
 	assert(ripple.press("sidebar.home", 2, 2, 40, 20, true, clock))
 
 	local app = subject.app
-	app.page = { kind = "library" }
+	---@type RippleTest.LibraryState
+	local libraryState = {}
+	---@type beat.PageInstance<RippleTest.LibraryState>
+	local libraryPage = { kind = "library", state = libraryState }
+	app.page = libraryPage
 	subject:step(clock + 0.05)
 
 	test.equal(ripple.slot(placed.index), nil, "another page has another control in that place")
@@ -106,7 +146,9 @@ test.it("opening a panel clears the marks drawn under it", function()
 	ripple.attach(row, nil, "#f4f6f9")
 	assert(ripple.press(row.index, 2, 2, 40, 20, true, clock))
 
-	subject.app.overlays[1] = { name = "menu" }
+	---@type RippleTest.OverlayState
+	local menuState = {}
+	subject.app.overlays[1] = { name = "menu", state = menuState }
 	subject:step(clock + 0.05)
 
 	test.equal(ripple.slot(row.index), nil, "the mark of a control under a panel is not the panel's")

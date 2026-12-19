@@ -9,7 +9,7 @@ local tagPills = {}
 ---@class beat.components.TagPillsProps
 ---@field tags beat.Tag[]
 ---@field selected table<number, boolean>? # Tag ids drawn as selected
----@field action (fun(tag: beat.Tag): any)? # The message a pill sends; omitted, the pills are read-only
+---@field action (fun(tag: beat.Tag): beat.Message)? # The message a pill sends; omitted, the pills are read-only
 ---@field width number # The room the columns share
 ---@field columns number
 ---@field limit number? # Show at most this many, then a count of the rest

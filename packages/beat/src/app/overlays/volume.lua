@@ -12,7 +12,7 @@ local div, sty = wonderland.div, wonderland.sty
 ---@field x number
 ---@field y number
 
----@class beat.VolumeState
+---@class beat.VolumeState: beat.OverlayState
 ---@field anchor beat.VolumeAnchor?
 
 ---@class beat.VolumeOverlay: beat.OverlaySurface
@@ -33,7 +33,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.VolumeState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function volume.update(app, overlay, message)
 	if message.type == "toggleVolume" then
 		-- The volume button closes what it opened rather than opening a second bubble.

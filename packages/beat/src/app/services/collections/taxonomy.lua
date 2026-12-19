@@ -83,6 +83,7 @@ local function touched(self)
 end
 
 ---@param value string?
+---@return string
 local function cleanName(value)
 	return (value or ""):gsub("^%s+", ""):gsub("%s+$", "")
 end
@@ -387,6 +388,7 @@ function Taxonomy:removeTag(tagId)
 			end
 		end
 	end
+	---@type number[]
 	local removing = {}
 	for _, playlist in ipairs(self.playlists) do
 		if playlist.autoTagId == tagId then
@@ -461,8 +463,9 @@ function Taxonomy:removePlaylist(playlistId)
 	self.metrics.playlists[playlistId] = nil
 end
 
----@param map table<any, beat.Metric>
----@param key any
+---@generic K
+---@param map table<K, beat.Metric>
+---@param key K
 ---@param now number
 local function bump(map, key, now)
 	local metric = map[key]
@@ -540,7 +543,7 @@ function Taxonomy:recentAlbums(library, limit)
 	return albums
 end
 
----@param map table<string, any>
+---@param map table<string, unknown>
 ---@return string[]
 local function sortedKeys(map)
 	local keys = {}
@@ -595,10 +598,14 @@ function Taxonomy:adopt(library)
 
 	-- Every version-1 path, sorted, so that two found to be the same track resolve the same way
 	-- every launch: the first path's rating wins where two disagree.
+	---@type table<string, true>
 	local paths = {}
-	for _, map in ipairs({ legacy.byPath, legacy.ratings, legacy.metrics }) do
+	local function collect(map)
 		for path in pairs(map) do paths[path] = true end
 	end
+	collect(legacy.byPath)
+	collect(legacy.ratings)
+	collect(legacy.metrics)
 	for _, path in ipairs(sortedKeys(paths)) do
 		local track = byPath[path]
 		if track ~= nil then
@@ -719,7 +726,64 @@ function Taxonomy:pack()
 	}
 end
 
----@param data table
+--- A taxonomy as the settings file wrote it down: arrays of records whose fields are checked one
+--- by one as they are read.
+--- A tag as the JSON file wrote it: each field is read with a type test before it is used.
+---@class beat.TaxonomyDataTag
+---@field id number
+---@field name string
+---@field hidden boolean?
+---@field playlistId number?
+
+---@class beat.TaxonomyDataPlaylist
+---@field id number
+---@field name string
+---@field smart boolean?
+---@field tagIds number[]?
+---@field match string?
+---@field manual boolean?
+---@field hiddenTagId number?
+---@field autoTagId number?
+---@field updatedAt number?
+
+---@class beat.TaxonomyDataAssignment
+---@field path string?
+---@field key string?
+---@field tags number[]?
+
+---@class beat.TaxonomyDataRating
+---@field path string?
+---@field key string?
+---@field value number?
+
+---@class beat.TaxonomyDataTrack
+---@field path string?
+---@field count number?
+---@field last number?
+
+---@class beat.TaxonomyData
+---@field version number?
+---@field tags beat.TaxonomyDataTag[]?
+---@field playlists beat.TaxonomyDataPlaylist[]?
+---@field assignments beat.TaxonomyDataAssignment[]?
+---@field ratings beat.TaxonomyDataRating[]?
+---@field albumRatings beat.TaxonomyDataRating[]?
+---@field metrics { tracks: unknown[]?, albums: unknown[]?, tags: unknown[]?, playlists: unknown[]? }?
+---@field legacy unknown?
+
+--- One version-1 taxonomy's lists, read when a version-2 one is unpacked.
+---@class beat.TaxonomyLegacy
+---@field assignments beat.TaxonomyDataAssignment[]?
+---@field ratings beat.TaxonomyDataRating[]?
+---@field tracks beat.TaxonomyDataTrack[]?
+
+---@param value unknown
+---@return value is beat.TaxonomyLegacy
+local function isTaxonomyLegacy(value)
+	return type(value) == "table"
+end
+
+---@param data beat.TaxonomyData
 ---@return beat.Taxonomy
 function Taxonomy.unpack(data)
 	local self = Taxonomy.new()
@@ -810,7 +874,6 @@ function Taxonomy.unpack(data)
 		end
 	end
 
-	---@type { tracks: any[], albums: any[], tags: any[], playlists: any[] }
 	local metrics = data.metrics or {}
 	for _, raw in ipairs(metrics.tracks or {}) do
 		---@cast raw { key: string?, id: number?, count: number?, last: number? }
@@ -842,8 +905,9 @@ function Taxonomy.unpack(data)
 	end
 
 	if version == 2 then
-		---@type table
-		local legacy = type(data.legacy) == "table" and data.legacy or {}
+		local legacy = {}
+		local rawLegacy = data.legacy
+		if isTaxonomyLegacy(rawLegacy) then legacy = rawLegacy end
 		for _, raw in ipairs(legacy.assignments or {}) do
 			if type(raw) == "table" and type(raw.path) == "string" then
 				local set = {}
@@ -861,8 +925,9 @@ function Taxonomy.unpack(data)
 		end
 		for _, raw in ipairs(legacy.tracks or {}) do
 			---@cast raw { path: string?, count: number?, last: number? }
-			if type(raw.path) == "string" then
-				self.legacy.metrics[raw.path] = { count = raw.count or 0, last = raw.last or 0 }
+			local pathValue = raw.path
+			if type(pathValue) == "string" then
+				self.legacy.metrics[pathValue] = { count = raw.count or 0, last = raw.last or 0 }
 			end
 		end
 	end

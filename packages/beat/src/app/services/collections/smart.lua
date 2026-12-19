@@ -55,76 +55,81 @@ local function sortedTracks(entries, less)
 	return tracks
 end
 
+---@param taxonomy beat.Taxonomy
+---@param library beat.Library
+---@return beat.Track[]
+local function mostPlayed(taxonomy, library)
+	local entries = {}
+	for at, track in ipairs(library.tracks) do
+		local metric = taxonomy:trackMetric(track)
+		if metric ~= nil and metric.count > 0 then
+			entries[#entries + 1] = { track = track, at = at, count = metric.count, last = metric.last }
+		end
+	end
+	return sortedTracks(entries, mostPlayedFirst)
+end
+
+---@param taxonomy beat.Taxonomy
+---@param library beat.Library
+---@return beat.Track[]
+local function leastPlayed(taxonomy, library)
+	local entries = {}
+	for at, track in ipairs(library.tracks) do
+		local metric = taxonomy:trackMetric(track)
+		entries[#entries + 1] = {
+			track = track,
+			at = at,
+			count = metric ~= nil and metric.count or 0,
+			last = metric ~= nil and metric.last or 0
+		}
+	end
+	return sortedTracks(entries, leastPlayedFirst)
+end
+
+---@param taxonomy beat.Taxonomy
+---@param library beat.Library
+---@return beat.Track[]
+local function recentlyPlayed(taxonomy, library)
+	local entries = {}
+	for at, track in ipairs(library.tracks) do
+		local metric = taxonomy:trackMetric(track)
+		if metric ~= nil and metric.last > 0 then
+			entries[#entries + 1] = { track = track, at = at, count = metric.count, last = metric.last }
+		end
+	end
+	return sortedTracks(entries, recentlyPlayedFirst)
+end
+
+---@param _taxonomy beat.Taxonomy
+---@param library beat.Library
+---@return beat.Track[]
+local function recentlyAdded(_taxonomy, library)
+	-- The library adds as the scan finds, and its cache keeps that order, so the end of
+	-- the list is the newest music there is.
+	local tracks = {}
+	for at = #library.tracks, 1, -1 do tracks[#tracks + 1] = library.tracks[at] end
+	return tracks
+end
+
+---@param taxonomy beat.Taxonomy
+---@param library beat.Library
+---@return beat.Track[]
+local function neverPlayed(taxonomy, library)
+	local tracks = {}
+	for _, track in ipairs(library.tracks) do
+		local metric = taxonomy:trackMetric(track)
+		if metric == nil or metric.count <= 0 then tracks[#tracks + 1] = track end
+	end
+	return tracks
+end
+
 ---@type beat.SmartPlaylistDefinition[]
 local definitions = {
-	{
-		id = -1,
-		name = "Most played",
-		tracks = function(taxonomy, library)
-			local entries = {}
-			for at, track in ipairs(library.tracks) do
-				local metric = taxonomy:trackMetric(track)
-				if metric ~= nil and metric.count > 0 then
-					entries[#entries + 1] = { track = track, at = at, count = metric.count, last = metric.last }
-				end
-			end
-			return sortedTracks(entries, mostPlayedFirst)
-		end
-	},
-	{
-		id = -2,
-		name = "Least played",
-		tracks = function(taxonomy, library)
-			local entries = {}
-			for at, track in ipairs(library.tracks) do
-				local metric = taxonomy:trackMetric(track)
-				entries[#entries + 1] = {
-					track = track,
-					at = at,
-					count = metric ~= nil and metric.count or 0,
-					last = metric ~= nil and metric.last or 0
-				}
-			end
-			return sortedTracks(entries, leastPlayedFirst)
-		end
-	},
-	{
-		id = -3,
-		name = "Recently played",
-		tracks = function(taxonomy, library)
-			local entries = {}
-			for at, track in ipairs(library.tracks) do
-				local metric = taxonomy:trackMetric(track)
-				if metric ~= nil and metric.last > 0 then
-					entries[#entries + 1] = { track = track, at = at, count = metric.count, last = metric.last }
-				end
-			end
-			return sortedTracks(entries, recentlyPlayedFirst)
-		end
-	},
-	{
-		id = -4,
-		name = "Recently added",
-		tracks = function(_, library)
-			-- The library adds as the scan finds, and its cache keeps that order, so the end of
-			-- the list is the newest music there is.
-			local tracks = {}
-			for at = #library.tracks, 1, -1 do tracks[#tracks + 1] = library.tracks[at] end
-			return tracks
-		end
-	},
-	{
-		id = -5,
-		name = "Never played",
-		tracks = function(taxonomy, library)
-			local tracks = {}
-			for _, track in ipairs(library.tracks) do
-				local metric = taxonomy:trackMetric(track)
-				if metric == nil or metric.count <= 0 then tracks[#tracks + 1] = track end
-			end
-			return tracks
-		end
-	}
+	{ id = -1, name = "Most played", tracks = mostPlayed },
+	{ id = -2, name = "Least played", tracks = leastPlayed },
+	{ id = -3, name = "Recently played", tracks = recentlyPlayed },
+	{ id = -4, name = "Recently added", tracks = recentlyAdded },
+	{ id = -5, name = "Never played", tracks = neverPlayed }
 }
 
 --- The playlists a page, a sidebar or a queue can ask for. The same table is handed out every
@@ -162,7 +167,7 @@ end
 
 --- A built-in playlist by its negative id, or nil for an id that belongs to the library's own
 --- playlists.
----@param playlistId any
+---@param playlistId unknown
 ---@return beat.Playlist?
 function Smart.byId(playlistId)
 	if type(playlistId) ~= "number" then return nil end

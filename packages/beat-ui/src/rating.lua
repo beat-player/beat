@@ -14,7 +14,7 @@ local STARS = 5
 
 ---@class beat.ui.RatingProps
 ---@field value number # 0 to 5; 0 is unrated
----@field onRate fun(stars: number): any # The message for a click that sets this many stars, 0 to take the rating away
+---@field onRate fun(stars: number): beat.ui.Click # The message for a click that sets this many stars, 0 to take the rating away
 ---@field size number? # One star; default px(16)
 ---@field gap number? # Between stars; default px(2)
 ---@field colour string? # A set star; default the accent
@@ -47,15 +47,18 @@ function rating.view(ctx, props)
 
 	local styles = cache.of(ctx, ratingStyles, "rating", size, gap) --[[@as beat.ui.RatingStyles]]
 
-	local stars = {}
+	-- The stars are added to the row one at a time: a rating row is built on every frame of the
+	-- list that holds it, and a list of them is a table that frame collects.
+	local onRate = props.onRate
+	local row = div():style(styles.row)
 	for at = 1, STARS do
 		local on = at <= value
-		stars[at] = div():style(styles.star):onClick(props.onRate(at == value and 0 or at)):children({
-			icon.view(ctx, { name = on and "star" or "starOutline", size = size, colour = on and set or unset })
-		})
+		row:children(div():style(styles.star):onClick(onRate(at == value and 0 or at)):children(
+			icon.glyph(ctx, on and "star" or "starOutline", size, on and set or unset)
+		))
 	end
 
-	return div():style(styles.row):children(stars)
+	return row
 end
 
 return { view = rating.view }

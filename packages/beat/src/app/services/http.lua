@@ -54,22 +54,71 @@ local USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 ---@field onProgress fun(received: number, total: number?)?
 ---@field onDone fun(ok: boolean, err: string?)?
 
----@class beat.HttpTransfer
----@field kind "request"|"download"
+--- What `ffi.load` handed over for libcurl: the one entry point used directly on the easy handle.
+---@class beat.CurlLib
+---@field curl_easy_setopt fun(handle: unknown, option: number, value: unknown): number?
+
+--- What curl-sys's module is, as far as this service asks: a batch made for it.
+---@class beat.CurlModule
+---@field batch fun(self: beat.CurlModule): unknown, string?
+
+--- The multi handle a batch is, as far as this service asks: the calls it makes on it, and the
+--- per-transfer state `order` it reads a finished transfer's result from.
+--- What a finished transfer's slot in `order` says about it.
+---@class beat.HttpResult
+---@field ok boolean?
+---@field status number?
+---@field body string?
+---@field err string?
+
+---@class beat.HttpBatch
+---@field add fun(self: beat.HttpBatch, url: string, opts: table): number?
+---@field pump fun(self: beat.HttpBatch)
+---@field close fun(self: beat.HttpBatch)
+---@field order { result: beat.HttpResult? }[]?
+
+---@param value unknown
+---@return value is beat.CurlModule
+local function isCurlModule(value)
+	return type(value) == "table" and type(value.batch) == "function"
+end
+
+---@param value unknown
+---@return value is beat.HttpBatch
+local function isHttpBatch(value)
+	return type(value) == "table"
+		and type(value.add) == "function"
+		and type(value.pump) == "function"
+		and type(value.close) == "function"
+end
+
+---@class beat.HttpRequestTransfer
+---@field kind "request"
 ---@field url string
----@field path string? # Where a download ends up; the transfer writes to `part` until it is done
----@field part string?
----@field opts table # What curl is given: method, headers, body, progress
----@field onDone function
+---@field opts table # What curl is given: method, headers, body, timeout, useragent
+---@field onDone fun(response: beat.HttpResponse)
 ---@field index number? # The transfer's slot in the current batch
+---@field cancelled boolean
+---@field tls12 boolean? # Retried as TLS 1.2 after TLS 1.3 could not connect
+
+---@class beat.HttpDownloadTransfer
+---@field kind "download"
+---@field url string
+---@field path string # Where the download ends up; the transfer writes to `part` until it is done
+---@field part string?
+---@field opts table # What curl is given: path, useragent, progress
+---@field onDone (fun(ok: boolean, err: string?))?
+---@field index number?
 ---@field cancelled boolean
 ---@field httpStatus { code: number }? # The last status line libcurl saw for a download
 ---@field headerCallback ffi.cb? # Freed once libcurl can no longer call it; see `releaseCallback`
----@field tls12 boolean? # Retried as TLS 1.2 after TLS 1.3 could not connect
+---@field tls12 boolean?
 
----@class beat.HttpService
----@field curl table? # libcurl's Lua binding, or a stand-in in a test
----@field batch table? # The multi handle, while there is work
+---@alias beat.HttpTransfer beat.HttpRequestTransfer|beat.HttpDownloadTransfer
+
+---@class beat.HttpService: beat.Service
+---@field curl unknown # libcurl's Lua binding, or a stand-in in a test
+---@field batch beat.HttpBatch? # The multi handle, while there is work
 ---@field queue beat.HttpTransfer[] # Waiting for a free slot
 ---@field active beat.HttpTransfer[] # Queued on the batch
 local Http = {}
@@ -87,13 +136,22 @@ end
 
 -- The libcurl handle curl-sys opened. Its batch wrapper exposes neither FAILONERROR nor the
 -- response code, so a download needs the two options set on the easy handle it already queued.
--- `false` means the library could not be opened again; downloads still run, just without the
--- status check.
-local curlLib = nil
+-- Once an attempt has been made it is not repeated; a failure leaves downloads running, just
+-- without the status check.
+---@param value unknown
+---@return value is beat.CurlLib
+local function isCurlLib(value)
+	return type(value) == "userdata" or type(value) == "table"
+end
 
----@return any?
+---@type beat.CurlLib?
+local curlLib = nil
+local curlTried = false
+
+---@return beat.CurlLib?
 local function libcurl()
-	if curlLib ~= nil then return curlLib or nil end
+	if curlTried then return curlLib end
+	curlTried = true
 
 	local name = jit.os == "Windows" and "curl.dll" or (jit.os == "OSX" and "libcurl.dylib" or "libcurl.so")
 	local candidates = {}
@@ -107,13 +165,12 @@ local function libcurl()
 
 	for _, candidate in ipairs(candidates) do
 		local ok, lib = pcall(ffi.load, candidate)
-		if ok then
+		if ok and isCurlLib(lib) then
 			curlLib = lib
 			return lib
 		end
 	end
 
-	curlLib = false
 	return nil
 end
 
@@ -121,7 +178,7 @@ end
 --- sees, so a 404 is reported as `HTTP 404` rather than saved as a file. A batch from a test has
 --- no easy handle; it can hand over `httpStatus` instead.
 ---@param transfer beat.HttpTransfer
----@param state table
+---@param state table<string, unknown>
 ---@return boolean watched # False when the status cannot be seen, so an HTTP download is refused
 local function attachStatus(transfer, state)
 	local watched = false
@@ -130,12 +187,18 @@ local function attachStatus(transfer, state)
 		local lib = libcurl()
 		if lib ~= nil then
 			local captured = { code = 0 }
-			local callback = ffi.cast("curl_write_callback", function(ptr, size, nmemb)
+			---@param ptr ffi.cdata*
+			---@param size number
+			---@param nmemb number
+			---@return number
+			local onHeader = function(ptr, size, nmemb)
 				local line = ffi.string(ptr, size * nmemb)
 				local code = line:match("^HTTP/[%d%.]+%s+(%d+)")
-				if code ~= nil then captured.code = tonumber(code) end
+				local status = code ~= nil and tonumber(code) or nil
+				if status ~= nil then captured.code = status end
 				return size * nmemb
-			end)
+			end
+			local callback = ffi.cast("curl_write_callback", onHeader)
 
 			local ok = pcall(function()
 				lib.curl_easy_setopt(state.easy, CURLOPT_HEADERFUNCTION, callback)
@@ -173,7 +236,7 @@ end
 --- Pins the TLS version of a transfer's easy handle; see `CURLOPT_SSLVERSION` above. A batch from a
 --- test has no easy handle, and nothing to pin.
 ---@param transfer beat.HttpTransfer
----@param state table
+---@param state table<string, unknown>
 local function pinTls(transfer, state)
 	if state.easy == nil or type(state.easy) ~= "cdata" then return end
 	local lib = libcurl()
@@ -182,7 +245,7 @@ local function pinTls(transfer, state)
 end
 
 --- Whether a failure is a TLS handshake that a pinned TLS 1.2 might get past.
----@param err any
+---@param err unknown
 ---@return boolean
 local function tlsFailure(err)
 	return type(err) == "string" and (err:find("SSL", 1, true) ~= nil or err:find("TLS", 1, true) ~= nil or err:find(
@@ -196,6 +259,7 @@ end
 ---@param transfer beat.HttpTransfer
 ---@return beat.HttpHandle
 local function handleFor(service, transfer)
+	---@type beat.HttpHandle
 	local handle = {}
 	function handle:cancel()
 		service:cancel(transfer)
@@ -205,6 +269,8 @@ end
 
 ---@param transfer beat.HttpTransfer
 ---@return boolean
+---@param transfer beat.HttpTransfer
+---@return transfer is beat.HttpDownloadTransfer
 local function isDownload(transfer)
 	return transfer.kind == "download"
 end
@@ -282,11 +348,12 @@ end
 ---@return boolean
 ---@return string? err
 function Http:openBatch()
-	if self.curl == nil then return false, "curl-sys is not available" end
-	local ok, batch, err = pcall(self.curl.batch)
+	local module = self.curl
+	if module == nil then return false, "curl-sys is not available" end
+	if not isCurlModule(module) then return false, "curl-sys is not a module" end
+	local ok, batch, err = pcall(module.batch, module)
 	if not ok then return false, tostring(batch) end
-	if batch == nil then return false, err or "curl-sys could not start" end
-	---@cast batch table
+	if not isHttpBatch(batch) then return false, err or "curl-sys could not start" end
 	-- The curl pump calls back into Lua from C; see `pump` below. Turning compilation off for the
 	-- batch's own method as well keeps it from becoming a trace of its own once it is hot.
 	jit.off(batch.pump)
@@ -295,15 +362,17 @@ function Http:openBatch()
 end
 
 ---@param callback function
----@param ... any
+---@param ... unknown
+---@param callback function?
 local function call(callback, ...)
+	if callback == nil then return end
 	local ok, err = pcall(callback, ...)
 	if not ok then Log.write("error", "an http callback failed: " .. tostring(err)) end
 end
 
 ---@param self beat.HttpService
 ---@param transfer beat.HttpTransfer
----@param result table
+---@param result beat.HttpResult
 function Http:finish(transfer, result)
 	if transfer.cancelled then
 		if isDownload(transfer) and transfer.part ~= nil then fs.delete(transfer.part) end
@@ -349,7 +418,8 @@ end
 ---@param transfer beat.HttpTransfer
 ---@return boolean
 function Http:add(transfer)
-	if self.batch == nil then
+	local batch = self.batch
+	if batch == nil then
 		local ok, err = self:openBatch()
 		if not ok then
 			if isDownload(transfer) and transfer.part ~= nil then fs.delete(transfer.part) end
@@ -360,9 +430,11 @@ function Http:add(transfer)
 			end
 			return false
 		end
+		batch = self.batch
+		if batch == nil then return false end
 	end
 
-	local ok, index = pcall(self.batch.add, self.batch, transfer.url, transfer.opts)
+	local ok, index = pcall(batch.add, batch, transfer.url, transfer.opts)
 	if not ok or type(index) ~= "number" then
 		if isDownload(transfer) and transfer.part ~= nil then fs.delete(transfer.part) end
 		local err = tostring(index)
@@ -375,9 +447,9 @@ function Http:add(transfer)
 	end
 
 	transfer.index = index
-	pinTls(transfer, self.batch.order and self.batch.order[index] or {})
+	pinTls(transfer, batch.order and batch.order[index] or {})
 	if isDownload(transfer) then
-		local state = self.batch.order and self.batch.order[index]
+		local state = batch.order and batch.order[index]
 		local ok, watched = pcall(attachStatus, transfer, state or {})
 		if not ok then
 			Log.write("error", "a download's status could not be watched: " .. tostring(watched))
@@ -433,7 +505,7 @@ function Http:request(request)
 	local method = request.method or "GET"
 	if type(method) ~= "string" then error("a request's method must be a string", 0) end
 
-	---@type beat.HttpTransfer
+	---@type beat.HttpRequestTransfer
 	local transfer = {
 		kind = "request",
 		url = request.url,
@@ -467,7 +539,18 @@ function Http:download(download)
 	fs.mkdirAll(path.dirname(download.path))
 
 	local onProgress = download.onProgress
-	---@type beat.HttpTransfer
+	---@type (fun(done: number, total: number): nil)?
+	local progress = nil
+	if onProgress ~= nil then
+		---@param dlTotal number
+		---@param dlNow number
+		---@return nil
+		progress = function(dlTotal, dlNow)
+			call(onProgress, dlNow, dlTotal > 0 and dlTotal or nil)
+			return nil
+		end
+	end
+	---@type beat.HttpDownloadTransfer
 	local transfer = {
 		kind = "download",
 		url = download.url,
@@ -476,10 +559,7 @@ function Http:download(download)
 		opts = {
 			path = part,
 			useragent = USER_AGENT,
-			progress = onProgress ~= nil and function(dlTotal, dlNow)
-				call(onProgress, dlNow, dlTotal > 0 and dlTotal or nil)
-				return nil
-			end or nil
+			progress = progress
 		},
 		onDone = download.onDone,
 		cancelled = false
@@ -494,7 +574,7 @@ end
 --- code called: once the app's tick loop is hot enough to be compiled through to here, the first
 --- callback panics the process ("bad callback"). This function, and so the call into C, stays in
 --- the interpreter.
----@param batch table
+---@param batch beat.HttpBatch
 local function pump(batch)
 	return batch:pump()
 end
@@ -509,6 +589,7 @@ function Http:step(_now)
 
 	while #self.active < MAX_ACTIVE and #self.queue > 0 do
 		local transfer = table.remove(self.queue, 1)
+		if transfer == nil then break end
 		if not transfer.cancelled then
 			if self:add(transfer) then changed = true end
 		end
@@ -531,11 +612,14 @@ function Http:step(_now)
 			-- Take the finished ones out before any callback runs: a callback may cancel another
 			-- transfer, which restarts the batch, and a finished transfer must not be queued again.
 			local done = {}
+			local batch = self.batch
 			for _, transfer in ipairs(self.active) do
-				local index = transfer.index --[[@as number]]
-				local state = self.batch.order and self.batch.order[index]
-				local result = state and state.result
-				if result ~= nil then done[#done + 1] = { transfer = transfer, result = result } end
+				local index = transfer.index
+				if index ~= nil then
+					local state = batch.order and batch.order[index]
+					local result = state and state.result
+					if result ~= nil then done[#done + 1] = { transfer = transfer, result = result } end
+				end
 			end
 			-- The batch has cleaned up a finished transfer's handle, so its callback is done with.
 			for _, entry in ipairs(done) do

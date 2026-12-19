@@ -13,6 +13,7 @@
 -- second while a track plays, and sleeps between steps. While nothing plays it does not sleep at
 -- all: it blocks on the command channel until the app asks for something, after releasing the
 -- device it might otherwise hold for an hour.
+require("beat.interp") -- this thread's state honours BEAT_INTERP too
 local threading = require("threading")
 local treble = require("treble")
 local time = require("wonderland.time")
@@ -22,6 +23,27 @@ local PcmRing = require("beat.app.services.playback.pcm")
 local Prefetch = require("beat.app.services.playback.prefetch")
 
 local AudioThread = {}
+
+--- What the audio loop asks of its treble player: everything it drives on the thread, and
+--- nothing about how treble stores it. Real treble.Player satisfies it, as do the stand-ins
+--- the protocol tests hand the loop.
+---@interface beat.AudioThreadPlayer
+---@field close fun(self: beat.AudioThreadPlayer)
+---@field enqueue fun(self: beat.AudioThreadPlayer, item: string|beat.PrefetchSource)
+---@field play fun(self: beat.AudioThreadPlayer)
+---@field pause fun(self: beat.AudioThreadPlayer)
+---@field stop fun(self: beat.AudioThreadPlayer)
+---@field next fun(self: beat.AudioThreadPlayer): boolean
+---@field seek fun(self: beat.AudioThreadPlayer, seconds: number): boolean?
+---@field setVolume fun(self: beat.AudioThreadPlayer, value: number)
+---@field setEqualizer fun(self: beat.AudioThreadPlayer, bands: treble.Equalizer.Bands?)
+---@field position fun(self: beat.AudioThreadPlayer): number
+---@field duration fun(self: beat.AudioThreadPlayer): number
+---@field isPlaying fun(self: beat.AudioThreadPlayer): boolean
+---@field playedFrames fun(self: beat.AudioThreadPlayer): number
+---@field update fun(self: beat.AudioThreadPlayer)
+---@field suspend fun(self: beat.AudioThreadPlayer)
+---@field onTrackEnd (fun())?
 
 -- How much decoded audio treble stages between the prefetch ring and the device. It is small on
 -- purpose: an equalizer or volume change is heard after this much audio, and a seek drops it. It is
@@ -84,7 +106,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field channels number?
 ---@field frameCount number?
 
----@class beat.AudioMessage
+---@class beat.AudioThreadMessage
 ---@field kind string
 ---@field id number?
 ---@field tracks beat.AudioTrack[]?
@@ -95,7 +117,8 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field repeatOne boolean?
 ---@field seconds number?
 ---@field value number?
----@field bands treble.Equalizer.Band[]?
+---@field enabled boolean?
+---@field bands treble.Equalizer.Bands?
 ---@field device string?
 ---@field position number?
 ---@field duration number?
@@ -129,7 +152,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field bufferWaitAt number? # When continuous buffering last saw new decoded frames
 ---@field bufferAvailable number? # The ring's frame count at that moment
 ---@field bufferIndex number? # The source it was counted on
----@field snapshot beat.AudioMessage? # Written into and pushed, so a report allocates nothing
+---@field snapshot beat.AudioThreadMessage? # Written into and pushed, so a report allocates nothing
 ---@field sentPosition number? # What the last pushed snapshot said, field by field
 ---@field sentDuration number?
 ---@field sentPlaying boolean?
@@ -196,9 +219,9 @@ end
 --- A treble player with the callbacks this thread needs, opening the device `state.device` names.
 --- The spectrum's tap is attached only when there is a ring to fill.
 ---@param state beat.AudioThread.State
----@param send fun(event: beat.AudioMessage)
+---@param send fun(event: beat.AudioThreadMessage)
 ---@param producer beat.Spectrum?
----@return treble.Player
+---@return beat.AudioThreadPlayer
 function AudioThread.open(state, send, producer)
 	local player = treble.Player.new({ stagingSeconds = STAGING_SECONDS, device = state.device })
 
@@ -284,11 +307,11 @@ end
 --- tested with a stand-in player: a fake only has to answer the methods treble does. Answers the
 --- player to use next, which a device change replaces.
 ---@param state beat.AudioThread.State
----@param player treble.Player
----@param command beat.AudioMessage
----@param send fun(event: beat.AudioMessage)
+---@param player beat.AudioThreadPlayer
+---@param command beat.AudioThreadMessage
+---@param send fun(event: beat.AudioThreadMessage)
 ---@param producer beat.Spectrum?
----@return treble.Player
+---@return beat.AudioThreadPlayer
 function AudioThread.apply(state, player, command, send, producer)
 	local kind = command.kind
 
@@ -304,7 +327,7 @@ function AudioThread.apply(state, player, command, send, producer)
 		state.startPosition = command.startAt ~= nil and command.startAt > 0 and command.startAt or nil
 		local sources = makeSources(state, tracks, first)
 		if #sources == 0 then state.startPosition = nil end
-		for at = 1, #sources do player:enqueue(sources[at] --[[@as treble.Source]]) end
+		for at = 1, #sources do player:enqueue(sources[at]) end
 		-- The load starts a new device timeline: the meter drops what it showed and the ring the
 		-- app reads from starts again at frame nought.
 		if producer ~= nil then producer:clear() end
@@ -312,11 +335,12 @@ function AudioThread.apply(state, player, command, send, producer)
 			-- The reader starts where the queue starts, not at the top: treble seeks the source to
 			-- the start place when it adopts it, and with the ring already there that seek leaves
 			-- the prefetched audio alone.
-			if command.startAt ~= nil and command.startAt > 0 then
-				local frame = frameAt(sources[1], command.startAt)
+			local firstSource = sources[1]
+			if command.startAt ~= nil and command.startAt > 0 and firstSource ~= nil then
+				local frame = frameAt(firstSource, command.startAt)
 				if frame ~= nil then
-					sources[1].heldFrame = frame
-					sources[1]:seek(frame)
+					firstSource.heldFrame = frame
+					firstSource:seek(frame)
 				end
 			end
 			prefetchAt(state, 1)
@@ -351,7 +375,7 @@ function AudioThread.apply(state, player, command, send, producer)
 			sources[at] = source
 			local tracks = state.tracks
 			if tracks ~= nil then tracks[#tracks + 1] = track end
-			player:enqueue(source --[[@as treble.Source]])
+			player:enqueue(source)
 			if at == state.index + 1 then source:prefetch() end
 		end
 	elseif kind == "play" then
@@ -399,10 +423,12 @@ function AudioThread.apply(state, player, command, send, producer)
 		local previous = state.index
 		if player:next() then
 			local sources = state.sources
-			local old = sources ~= nil and sources[previous] or nil
-			if old ~= nil then
-				old:close()
-				sources[previous] = nil
+			if sources ~= nil then
+				local old = sources[previous]
+				if old ~= nil then
+					old:close()
+					sources[previous] = nil
+				end
 			end
 			state.index = previous + 1
 			-- The new track starts from its beginning in the ring: it needs the start buffer, and
@@ -444,7 +470,7 @@ function AudioThread.apply(state, player, command, send, producer)
 	elseif kind == "equalizer" then
 		player:setEqualizer(command.bands)
 	elseif kind == "background" then
-		state.background = command.value == true
+		state.background = command.enabled == true
 	elseif kind == "device" then
 		-- treble takes a device when its player is made, so this is a new player with the queue and
 		-- place it had: the app sees the same track continue on the other output.
@@ -467,7 +493,7 @@ function AudioThread.apply(state, player, command, send, producer)
 			if sources ~= nil then
 				for at = first, #sources do
 					local source = sources[at]
-					if source ~= nil then player:enqueue(source --[[@as treble.Source]]) end
+					if source ~= nil then player:enqueue(source) end
 				end
 			end
 			if wasPlaying then player:play() end
@@ -507,7 +533,7 @@ end
 --- same update, so that is the source to gate. A read may only happen when this source has enough
 --- decoded ahead: its ring is memory, and reaching into an empty one is what used to freeze the
 --- thread inside a file read.
----@param player treble.Player
+---@param player beat.AudioThreadPlayer
 ---@return beat.PrefetchSource?
 function AudioThread.feedSource(player)
 	local tap = player --[[@as { playing: treble.Player.Track?, decoding: treble.Player.Track?, queue: table[]? }]]
@@ -526,8 +552,8 @@ function AudioThread.feedSource(player)
 	else
 		source = track.source
 	end
-	if source == nil or type(source.available) ~= "function" then return nil end
-	return source --[[@as beat.PrefetchSource]]
+	if source == nil or not Prefetch.isSource(source) then return nil end
+	return source
 end
 
 --- Holds the device paused while the reader catches up, and opens it again when it has. Called
@@ -536,7 +562,7 @@ end
 --- is taken at the spot the device had reached, so nothing more is heard and the snapshot keeps
 --- the playhead there while the ring fills.
 ---@param state beat.AudioThread.State
----@param player treble.Player
+---@param player beat.AudioThreadPlayer
 ---@return boolean feed # Whether `update` may run this step
 ---@return boolean changed # Whether buffering began or ended
 function AudioThread.gate(state, player)
@@ -682,10 +708,10 @@ end
 --- in place: a push copies it, so nothing here allocates, and `heard` is what the loop already read
 --- when it checked the device for a stall.
 ---@param state beat.AudioThread.State
----@param player treble.Player
+---@param player beat.AudioThreadPlayer
 ---@param producer beat.Spectrum?
 ---@param heard number? # The heard frame this step read; read again when nil
----@return beat.AudioMessage
+---@return beat.AudioThreadMessage
 function AudioThread.snapshot(state, player, producer, heard)
 	local tap = player --[[@as { stream: { sampleRate: number? }?, playing: table? }]]
 	local stream = tap.stream
@@ -733,7 +759,7 @@ function AudioThread.snapshot(state, player, producer, heard)
 	snapshot.index = state.index
 	snapshot.commandId = state.commandId
 
-	---@cast snapshot beat.AudioMessage
+	---@cast snapshot beat.AudioThreadMessage
 	return snapshot
 end
 
@@ -741,7 +767,7 @@ end
 --- the same numbers on every wake, and the app has no use for a second copy of them; the comparison
 --- is over plain numbers, so deciding costs nothing.
 ---@param state beat.AudioThread.State
----@param snapshot beat.AudioMessage
+---@param snapshot beat.AudioThreadMessage
 local function differs(state, snapshot)
 	return snapshot.position ~= state.sentPosition
 		or snapshot.duration ~= state.sentDuration
@@ -758,7 +784,7 @@ end
 
 --- Keeps what was pushed, so the next wake can tell whether there is news.
 ---@param state beat.AudioThread.State
----@param snapshot beat.AudioMessage
+---@param snapshot beat.AudioThreadMessage
 local function remember(state, snapshot)
 	state.sentPosition = snapshot.position
 	state.sentDuration = snapshot.duration
@@ -844,7 +870,7 @@ function AudioThread.run(commandAddress, eventAddress, pcmAddress)
 		startPosition = nil
 	}
 
-	---@param event beat.AudioMessage
+	---@param event beat.AudioThreadMessage
 	local function send(event)
 		-- A window that is not drawing -- the phone in a pocket, the app on another workspace --
 		-- must not make the queue grow without bound: an old snapshot is worth less than the next
@@ -874,7 +900,7 @@ function AudioThread.run(commandAddress, eventAddress, pcmAddress)
 		local quit = false
 		local applied = false
 		while true do
-			local command = commands:pop() --[[@as beat.AudioMessage?]]
+			local command = commands:pop() --[[@as beat.AudioThreadMessage?]]
 			if command == nil then break end
 			if command.kind == "quit" then
 				quit = true
@@ -882,7 +908,7 @@ function AudioThread.run(commandAddress, eventAddress, pcmAddress)
 			end
 			local ok, result = pcall(AudioThread.apply, state, player, command, send, producer)
 			if ok then
-				player = result --[[@as treble.Player]]
+				player = result
 			else
 				send({ kind = "error", message = tostring(result) })
 			end

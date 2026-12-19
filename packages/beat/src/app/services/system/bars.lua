@@ -5,6 +5,7 @@
 -- page behind them. Off Android this service does nothing.
 local platform = require("beat.platform")
 local dex = require("beat.app.services.system.dex")
+local AndroidApi = require("beat.app.services.system.android_api")
 
 -- Mid grey is where white and black icons read about equally against the background; above it
 -- dark icons win. The palettes are far from this line, so the crossfade flips once, not often.
@@ -36,7 +37,7 @@ end
 
 ---@class beat.BarsService
 ---@field appearance beat.AppearanceService
----@field bars any? # The Java SystemBars, as a global reference
+---@field bars unknown? # The Java SystemBars, as a global reference
 ---@field failed boolean # Loading or reaching the activity failed once; it is not tried every tick
 ---@field theme beat.Theme? # The theme whose background was last read
 ---@field light boolean? # The last appearance asked for; nil until the first one lands
@@ -61,8 +62,8 @@ end
 --- dex module finds the class in the APK or writes the embedded copy out; the instance is global
 --- because it holds the activity through app restarts.
 local function load()
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then error("androidapi is not installed", 0) end
 	local jni = android.jni
 	local activity = assert(android.activity())
 	local instance, err = jni.frame(function()
@@ -82,8 +83,11 @@ end
 ---@param light boolean
 ---@return boolean ok
 local function apply(self, light)
-	---@diagnostic disable-next-line: missing-module
-	local android = require("androidapi") --[[@as beat.AndroidApi]]
+	local android = AndroidApi.load()
+	if android == nil then
+		require("beat.log").write("warn", "system bar appearance failed: androidapi is not installed")
+		return false
+	end
 	local jni = android.jni
 	local _, err = jni.frame(function()
 		local value = jni.callStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", light and 1 or 0)

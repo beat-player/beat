@@ -13,7 +13,7 @@ local SORT_OPTIONS = {
 	{ key = "modified", label = "File last modified" }
 }
 
----@type beat.OverlaySurface
+---@class beat.SortMenuOverlay: beat.OverlaySurface
 local sortMenu = { light = true }
 
 ---@param app beat.App
@@ -24,7 +24,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance
----@param message beat.Message
+---@param message beat.AnyMessage
 function sortMenu.update(app, overlay, message)
 	if message.type == "sort" then
 		app.services.settings.values.sort = message.value or "title"

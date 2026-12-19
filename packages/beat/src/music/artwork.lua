@@ -7,6 +7,17 @@ local fs = require("fs")
 local path = require("path")
 local artworkCache = require("beat.music.artwork_cache")
 
+-- The image module's class does not declare the functions it exports, so a read of one is an
+-- optional function; these are the ones this file uses, checked once where the module is loaded.
+---@type fun(data: string, options: image.DecodeOptions?): image.Image?, string?
+local decodeImage = assert(image.decode)
+---@type fun(path: string, options: image.DecodeOptions?): image.Image?, string?
+local loadImage = assert(image.load)
+---@type fun(width: number, height: number, channels: number?, pixels: ffi.cdata*?): image.Image
+local newImage = assert(image.new)
+---@type fun(data: string, path: string?): image.Info?, string?
+local probeImage = assert(image.probe)
+
 local artwork = {}
 
 --- The side every cached cover is written at. A screen asks for a little less and is handed this
@@ -20,21 +31,21 @@ local u8 = ffi.typeof("uint8_t*")
 ---@return image.Image?
 ---@return string?
 function artwork.decode(picture)
-	return image.decode(picture.data, { channels = 4 })
+	return decodeImage(picture.data, { channels = 4 })
 end
 
 ---@param bytes string
 ---@return image.Image?
 ---@return string?
 function artwork.decodePNG(bytes)
-	return image.decode(bytes, { channels = 4 })
+	return decodeImage(bytes, { channels = 4 })
 end
 
 ---@param path string
 ---@return image.Image?
 ---@return string?
 function artwork.load(path)
-	return image.load(path, { channels = 4 })
+	return loadImage(path, { channels = 4 })
 end
 
 --- A square, centred copy no larger than `maxSide`. The source keeps its aspect ratio by being
@@ -49,7 +60,7 @@ function artwork.fit(source, maxSide)
 	local top = math.floor((source.height - side) / 2)
 	local channels = source.channels
 	local from = ffi.cast(u8, source.pixels)
-	local result = image.new(target, target, 4)
+	local result = newImage(target, target, 4)
 	local into = ffi.cast(u8, result.pixels)
 
 	if target == side and channels == 4 then
@@ -162,7 +173,13 @@ end
 
 --- Reads the art a file or its folder holds, decodes it, and returns a fitted image with its
 --- dominant colour. The source is closed before this returns; the caller owns the result.
----@param track beat.Track
+--- What a cover is made from: a track, or the plain values a worker is handed a copy of.
+---@class beat.ArtworkSource
+---@field path string
+---@field hasPicture boolean
+---@field coverPath string?
+
+---@param track beat.ArtworkSource
 ---@param maxSide number
 ---@return image.Image? fitted
 ---@return { r: number, g: number, b: number }? colour
@@ -176,14 +193,14 @@ function artwork.forTrack(track, maxSide)
 		local audio = require("treble.audio")
 		local tags = audio.tags(track.path)
 		if tags?.picture ~= nil then
-			decoded, err = image.decode(tags.picture.data, { channels = 4 })
+			decoded, err = decodeImage(tags.picture.data, { channels = 4 })
 		end
 	end
 
 	-- A picture inside the track is preferred, but a picture beside it is still better than a
 	-- placeholder when the tag reader or the embedded image cannot handle it.
 	if decoded == nil and track.coverPath ~= nil then
-		decoded, err = image.load(track.coverPath, { channels = 4 })
+		decoded, err = loadImage(track.coverPath, { channels = 4 })
 	end
 
 	if decoded == nil then
@@ -258,7 +275,7 @@ end
 --- The picture an album's cached cover was made from, as plain values a worker can be handed a
 --- copy of: the track whose file holds the picture, or the picture the scan found beside the
 --- tracks. Nothing here reads the music folder; it only says where a cover would come from.
----@param album beat.Album
+---@param album beat.CoverAlbum
 ---@return { path: string, hasPicture: boolean, coverPath: string?, modified: number? }?
 function artwork.source(album)
 	local track = album.coverTrack
@@ -315,7 +332,7 @@ function artwork.forAlbum(album, maxSide)
 	local cache = album.coverCache
 	if cache == nil then return nil, nil, "cover has not been cached yet" end
 
-	local decoded, err = image.load(cache, { channels = 4 })
+	local decoded, err = loadImage(cache, { channels = 4 })
 	if decoded == nil then return nil, nil, err end
 
 	-- The scan worker writes the cover square, so when the screen asks for it at or above the
@@ -341,7 +358,7 @@ end
 function artwork.probeFile(path)
 	local bytes = fs.read(path)
 	if bytes == nil then return nil, "cannot read " .. path end
-	return image.probe(bytes, path)
+	return probeImage(bytes, path)
 end
 
 return artwork

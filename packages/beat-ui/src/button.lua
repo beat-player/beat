@@ -17,7 +17,7 @@ local button = {}
 
 ---@class beat.ui.ButtonProps
 ---@field label string # What the button says
----@field onClick any # The message a click sends
+---@field onClick beat.ui.Click # The message a click sends
 ---@field variant "primary"|"secondary"|"quiet"? # Default "secondary"
 ---@field width number? # A fixed width; default the label's own width
 ---@field height number? # Default px(36)
@@ -93,7 +93,7 @@ end
 ---@return wonderland.Element
 function button.view(ctx, props)
 	local height = props.height or ctx:px(36)
-	local variant = props.variant
+	local variant = props.variant or "secondary"
 	if variant ~= "primary" and variant ~= "quiet" then variant = "secondary" end
 	local gap = ctx:px(6)
 	local labelWidth = measure.estimate(props.label, ctx:type("sm"), 0.48)
@@ -112,7 +112,7 @@ function button.view(ctx, props)
 	ripple.attach(element, props.key, tint)
 
 	if props.icon ~= nil then
-		element:children(icon.view(ctx, { name = props.icon, size = ctx:px(16), colour = styles.colour }))
+		element:children(icon.glyph(ctx, props.icon, ctx:px(16), styles.colour))
 	end
 	return element:children(text(props.label):style(styles.label))
 end

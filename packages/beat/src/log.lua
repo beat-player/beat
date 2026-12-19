@@ -25,14 +25,16 @@ local function rotate()
 end
 
 ---@param level string
----@param message any
+---@param message unknown
 ---@return boolean
 function log.write(level, message)
 	-- An Android app has no terminal and its config directory is private: logcat is where a
 	-- developer reads what went wrong.
 	if rawget(_G, "LDE_ANDROID_APP") ~= nil then
 		pcall(function()
-			require("androidapi").log(level == "fatal" and "error" or level, "beat: " .. tostring(message))
+			local android = require("beat.app.services.system.android_api").load()
+			local write = android ~= nil and android.log or nil
+			if write ~= nil then write(level == "fatal" and "error" or level, "beat: " .. tostring(message)) end
 		end)
 	end
 

@@ -25,6 +25,12 @@ local TAIL = 0.35
 ---@field style wonderland.StyleBuilder
 ---@field draw fun(canvas: wonderland.Canvas)
 
+---@param value unknown
+---@return value is table<number, table<string, beat.components.SpinnerMark>>
+local function isMarks(value)
+	return type(value) == "table"
+end
+
 ---@param colour string
 ---@return fun(canvas: wonderland.Canvas)
 local function makeDraw(colour)
@@ -51,10 +57,9 @@ end
 ---@param colour string # The arc's colour, usually the accent or the ink on an accent button
 ---@return wonderland.Element
 function spinner.view(app, size, colour)
-	---@type table<string, any>
 	local cache = app.services.appearance.theme:cache()
-	local bySize = cache.spinnerMarks --[[@as table<number, table<string, beat.components.SpinnerMark>>?]]
-	if bySize == nil then
+	local bySize = cache.spinnerMarks
+	if not isMarks(bySize) then
 		bySize = {}
 		cache.spinnerMarks = bySize
 	end

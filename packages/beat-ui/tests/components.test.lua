@@ -83,30 +83,30 @@ local function context(width, mobile)
 	})
 end
 
---- The layout context of a headless screen and the index of its root node.
+--- The laid-out screen of a headless window and the index of its root node.
 ---@param screen wonderland.Headless
----@return table
+---@return wonderland.Layout.Screen
 ---@return number
 local function laidOut(screen)
-	local layout = screen:getPlugin("layout")
 	local ctx
-	for _, value in pairs(layout.contexts) do ctx = value end
-	assert(ctx, "the screen was laid out")
-	return ctx --[[@as table]], ctx.root --[[@as number]]
+	for _, value in pairs(screen.plugins.layout.contexts) do ctx = value end
+	assert(ctx ~= nil, "the screen was laid out")
+	local laid = assert(ctx.screen, "the screen was laid out")
+	return laid, assert(ctx.root, "the screen has a root node")
 end
 
 --- The first node in the tree whose element's text is `value`, with its absolute size.
----@param ctx table
+---@param screen wonderland.Layout.Screen
 ---@param index number
 ---@param value string
-local function findText(ctx, index, value)
-	local node = ctx.screen:node(index)
+local function findText(screen, index, value)
+	local node = screen:node(index)
 	local element = elements.pointers[node.element]
 	if element ~= nil and elements.textOf(element) == value then return node end
 	for child = 0, node.childCount - 1 do
-		local childIndex = ctx.screen.childIndices[node.firstChild + child - 1] --[[@as number?]]
+		local childIndex = screen.childIndices[node.firstChild + child - 1]
 		if childIndex ~= nil then
-			local found = findText(ctx, childIndex, value)
+			local found = findText(screen, childIndex, value)
 			if found ~= nil then return found end
 		end
 	end
@@ -114,17 +114,17 @@ local function findText(ctx, index, value)
 end
 
 --- The first node named `name`, wherever it is in the tree.
----@param ctx table
+---@param screen wonderland.Layout.Screen
 ---@param index number
 ---@param name string
-local function findNamed(ctx, index, name)
-	local node = ctx.screen:node(index)
+local function findNamed(screen, index, name)
+	local node = screen:node(index)
 	local element = elements.pointers[node.element]
 	if element ~= nil and elements.nameOf(element) == name then return node end
 	for child = 0, node.childCount - 1 do
-		local childIndex = ctx.screen.childIndices[node.firstChild + child - 1] --[[@as number?]]
+		local childIndex = screen.childIndices[node.firstChild + child - 1]
 		if childIndex ~= nil then
-			local found = findNamed(ctx, childIndex, name)
+			local found = findNamed(screen, childIndex, name)
 			if found ~= nil then return found end
 		end
 	end
@@ -152,9 +152,9 @@ test.skipIf(not canRender)("a button sizes to its label when it has no width", f
 		return wonderland.div():style(wonderland.sty():column():align("start")):children({ button })
 	end, { width = 400, height = 100 })
 	screen:draw()
-	local screenCtx, rootIndex = laidOut(screen)
-	local root = assert(findNamed(screenCtx, rootIndex, "button"), "the button was laid out")
-	test.truthy(findText(screenCtx, rootIndex, "Save") ~= nil, "the label was laid out")
+	local laid, rootIndex = laidOut(screen)
+	local root = assert(findNamed(laid, rootIndex, "button"), "the button was laid out")
+	test.truthy(findText(laid, rootIndex, "Save") ~= nil, "the label was laid out")
 	local measure = require("beat-ui.measure")
 	local expected = measure.estimate("Save", 13, 0.48) + 32
 	test.equal(root.width, expected, "the width is the label estimate plus the horizontal padding")
@@ -169,10 +169,10 @@ test.skipIf(not canRender)("a check box draws its state and sends its message", 
 		return ui.checkbox(ctx, { checked = true, onClick = message })
 	end, { width = 100, height = 100 })
 	screen:draw()
-	local ctx, rootIndex = laidOut(screen)
-	local root = ctx.screen:node(rootIndex)
+	local laid, rootIndex = laidOut(screen)
+	local root = laid:node(rootIndex)
 	local glyph = utf8.char(0xE012)
-	test.truthy(findText(ctx, rootIndex, glyph) ~= nil, "a checked box draws the check glyph")
+	test.truthy(findText(laid, rootIndex, glyph) ~= nil, "a checked box draws the check glyph")
 	local sent
 	screen.onMessage = function(value) sent = value end
 	screen:click(root.width / 2, root.height / 2)
@@ -184,8 +184,8 @@ test.skipIf(not canRender)("a check box draws its state and sends its message", 
 		return ui.checkbox(uncheckedCtx, { checked = false, onClick = message })
 	end, { width = 100, height = 100 })
 	second:draw()
-	local uncheckedCtx, uncheckedRoot = laidOut(second)
-	test.equal(findText(uncheckedCtx, uncheckedRoot, glyph), nil, "an unchecked box draws no glyph")
+	local unchecked, uncheckedRoot = laidOut(second)
+	test.equal(findText(unchecked, uncheckedRoot, glyph), nil, "an unchecked box draws no glyph")
 	second:close()
 end)
 
@@ -198,29 +198,33 @@ test.it("a progress value is clamped to the track", function()
 end)
 
 --- Draws a progress bar's canvas into a recording canvas and returns its rectangles.
+--- The canvas the recording draw sees: the two sizes it reads and the rect it records.
+---@class TestRecordingCanvas: wonderland.Canvas
+
 ---@param ctx beat.ui.Context
 ---@param props beat.ui.ProgressBarProps
 local function rectangles(ctx, props)
 	local bar = ui.progressBar(ctx, props)
-	local handle = bar.oncanvas --[[@as number]]
-	local callbacks = elements.callbacks --[[@as table<number, fun(canvas: wonderland.Canvas): any>]]
-	local draw = callbacks[handle]
+	local draw = elements.handlers[bar.oncanvas]
 	---@type { x: number, y: number, width: number, height: number, colour: string, radius: number }[]
 	local rects = {}
-	draw({
-		width = props.width,
+	---@type TestRecordingCanvas
+	local canvas = {
+		width = props.width or 0,
 		height = 4,
-		rect = function(_, x, y, width, height, colour, radius)
+		rect = function(self, x, y, width, height, colour, radius)
 			rects[#rects + 1] = { x = x, y = y, width = width, height = height, colour = colour, radius = radius }
+			return self
 		end
-	} --[[@as wonderland.Canvas]])
+	}
+	assert(draw)(canvas)
 	return rects
 end
 
 test.it("a determinate bar clamps both ends and an indeterminate one draws a band", function()
 	local full = rectangles(context(), { value = 2, width = 100, height = 4 })
 	test.equal(#full, 2, "the track and a fill")
-	test.equal(full[2].width, 100, "a value over one fills the track")
+	test.equal(assert(full[2]).width, 100, "a value over one fills the track")
 
 	local empty = rectangles(context(), { value = -1, width = 100, height = 4 })
 	test.equal(#empty, 1, "a value under zero leaves the track empty")
@@ -230,7 +234,7 @@ test.it("a determinate bar clamps both ends and an indeterminate one draws a ban
 	local moving = rectangles(context(), { indeterminate = true, width = 100, height = 4 })
 	wonderland.time.now = realNow
 	test.equal(#moving, 2, "an indeterminate bar draws the moving band")
-	test.greater(moving[2].width, 0)
+	test.greater(assert(moving[2]).width, 0)
 	test.truthy(moving[2].width < 100, "the band is narrower than the track")
 end)
 
@@ -247,8 +251,8 @@ test.skipIf(not canRender)("a field without a width stays inside its padded pare
 		return wonderland.div():style(wonderland.sty():column():w(300):pad(20)):children({ field })
 	end, { width = 400, height = 100 })
 	screen:draw()
-	local screenCtx, rootIndex = laidOut(screen)
-	local field = assert(findNamed(screenCtx, rootIndex, "field"), "the field was laid out")
+	local laid, rootIndex = laidOut(screen)
+	local field = assert(findNamed(laid, rootIndex, "field"), "the field was laid out")
 	test.equal(field.x, 20, "the field starts at the parent's padding")
 	test.equal(field.width, 260, "and fills the parent's content box, not its border box")
 	test.truthy(field.x + field.width <= 300, "the field stays inside the parent")
@@ -263,9 +267,9 @@ test.skipIf(not canRender)("a card puts its content inside its padding", functio
 		return wonderland.div():style(wonderland.sty():column():align("start")):children({ card })
 	end, { width = 400, height = 100 })
 	screen:draw()
-	local screenCtx, rootIndex = laidOut(screen)
-	local card = assert(findNamed(screenCtx, rootIndex, "card"), "the card was laid out")
-	local content = assert(findNamed(screenCtx, rootIndex, "content"), "the content was laid out")
+	local laid, rootIndex = laidOut(screen)
+	local card = assert(findNamed(laid, rootIndex, "card"), "the card was laid out")
+	local content = assert(findNamed(laid, rootIndex, "content"), "the content was laid out")
 	test.equal(card.height, 56, "the caller's height is the card's")
 	test.equal(content.y, 18, "the content starts inside the top padding")
 	test.equal(content.height, 20, "and keeps its own height")
@@ -273,16 +277,16 @@ test.skipIf(not canRender)("a card puts its content inside its padding", functio
 end)
 
 --- How many nodes in the tree draw exactly `value`.
----@param ctx table
+---@param screen wonderland.Layout.Screen
 ---@param index number
 ---@param value string
-local function countText(ctx, index, value)
-	local node = ctx.screen:node(index)
+local function countText(screen, index, value)
+	local node = screen:node(index)
 	local element = elements.pointers[node.element]
 	local count = (element ~= nil and elements.textOf(element) == value) and 1 or 0
 	for child = 0, node.childCount - 1 do
-		local childIndex = ctx.screen.childIndices[node.firstChild + child - 1] --[[@as number?]]
-		if childIndex ~= nil then count = count + countText(ctx, childIndex, value) end
+		local childIndex = screen.childIndices[node.firstChild + child - 1]
+		if childIndex ~= nil then count = count + countText(screen, childIndex, value) end
 	end
 	return count
 end
@@ -295,17 +299,28 @@ test.skipIf(not canRender)("a rating draws its stars and sets or takes back a ra
 		})
 	end, { width = 200, height = 40 })
 	screen:draw()
-	local screenCtx, rootIndex = laidOut(screen)
-	test.equal(countText(screenCtx, rootIndex, utf8.char(0xE01B)), 3, "three set stars")
-	test.equal(countText(screenCtx, rootIndex, utf8.char(0xE01C)), 2, "and two empty ones")
+	local laid, rootIndex = laidOut(screen)
+	test.equal(countText(laid, rootIndex, utf8.char(0xE01B)), 3, "three set stars")
+	test.equal(countText(laid, rootIndex, utf8.char(0xE01C)), 2, "and two empty ones")
 
+	---@type { stars: number }?
 	local sent
-	screen.onMessage = function(value) sent = value end
+	---@param value unknown
+	---@return value is { stars: number? }
+	local function isRatingMessage(value)
+		return type(value) == "table"
+	end
+	---@param value unknown
+	local function spy(value)
+		local stars = isRatingMessage(value) and value.stars or nil
+		if type(stars) == "number" then sent = { stars = stars } end
+	end
+	screen.onMessage = spy
 	screen:click(30, 10)
-	test.equal(sent.stars, 2, "a lower star sets that many")
+	test.equal(assert(sent).stars, 2, "a lower star sets that many")
 	screen:click(90, 10)
-	test.equal(sent.stars, 5, "a higher one too")
+	test.equal(assert(sent).stars, 5, "a higher one too")
 	screen:click(50, 10)
-	test.equal(sent.stars, 0, "the star at the rating takes it back")
+	test.equal(assert(sent).stars, 0, "the star at the rating takes it back")
 	screen:close()
 end)

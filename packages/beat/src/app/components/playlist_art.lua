@@ -2,7 +2,7 @@
 -- marks for how it fills, and when it was last edited.
 local wonderland = require("wonderland")
 local utf8 = require("utf8")
-local ui = require("beat-ui")
+local iconGlyph = require("beat-ui.icon").glyph
 local cover = require("beat.app.components.cover")
 local styles = require("beat.app.components.helpers.styles")
 
@@ -120,7 +120,8 @@ function PlaylistArt.mosaicTracks(tracks)
 	else
 		for slot = 1, 4 do
 			local offset = math.floor((slot - 1) * (count - 1) / 3 + 0.5)
-			picked[slot] = tracks[math.min(count, 1 + offset)]
+			local track = tracks[math.min(count, 1 + offset)]
+			if track ~= nil then picked[slot] = track end
 		end
 	end
 	mosaics[tracks] = picked
@@ -200,8 +201,8 @@ end
 
 ---@type beat.components.PlaylistCellState
 local cellState = {}
----@type table<string, any>
-local cellCoverProps = {}
+---@type beat.components.CoverProps?
+local cellCoverProps = nil
 
 --- One cell of a mosaic: the album's cover, or a black square where its picture is not there yet.
 ---@param slot number
@@ -213,8 +214,14 @@ local function cellAt(slot, cellSize, cellRadius)
 	local library = cellState.library
 	local album = track ~= nil and library ~= nil ? (library:album(track.albumId)) : nil
 	if album ~= nil then
-		cellCoverProps.album, cellCoverProps.size, cellCoverProps.radius = album, cellSize, cellRadius
-		return cover.view(cellState.app, cellCoverProps --[[@as beat.components.CoverProps]])
+		local props = cellCoverProps
+		if props == nil then
+			props = { album = album, size = cellSize, radius = cellRadius }
+			cellCoverProps = props
+		else
+			props.album, props.size, props.radius = album, cellSize, cellRadius
+		end
+		return cover.view(cellState.app, props)
 	end
 	local theme = cellState.theme
 	local cells = styles.of(theme, "playlistArtCell", cellSize) --[[@as beat.components.PlaylistArtCellStyles]]
@@ -269,8 +276,14 @@ function PlaylistArt.view(app, props)
 		local track = picked[1]
 		local album = track ~= nil and library ~= nil ? (library:album(track.albumId)) : nil
 		if album ~= nil then
-			cellCoverProps.album, cellCoverProps.size, cellCoverProps.radius = album, size, artRadius
-			root:children(cover.view(app, cellCoverProps --[[@as beat.components.CoverProps]]), badge)
+			local props = cellCoverProps
+			if props == nil then
+				props = { album = album, size = size, radius = artRadius }
+				cellCoverProps = props
+			else
+				props.album, props.size, props.radius = album, size, artRadius
+			end
+			root:children(cover.view(app, props), badge)
 		else
 			root:children(div():style(kept.empty), badge)
 		end
@@ -294,10 +307,10 @@ function PlaylistArt.icons(app, props)
 	local ctx = props.ui
 	local children = {}
 	if playlist.smart and #playlist.tagIds > 0 then
-		children[#children + 1] = ui.icon(ctx, { name = "tag", size = theme:px(13), colour = theme:color("accent") })
+		children[#children + 1] = iconGlyph(ctx, "tag", theme:px(13), theme:color("accent"))
 	end
 	if playlist.manual then
-		children[#children + 1] = ui.icon(ctx, { name = "hand", size = theme:px(13), colour = theme:color("muted") })
+		children[#children + 1] = iconGlyph(ctx, "hand", theme:px(13), theme:color("muted"))
 	end
 	return div()
 		:style(sty():row():w(theme:px(#children * 17)):h(theme:px(16)):gap(theme:px(4)):align("center")):children(children)

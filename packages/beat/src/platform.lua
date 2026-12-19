@@ -1,7 +1,13 @@
 -- What the device beat runs on says about the screen and the filesystem: an Android phone draws at
 -- its display density and under its system bars, and keeps music in the shared Music folder. On a
 -- desktop every answer is the neutral one.
+local ffi = require("ffi")
 local platform = {}
+local AndroidApi = require("beat.app.services.system.android_api")
+
+-- The JNI function table, as androidapi lays it out. Beat declares its own so the cast below does
+-- not depend on another package having run a cdef first.
+ffi.cdef[[ struct beat_jni_env { void **functions; }; ]]
 
 --- Whether this process is an Android app: the APK's bootstrap hands Lua the native activity.
 platform.android = rawget(_G, "LDE_ANDROID_APP") ~= nil
@@ -18,7 +24,8 @@ local NEUTRAL = { density = 1, top = 0, bottom = 0 }
 
 ---@return beat.platform.Screen
 local function readAndroidScreen()
-	local android = require("androidapi")
+	local android = AndroidApi.load()
+	if android == nil then return NEUTRAL end
 	local jni = android.jni
 	local activity = assert(android.activity()).clazz
 
@@ -72,7 +79,8 @@ local SET_OBJECT_ARRAY_ELEMENT = 174
 
 ---@return string
 local function audioPermission()
-	local android = require("androidapi")
+	local android = AndroidApi.load()
+	if android == nil then return AUDIO_PERMISSION_OLD end
 	return assert(android.activity()).sdkVersion >= 33 and AUDIO_PERMISSION_33 or AUDIO_PERMISSION_OLD
 end
 
@@ -80,7 +88,8 @@ end
 ---@return boolean
 function platform.canReadMusic()
 	if not platform.android then return true end
-	local android = require("androidapi")
+	local android = AndroidApi.load()
+	if android == nil then return true end
 	local jni = android.jni
 	local activity = assert(android.activity()).clazz
 	local granted = jni.frame(
@@ -106,7 +115,8 @@ local STREAM_MUSIC = 3
 --- once at launch. Does nothing off Android.
 function platform.useMediaVolumeKeys()
 	if not platform.android then return end
-	local android = require("androidapi")
+	local android = AndroidApi.load()
+	if android == nil then return end
 	local jni = android.jni
 	local activity = assert(android.activity()).clazz
 
@@ -128,7 +138,8 @@ local SCREEN_ORIENTATION_FULL_USER = 13
 --- rotation locked the button appears. Does nothing off Android.
 function platform.followUserRotation()
 	if not platform.android then return end
-	local android = require("androidapi")
+	local android = AndroidApi.load()
+	if android == nil then return end
 	local jni = android.jni
 	local activity = assert(android.activity()).clazz
 
@@ -151,14 +162,15 @@ end
 --- NativeActivity; `canReadMusic` says what it was once the app is resumed.
 function platform.requestMusicAccess()
 	if not platform.android then return end
-	local ffi = require("ffi")
-	local android = require("androidapi")
+	local android = AndroidApi.load()
+	if android == nil then return end
 	local jni = android.jni
 	local activity = assert(android.activity()).clazz
 	local _, err = jni.frame(function()
-		local env = ffi.cast("struct androidapi_jni_env*", jni.env())
-		local newArray = ffi.cast("void*(*)(void*, int32_t, void*, void*)", env.functions[NEW_OBJECT_ARRAY])
-		local setElement = ffi.cast("void(*)(void*, void*, int32_t, void*)", env.functions[SET_OBJECT_ARRAY_ELEMENT])
+		local env = ffi.cast("struct beat_jni_env*", jni.env())
+		local functions = env.functions
+		local newArray = ffi.cast("void*(*)(void*, int32_t, void*, void*)", functions[NEW_OBJECT_ARRAY])
+		local setElement = ffi.cast("void(*)(void*, void*, int32_t, void*)", functions[SET_OBJECT_ARRAY_ELEMENT])
 		local name = jni.string(audioPermission())
 		local names = newArray(env, 1, jni.class("java/lang/String"), nil)
 		setElement(env, names, 0, name)

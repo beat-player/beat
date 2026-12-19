@@ -20,12 +20,12 @@ local SCROLL_KEY = "playlistAdder"
 local ROW_NAME = "playlistAdderRow"
 local TRAIL_NAME = "playlistAdderTrail"
 
----@class beat.PlaylistAdderState
+---@class beat.PlaylistAdderState: beat.OverlayState
 ---@field playlistId number
 ---@field query string
 ---@field mode "albums"|"tracks"
 ---@field scrollMax number # The list's own limit, read by the one scroll handler this panel makes
----@field scrollHandler fun(by: number, to: number?): table
+---@field scrollHandler (fun(by: number?, to: number?): table)?
 ---@field spacers table<number, wonderland.StyleBuilder>? # The list's blank runs, by height
 ---@field countAt number? # The count the section's label was made for
 ---@field countMode string? # And the section it names
@@ -127,10 +127,12 @@ end
 -- choice's labels stay the ones its boxes were measured for.
 local MODE_ALBUMS = { type = "playlistAdderMode", value = "albums" }
 local MODE_TRACKS = { type = "playlistAdderMode", value = "tracks" }
+---@type beat.components.SettingsOption[]
 local ALBUM_OPTIONS = {
 	{ label = "Albums", selected = true, message = MODE_ALBUMS },
 	{ label = "Tracks", selected = false, message = MODE_TRACKS }
 }
+---@type beat.components.SettingsOption[]
 local TRACK_OPTIONS = {
 	{ label = "Albums", selected = false, message = MODE_ALBUMS },
 	{ label = "Tracks", selected = true, message = MODE_TRACKS }
@@ -302,7 +304,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.PlaylistAdderState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function playlistAdder.update(app, overlay, message)
 	local state = overlay.state
 	local kind = message.type
@@ -373,7 +375,7 @@ end
 ---@param theme beat.Theme
 ---@param styles beat.PlaylistAdderStyles
 ---@param added boolean
----@param action any?
+---@param action beat.Message?
 ---@return wonderland.Element
 local function trailing(ctx, theme, styles, added, action)
 	local box = div()
@@ -405,7 +407,7 @@ end
 ---@param title string
 ---@param subtitle string
 ---@param added boolean
----@param action any?
+---@param action beat.Message?
 ---@param key string
 ---@return wonderland.Element
 local function adderRow(app, ctx, styles, hasCover, album, title, subtitle, added, action, key)
@@ -572,12 +574,12 @@ end
 ---@param count number
 ---@return string
 local function sectionCount(state, count)
-	if state.countAt ~= count or state.countMode ~= state.mode then
-		state.countAt = count
-		state.countMode = state.mode
-		state.countLabel = format.count(count, state.mode == "albums" and "album" or "track")
+	local label = state.countLabel
+	if label == nil or state.countAt ~= count or state.countMode ~= state.mode then
+		label = format.count(count, state.mode == "albums" and "album" or "track")
+		state.countAt, state.countMode, state.countLabel = count, state.mode, label
 	end
-	return state.countLabel
+	return label
 end
 
 ---@param app beat.App
@@ -628,8 +630,9 @@ function playlistAdder.view(app, overlay, window)
 	local removable = playlist.manual == true and playlist.smart ~= true
 
 	local rowHeight = contentStyles.rowHeight
-	local listHeight, listWidth
-	local fullHeight, scrollMax, offset, first, last, top
+	local listHeight, listWidth = 0, 0
+	local fullHeight, scrollMax, offset = 0, 0, 0
+	local first, last, top = 1, 0, 0
 	if count == 0 then
 		listHeight = theme:px(176)
 		listWidth = content
@@ -705,39 +708,43 @@ function playlistAdder.view(app, overlay, window)
 		if state.mode == "albums" then
 			for at = first, last do
 				local album = albums[at]
-				local added = albumAdded(memberKeys, album)
-				local action = added ? (removable and albumRemove(album) or nil) : albumAdd(album)
-				rows[#rows + 1] = adderRow(
-					app,
-					ctx,
-					styles,
-					true,
-					album,
-					album.title,
-					album.artist,
-					added,
-					action,
-					albumRowKey(album)
-				)
+				if album ~= nil then
+					local added = albumAdded(memberKeys, album)
+					local action = added ? (removable and albumRemove(album) or nil) : albumAdd(album)
+					rows[#rows + 1] = adderRow(
+						app,
+						ctx,
+						styles,
+						true,
+						album,
+						album.title,
+						album.artist,
+						added,
+						action,
+						albumRowKey(album)
+					)
+				end
 			end
 		else
 			for at = first, last do
 				local track = tracks[at]
-				local added = memberKeys[names.trackKey(track)] == true
-				local action = added ? (removable and trackRemove(track) or nil) : trackAdd(track)
-				local album = library:album(track.albumId)
-				rows[#rows + 1] = adderRow(
-					app,
-					ctx,
-					styles,
-					album ~= nil,
-					album,
-					track.title,
-					trackSubtitle(track),
-					added,
-					action,
-					trackRowKey(track)
-				)
+				if track ~= nil then
+					local added = memberKeys[names.trackKey(track)] == true
+					local action = added ? (removable and trackRemove(track) or nil) : trackAdd(track)
+					local album = library:album(track.albumId)
+					rows[#rows + 1] = adderRow(
+						app,
+						ctx,
+						styles,
+						album ~= nil,
+						album,
+						track.title,
+						trackSubtitle(track),
+						added,
+						action,
+						trackRowKey(track)
+					)
+				end
 			end
 		end
 
@@ -746,7 +753,7 @@ function playlistAdder.view(app, overlay, window)
 
 		list = div()
 			:style(frame.list):scroll(offset)
-			:onScroll(state.scrollHandler):children(rows)
+			:onScroll(assert(state.scrollHandler)):children(rows)
 	end
 
 	local segment = settingsList.segmented(

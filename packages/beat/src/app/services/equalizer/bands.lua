@@ -50,8 +50,9 @@ function equalizer.preset(id)
 	return id ~= nil and byId[id] or nil
 end
 
----@param value any
+---@param value unknown
 ---@param fallback number
+---@return number
 local function number(value, fallback)
 	if type(value) ~= "number" or value ~= value then return fallback end
 	return value
@@ -63,7 +64,7 @@ function equalizer.clamp(value)
 	return math.max(equalizer.minimum, math.min(equalizer.maximum, value))
 end
 
----@param value any
+---@param value unknown
 ---@return number
 function equalizer.clampPreamp(value)
 	local preamp = number(value, 0)
@@ -73,7 +74,7 @@ end
 --- A band table is what the audio player takes; a gains array is what settings and the screen
 --- store. Keeping the conversion here means the two never disagree about order or count.
 ---@param gains number[]?
----@return treble.Equalizer.Band[]
+---@return treble.Equalizer.Bands
 function equalizer.bands(gains)
 	local bands = {}
 	for at, frequency in ipairs(equalizer.frequencies) do
@@ -89,7 +90,7 @@ end
 ---@param gains number[]?
 ---@param preamp number?
 ---@param profile beat.EqualizerProfile?
----@return treble.Equalizer.Band[]
+---@return treble.Equalizer.Bands
 function equalizer.combine(gains, preamp, profile)
 	local combined = equalizer.bands(gains)
 	if type(profile) == "table" and type(profile.filters) == "table" then
@@ -213,13 +214,14 @@ end
 --- The summed magnitude response of a bank, in dB, at `curvePoints` frequencies evenly spaced on a
 --- log scale from 20 Hz to 20 kHz. The preamp is in the bank's hash field, as it is for the
 --- player. This runs when the equalizer changes; a frame only plots the numbers it gave.
----@param bank treble.Equalizer.Band[]
+---@param bank treble.Equalizer.Bands
 ---@return number[]
 function equalizer.response(bank)
 	local made = {}
 	for at = 1, #bank do
 		local band = bank[at]
 		if type(band) == "table" then
+			---@type { number, number, number, number, number }?
 			local c = coefficients(band, equalizer.curveSampleRate)
 			if c ~= nil then made[#made + 1] = c end
 		end

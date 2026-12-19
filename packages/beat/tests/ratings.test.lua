@@ -44,7 +44,7 @@ test.it("a rateTrack message rates the track and reaches tags.json when the writ
 	App:init({ scan = false })
 	local lib = library()
 	App.services.library.current = lib
-	local track = lib.tracks[1]
+	local track = assert(lib.tracks[1])
 	local key = names.trackKey(track)
 
 	App:act({ type = "rateTrack", id = track.id, stars = 4 })

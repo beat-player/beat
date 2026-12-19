@@ -31,7 +31,7 @@ local function shuffleFor(playlist)
 	return kept
 end
 
----@param page beat.PageInstance
+---@param page beat.PageKey
 ---@return string
 function playlistPage.key(page)
 	return "playlist:" .. tostring(page.id)

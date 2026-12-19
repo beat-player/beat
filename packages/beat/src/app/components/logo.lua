@@ -13,6 +13,7 @@ local logo = {}
 -- The five bars of the original beat mark, in the 512-unit space of the icon that was used before
 -- the rest of the set moved to Ionicons: left, top and height each. Kept as numbers so the draw
 -- reads them rather than building a closure per bar.
+---@type { number, number, number, number, number, number, number, number, number, number, number, number, number, number, number }
 local BARS = { 64, 213, 86, 149, 128, 256, 235, 43, 426, 320, 128, 256, 405, 213, 86 }
 local BAR_WIDTH = 43
 
@@ -21,9 +22,14 @@ local BAR_WIDTH = 43
 local function drawMark(canvas, colour)
 	local unit = math.min(canvas.width, canvas.height) / 512
 	local width = BAR_WIDTH * unit
-	for at = 1, #BARS, 3 do
-		canvas:rect(BARS[at] * unit, BARS[at + 1] * unit, width, BARS[at + 2] * unit, colour, width / 2)
-	end
+	local radius = width / 2
+	-- The five bars are written out rather than walked: a loop around `canvas:rect` puts the
+	-- rounded-rect walk inside the logo's trace, which is an inner loop the compiler abandons.
+	canvas:rect(BARS[1] * unit, BARS[2] * unit, width, BARS[3] * unit, colour, radius)
+	canvas:rect(BARS[4] * unit, BARS[5] * unit, width, BARS[6] * unit, colour, radius)
+	canvas:rect(BARS[7] * unit, BARS[8] * unit, width, BARS[9] * unit, colour, radius)
+	canvas:rect(BARS[10] * unit, BARS[11] * unit, width, BARS[12] * unit, colour, radius)
+	canvas:rect(BARS[13] * unit, BARS[14] * unit, width, BARS[15] * unit, colour, radius)
 end
 
 --- The canvas draw for one colour. It is made here rather than in the view so the view itself

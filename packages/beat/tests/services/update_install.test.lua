@@ -46,11 +46,36 @@ end)
 
 test.it("escapes a single quote in a POSIX path", function()
 	local commands = install._commands("Linux", "/tmp/it's/beat.zip", "/tmp/out")
-	test.includes(commands[1], "'/tmp/it'\\''s/beat.zip'")
+	test.includes(assert(commands[1]), "'/tmp/it'\\''s/beat.zip'")
 end)
 
 test.it("starts the new copy in the background on POSIX and through start on Windows", function()
 	test.equal(install._relaunchCommand("Linux", "/opt/beat dir/beat"), "'/opt/beat dir/beat' >/dev/null 2>&1 &")
+
+test.it("takes the single-instance claim back when the new copy cannot start", function()
+	local instanceModule = require("beat.instance")
+	local selfPath = install.selfPath
+	local startDetached = install._startDetached
+	local claim = instanceModule.claim
+	local claimed, released = nil, false
+	instanceModule.claim = function(dir)
+		claimed = dir
+		return { claim = "retaken" }
+	end
+	install.selfPath = function() return "/nonexistent/beat-for-a-failed-relaunch" end
+	install._startDetached = function() return false, "test: the new copy could not start" end
+	local app = {
+		instance = { poll = function() return false end, release = function() released = true end },
+		flush = function() end,
+		leave = function() end
+	}
+	local ok = pcall(install.relaunch, app)
+	install.selfPath, install._startDetached, instanceModule.claim = selfPath, startDetached, claim
+	test.falsy(ok, "the relaunch failed")
+	test.truthy(released, "the claim was released before the new copy was started")
+	test.truthy(claimed ~= nil, "the claim is taken back when nothing started")
+	test.equal(app.instance.claim, "retaken")
+end)
 	test.equal(install._relaunchCommand("OSX", "/Applications/beat"), "'/Applications/beat' >/dev/null 2>&1 &")
 	test.equal(
 		install._relaunchCommand("Windows", "C:\\Program Files\\beat\\beat.exe"),

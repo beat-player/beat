@@ -1,6 +1,7 @@
 -- Editing tags from the dialog: only the fields changed are written, the file gets them, and the
 -- track takes its new place in the library and in the queue without a rescan.
 local test = require("lde-test")
+
 local fs = require("fs")
 local audio = require("treble.audio")
 local paths = require("beat.paths")
@@ -11,7 +12,13 @@ local element = require("wonderland.element")
 local style = require("wonderland.style")
 local ui = require("beat-ui")
 
-local here = debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])")
+local here = assert(debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])"))
+
+---@param value beat.OverlayInstance
+---@return value is beat.OverlayInstance<beat.MetadataEditorState>
+local function isMetadataOverlay(value)
+	return value.name == "metadata_editor"
+end
 local configDirectory = os.tmpname() .. "-beat-metadata"
 os.remove(configDirectory)
 fs.mkdirAll(configDirectory)
@@ -51,7 +58,7 @@ test.it("writes the changed fields and updates the library and the queue", funct
 	library:add(assert(audio.inspect(file)), { path = file, dir = folder, name = "song.opus", ext = "opus" }, nil)
 	library:finish()
 	App.services.library.current = library
-	local old = library.tracks[1]
+	local old = assert(library.tracks[1])
 	-- A removed track's column values go with it, so the fingerprint is read now.
 	local fingerprint = old.fingerprint
 	local queue = Queue.new({ old }, 1)
@@ -74,9 +81,9 @@ test.it("writes the changed fields and updates the library and the queue", funct
 	test.equal(tags.album, before.album)
 
 	test.equal(#library.tracks, 1, "the track was replaced, not added again")
-	local track = library.tracks[1]
-	test.equal(track.title, "Edited Title")
-	test.equal(track.fingerprint, fingerprint, "the audio is untouched")
+	local track = assert(library.tracks[1])
+	test.equal(assert(track).title, "Edited Title")
+	test.equal(assert(track).fingerprint, fingerprint, "the audio is untouched")
 	test.equal(queue.tracks[1], track, "the queue holds the new track")
 
 	fs.rmdir(folder)
@@ -90,7 +97,7 @@ test.it("refuses a track number that is not a number", function()
 	library:finish()
 	App.services.library.current = library
 
-	App:act({ type = "open", overlay = "metadata_editor", kind = "track", id = library.tracks[1].id })
+	App:act({ type = "open", overlay = "metadata_editor", kind = "track", id = assert(library.tracks[1]).id })
 	App:act({ type = "metadataDraft", field = "track", value = "two" })
 	App:act({ type = "metadataSave" })
 	test.equal(App.services.metadata.task, nil, "nothing is written")
@@ -100,7 +107,6 @@ end)
 
 ---@param parent wonderland.Element
 ---@param at number
----@return wonderland.Element
 local function childAt(parent, at)
 	local child = element.at(parent.childFirst)
 	for _ = 2, at do child = element.at(child.nextSibling) end
@@ -109,7 +115,7 @@ end
 
 --- The field rows of an open editor, as the view builds them: the dialog's panel holds the heading
 --- first, then one row per field. The element arena is a frame, so this is asked once per frame.
----@param overlay beat.OverlayInstance
+---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
 ---@return wonderland.Element[], beat.Theme
 local function fieldRows(overlay)
 	local editor = require("beat.app.overlays.metadata_editor")
@@ -123,7 +129,6 @@ end
 
 --- The glyph string a field row's icon column draws.
 ---@param row wonderland.Element
----@return string?
 local function glyphOf(row)
 	local iconColumn = childAt(row, 1)
 	return element.textOf(childAt(childAt(iconColumn, 1), 1))
@@ -132,7 +137,6 @@ end
 --- The icon component falls back to the GitHub mark for a name the face does not have; a glyph
 --- equal to this one is a misspelling rather than an icon.
 ---@param theme beat.Theme
----@return string?
 local function fallbackGlyph(theme)
 	local ctx = App:ui({ width = 1200, height = 720 })
 	return element.textOf(childAt(ui.icon(ctx, {
@@ -149,15 +153,17 @@ test.it("each track field leads with a glyph in one fixed column", function()
 	library:add(assert(audio.inspect(file)), { path = file, dir = folder, name = "song.opus", ext = "opus" }, nil)
 	library:finish()
 	App.services.library.current = library
-	App:act({ type = "open", overlay = "metadata_editor", kind = "track", id = library.tracks[1].id })
+	App:act({ type = "open", overlay = "metadata_editor", kind = "track", id = assert(library.tracks[1]).id })
 
 	local overlay = assert(App:overlay("metadata_editor"))
+	assert(isMetadataOverlay(overlay), "the open overlay is the metadata editor")
 	local rows, theme = fieldRows(overlay)
+	---@type table<string, string>
 	local glyphs = {}
 	local fieldWidth = nil
 	local fallback = fallbackGlyph(theme)
 	for at, field in ipairs(overlay.state.fields) do
-		local row = rows[at]
+		local row = assert(rows[at])
 		local iconColumn = childAt(row, 1)
 		local icon = childAt(iconColumn, 1)
 
@@ -202,16 +208,18 @@ test.it("the album editor's fields lead with the same glyph column", function()
 	library:add(assert(audio.inspect(file)), { path = file, dir = folder, name = "song.opus", ext = "opus" }, nil)
 	library:finish()
 	App.services.library.current = library
-	local albumId = library.tracks[1].albumId
+	local albumId = assert(library.tracks[1]).albumId
 	App:act({ type = "open", overlay = "metadata_editor", kind = "album", id = albumId })
 
 	local overlay = assert(App:overlay("metadata_editor"))
+	assert(isMetadataOverlay(overlay), "the open overlay is the metadata editor")
 	local rows, theme = fieldRows(overlay)
 	local fallback = fallbackGlyph(theme)
 	test.equal(#rows, #overlay.state.fields, "the album form has one row per field")
 	for at, field in ipairs(overlay.state.fields) do
-		local iconColumn = childAt(rows[at], 1)
-		local glyph = assert(glyphOf(rows[at]), "a glyph on " .. field.key)
+		local row = assert(rows[at])
+		local iconColumn = childAt(row, 1)
+		local glyph = assert(glyphOf(row), "a glyph on " .. field.key)
 		test.truthy(glyph ~= fallback, field.key .. " names a glyph the face has")
 		test.equal(style.at(iconColumn.baseStyle).wantWidth, theme:px(16), field.key .. " icon is the menu's size")
 	end

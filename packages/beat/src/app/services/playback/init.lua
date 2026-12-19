@@ -71,7 +71,42 @@ local function rememberSession(self)
 	self.sessionKey = self:sessionKeyOf()
 end
 
+--- The messages the playback service answers, by the key each handler is filed under. The
+--- handler takes the message class its key names, so a wrong signature is caught here.
+---@class beat.PlaybackHandlers
+---@field togglePlay fun(self: beat.ServiceInstance, message: beat.TogglePlayMessage)
+---@field next fun(self: beat.ServiceInstance, message: beat.NextMessage)
+---@field previous fun(self: beat.ServiceInstance, message: beat.PreviousMessage)
+---@field seek fun(self: beat.ServiceInstance, message: beat.SeekMessage)
+---@field volume fun(self: beat.ServiceInstance, message: beat.VolumeMessage)
+---@field mute fun(self: beat.ServiceInstance, message: beat.MuteMessage)
+---@field shuffle fun(self: beat.ServiceInstance, message: beat.ShuffleMessage)
+---@field shuffleMode fun(self: beat.ServiceInstance, message: beat.ShuffleModeMessage)
+---@field skipGroup fun(self: beat.ServiceInstance, message: beat.SkipGroupMessage)
+---@field queueRemove fun(self: beat.ServiceInstance, message: beat.QueueRemoveMessage)
+---@field queueMove fun(self: beat.ServiceInstance, message: beat.QueueMoveMessage)
+---@field playAlbum fun(self: beat.ServiceInstance, message: beat.PlayAlbumMessage)
+---@field queueAlbum fun(self: beat.ServiceInstance, message: beat.QueueAlbumMessage)
+---@field playTrack fun(self: beat.ServiceInstance, message: beat.PlayTrackMessage)
+---@field playArtist fun(self: beat.ServiceInstance, message: beat.PlayArtistMessage)
+---@field playPlaylist fun(self: beat.ServiceInstance, message: beat.PlayPlaylistMessage)
+---@field playPlaylistTrack fun(self: beat.ServiceInstance, message: beat.PlayPlaylistTrackMessage)
+---@field jumpTrack fun(self: beat.ServiceInstance, message: beat.JumpTrackMessage)
+---@field play fun(self: beat.ServiceInstance, message: beat.PlayMessage)
+---@field pause fun(self: beat.ServiceInstance, message: beat.PauseMessage)
+---@field stop fun(self: beat.ServiceInstance, message: beat.StopMessage)
+---@field ["repeat"] fun(self: beat.ServiceInstance, message: beat.RepeatMessage)
+
+--- What a restart hands playback: the queue it had and where in it the player was.
+---@class beat.RestartSession
+---@field queue beat.Queue
+---@field seconds number
+
+---@class beat.PlaybackOptions
+---@field session beat.RestartSession?
+
 ---@class beat.PlaybackService: beat.Service
+---@field on beat.PlaybackHandlers?
 ---@field player beat.Player
 ---@field spectrum beat.Spectrum
 ---@field lastListenedTrackId number? # The track a listen has already been counted for
@@ -79,7 +114,7 @@ end
 ---@field library beat.LibraryService
 ---@field collections beat.CollectionsService
 ---@field toasts beat.ToastsService
----@field emit fun(message: table) # Sends an event to whoever is listening; delivered after this message
+---@field emit fun(message: unknown) # Sends an event to whoever is listening; delivered after this message
 ---@field sessionKey string # What the session file holds, as `sessionKeyOf` puts it
 ---@field sessionDueAt number? # When a changed session is to be written
 ---@field sessionQueue beat.Queue? # The queue as last written, and the fields below, so a tick compares numbers instead of building a key
@@ -102,16 +137,18 @@ local Playback = {}
 Playback.__index = Playback
 Playback.needs = { "settings", "library", "collections", "toasts", "emit", "options" }
 
----@param deps {
---- settings: beat.SettingsService,
---- library: beat.LibraryService,
---- collections: beat.CollectionsService,
---- toasts: beat.ToastsService,
---- emit: fun(message: table),
---- options: { session: { queue: beat.Queue, seconds: number }? }?,
---- }
+---@class beat.PlaybackDeps
+---@field settings beat.SettingsService
+---@field library beat.LibraryService
+---@field collections beat.CollectionsService
+---@field toasts beat.ToastsService
+---@field emit fun(message: unknown)
+---@field options beat.PlaybackOptions?
+
+---@param deps beat.PlaybackDeps
 ---@return beat.PlaybackService
 function Playback.new(deps)
+	---@type beat.PlaybackService
 	local self = setmetatable({
 		settings = deps.settings,
 		library = deps.library,
@@ -119,8 +156,6 @@ function Playback.new(deps)
 		toasts = deps.toasts,
 		emit = deps.emit,
 		player = Player.new(),
-		-- The audio thread writes the PCM the meter is made of into the ring the player made.
-		spectrum = nil,
 		shownLoading = nil,
 		lastListenedTrackId = nil,
 		sessionKey = "",
@@ -140,6 +175,7 @@ function Playback.new(deps)
 	}, Playback)
 
 	local pcm = self.player.pcm --[[@as beat.PcmRing]]
+	-- The audio thread writes the PCM the meter is made of into the ring the player made.
 	self.spectrum = Spectrum.new(pcm.pointer)
 
 	local values = self.settings.values
@@ -152,10 +188,13 @@ function Playback.new(deps)
 	-- the cache after the first frame, and a restore that ran here would find nothing and the
 	-- queue would be lost. It waits for the library and restores once, before the first scan, so
 	-- the queue a scan replaces is the last session's rather than one restored late.
-	local session = deps.options ~= nil and deps.options.session or nil
-	if session ~= nil then
-		self.player:restore(session.queue, session.seconds)
-		self.lastListenedTrackId = session.queue:current()?.id
+	local options = deps.options
+	if options ~= nil and options.session ~= nil then
+		local session = options.session
+		local queue = session.queue
+		self.player:restore(queue, session.seconds)
+		local current = queue:current()
+		if current ~= nil then self.lastListenedTrackId = current.id end
 		rememberSession(self)
 	elseif self.library:isLoading() then
 		self.library.loaded:connect(function()
@@ -190,11 +229,12 @@ end
 function Playback:restoreSession()
 	local library = self.library.current
 	local saved = Session.load()
-	if library == nil or saved == nil or saved.queue == nil then return end
+	local packed = saved ~= nil and saved.queue or nil
+	if library == nil or saved == nil or packed == nil then return end
 
 	local byPath = {}
 	for _, track in ipairs(library.tracks) do byPath[track.path] = track end
-	local queue, sameTrack = Queue.unpack(saved.queue, |path| -> byPath[path])
+	local queue, sameTrack = Queue.unpack(packed, |path| -> byPath[path])
 	if queue == nil then return end
 
 	self.player:restore(queue, sameTrack and saved.seconds or 0)
@@ -465,98 +505,197 @@ function Playback:toggleMute()
 	self.settings:changed()
 end
 
---- `repeat` is a keyword, so its handler cannot be a named field; it lives outside the table to
---- keep the same annotations as the rest.
----@param self beat.PlaybackService
+--- `repeat` is a keyword, so its handler cannot be a named field; it lives outside the table and
+--- narrows for itself like the rest.
+---@param self beat.ServiceInstance
 ---@param message beat.RepeatMessage
 local function cycleRepeat(self, message)
+	if not isPlaybackService(self) then return end
+	if message.type ~= "repeat" then return end
 	self.player:cycleRepeat()
+end
+
+--- Whether a message is an artist's play: the app's kind, its artist and the track within it.
+---@param value unknown
+---@return value is beat.PlayArtistMessage
+local function isPlayArtistMessage(value)
+	if type(value) ~= "table" or value.type ~= "playArtist" then return false end
+	if type(value.id) ~= "number" then return false end
+	return value.trackId == nil or type(value.trackId) == "number"
+end
+
+--- Whether a message is the playlist row's own play: the app's kind and its track.
+---@param value unknown
+---@return value is beat.PlayTrackMessage
+local function isPlayTrackMessage(value)
+	if type(value) ~= "table" or value.type ~= "playTrack" then return false end
+	return type(value.trackId) == "number"
+end
+
+--- Whether a service instance is this service: the fields its handlers read.
+---@param value unknown
+---@return value is beat.PlaybackService
+local function isPlaybackService(value)
+	if type(value) ~= "table" then return false end
+	return type(value.player) == "table" and type(value.library) == "table"
 end
 
 Playback.on = {
 	--- The bar's button, and a page's "play" that has nothing better to start.
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.TogglePlayMessage
-	togglePlay = function(self, message) self:toggle() end,
-	---@param self beat.PlaybackService
+	togglePlay = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "togglePlay" then return end
+		self:toggle()
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.NextMessage
-	next = function(self, message) self.player:next() end,
-	---@param self beat.PlaybackService
+	next = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "next" then return end
+		self.player:next()
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.PreviousMessage
-	previous = function(self, message) self.player:previous() end,
+	previous = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "previous" then return end
+		self.player:previous()
+		end,
 	--- The progress bar asks for an absolute place; the keys step by `by`.
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.SeekMessage
 	seek = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "seek" then return end
 		local seconds = message.seconds
 		if message.by ~= nil then seconds = self.player:position() + message.by end
 		self.player:seek(math.max(0, seconds or 0))
 	end,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.VolumeMessage
-	volume = function(self, message) self:setVolume(message.value) end,
-	---@param self beat.PlaybackService
+	volume = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "volume" then return end
+		self:setVolume(message.value)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.MuteMessage
-	mute = function(self, message) self:toggleMute() end,
-	---@param self beat.PlaybackService
+	mute = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "mute" then return end
+		self:toggleMute()
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.ShuffleMessage
 	shuffle = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "shuffle" then return end
 		local queue = self.player.queue
 		if queue ~= nil then self.player:setShuffleMode(queue.shuffleMode == "off" and "tracks" or "off") end
 	end,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.ShuffleModeMessage
-	shuffleMode = function(self, message) self.player:setShuffleMode(message.mode) end,
-	---@param self beat.PlaybackService
+	shuffleMode = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "shuffleMode" then return end
+		self.player:setShuffleMode(message.mode)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.SkipGroupMessage
-	skipGroup = function(self, message) self.player:skipGroup(message.by) end,
-	---@param self beat.PlaybackService
+	skipGroup = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "skipGroup" then return end
+		self.player:skipGroup(message.by)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.QueueRemoveMessage
-	queueRemove = function(self, message) self.player:removeQueued(message.index) end,
-	---@param self beat.PlaybackService
+	queueRemove = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "queueRemove" then return end
+		self.player:removeQueued(message.index)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.QueueMoveMessage
-	queueMove = function(self, message) self.player:moveQueued(message.from, message.to) end,
+	queueMove = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "queueMove" then return end
+		self.player:moveQueued(message.from, message.to)
+		end,
 	["repeat"] = cycleRepeat,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.PlayAlbumMessage
 	playAlbum = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "playAlbum" then return end
 		self:playAlbum(message.id, message.shuffle == true, message.restart == true, message.shuffleMode)
 	end,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.QueueAlbumMessage
-	queueAlbum = function(self, message) self:queueAlbum(message.id, message.next == true) end,
-	---@param self beat.PlaybackService
+	queueAlbum = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "queueAlbum" then return end
+		self:queueAlbum(message.id, message.next == true)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.PlayTrackMessage
-	playTrack = function(self, message) self:playTrack(message) end,
-	---@param self beat.PlaybackService
+	playTrack = function(self, message)
+		if not isPlaybackService(self) then return end
+		if not isPlayTrackMessage(message) then return end
+		self:playTrack(message)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.PlayArtistMessage
 	playArtist = function(self, message)
+		if not isPlaybackService(self) then return end
+		if not isPlayArtistMessage(message) then return end
 		local library = self.library.current
 		local artist = library ~= nil ? (library:artist(message.id)) : nil
 		if artist ~= nil then self.player:playArtist(artist, message.trackId) end
 	end,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.PlayPlaylistMessage
 	playPlaylist = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "playPlaylist" then return end
 		self:playPlaylist(message.id, message.shuffle == true, message.shuffleMode)
 	end,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.PlayPlaylistTrackMessage
 	playPlaylistTrack = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "playPlaylistTrack" then return end
 		self:playPlaylistTrack(message.playlistId, message.trackId)
 	end,
-	---@param self beat.PlaybackService
+	---@param self beat.ServiceInstance
 	---@param message beat.JumpTrackMessage
-	jumpTrack = function(self, message) self.player:jump(message.trackId) end,
-	---@param self beat.PlaybackService
+	jumpTrack = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "jumpTrack" then return end
+		self.player:jump(message.trackId)
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.PlayMessage
-	play = function(self, message) self:play() end,
-	---@param self beat.PlaybackService
+	play = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "play" then return end
+		self:play()
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.PauseMessage
-	pause = function(self, message) self:pause() end,
-	---@param self beat.PlaybackService
+	pause = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "pause" then return end
+		self:pause()
+		end,
+	---@param self beat.ServiceInstance
 	---@param message beat.StopMessage
-	stop = function(self, message) self:stop() end
+	stop = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "stop" then return end
+		self:stop()
+	end
 }
 
 --- A tick of the player and of the meter. Returns whether the view has to be built again, how soon

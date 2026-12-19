@@ -50,12 +50,15 @@ local DOUBLE = ffi.typeof("double[?]")
 local FLOAT = ffi.typeof("float[?]")
 
 -- The Hann window, shared by every instance because nothing writes to it.
+---@type ffi.ptr<ffi.double>
 local WINDOW = ffi.new(DOUBLE, N)
 for at = 0, N - 1 do WINDOW[at] = 0.5 - 0.5 * math.cos(2 * math.pi * at / (N - 1)) end
 
 -- The twiddles of every stage of the FFT: stage `size` reads index `at * N / size`, and no stage
 -- needs more than `N / 2` of them. Precomputing also stops the recurrence's rounding drift.
+---@type ffi.ptr<ffi.double>
 local TWIDDLE_COS = ffi.new(DOUBLE, HALF)
+---@type ffi.ptr<ffi.double>
 local TWIDDLE_SIN = ffi.new(DOUBLE, HALF)
 for at = 0, HALF - 1 do
 	local angle = -2 * math.pi * at / N
@@ -65,10 +68,13 @@ end
 
 -- The bit-reversal permutation as the swaps it comes to: a pair of indices per swap, made once
 -- per FFT size rather than reversed per element on every analysis.
+---@type ffi.ptr<ffi.uint16_t>
 local SWAP_FROM = ffi.new("uint16_t[?]", N)
+---@type ffi.ptr<ffi.uint16_t>
 local SWAP_TO = ffi.new("uint16_t[?]", N)
 local SWAP_COUNT = 0
 do
+	---@type number[]
 	local reversed = {}
 	for at = 0, N - 1 do
 		local value, out = at, 0
@@ -89,9 +95,9 @@ do
 end
 
 ---@class beat.Spectrum
----@field real ffi.cdata* # double[N], the FFT's real part
----@field imag ffi.cdata* # double[N], the FFT's imaginary part
----@field ring ffi.cdata* # Mono samples, indexed by device frame modulo RING
+---@field real ffi.ptr<ffi.double> # double[N], the FFT's real part
+---@field imag ffi.ptr<ffi.double> # double[N], the FFT's imaginary part
+---@field ring ffi.ptr<ffi.float> # Mono samples, indexed by device frame modulo RING
 ---@field written number # The device frame after the last one the tap wrote
 ---@field floor number # The first frame of the current timeline: earlier ones are not this track's
 ---@field analysedAt number? # The heard frame the levels were last worked out for
@@ -108,7 +114,7 @@ end
 local Spectrum = {}
 Spectrum.__index = Spectrum
 
----@param ring ffi.cdata*? # The mono ring to read; by default one of this instance's own
+---@param ring ffi.ptr<ffi.float>? # The mono ring to read; by default one of this instance's own
 ---@return beat.Spectrum
 function Spectrum.new(ring)
 	local levels, display, peaks = {}, {}, {}
@@ -132,8 +138,8 @@ function Spectrum.new(ring)
 	}, Spectrum)
 end
 
----@param real ffi.cdata*
----@param imag ffi.cdata*
+---@param real ffi.ptr<ffi.double>
+---@param imag ffi.ptr<ffi.double>
 local function fft(real, imag)
 	local from, to = SWAP_FROM, SWAP_TO
 	for at = 0, SWAP_COUNT - 1 do
@@ -172,7 +178,7 @@ end
 --- track loaded -- and what the ring held before it is not this audio.
 --- The mono and stereo cases are flat loops of their own: a track is almost always one or the
 --- other, and the inner per-channel loop only pays when the device is neither.
----@param samples ffi.cdata* # int16 samples
+---@param samples ffi.ptr<ffi.int16_t> # int16 samples
 ---@param frames number
 ---@param channels number
 ---@param startFrame number? # The device frame of its first sample; default right after the last chunk
@@ -296,7 +302,7 @@ local function bandsInto(self, elapsed)
 	for band = 1, BANDS do
 		local peak = peaks[band]
 		local value = 0
-		if peak > 0 then
+		if peak ~= nil and peak > 0 then
 			value = 1 + DECIBELS * math.log(peak / reference) / RANGE
 			if value < 0 then
 				value = 0
@@ -385,8 +391,9 @@ function Spectrum:step(now, heard)
 	local fall = 1 - math.exp(-elapsed / RELEASE)
 	local levels, display = self.levels, self.display
 	for band = 1, BANDS do
-		local target = levels[band]
-		local shown = display[band]
+		local target = levels[band] or 0
+		local old = display[band] or 0
+		local shown = old
 
 		if not self.shown then
 			shown = target
@@ -396,7 +403,7 @@ function Spectrum:step(now, heard)
 			shown = shown + (target - shown) * fall
 		end
 
-		if math.abs(shown - display[band]) > 0.0005 then
+		if math.abs(shown - old) > 0.0005 then
 			changed = true
 			easing = true
 		end

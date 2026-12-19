@@ -61,13 +61,50 @@ local function fixture()
 	return library
 end
 
+---@class TestAction
+---@field title string
+---@field icon string?
+---@field message beat.Message
+---@field tone string?
+
+---@param actions beat.MenuAction[]
 ---@param title string
----@return table?
 local function action(actions, title)
 	for _, entry in ipairs(actions) do
 		if entry.title == title then return entry end
 	end
 	return nil
+end
+
+---@class TestFolderMessage: beat.MessageFields
+---@field type "bandcamp:folder"
+---@field path string?
+
+---@param message beat.AnyMessage
+---@return message is TestFolderMessage
+local function isFolderMessage(message)
+	return message.type == "bandcamp:folder"
+end
+
+---@class TestPingMessage: beat.MessageFields
+---@field type "counter:ping"
+---@field by number
+
+---@param message beat.AnyMessage
+---@return message is TestPingMessage
+local function isPingMessage(message)
+	return message.type == "counter:ping"
+end
+
+---@class TestProbePrivate
+---@field answer number
+---@field host unknown
+
+---@param value unknown
+---@return value is TestProbePrivate
+local function isProbePrivate(value)
+	if type(value) ~= "table" then return false end
+	return type(value.answer) == "number"
 end
 
 ---@param text string
@@ -98,7 +135,6 @@ end
 --- Writes one plugin bundle into the config directory's plugins folder and returns its path.
 ---@param name string
 ---@param body string
----@return string
 local function writePlugin(name, body)
 	local folder = paths.file("plugins")
 	fs.mkdirAll(folder)
@@ -139,10 +175,11 @@ test.it("adds an album action whose message reaches the service it names", funct
 	end })
 	App:init({ scan = false, plugins = { plugin } })
 	App.services.library.current = fixture()
-	local album = App.services.library.current.albums[1]
+	local album = assert(App.services.library.current.albums[1])
 
+	---@type TestAction[]
 	local actions = App.registry:actions("album", { album = album })
-	local entry = action(actions, "Open in Rate Your Music")
+	local entry = assert(action(actions, "Open in Rate Your Music"))
 	test.truthy(entry ~= nil, "the plugin's entry is in the album menu")
 	test.equal(entry.message.type, "openURL")
 
@@ -161,10 +198,11 @@ end)
 
 test.it("lets an interceptor cancel a message and send another one", function()
 	local replayed = 0
-	---@param message { type: string, id: number, shuffle: boolean? }
+	---@param message beat.AnyMessage
 	---@param app beat.App
-	---@param proceed fun(message: beat.Message?)
+	---@param proceed fun(message: beat.AnyMessage?)
 	local function shuffleFirst(message, app, proceed)
+		if message.type ~= "playAlbum" then error("a playAlbum interceptor saw " .. message.type) end
 		if message.shuffle ~= true then
 			replayed = replayed + 1
 			app:act({ type = "playAlbum", id = message.id, shuffle = true })
@@ -177,7 +215,7 @@ test.it("lets an interceptor cancel a message and send another one", function()
 	end })
 	App:init({ scan = false, plugins = { plugin } })
 	App.services.library.current = fixture()
-	local album = App.services.library.current.albums[1]
+	local album = assert(App.services.library.current.albums[1])
 
 	local calls = {}
 	App.services.playback.playAlbum = function(_, id, shuffle)
@@ -189,6 +227,48 @@ test.it("lets an interceptor cancel a message and send another one", function()
 	test.equal(#calls, 1, "the original was cancelled and only the replay arrived")
 	test.equal(calls[1].id, album.id)
 	test.equal(calls[1].shuffle, true, "the replay is the shuffled one the interceptor made")
+end)
+
+test.it("delivers a plugin's own message through its overlay, page, service and listener", function()
+	local seen = {}
+	local plugin = beat.plugin({ name = "courier", version = "1.0.0", setup = function(handle)
+		handle.page("courier:page", {
+			new = function() return {} end,
+			---@param app beat.App
+			---@param page beat.PageInstance
+			---@param message beat.AnyMessage
+			update = function(app, page, message)
+				if app ~= nil and page ~= nil and message.type == "courier:note" then seen[#seen + 1] = "page" end
+				return false
+			end,
+			view = function() return wonderland.div() end
+		})
+		handle.overlay("courier:card", {
+			new = function() return {} end,
+			---@param app beat.App
+			---@param overlay beat.OverlayInstance<beat.OverlayState>
+			---@param message beat.AnyMessage
+			update = function(app, overlay, message)
+				if app ~= nil and overlay ~= nil and message.type == "courier:note" then seen[#seen + 1] = "overlay" end
+				return false
+			end
+		})
+		---@param _ beat.ServiceInstance
+		---@param message beat.AnyMessage
+		local function onNote(_, message)
+			if message.type == "courier:note" then seen[#seen + 1] = "service" end
+		end
+		handle.service("courier:service", { needs = {}, on = { ["courier:note"] = onNote }, new = function() return {} end })
+		handle.on("courier:note", function(message, _)
+			if message.type == "courier:note" then seen[#seen + 1] = "listener" end
+		end)
+	end })
+	App:init({ scan = false, plugins = { plugin } })
+
+	App:act({ type = "navigate", page = { kind = "courier:page" } })
+	App:act({ type = "open", overlay = "courier:card" })
+	App:act({ type = "courier:note", custom = true })
+	test.equal(table.concat(seen, ","), "overlay,page,service,listener")
 end)
 
 test.it("tells listeners about a message after it has been delivered", function()
@@ -208,9 +288,12 @@ test.it("tells listeners about a message after it has been delivered", function(
 	test.equal(heard[1], "A Track@true", "the listener saw the delivered message and the app")
 end)
 
+---@class TestPanelState: beat.OverlayState
+---@field value unknown
+
 ---@param _ beat.App
 ---@param params beat.OverlayParams
----@return beat.OverlayState
+---@return TestPanelState
 local function panelCard(_, params) return { value = params.value } end
 
 test.it("opens an overlay a plugin named after itself", function()
@@ -238,6 +321,13 @@ test.it("leaves out a plugin whose version requirement does not match", function
 	test.truthy(reported("needs plugin base ^2.0.0"), "and the mismatch was reported")
 end)
 
+--- A complete album for a registry visibility test: the context's album field is a real Album.
+---@param id number
+---@return beat.Album
+local function albumStub(id)
+	return { id = id, key = "album-" .. id, title = "Album", artist = "Artist", tracks = {}, artistId = id, modified = 0, trackCount = 0, duration = 0 }
+end
+
 test.it("refuses a page that is not named after its plugin", function()
 	local plugin = beat.plugin({ name = "sloppy", version = "1.0.0", setup = function(handle)
 		handle.action({ menu = "album", title = "Should be rolled back", message = { type = "toast", text = "never" } })
@@ -245,7 +335,7 @@ test.it("refuses a page that is not named after its plugin", function()
 	end })
 	App:init({ scan = false, plugins = { plugin } })
 
-	test.equal(action(App.registry:actions("album", { album = { id = 1 } }), "Should be rolled back"), nil, "the registrations made before the bad page were taken back")
+	test.equal(action(App.registry:actions("album", { album = albumStub(1) }), "Should be rolled back"), nil, "the registrations made before the bad page were taken back")
 	test.equal(App.registry:page("home"), require("beat.app.pages.home"), "the built-in page is still there")
 	test.truthy(reported("must be named"), "the reason was reported")
 end)
@@ -262,17 +352,23 @@ test.it("adds a page a plugin named after itself", function()
 end)
 
 test.it("puts a plugin's destination in the sidebar model and reaches its page", function()
-	local plugin = { name = "bandcamp", version = "1.0.0", setup = function(beat)
-		beat.page("bandcamp:search", { new = function() return { hello = true } end, view = function() return nil end })
-		beat.nav({ id = "bandcamp:search", title = "Bandcamp", icon = "search", page = { kind = "bandcamp:search" } })
-	end }
+	---@type beat.PluginModule
+	local plugin = {
+		name = "bandcamp",
+		version = "1.0.0",
+		---@param handle beat.PluginHandle
+		setup = function(handle)
+			handle.page("bandcamp:search", { new = function() return { hello = true } end, view = function() return wonderland.div() end })
+			handle.nav({ id = "bandcamp:search", title = "Bandcamp", icon = "search", page = { kind = "bandcamp:search" } })
+		end
+	}
 	App:init({ scan = false, plugins = { plugin } })
 
 	local entries = App.registry:nav()
 	test.equal(#entries, 1)
-	test.equal(entries[1].id, "bandcamp:search")
-	test.equal(entries[1].title, "Bandcamp")
-	test.equal(entries[1].page.kind, "bandcamp:search")
+	test.equal(assert(entries[1]).id, "bandcamp:search")
+	test.equal(assert(entries[1]).title, "Bandcamp")
+	test.equal(assert(entries[1]).page.kind, "bandcamp:search")
 
 	App:act({ type = "navigate", page = entries[1].page })
 	test.equal(App.page.kind, "bandcamp:search", "the sidebar entry's page is reachable")
@@ -280,27 +376,43 @@ test.it("puts a plugin's destination in the sidebar model and reaches its page",
 end)
 
 test.it("refuses a nav entry that is not named after its plugin, and rolls back the rest", function()
-	local plugin = { name = "sloppy", version = "1.0.0", setup = function(beat)
-		beat.action({ menu = "album", title = "Should be rolled back", message = { type = "toast", text = "never" } })
-		beat.nav({ id = "search", title = "Sloppy", icon = "search", page = { kind = "home" } })
-	end }
+	---@type beat.PluginModule
+	local plugin = {
+		name = "sloppy",
+		version = "1.0.0",
+		---@param handle beat.PluginHandle
+		setup = function(handle)
+			handle.action({ menu = "album", title = "Should be rolled back", message = { type = "toast", text = "never" } })
+			handle.nav({ id = "search", title = "Sloppy", icon = "search", page = { kind = "home" } })
+		end
+	}
 	App:init({ scan = false, plugins = { plugin } })
 
 	test.equal(#App.registry:nav(), 0, "the un-namespaced entry is not in the sidebar")
-	test.equal(action(App.registry:actions("album", { album = { id = 1 } }), "Should be rolled back"), nil, "the registrations made before the bad nav entry were taken back")
+	test.equal(action(App.registry:actions("album", { album = albumStub(1) }), "Should be rolled back"), nil, "the registrations made before the bad nav entry were taken back")
 	test.truthy(reported("must be named"), "the reason was reported")
 end)
 
 test.it("asks the folder dialog for a plugin and answers with the path or nil", function()
 	local replies = {}
-	local plugin = { name = "bandcamp", version = "1.0.0", setup = function(beat)
-		beat.on("bandcamp:folder", function(message)
-			replies[#replies + 1] = { path = message.path }
-		end)
-	end }
+	---@type beat.PluginModule
+	local plugin = {
+		name = "bandcamp",
+		version = "1.0.0",
+		---@param handle beat.PluginHandle
+		setup = function(handle)
+			handle.on("bandcamp:folder", function(message)
+				if not isFolderMessage(message) then return end
+				replies[#replies + 1] = { path = message.path }
+			end)
+		end
+	}
 	App:init({ scan = false, plugins = { plugin } })
 
+	---@type { title: string? }?
 	local started
+	---@param _ unknown
+	---@param opts { title: string? }?
 	Picker.start = function(_, opts)
 		started = opts
 		return { file = "stand-in", platform = "test" }
@@ -308,6 +420,7 @@ test.it("asks the folder dialog for a plugin and answers with the path or nil", 
 	Picker.poll = function() return "/music/Downloaded" end
 
 	App:act({ type = "pickFolder", reply = "bandcamp:folder" })
+	if started == nil then error("the folder picker never started") end
 	test.equal(started.title, "Choose a folder")
 	local window = { width = 1200, height = 720, shouldRedraw = false }
 	App:tick(10, window)
@@ -324,7 +437,10 @@ test.it("builds a service a plugin added and lets it answer its own messages", f
 	local answered = 0
 	---@param _ beat.ServiceInstance
 	---@param message beat.Message
-	local function onPing(_, message) answered = answered + message.by end
+	local function onPing(_, message)
+		if not isPingMessage(message) then error("a counter:ping service saw " .. message.type) end
+		answered = answered + message.by
+	end
 	---@type beat.Service
 	local service = { needs = {}, on = { ["counter:ping"] = onPing }, new = function() return {} end }
 
@@ -398,11 +514,15 @@ test.it("loads a bundle from the plugins folder and keeps the host's copy of a b
 	test.equal(probe.builtin, false)
 	test.equal(probe.source, path.join(paths.file("plugins"), "probe.lua"))
 
-	local actions = App.registry:actions("album", { album = { id = 1 } })
+	local actions = App.registry:actions("album", { album = albumStub(1) })
 	test.truthy(action(actions, "Private answer") ~= nil, "the plugin's own module was resolvable and its action was registered")
 
-	---@diagnostic disable-next-line: missing-module
-	local private = require("probe.private") --[[@as { answer: number, host: any }]]
+	-- The bundle's private module is loaded under a name only known at run time; require cannot
+	-- resolve it statically, and what it returns is checked like any other outside value.
+	local privateName = "probe.private"
+	local rawPrivate = require(privateName)
+	if not isProbePrivate(rawPrivate) then error("the bundle's private module did not load") end
+	local private = (rawPrivate --[[@as TestProbePrivate]])
 	test.equal(private.answer, 42, "the plugin's private module is the one it shipped")
 	test.equal(type(require("json").encode), "function", "beat's json is still beat's")
 	test.equal(require("json").tampered, nil, "the bundle's bundled copy of json did not replace it")
@@ -483,7 +603,7 @@ return package.preload["sleeper"](...)
 	test.equal(sleeper.version, nil, "the file was not run to learn its version")
 	test.equal(sleeper.source, path.join(paths.file("plugins"), "sleeper.lua"))
 	test.equal(_G.__beat_sleeper_ran, nil, "the disabled file was never executed")
-	test.equal(action(App.registry:actions("album", { album = { id = 1 } }), "Sleeper action"), nil, "its setup never ran")
+	test.equal(action(App.registry:actions("album", { album = albumStub(1) }), "Sleeper action"), nil, "its setup never ran")
 	test.equal(package.loaded["sleeper"], nil, "its modules were not kept")
 	test.equal(package.preload["sleeper"], nil, "and cannot be required later")
 	_G.__beat_sleeper_ran = nil
@@ -514,16 +634,17 @@ return package.preload["toggle"](...)
 	App.services.settings:flush()
 
 	local bytes = assert(fs.read(paths.file("settings.json")))
-	local saved = json.decode(bytes):unpack()
+	local rawSaved = json.decode(bytes):unpack()
+	local saved = (rawSaved --[[@as Partial<beat.Settings>]])
 	local disabled = {}
-	for _, name in ipairs(saved.disabledPlugins) do disabled[name] = true end
+	for _, name in ipairs(assert(saved.disabledPlugins)) do disabled[name] = true end
 	test.equal(disabled["toggle.lua"], true, "the switch was written to the settings file by file name")
 
 	App:init({ scan = false })
 	local toggleOff = assert(entry("toggle.lua"))
 	test.equal(toggleOff.state, "off", "the next start reads the switch")
 	test.equal(entry("toggle"), nil, "the disabled file is listed by its file name, not its plugin name")
-	test.equal(action(App.registry:actions("album", { album = { id = 1 } }), "Toggle action"), nil, "and the plugin is out of the app")
+	test.equal(action(App.registry:actions("album", { album = albumStub(1) }), "Toggle action"), nil, "and the plugin is out of the app")
 end)
 
 test.it("starts with the ratings plugin off and the app's own plugins on", function()
@@ -543,8 +664,8 @@ test.it("starts with the ratings plugin off and the app's own plugins on", funct
 	test.equal(core.state, "loaded")
 	test.equal(core.required, true, "the app cannot run without core")
 	test.equal(App.registry:hasPlugin("core"), true)
-	test.equal(entry("library").required, true)
-	test.equal(entry("beat-ui").required, true)
+	test.equal(assert(entry("library")).required, true)
+	test.equal(assert(entry("beat-ui")).required, true)
 end)
 
 test.it("lists an outside plugin's author and description", function()
@@ -571,9 +692,11 @@ test.it("turns ratings back on and keeps that switch in a settings file", functi
 	App:act({ type = "pluginEnabled", file = "ratings", enabled = true })
 	App.services.settings:flush()
 
-	local saved = json.decode(assert(fs.read(paths.file("settings.json")))):unpack()
-	test.equal(#saved.disabledPlugins, 1, "the file names its switches, and ratings is not one of them")
-	test.equal(saved.disabledPlugins[1], "debug", "the performance overlay is the one still off")
+	local rawSaved = json.decode(assert(fs.read(paths.file("settings.json")))):unpack()
+	local saved = (rawSaved --[[@as Partial<beat.Settings>]])
+	local disabledPlugins = assert(saved.disabledPlugins)
+	test.equal(#disabledPlugins, 1, "the file names its switches, and ratings is not one of them")
+	test.equal(disabledPlugins[1], "debug", "the performance overlay is the one still off")
 
 	App:init({ scan = false })
 	test.equal(assert(entry("ratings")).state, "loaded", "the next start honours the list")

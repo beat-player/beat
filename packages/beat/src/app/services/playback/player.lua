@@ -14,7 +14,7 @@ local AudioClient = require("beat.app.services.playback.audio_client")
 
 ---@class beat.Player
 ---@field queue beat.Queue?
----@field player beat.AudioClient?
+---@field player beat.AudioBackend? # The audio-side backend: the app's thread client, or a test's stand-in
 ---@field pcm beat.PcmRing? # The spectrum's ring the audio thread writes
 ---@field device string? # The output device the next player opens
 ---@field background boolean? # The app shows nothing; the audio thread wakes less
@@ -38,7 +38,7 @@ local AudioClient = require("beat.app.services.playback.audio_client")
 ---@field onTrackEnded fun(track: beat.Track, completed: boolean)?
 ---@field onQueueChanged fun()?
 ---@field playingTrack beat.Track? # The track listeners were told has started, until told it ended
----@field equalizerBands treble.Equalizer.Band[]?
+---@field equalizerBands treble.Equalizer.Bands?
 ---@field startAt number? # Where the current track starts when it next plays: a restored session's place, or a seek made while nothing was loaded
 local Player = {}
 Player.__index = Player
@@ -117,6 +117,7 @@ local function queueChanged(self)
 end
 
 ---@param self beat.Player
+---@return beat.AudioBackend
 local function ensurePlayer(self)
 	local player = self.player
 	if player ~= nil then return player end
@@ -198,7 +199,7 @@ end
 
 ---@param tracks beat.Track[]
 ---@param index number?
----@param opts { repeatMode: string?, shuffle: boolean?, source: string? }?
+---@param opts { repeatMode: beat.RepeatMode?, shuffle: boolean?, shuffleMode: beat.ShuffleMode?, source: string? }?
 function Player:playTracks(tracks, index, opts)
 	if #tracks == 0 then return end
 	self:load(Queue.new(tracks, index, opts))
@@ -445,11 +446,12 @@ end
 
 --- The bands are kept here as well as in treble: a reload closes treble's player and opens it
 --- again for the next track, and the equalizer has to survive that hand-over.
----@param bands treble.Equalizer.Band[]?
+---@param bands treble.Equalizer.Bands?
 function Player:setEqualizer(bands)
 	if bands == nil or #bands == 0 then
 		self.equalizerBands = nil
 	else
+		---@type treble.Equalizer.Bands
 		local copy = {}
 		for at = 1, #bands do
 			copy[at] =
@@ -469,8 +471,10 @@ end
 ---@param device string?
 function Player:setDevice(device)
 	self.device = device
-	if self.player ~= nil and self.player.setDevice ~= nil then
-		self.player:setDevice(device)
+	local devicePlayer = self.player
+	if devicePlayer ~= nil then
+		local setDevice = devicePlayer.setDevice
+		if setDevice ~= nil then setDevice(devicePlayer, device) end
 	end
 end
 
@@ -480,7 +484,11 @@ end
 function Player:setBackground(background)
 	if self.background == background then return end
 	self.background = background
-	if self.player ~= nil and self.player.setBackground ~= nil then self.player:setBackground(background) end
+	local backgroundPlayer = self.player
+	if backgroundPlayer ~= nil then
+		local setBackground = backgroundPlayer.setBackground
+		if setBackground ~= nil then setBackground(backgroundPlayer, background) end
+	end
 end
 
 ---@param value number
@@ -680,9 +688,10 @@ function Player:update(now)
 			return false, true
 		end
 
-		if self.pendingNextAt ~= nil then
+		local pendingNextAt = self.pendingNextAt
+		if pendingNextAt ~= nil then
 			endTrack(self, true)
-			queue.position = math.max(1, math.min(self.pendingNextAt, #queue.order))
+			queue.position = math.max(1, math.min(pendingNextAt, #queue.order))
 			self.pendingNextAt = nil
 			self:reload(true, false)
 			return false, true

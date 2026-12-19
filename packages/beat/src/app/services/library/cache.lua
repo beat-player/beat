@@ -2,6 +2,7 @@
 -- instead of) walking the folder again. Only the fields a Track is made from are written: a scan
 -- can rebuild every index and album from them, and a picture is still read from the file itself
 -- when a cover is first requested.
+require("beat.interp") -- the cache-load thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local json = require("json")
 local buffer = require("string.buffer")
@@ -32,10 +33,12 @@ local PREVIOUS = 6
 --- the same album, key and artist for a file whose tags named them. A record whose album is its
 --- folder's name, or whose artist is its folder's parent's name, may be either, and nothing in
 --- the record says which, so it is left out of what the cache loads and read again instead.
----@param record table
+---@param record table<string, unknown>
 ---@return boolean
 local function sameGrouping(record)
-	local dir = path.dirname(record.path)
+	local file = record.path
+	if type(file) ~= "string" then return false end
+	local dir = path.dirname(file)
 	return record.album ~= path.basename(dir) and record.artist ~= path.basename(path.dirname(dir))
 end
 
@@ -91,20 +94,18 @@ local CHUNK = 64 * 1024
 ---@field library beat.Library
 ---@field file string
 ---@field tmp string
----@field out file*
+---@field out file*?
 ---@field batch string.buffer
 ---@field record json.Object
 ---@field index number # The next track to pack
 ---@field first boolean # Whether the next record is the first in the array
 ---@field finished boolean
 ---@field failed string?
-
 local Writer = {}
 Writer.__index = Writer
 
 --- Gives up on a save in progress: closes the temp file and removes it, so a cancelled write
 --- leaves the previous cache exactly as it was.
----@param self beat.LibraryCacheWriter
 ---@param message string
 function Writer:fail(message)
 	if self.finished then return end
@@ -119,7 +120,6 @@ end
 
 --- Drops a save that will never be read: closes the temp file, removes it, and leaves the cache
 --- the last completed save wrote exactly where it was.
----@param self beat.LibraryCacheWriter
 function Writer:abort()
 	if self.finished then return end
 	self.finished = true
@@ -134,7 +134,6 @@ end
 --- "done" once the temp file is closed and renamed over the cache, and "failed" when a write or
 --- an encode did not work. `budget` is in seconds: a save on the tick that finishes a scan takes
 --- a few milliseconds rather than the whole library in one.
----@param self beat.LibraryCacheWriter
 ---@param budget number?
 ---@return "more"|"done"|"failed"
 ---@return string? err
@@ -151,11 +150,12 @@ function Writer:step(budget)
 	local count = #tracks
 	local batch, record = self.batch, self.record
 	local out = self.out
-	---@cast out file*
+	if out == nil then return "failed", self.failed or "the cache file is closed" end
 	local at = self.index
 
 	while at <= count do
 		local track = tracks[at]
+		if track == nil then break end
 		local album = library:album(track.albumId)
 		packInto(record, track, album?.key)
 		local ok, encoded = pcall(json.encode, record)
@@ -288,7 +288,7 @@ local MISSING = {}
 
 ---@param value json.Value
 ---@param key string
----@return any
+---@return unknown
 local function field(value, key)
 	local got = value:get(key, MISSING)
 	if got == MISSING then return nil end
@@ -307,7 +307,9 @@ end
 local function tracksOf(decoded, root)
 	if decoded:type() ~= "object" or field(decoded, "root") ~= root then return nil end
 
-	local version = field(decoded, "version")
+	local versionValue = field(decoded, "version")
+	if type(versionValue) ~= "number" then return nil end
+	local version = versionValue
 	if version ~= VERSION and version ~= PREVIOUS then return nil end
 
 	local tracks = decoded:get("tracks", MISSING)
@@ -360,7 +362,7 @@ end
 --- `Document`. The app's module is on `package.path` in a source run, so it is required again
 --- with the preloaded one out of the way; a compiled program carries the app's modules in its
 --- preload and this returns them as they are.
----@return table
+---@return unknown
 local function documentJson()
 	local found = require("json")
 	if found.Document ~= nil then return found end
@@ -369,11 +371,31 @@ local function documentJson()
 	package.preload["json"] = nil
 	package.loaded["json"] = nil
 	local ok, appJson = pcall(require, "json")
-	if ok and appJson.Document ~= nil then return appJson end
+	if ok and type(appJson) == "table" and appJson.Document ~= nil then return appJson end
 
 	package.preload["json"] = preloaded
 	package.loaded["json"] = found
 	return found
+end
+
+--- The `Document` a json module opens files with.
+---@class beat.JsonDocumentOpener
+---@field open fun(path: string, opts: json.DecodeOptions?): json.Document
+
+---@param value unknown
+---@return value is beat.JsonDocumentOpener
+local function isDocumentOpener(value)
+	return type(value) == "table" and type(value.open) == "function"
+end
+
+--- A json module whose `Document` this file can open files with.
+---@class beat.JsonModule
+---@field Document unknown
+
+---@param value unknown
+---@return value is beat.JsonModule
+local function isJsonModule(value)
+	return type(value) == "table" and type(value.Document) == "table"
 end
 
 --- Reads the cache on a thread and pushes its records through a channel, a batch at a time, for
@@ -401,7 +423,10 @@ function LibraryCache.pour(file, root, eventsAddress, batch)
 	if not fs.isfile(file) then return stop("missing") end
 
 	local jsonModule = documentJson()
-	local ok, document = pcall(jsonModule.Document.open, file)
+	if not isJsonModule(jsonModule) then return stop("error", "the json module has no Document") end
+	local opener = jsonModule.Document
+	if not isDocumentOpener(opener) then return stop("error", "the json module cannot open a document") end
+	local ok, document = pcall(opener.open, file)
 	if not ok then
 		Log.write("error", "library cache could not be read: " .. tostring(document))
 		return stop("error", tostring(document))
@@ -466,7 +491,10 @@ function LibraryCache.load(root)
 	local file = cacheFile()
 	if not fs.isfile(file) then return nil end
 
-	local ok, document = pcall(json.Document.open, file)
+	---@type unknown
+	local opener = json.Document
+	if not isDocumentOpener(opener) then return nil end
+	local ok, document = pcall(opener.open, file)
 	if not ok then
 		Log.write("error", "library cache could not be read: " .. tostring(document))
 		return nil

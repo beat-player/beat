@@ -9,8 +9,10 @@ local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
+---@alias beat.MetadataFieldKey "title"|"artist"|"album"|"albumArtist"|"track"|"disc"|"date"|"genre"
+
 ---@class beat.MetadataField
----@field key string # The treble.TagChanges field it writes
+---@field key beat.MetadataFieldKey # The treble.TagChanges field it writes
 ---@field label string
 ---@field icon string # A glyph name from beat-ui's icon component
 ---@field number boolean? # Written as a whole number
@@ -72,9 +74,17 @@ local function iconColumn(ctx, theme, name)
 end
 
 -- Each field's focus name, made once rather than per frame.
----@type table<string, string>
-local FOCUS = {}
-for _, field in ipairs(TRACK_FIELDS) do FOCUS[field.key] = "metadata:" .. field.key end
+---@type table<beat.MetadataFieldKey, string>
+local FOCUS = {
+	title = "metadata:title",
+	artist = "metadata:artist",
+	album = "metadata:album",
+	albumArtist = "metadata:albumArtist",
+	track = "metadata:track",
+	disc = "metadata:disc",
+	date = "metadata:date",
+	genre = "metadata:genre"
+}
 
 ---@class beat.MetadataEditorState: beat.OverlayState
 ---@field kind "track"|"album"
@@ -85,7 +95,7 @@ for _, field in ipairs(TRACK_FIELDS) do FOCUS[field.key] = "metadata:" .. field.
 ---@field draft table<string, string>
 ---@field rewriteLabel string? # The line under an album's fields, made with the dialog
 
----@param value any
+---@param value unknown
 ---@return string
 local function shown(value)
 	if value == nil then return "" end
@@ -97,7 +107,9 @@ end
 ---@param key string
 ---@return string
 local function shared(tracks, key)
-	local first = shown(tracks[1][key])
+	local firstTrack = tracks[1]
+	if firstTrack == nil then return "" end
+	local first = shown(firstTrack[key])
 	for at = 2, #tracks do
 		if shown(tracks[at][key]) ~= first then return "" end
 	end
@@ -160,8 +172,12 @@ function editor.new(app, params)
 	end
 
 	for key, value in pairs(state.initial) do state.draft[key] = value end
-	local first = state.fields[1].key
-	app:focusField(FOCUS[first], #state.draft[first])
+	local firstField = state.fields[1]
+	if firstField ~= nil then
+		local first = firstField.key
+		local draftValue = state.draft[first]
+		if draftValue ~= nil then app:focusField(FOCUS[first], #draftValue) end
+	end
 	return state
 end
 
@@ -179,7 +195,7 @@ local function changesOf(state)
 	local changes = {}
 	for _, field in ipairs(state.fields) do
 		local key = field.key
-		local value = state.draft[key]:match("^%s*(.-)%s*$")
+		local value = (state.draft[key] or ""):match("^%s*(.-)%s*$")
 		if value ~= state.initial[key] then
 			if value == "" then
 				changes[key] = false
@@ -210,7 +226,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function editor.update(app, overlay, message)
 	if message.type == "metadataDraft" then
 		overlay.state.draft[message.field] = message.value or ""
@@ -340,7 +356,7 @@ function editor.view(app, overlay, window)
 			text(field.label):style(styles.label),
 			ui.field(ctx, {
 				name = FOCUS[key],
-				value = state.draft[key],
+				value = state.draft[key] or "",
 				placeholder = state.kind == "album" and key == "genre" and state.initial.genre == "" and "Mixed" or "",
 				width = fieldWidth,
 				oninput = inputFor(key),

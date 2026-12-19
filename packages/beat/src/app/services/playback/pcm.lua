@@ -24,11 +24,13 @@ local lib = native.lib --[[@as beat.PcmLib]]
 ---@field pointer ffi.cdata*? # float[CAPACITY], the same memory in both threads
 ---@field address string? # The eight bytes the audio thread attaches with; nil for a local ring
 ---@field owned boolean # Whether this side frees the memory
+---@field CAPACITY number # Mono frames the ring holds, the same on both sides
 local PcmRing = {}
 PcmRing.__index = PcmRing
 
 -- More than the staging buffer and the device's latency put between a decoded frame and a heard
 -- one, at any sample rate the player opens.
+---@type number
 PcmRing.CAPACITY = 32768
 
 --- A pointer as the eight raw bytes another thread reads back as a pointer. A Lua number would

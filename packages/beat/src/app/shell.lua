@@ -30,6 +30,7 @@ local TRANSITION_STEPS = 16
 local DEBUG_OVERLAY = { name = "debug", state = {} }
 
 ---@param theme beat.Theme
+---@return { forward: wonderland.StyleBuilder[], back: wonderland.StyleBuilder[] }
 local function transitionStyles(theme)
 	local cached = transitionCache[theme.scale]
 	if cached ~= nil then return cached end
@@ -80,7 +81,7 @@ end
 ---@return wonderland.Element
 local function overlayLayer(ctx, content)
 	local style = cache.of(ctx, overlayLayerStyle, "shellOverlayLayer") --[[@as wonderland.StyleBuilder]]
-	return div():style(style):blockPointer():onClick({ type = "dismiss" }):children({ content })
+	return div():style(style):blockPointer():onClick({ type = "dismiss" }):children(content)
 end
 
 ---@param ctx beat.ui.Context
@@ -129,22 +130,22 @@ end
 -- playlist row. They read the app, not the numbers of the frame that drew them, so they are made
 -- once per app: wonderland is handed the same function on every repaint.
 ---@class beat.ShellHandlers
----@field scroll fun(by: number?, to: number?): any
----@field leavePlaylist fun(): any
+---@field scroll fun(by: number?, to: number?): beat.Message
+---@field leavePlaylist fun(): { type: string }?
 
 ---@type table<beat.App, beat.ShellHandlers>
 local handlers = setmetatable({}, { __mode = "k" })
 
 --- The page scroller of one app: the key of the page it is showing, and how far it has moved.
 ---@param app beat.App
----@return fun(by: number?, to: number?): any
+---@return fun(by: number?, to: number?): beat.Message
 local function scrollHandler(app)
 	return |by, to| -> { type = "scroll", key = app:pageKey(), by = by, to = to }
 end
 
 --- The pointer leaving a playlist row of one app: the name it was showing goes away.
 ---@param app beat.App
----@return fun(): any
+---@return fun(): { type: string }?
 local function leavePlaylistHandler(app)
 	return function()
 		if app.services.sidebar.hover ~= nil then return { type = "hoverPlaylist", id = nil } end
@@ -224,9 +225,9 @@ end
 
 -- What the chrome pieces are asked for, written again each frame: they read it and keep nothing,
 -- and the screen is built on every frame it scrolls.
----@type table<string, any>
+---@type table<string, unknown>
 local chromeProps = {}
----@type table<string, any>
+---@type table<string, unknown>
 local toastProps = {}
 
 -- Where the shadow of a bottom bar falls: the scan cards and the tooltip are placed above the
@@ -301,11 +302,15 @@ function shell.view(app, window)
 		if surface.fullscreen and surface.view ~= nil then
 			-- The screen itself may be padded, but overlays are placed in window coordinates. A
 			-- bare wrapper keeps their fill and offsets measured from the window.
-			local fill = cache.of(uiCtx, fillStyle, "shellFill") --[[@as wonderland.StyleBuilder]]
-			local frame = div():style(fill):children({ surface.view(app, overlay, window) })
-			for _, element in ipairs(overlays(app, window, at + 1, uiCtx)) do frame:children({ element }) end
-			app.services.covers:sweep()
-			return frame
+			local screen = surface.view(app, overlay, window)
+			if screen ~= nil then
+				local fill = cache.of(uiCtx, fillStyle, "shellFill") --[[@as wonderland.StyleBuilder]]
+				local frame = div():style(fill):children(screen)
+				local above = overlays(app, window, at + 1, uiCtx)
+				for index = 1, #above do frame:children(above[index]) end
+				app.services.covers:sweep()
+				return frame
+			end
 		end
 	end
 
@@ -320,7 +325,8 @@ function shell.view(app, window)
 		local card = onboarding.view(app, page, window, app.registry:page("folders").view)
 		local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
 		if toastLayer == nil then return card end
-		return div():style(fillStyle(uiCtx)):children({ card, toastLayer })
+		local layer = div():style(fillStyle(uiCtx)):children(card)
+		return layer:children(toastLayer)
 	end
 
 	local surface = app.registry:page(page.kind)
@@ -336,6 +342,7 @@ function shell.view(app, window)
 	local scroll = app.services.scroll:offset(app:pageKey())
 
 	local motion = app.services.motion
+	---@type wonderland.StyleBuilder?
 	local transitionStyle
 	local t = motion:slideProgress(wonderland.time.now())
 	local slide = motion.pageSlide
@@ -351,21 +358,23 @@ function shell.view(app, window)
 	local headerBox = header ~= nil and metrics.headerBox(app, headerHeight) or 0
 	local bodyStyle = cache.of(uiCtx, pageBodyStyle, "shellPageBody", bodyHeight - headerBox, pad, header ~= nil and 0 or theme:space(20)) --[[@as wonderland.StyleBuilder]]
 
-	local pageBody = div():style(bodyStyle):scroll(scroll):onScroll(send.scroll):children({ content })
+	local pageBody = div():style(bodyStyle):scroll(scroll):onScroll(send.scroll):children(content)
 	if header ~= nil then
 		local headerStyle = cache.of(uiCtx, pageHeaderStyle, "shellPageHeader", headerHeight, pad) --[[@as wonderland.StyleBuilder]]
 		local column = cache.of(uiCtx, clipStyle, "shellPageColumn", bodyHeight) --[[@as wonderland.StyleBuilder]]
-		pageBody = div():style(column):children({ div():style(headerStyle):children({ header }), pageBody })
+		local pinned = div():style(column):children(div():style(headerStyle):children(header))
+		pageBody = pinned:children(pageBody)
 	end
 
 	-- The page is moved by a wrapper whose styles are made once per scale, not by a style that
 	-- names the frame's exact position: a style is interned by its values, and interning a new
 	-- one every frame is what made repeated transitions slower and slower.
-	local moving = transitionStyle == nil and pageBody or div():style(transitionStyle):children({ pageBody })
+	local moving = pageBody
+	if transitionStyle ~= nil then moving = div():style(transitionStyle):children(pageBody) end
 
 	-- Clipped so a page arriving from the side cannot draw over the sidebar during its travel.
 	local clip = cache.of(uiCtx, clipStyle, "shellPageClip", bodyHeight) --[[@as wonderland.StyleBuilder]]
-	local pageClip = div():style(clip):scroll(0):onScroll(send.scroll):children({ moving })
+	local pageClip = div():style(clip):scroll(0):onScroll(send.scroll):children(moving)
 
 	-- The rail is the one part of the content box that moves: its width eases while it opens or
 	-- closes, and the page takes what is left, so both follow the same number every frame.
@@ -376,14 +385,15 @@ function shell.view(app, window)
 	local main = div():style(mainBox)
 	if not mobile then main:onMouseMove(send.leavePlaylist) end
 	local inner = cache.of(uiCtx, clipStyle, "shellBody", bodyHeight) --[[@as wonderland.StyleBuilder]]
-	local body = div():style(inner):children({ pageClip })
+	local body = div():style(inner):children(pageClip)
 	-- A phone has no top bar: the page begins under the status bar, and the back gesture is the
 	-- system's rather than a chevron's. A desktop keeps the bar with its search field and settings.
 	if mobile then
-		main:children({ body })
+		main:children(body)
 	else
 		chromeProps.width, chromeProps.ui = width, uiCtx
-		main:children({ topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]]), body })
+		main:children(topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]]))
+		main:children(body)
 	end
 
 	local shellChildren = {}
@@ -405,13 +415,17 @@ function shell.view(app, window)
 	-- and the panels, so the numbers never cover a message or a menu.
 	if app.registry:hasPlugin("debug") then
 		local surface = app.registry:overlay("debug")
-		if surface.view ~= nil then root:children({ surface.view(app, DEBUG_OVERLAY, window) }) end
+		if surface.view ~= nil then
+			local debugView = surface.view(app, DEBUG_OVERLAY, window)
+			if debugView ~= nil then root:children(debugView) end
+		end
 	end
 
 	local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
 	if toastLayer ~= nil then root:children(toastLayer) end
 
-	for _, overlay in ipairs(overlays(app, window, 1, uiCtx)) do root:children({ overlay }) end
+	local above = overlays(app, window, 1, uiCtx)
+	for index = 1, #above do root:children(above[index]) end
 
 	-- Everything this view asked for is kept; covers a changing page no longer asks for are
 	-- given back before the next frame, so a scan cannot accumulate one texture per album.

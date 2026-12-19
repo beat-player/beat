@@ -12,7 +12,7 @@ local checkbox = {}
 
 ---@class beat.ui.CheckboxProps
 ---@field checked boolean # Whether the box is drawn on
----@field onClick any # The message a click sends
+---@field onClick beat.ui.Click # The message a click sends
 ---@field size number? # The box itself; default px(20)
 ---@field target number? # The clickable square around it; default px(32)
 

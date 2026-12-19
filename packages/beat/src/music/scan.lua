@@ -50,11 +50,18 @@ local JUNK = { ["@eaDir"] = true, ["#recycle"] = true, ["System Volume Informati
 local Scanner = {}
 Scanner.__index = Scanner
 
+--- A normalized path, typed where the path module's own table does not name its answer.
+---@param p string
+---@return string
+local function normalize(p)
+	return path.normalize(p)
+end
+
 ---@param root string
 ---@param opts { library: boolean? }? # `library = false` is the scan job: it builds its own rows, not a second copy
 ---@return beat.Scanner
 function Scanner.new(root, opts)
-	local normalized = path.normalize(root)
+	local normalized = normalize(root)
 	local keepLibrary = opts == nil or opts.library ~= false
 
 	return setmetatable(
@@ -88,6 +95,7 @@ local function isJunk(entry)
 end
 
 ---@param name string
+---@return string?
 local function extensionOf(name)
 	local ext = name:match("%.([^%.]+)$")
 	if ext == nil then return nil end
@@ -313,7 +321,8 @@ function Scanner:takeEntries(count)
 	local files = self.files
 	local last = math.min(#files, self.entryIndex + count - 1)
 
-	for at = self.entryIndex, last do
+	for at = self.entryIndex, #files do
+		if at > last then break end
 		local file = files[at]
 		local dir = path.dirname(file)
 		local name = path.basename(file)

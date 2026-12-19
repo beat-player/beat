@@ -12,7 +12,7 @@ local emptyState = {}
 ---@field title string
 ---@field copy string? # The line under the title, wrapped to the window
 ---@field actionLabel string? # The button's label; omitted with `action`
----@field action any? # The message the button sends
+---@field action beat.ui.Click? # The message the button sends
 ---@field icon string? # An emoji or glyph instead of the drawn record
 
 -- The record's twelve lines say the same thing every time, at the same size: it is drawn per frame,

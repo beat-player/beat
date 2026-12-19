@@ -31,7 +31,6 @@ test.afterAll(function()
 end)
 
 --- Two albums of two tracks, with titles no other row can be mistaken for.
----@return beat.Library
 local function fixture()
 	local library = Library.new("/beat-adder-fixtures")
 	local albums = { "Amber", "Birch" }
@@ -83,7 +82,7 @@ local function openAdder()
 	App.layoutPlugin = screen.plugins.layout
 	App.uiPlugin = screen.plugins.ui
 	App.window = screen.window
-	App.page = { kind = "playlist", id = playlist.id }
+	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
 	App.persistedPageKey = App:keyOf(App.page)
 
 	screen:draw()
@@ -100,7 +99,6 @@ end
 
 --- The layout context the last frame solved.
 ---@param screen wonderland.Headless
----@return table
 local function layoutContext(screen)
 	local ctx
 	for _, value in pairs(screen.plugins.layout.contexts) do ctx = value end
@@ -108,24 +106,27 @@ local function layoutContext(screen)
 end
 
 --- Every box drawn with one name, in absolute window coordinates.
----@param ctx table
+---@param ctx wonderland.plugin.Layout.Context
 ---@param name string
 ---@return { x: number, y: number, width: number, height: number }[]
 local function namedBoxes(ctx, name)
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then error("the frame has not been laid out") end
 	local found = {}
 	local function walk(index, parentX, parentY)
-		local node = ctx.screen:node(index)
+		local node = tree:node(index)
 		local x, y = parentX + node.x, parentY + node.y
 		local element = elements.pointers[node.element]
 		if element ~= nil and elements.nameOf(element) == name then
 			found[#found + 1] = { x = x, y = y, width = node.width, height = node.height }
 		end
 		for child = 0, node.childCount - 1 do
-			local nextIndex = ctx.screen.childIndices[node.firstChild + child - 1]
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
 			if nextIndex ~= nil then walk(nextIndex, x, y) end
 		end
 	end
-	walk(ctx.root, 0, 0)
+	walk(root, 0, 0)
 	return found
 end
 
@@ -136,7 +137,7 @@ local function sortByY(boxes)
 end
 
 --- The trailing mark of the row at a place in the list, and the row it belongs to.
----@param ctx table
+---@param ctx wonderland.plugin.Layout.Context
 ---@param index number
 ---@return { x: number, y: number, width: number, height: number } trail
 ---@return { x: number, y: number, width: number, height: number } row
@@ -149,6 +150,8 @@ local function rowAndTrail(ctx, index)
 	return trail, row
 end
 
+---@param screen wonderland.Headless
+---@param box { x: number, y: number, width: number, height: number }
 local function click(screen, box)
 	screen:click(math.floor(box.x + box.width / 2), math.floor(box.y + box.height / 2))
 end
@@ -169,7 +172,7 @@ test.skipIf(not canRender)("adds and removes one track at a time from the tracks
 	click(screen, trail)
 	local tracks = App.services.collections:playlistTracks(playlist)
 	test.equal(#tracks, 1, "one click adds one track, not its album")
-	test.equal(tracks[1].title, library.tracks[1].title, "the row that was clicked is the track that went in")
+	test.equal(assert(tracks[1]).title, assert(library.tracks[1]).title, "the row that was clicked is the track that went in")
 
 	-- The row it added wears the check; the same hit takes that key back out of the list.
 	screen:draw()

@@ -15,7 +15,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local update = {}
 
 ---@param app beat.App
----@param _params table
+---@param _params beat.OverlayParams
 ---@return beat.UpdateOverlayState
 function update.new(app, _params)
 	return {}
@@ -23,7 +23,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.UpdateOverlayState>
----@param message beat.Message
+---@param message beat.AnyMessage
 function update.update(app, overlay, message)
 	-- On a phone the download belongs to the browser and the dialog has done its work. Closing it
 	-- here and letting the message through means the service still opens the link without a second
@@ -37,6 +37,7 @@ end
 -- What the transfer is doing, as the line above the bar says it. The percent only changes when a
 -- whole percent arrives, so the line is rebuilt then rather than on every frame the dialog is open.
 local DOWNLOADING = "Downloading…"
+---@type { percent: number?, text: string }
 local downloadTextCache = { percent = nil, text = DOWNLOADING }
 
 ---@param progress number?
@@ -86,7 +87,7 @@ end
 --- reported, the bytes behind it when the server gave a length, and whether there is a length at
 --- all. No length is what libcurl reports until the response headers arrive, and it is the bar's
 --- one reason to slide rather than fill.
----@class beat.UpdateBarState
+---@class beat.UpdateBarState: beat.OverlayState
 ---@field fraction number?
 ---@field received number?
 ---@field total number?
@@ -112,13 +113,21 @@ end
 
 local MEGABYTE = 1024 * 1024
 
+--- What the last line about the transfer was made from, so an unchanged pair of numbers asks for
+--- no formatting.
+---@class beat.UpdateBytesCache
+---@field received number?
+---@field total number?
+---@field text string?
+
+---@type beat.UpdateBytesCache
+local bytesTextCache = { received = nil, total = nil, text = nil }
+
 --- The transfer in bytes, as the muted line under the bar writes it, or nothing when the server
 --- did not say how large the file is.
 ---@param received number?
 ---@param total number?
 ---@return string?
-local bytesTextCache = { received = nil, total = nil, text = nil }
-
 function update.bytesText(received, total)
 	if type(received) ~= "number" or type(total) ~= "number" or total <= 0 then return nil end
 	if received ~= bytesTextCache.received or total ~= bytesTextCache.total then
@@ -189,7 +198,7 @@ end
 ---@return wonderland.Element
 local function barView(theme, width, height, fraction, indeterminate)
 	local cache = theme:cache()
-	local record = cache.updateBar --[[@as beat.UpdateBarDraw?]]
+	local record = cache.updateBar
 	if record == nil or record.width ~= width or record.height ~= height then
 		record = {
 			width = width,
@@ -222,7 +231,7 @@ end
 ---@return beat.UpdateStyles
 local function updateStyles(theme)
 	local cache = theme:cache()
-	local record = cache.updateStyles --[[@as beat.UpdateStyles?]]
+	local record = cache.updateStyles
 	if record ~= nil then return record end
 	local lineHeight = theme:px(18)
 	record = {
@@ -237,6 +246,18 @@ local function updateStyles(theme)
 	return record
 end
 
+--- The panel's box and the size it was made for.
+---@class beat.UpdatePanel
+---@field width number
+---@field height number
+---@field style wonderland.StyleBuilder
+
+---@param value unknown
+---@return value is beat.UpdatePanel
+local function isUpdatePanel(value)
+	return type(value) == "table"
+end
+
 --- The panel at the size its content came to, kept on the theme until that size changes.
 ---@param theme beat.Theme
 ---@param width number
@@ -247,7 +268,7 @@ end
 local function panelStyle(theme, width, height, pad, gap)
 	local cache = theme:cache()
 	local kept = cache.updatePanel
-	if kept ~= nil and kept.width == width and kept.height == height then return kept.style end
+	if isUpdatePanel(kept) and kept.width == width and kept.height == height then return kept.style end
 	local style = sty()
 		:w(width):h(height):column():pad(pad):gap(gap):radius(theme:radius("lg"))
 		:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
@@ -330,8 +351,7 @@ function update.view(app, _overlay, window)
 		contentHeight = contentHeight + barHeight
 	end
 	if barBytes ~= nil then
-		local bytesLabel = barBytes --[[@as string]]
-		children[#children + 1] = text(bytesLabel):style(styles.bytes)
+		children[#children + 1] = text(barBytes):style(styles.bytes)
 		contentHeight = contentHeight + bytesHeight
 	end
 	if actions ~= nil then

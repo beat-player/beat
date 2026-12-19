@@ -68,12 +68,34 @@ end
 --- The accent's channels, which the shapes of the meter are drawn in. A canvas takes a colour as
 --- the string a theme hands out or as the four fractions of one, and the fractions cost nothing
 --- per bar where the string is parsed and the alpha formatted for every bar of every frame.
+---@class beat.components.SpectrumChannels
+---@field r number
+---@field g number
+---@field b number
+
+---@param value unknown
+---@return value is beat.components.SpectrumChannels
+local function isChannels(value)
+	return type(value) == "table"
+end
+
+---@param value unknown
+---@return value is table<number, table<number, beat.components.SpectrumMeter>>
+local function isMeters(value)
+	return type(value) == "table"
+end
+
+---@param value unknown
+---@return value is wonderland.StyleBuilder
+local function isStyleBuilder(value)
+	return type(value) == "table"
+end
+
 ---@param theme beat.Theme
 local function accentChannels(theme)
-	---@type table<string, any>
 	local cache = theme:cache()
-	local accent = cache.spectrumAccent --[[@as { r: number, g: number, b: number }?]]
-	if accent == nil then
+	local accent = cache.spectrumAccent
+	if not isChannels(accent) then
 		local hex = theme:color("accent"):match("#(%x%x%x%x%x%x)") or "c9f45b"
 		accent = {
 			r = (tonumber(hex:sub(1, 2), 16) or 0) / 255,
@@ -132,6 +154,7 @@ end
 -- drawn: a loop inside the draw loop is a root trace the compiler aborts on, so the levels are
 -- computed flat first and read flat after. Draws run one at a time and every pass fills the whole
 -- array before anything reads it, so one array serves every strip.
+---@type number[]
 local BAR_LEVELS = {}
 
 --- The strip, in the room the element was given. The levels are read here, when the shapes are
@@ -191,7 +214,7 @@ local function drawMeter(app, canvas, theme, meter, intensity, reach, bold)
 	end
 
 	for at = 1, count do
-		local level = barLevels[at]
+		local level = barLevels[at] or 0
 		-- A bar under a percent of its height is a two-pixel smudge at the faintest alpha: nothing
 		-- to see, and one rect fewer to pack on a quiet passage.
 		if level > 0.01 then
@@ -203,8 +226,12 @@ local function drawMeter(app, canvas, theme, meter, intensity, reach, bold)
 			-- A wider, nearly transparent pass and a narrower core: at this opacity it reads as a
 			-- blurred wash behind the bar rather than a row of hard rectangles. The colours are
 			-- the palette's own tables, so a repaint packs the same colour instead of a new one.
-			canvas:rect(x - 2, height - barHeight - 1, barWidth + 4, barHeight + 1, washColours[step], 3)
-			canvas:rect(x, height - barHeight, barWidth, barHeight, coreColours[step], math.max(1, barWidth / 3))
+			local wash = washColours[step]
+			local core = coreColours[step]
+			if wash ~= nil and core ~= nil then
+				canvas:rect(x - 2, height - barHeight - 1, barWidth + 4, barHeight + 1, wash, 3)
+				canvas:rect(x, height - barHeight, barWidth, barHeight, core, math.max(1, barWidth / 3))
+			end
 		end
 	end
 end
@@ -216,7 +243,7 @@ end
 ---@class beat.components.SpectrumMeter
 ---@field levels number[]
 ---@field palettes table<boolean, beat.components.SpectrumPalette> # Colours, one palette per phone-or-desktop
----@field draw fun(canvas: wonderland.Canvas)
+---@field draw fun(canvas: wonderland.Canvas)?
 
 --- The draw of one meter, made where the meter is made: it reads the levels from the record so a
 --- strip handed different ones keeps the draw it was made with. A function declared in the view
@@ -243,32 +270,51 @@ end
 ---@param bold boolean
 ---@return fun(canvas: wonderland.Canvas)
 local function meterOf(app, theme, levels, intensity, reach, bold)
-	---@type table<string, any>
 	local cache = theme:cache()
-	local key = bold and "spectrumMetersBold" or "spectrumMeters"
-	local meters = cache[key] --[[@as table<number, table<number, beat.components.SpectrumMeter>>?]]
-	if meters == nil then
-		meters = {}
-		cache[key] = meters
+	local meters
+	if bold then
+		meters = cache.spectrumMetersBold
+		if meters == nil then
+			---@type table<number, table<number, beat.components.SpectrumMeter>>
+			local fresh = {}
+			cache.spectrumMetersBold = fresh
+			meters = fresh
+		end
+	else
+		meters = cache.spectrumMeters
+		if meters == nil then
+			---@type table<number, table<number, beat.components.SpectrumMeter>>
+			local fresh = {}
+			cache.spectrumMeters = fresh
+			meters = fresh
+		end
 	end
 
 	local byIntensity = meters[intensity]
 	if byIntensity == nil then
-		byIntensity = {}
-		meters[intensity] = byIntensity
+		---@type table<number, beat.components.SpectrumMeter>
+		local fresh = {}
+		meters[intensity] = fresh
+		byIntensity = fresh
 	end
 	local meter = byIntensity[reach]
 	if meter == nil then
-		meter = { levels = levels, palettes = {} }
-		meter.draw = meterDraw(app, theme, intensity, reach, bold, meter)
-		byIntensity[reach] = meter
+		---@type beat.components.SpectrumMeter
+		local fresh = { levels = levels, palettes = {} }
+		byIntensity[reach] = fresh
+		meter = fresh
 	end
 
 	-- The draw reads the levels from the record, so a strip handed a different table of them keeps
 	-- the draw it was made with: a draw made inside the view is a closure closed in a block the
 	-- trace compiler leaves the frame for, and that is a frame drawn interpreted.
 	meter.levels = levels
-	return meter.draw
+	local draw = meter.draw
+	if draw == nil then
+		draw = meterDraw(app, theme, intensity, reach, bold, meter)
+		meter.draw = draw
+	end
+	return draw
 end
 
 ---@class beat.components.SpectrumBackgroundProps
@@ -293,10 +339,9 @@ function spectrumBackground.view(app, props)
 	local spectrum = app.services.playback.spectrum
 	local levels = spectrum ~= nil ? (spectrum:values()) : {}
 
-	---@type table<string, any>
 	local cache = theme:cache()
-	local style = cache.spectrumBackground --[[@as wonderland.StyleBuilder?]]
-	if style == nil then
+	local style = cache.spectrumBackground
+	if not isStyleBuilder(style) then
 		style = sty():fill():offset(0, 0)
 		cache.spectrumBackground = style
 	end

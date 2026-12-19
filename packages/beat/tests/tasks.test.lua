@@ -10,8 +10,10 @@ local time = wonderland.time
 ---@param tasks beat.TasksService
 ---@param message beat.Message
 local function deliver(tasks, message)
-	local on = assert(Tasks.on)
-	on[message.type](tasks, message)
+	local rawOn = assert(Tasks.on)
+	---@type table<string, fun(tasks: beat.TasksService, message: beat.AnyMessage)>
+	local on = (rawOn --[[@as table<string, fun(tasks: beat.TasksService, message: beat.AnyMessage)>]])
+	assert(on[message.type])(tasks, message)
 end
 
 ---@return beat.TasksService
@@ -19,7 +21,7 @@ end
 local function service()
 	---@type beat.Message[]
 	local emitted = {}
-	---@param message beat.Message
+	---@param message beat.AnyMessage
 	local function emit(message) emitted[#emitted + 1] = message end
 	return Tasks.new({ emit = emit }), emitted
 end

@@ -42,6 +42,12 @@ end
 
 -- The point under the open menu, and the one polygon that draws it: one menu is on the screen at
 -- a time, so its numbers live here and the draw is made once rather than on every frame.
+---@class beat.MobileMenuArrowState
+---@field pointX number
+---@field point number
+---@field colour string
+
+---@type beat.MobileMenuArrowState
 local arrowState = { pointX = 0, point = 0, colour = "" }
 
 ---@param canvas wonderland.Canvas
@@ -70,7 +76,7 @@ end
 
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance
----@param message beat.Message
+---@param message beat.AnyMessage
 function mobileMenu.update(app, overlay, message)
 	-- The More tab closes what it opened rather than opening a second one.
 	if message.type == "open" and message.overlay == "mobile_menu" then
@@ -85,7 +91,7 @@ end
 ---@param width number
 ---@param icon string?
 ---@param label string
----@param action any
+---@param action beat.Message
 ---@return wonderland.Element
 local function entry(app, ctx, width, icon, label, action)
 	local theme = app.services.appearance.theme
