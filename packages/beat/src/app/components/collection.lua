@@ -89,7 +89,7 @@ end
 
 ---@class beat.components.CollectionProps
 ---@field window wonderland.RenderWindow
----@field label string # The word above the title: ALBUM, PLAYLIST
+---@field label string? # The word above the title: ALBUM, PLAYLIST; none leaves the line out
 ---@field icons wonderland.Element? # Marks drawn beside the label
 ---@field cover fun(size: number): wonderland.Element # The square above the title block
 ---@field coverMenu beat.Message? # The menu a right-click on the cover opens
@@ -140,20 +140,27 @@ function collection.view(app, props)
 		coverSize = math.min(theme:px(224), math.floor(content * 0.32))
 	end
 	local titleSize = (theme:type(mobile ? "xxl" : "hero"))
-	local labelHeight = theme:px(16)
+	-- A collection without a label or a subtitle has no line for it, and the gap beside it goes too.
+	local hasLabel = props.label ~= nil
+	local labelHeight = hasLabel and theme:px(16) or 0
 	local titleHeight = math.floor(titleSize * 1.25)
-	-- A collection without a subtitle has no line for one, and the gap that would sit above it goes too.
 	local hasSubtitle = props.subtitle ~= nil
-	local subtitleHeight = hasSubtitle and math.floor(theme:type("md") * 1.3) or 0
+	local subtitleSize = theme:type("lg")
+	local subtitleHeight = hasSubtitle and math.floor(subtitleSize * 1.3) or 0
 	local metaHeight = math.floor(theme:type("sm") * 1.3)
-	local actionsHeight = theme:px(52)
-	local infoHeight = labelHeight + titleHeight + subtitleHeight + metaHeight + actionsHeight + theme:px(8) * (hasSubtitle and 4 or 3)
+	local actionsGap = theme:px(16)
+	local actionsHeight = theme:px(52) + actionsGap
+	local gaps = 2 + (hasLabel and 1 or 0) + (hasSubtitle and 1 or 0)
+	local infoHeight = labelHeight + titleHeight + subtitleHeight + metaHeight + actionsHeight + theme:px(8) * gaps
+	-- The space between the cover and the title block: the hero's gap, and counted in its height
+	-- when the two stack, so both read this one value.
+	local coverGap = theme:space(10)
 	local heroHeight
 	if phoneHero then
 		-- The cover clears the top bar's shadow and the page's own padding before it begins.
-		heroHeight = theme:space(24) + coverSize + theme:space(16) + infoHeight
+		heroHeight = theme:space(24) + coverSize + coverGap + infoHeight
 	elseif stacked then
-		heroHeight = coverSize + theme:space(16) + infoHeight
+		heroHeight = coverSize + coverGap + actionsGap + infoHeight
 	else
 		heroHeight = coverSize + (theme:space(mobile ? 70 : 90))
 	end
@@ -202,14 +209,14 @@ function collection.view(app, props)
 				and (sty():row():h(theme:px(16)):gap(theme:px(7)):align("center"):justify("center"))
 			or (sty():row():h(theme:px(16)):gap(theme:px(7)):align("center"))
 		style.actionsRow = phoneHero
-				and (sty():row():h(theme:px(52)):gap(theme:px(10)):align("center"):justify("center"))
-			or (sty():row():h(theme:px(52)):gap(theme:px(10)):align("center"))
+				and (sty():row():h(actionsHeight):pad(actionsGap, 0, 0, 0):gap(theme:px(10)):align("center"):justify("center"))
+			or (sty():row():h(actionsHeight):pad(actionsGap, 0, 0, 0):gap(theme:px(10)):align("center"))
 		if phoneHero then
-			style.hero = sty():column():wrel(1.0):h(heroHeight):pad(theme:space(24), 0, 0, 0):gap(theme:space(16))
+			style.hero = sty():column():wrel(1.0):h(heroHeight):pad(theme:space(24), 0, 0, 0):gap(coverGap)
 		elseif stacked then
-			style.hero = sty():column():wrel(1.0):h(heroHeight):gap(theme:space(16))
+			style.hero = sty():column():wrel(1.0):h(heroHeight):gap(coverGap)
 		else
-			style.hero = sty():row():wrel(1.0):h(heroHeight):pad(0, 0, 0, 0):gap(theme:space(28)):align("center")
+			style.hero = sty():row():wrel(1.0):h(heroHeight):pad(0, 0, 0, 0):gap(theme:space(18)):align("center")
 		end
 		style.artRow = sty():row():wrel(1.0):h(coverSize):justify("center")
 		style.list = sty():column():wrel(1.0):h(trackListHeight):pad(listPadTop, 0, listPadBottom, 0)
@@ -221,8 +228,12 @@ function collection.view(app, props)
 	if props.coverMenu ~= nil then cover:onContextMenu(props.coverMenu) end
 	cover:children(props.cover(coverSize))
 
-	local labelChildren = { text(props.label):style(style.labelText) }
-	if props.icons ~= nil then labelChildren[#labelChildren + 1] = props.icons end
+	---@type wonderland.Element?
+	local label = nil
+	if props.label ~= nil then
+		label = div():style(style.labelRow):children(text(props.label):style(style.labelText))
+		if props.icons ~= nil then label:children(props.icons) end
+	end
 
 	-- The title, subtitle and meta lines, kept with the words they were measured for: on a phone
 	-- each of them is as wide as its own ink rather than the page's width.
@@ -240,7 +251,7 @@ function collection.view(app, props)
 	then
 		lines.titleText, lines.metaText, lines.subtitleText, lines.phoneHero = props.title, props.meta, subtitleText, phoneHero
 		lines.mobile = mobile
-		local titleStyle = theme:s():text(titleSize):weight("bold"):fg(theme:color("text")):ellipsis()
+		local titleStyle = theme:s():text(titleSize):weight("black"):fg(theme:color("text")):ellipsis()
 		local metaStyle = theme:s():text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
 		if phoneHero then
 			titleStyle:w(fittedWidth(app, content, props.title, titleStyle, titleSize))
@@ -250,9 +261,9 @@ function collection.view(app, props)
 		end
 		lines.title, lines.meta = titleStyle, metaStyle
 		if subtitleText ~= nil then
-			local subtitleStyle = theme:s():text(theme:type("md")):weight("semibold"):fg(theme:color("text")):ellipsis()
+			local subtitleStyle = theme:s():text(subtitleSize):weight("semibold"):fg(theme:color("text")):ellipsis()
 			if phoneHero then
-				subtitleStyle:w(fittedWidth(app, content, subtitleText, subtitleStyle, theme:type("md")))
+				subtitleStyle:w(fittedWidth(app, content, subtitleText, subtitleStyle, subtitleSize))
 			else
 				subtitleStyle:wrel(1.0)
 			end
@@ -282,18 +293,13 @@ function collection.view(app, props)
 		actions[#actions + 1] = ui.iconButton(ctx, { name = "add", size = theme:px(30), onClick = props.addAction })
 	end
 	if props.onRate ~= nil and ratings then
-		-- Set a little apart from the buttons, and larger than a row's stars, so it reads as the
-		-- collection's own rating rather than one more control or one of its tracks'.
-		actions[#actions + 1] = div():style(sty():w(theme:px(6)))
 		actions[#actions + 1] = ui.rating(ctx, { value = props.rating or 0, onRate = props.onRate, size = theme:px(20) })
 	end
 
-	--- The info column's lines in order, the subtitle only where there is one.
+	--- The info column's lines in order, the label and subtitle only where there is one.
 	local info = div():style(style.info)
-	info:children(
-		div():style(style.labelRow):children(labelChildren),
-		text(props.title):style(lines.title)
-	)
+	if label ~= nil then info:children(label) end
+	info:children(text(props.title):style(lines.title))
 	if subtitle ~= nil then info:children(subtitle) end
 	info:children(text(props.meta):style(lines.meta), div():style(style.actionsRow):children(actions))
 
@@ -323,11 +329,6 @@ function collection.view(app, props)
 			head.row = sty():row():w(content):h(tableHeaderHeight):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(12))
 				:align("center")
 		end
-		local headerRow = div():style(head.row):children(text("#"):style(head.hash), text("TITLE"):style(head.title))
-		if head.rating ~= nil then headerRow:children(text("RATING"):style(head.rating)) end
-		headerRow:children(text("TIME"):style(head.time))
-		if head.more ~= nil then headerRow:children(div():style(head.more)) end
-		rows[#rows + 1] = headerRow
 	end
 
 	local viewport = metrics.viewportHeight(app, window.width, window.height)

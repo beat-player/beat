@@ -1539,52 +1539,6 @@ test.skipIf(not canRender)("opens the playlist dialog from the sidebar tile", fu
 	App.services.playback.player:close()
 end)
 
-test.skipIf(not canRender)("aligns track times with the TIME header", function()
-	App:init({ scan = false })
-	App.services.settings.values.root = "/beat-fixtures"
-	local library = fixture()
-	App.services.library.current = library
-	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
-
-	---@type wonderland.Headless
-	local screen = wonderland.headless.new(function(window, assets)
-		App.window = window
-		App.assets = assets
-		App.services.covers:use(assets)
-		return require("beat.app.shell").view(App, window)
-	end, { width = 1200, height = 720 })
-	screen:draw()
-
-	local elements = require("wonderland.element")
-	local tree, root = frameTree(screen)
-	local headerX, timeX
-
-	local function walk(index, parentX)
-		local node = tree:node(index)
-		local x = parentX + node.x
-		local element = elements.pointers[node.element]
-		local value = element ~= nil and elements.textOf(element) or nil
-		if value == "TIME" then
-			headerX = x
-		elseif value == "3:00" and timeX == nil then
-			timeX = x
-		end
-		for child = 0, node.childCount - 1 do
-			local nextIndex = tree.childIndices[node.firstChild + child - 1]
-			if nextIndex ~= nil then walk(nextIndex, x) end
-		end
-	end
-	walk(root, 0)
-
-	test.truthy(headerX ~= nil, "the table has a TIME header")
-	test.truthy(timeX ~= nil, "the first track shows its duration")
-	test.equal(timeX, headerX, "durations share the header's left edge")
-
-	screen:close()
-	App.services.playback.player:close()
-end)
-
 test.skipIf(not canRender)("draws every row of a phone album", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
@@ -1751,7 +1705,7 @@ test.skipIf(not canRender)("gives a longer album the height its tracks need", fu
 
 	local elements = require("wonderland.element")
 
-	-- The tallest box on the path to the table's heading is the collection's own column: its
+	-- The tallest box on the path to the first track's title is the collection's own column: its
 	-- height must be the long album's, not the height the short one left in the shared record.
 	local function columnHeight()
 		local tree, root = frameTree(screen)
@@ -1761,7 +1715,7 @@ test.skipIf(not canRender)("gives a longer album the height its tracks need", fu
 			local node = tree:node(index)
 			local element = elements.pointers[node.element]
 			local value = element ~= nil and elements.textOf(element) or nil
-			if value == "TITLE" then return node.height end
+			if value == "Long 01" then return node.height end
 			local found = 0
 			for child = 0, node.childCount - 1 do
 				local nextIndex = tree.childIndices[node.firstChild + child - 1]

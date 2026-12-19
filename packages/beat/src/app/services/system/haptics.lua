@@ -95,6 +95,7 @@ local STRENGTH = {
 	shuffleMode = "tick",
 	["repeat"] = "tick",
 	toggleVolume = "tick",
+	toggleBarVolume = "tick",
 	toggleQueue = "tick",
 	toggleMore = "tick",
 	toggleEqualizer = "tick",

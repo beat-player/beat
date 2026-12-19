@@ -133,7 +133,7 @@ local function buildUi(app, album)
 		trackIndex = trackIndex,
 		props = {
 			window = nil,
-			label = album.single and "SINGLE" or "ALBUM",
+			label = nil,
 			cover = coverFor,
 			coverMenu = coverMenu,
 			title = album.title,
@@ -225,7 +225,6 @@ function albumPage.view(app, page, window)
 	-- everything that comes from the album or the registry is written from what it says now; the
 	-- record only keeps what those values were, so the frame allocates nothing unless they moved.
 	props.window = window
-	props.label = album.single and "SINGLE" or "ALBUM"
 	props.title = album.title
 	props.subtitle = album.artist
 	props.meta = metaFor(kept, album)
