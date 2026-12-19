@@ -13,6 +13,7 @@
 --                              also gets the system bars' insets, as the bench gives it)
 --   SHOT_PAGE                  starts on home, library, library-list, playlists, settings,
 --                              search or folders; default is the page the app opens on
+--   SHOT_ALBUM                 opens the album with this title instead, from the copied library
 --   SHOT_OVERLAY               opens this overlay over the page, e.g. playlist_picker
 --   SHOT_OVERLAY_PARAMS        a JSON object handed to the overlay, e.g. {"kind":"track","id":1}
 --   SHOT_CONFIG                config directory to copy into a temp one; default is an empty
@@ -48,6 +49,7 @@ local frames = math.max(1, numberEnv("SHOT_FRAMES", 30))
 local densityText = os.getenv("SHOT_DENSITY")
 local density = numberEnv("SHOT_DENSITY", 1)
 local pageName = os.getenv("SHOT_PAGE")
+local albumTitle = os.getenv("SHOT_ALBUM")
 local overlayName = os.getenv("SHOT_OVERLAY")
 local overlayParamsText = os.getenv("SHOT_OVERLAY_PARAMS")
 local configSource = os.getenv("SHOT_CONFIG")
@@ -111,7 +113,14 @@ do
 	if not ok then error("shot: this build cannot render offscreen (the headless renderer would not open)") end
 end
 
-App:init({ scan = false })
+-- Without a scan the app reads no library at all, so the one the copied config holds is read here
+-- and handed to it, the way a reinit hands over the library it already has.
+local library = nil
+if type(stored.root) == "string" then
+	local cached = require("beat.app.services.library.cache").load(stored.root)
+	if cached ~= nil then library = { current = cached } end
+end
+App:init({ scan = false, library = library })
 
 ---@type table<string, beat.Route>
 local routes = {
@@ -127,6 +136,18 @@ if pageName ~= nil and pageName ~= "" then
 	local route = assert(routes[pageName], "shot: unknown SHOT_PAGE " .. pageName) --[[@as beat.Route]]
 	App.services.settings.values.view = pageName == "library-list" and "list" or "grid"
 	App.page = App:pageFor(route)
+end
+if albumTitle ~= nil and albumTitle ~= "" then
+	local current = App.services.library.current
+	local found = nil
+	for _, album in ipairs(current ~= nil and current.albums or {}) do
+		if album.title == albumTitle then
+			found = album
+			break
+		end
+	end
+	if found == nil then error("shot: no album titled " .. albumTitle .. " in the library") end
+	App.page = App:pageFor({ kind = "album", id = found.id })
 end
 
 if overlayName ~= nil and overlayName ~= "" then
