@@ -7,7 +7,9 @@ local fs = require("fs")
 local path = require("path")
 
 local osName = jit ~= nil and jit.os or ""
-local android = rawget(_G, "LDE_ANDROID_APP") ~= nil
+-- The file worker deletes on a Lua state of its own, which the Android app's global is not set
+-- in; every Android process has ANDROID_ROOT in its environment, so that is asked as well.
+local android = rawget(_G, "LDE_ANDROID_APP") ~= nil or os.getenv("ANDROID_ROOT") ~= nil
 
 local trash = {}
 
@@ -41,6 +43,20 @@ if osName == "Linux" and not android then
 	local found, stat = pcall(function() return ffi.C.beat_trash_stat end)
 	if found and stat ~= nil then linuxStat = stat end
 end
+
+-- Android's shared storage refuses to delete a file another app created, which the caller asks
+-- the person about; telling that apart needs errno, so the C library's own unlink is called.
+if android then
+	pcall(
+		ffi.cdef,
+		[[ int beat_trash_unlink(const char *path) __asm__("unlink");
+		char *beat_trash_strerror(int code) __asm__("strerror"); ]]
+	)
+end
+
+local EPERM = 1
+local ENOENT = 2
+local EACCES = 13
 
 local statBuffer = ffi.new("char[256]")
 local devicePointer = ffi.typeof("uint64_t*")
@@ -278,8 +294,15 @@ end
 function trash.delete(file, root)
 	if not fs.exists(file) then return "deleted" end
 	if android then
-		if fs.delete(file) then return "deleted" end
-		return nil, "could not delete the file"
+		if ffi.C.beat_trash_unlink(file) == 0 then return "deleted" end
+		local code = ffi.errno()
+		if not fs.exists(file) then return "deleted" end
+		-- Shared storage answers ENOENT, not EPERM, for a file that is there but that another app
+		-- made: MediaStore's delete, which only matches the caller's own files, found nothing.
+		if code == ENOENT or code == EPERM or code == EACCES then
+			return nil, "could not delete the file: Operation not permitted"
+		end
+		return nil, "could not delete the file: " .. ffi.string(ffi.C.beat_trash_strerror(code))
 	end
 	if osName == "Linux" then return trashOnLinux(file, root or trashRoot()) end
 	if osName == "Windows" then

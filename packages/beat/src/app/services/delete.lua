@@ -3,6 +3,10 @@
 -- and the pages at once, then has the file worker move each file through the platform's trash
 -- helper; its answer clears playlists and cached covers, or puts back a track whose file stayed.
 -- The menu's delete entries only ask; the confirmation overlay is what calls here.
+--
+-- A phone refuses to delete a file in shared storage that another app made; those files are
+-- gathered from the worker's answer and the system is asked about all of them in one prompt,
+-- which deletes them itself once allowed. Denied, their tracks come back like any file that stayed.
 local path = require("path")
 local files = require("beat.files")
 local names = require("beat.music.names")
@@ -10,6 +14,7 @@ local duplicates = require("beat.music.duplicates")
 local trash = require("beat.trash")
 local format = require("beat.app.components.helpers.format")
 local LibraryCache = require("beat.app.services.library.cache")
+local Storage = require("beat.app.services.system.storage")
 
 ---@class beat.DeleteService: beat.Service
 ---@field app beat.App
@@ -18,11 +23,12 @@ local LibraryCache = require("beat.app.services.library.cache")
 ---@field collections beat.CollectionsService
 ---@field covers beat.CoversService
 ---@field toasts beat.ToastsService
+---@field storage beat.StorageService
 local Delete = {}
 Delete.__index = Delete
-Delete.needs = { "app", "library", "playback", "collections", "covers", "toasts" }
+Delete.needs = { "app", "library", "playback", "collections", "covers", "toasts", "storage" }
 
----@param deps { app: beat.App, library: beat.LibraryService, playback: beat.PlaybackService, collections: beat.CollectionsService, covers: beat.CoversService, toasts: beat.ToastsService }
+---@param deps { app: beat.App, library: beat.LibraryService, playback: beat.PlaybackService, collections: beat.CollectionsService, covers: beat.CoversService, toasts: beat.ToastsService, storage: beat.StorageService }
 ---@return beat.DeleteService
 function Delete.new(deps)
 	return setmetatable({
@@ -31,7 +37,8 @@ function Delete.new(deps)
 		playback = deps.playback,
 		collections = deps.collections,
 		covers = deps.covers,
-		toasts = deps.toasts
+		toasts = deps.toasts,
+		storage = deps.storage
 	}, Delete)
 end
 
@@ -77,34 +84,15 @@ local function namesOf(failed)
 	return text
 end
 
---- The worker has answered. Tracks whose file is gone lose their playlist entries and cached
+--- The deletion is settled. Tracks whose file is gone lose their playlist entries and cached
 --- covers too; a track whose file is still there goes back into the library, so the list never
 --- says a file is gone that is not.
 ---@param self beat.DeleteService
----@param entries beat.DeleteEntry[]
----@param result beat.FileResult
-local function finishDelete(self, entries, result)
-	local outcomes = result.outcomes or {}
-	---@type beat.DeleteEntry[]
-	local done = {}
-	---@type beat.DeleteEntry[]
-	local kept = {}
-	local firstErr = nil
-	for at, entry in ipairs(entries) do
-		local outcome = outcomes[at]
-		if outcome ~= nil and outcome.outcome ~= nil then
-			done[#done + 1] = entry
-		else
-			firstErr = firstErr or (outcome ~= nil and outcome.err) or result.err or "unknown error"
-			-- A file the trash refused that has gone anyway is as deleted as one it took.
-			if outcome ~= nil and not outcome.exists then
-				done[#done + 1] = entry
-			else
-				kept[#kept + 1] = entry
-			end
-		end
-	end
-
+---@param done beat.DeleteEntry[]
+---@param kept beat.DeleteEntry[] # Files that stayed, those the person would not let go among them
+---@param firstErr string? # Why the first of the rest stayed
+---@param denied beat.DeleteEntry[]? # Files the person did not allow beat to delete
+local function settle(self, done, kept, firstErr, denied)
 	local library = self.library
 	if #kept > 0 and library.current ~= nil then
 		for _, entry in ipairs(kept) do
@@ -145,8 +133,20 @@ local function finishDelete(self, entries, result)
 		end
 	end
 
-	if #kept > 0 then
-		self.toasts:show("Could not delete " .. namesOf(kept) .. " · " .. tostring(firstErr), "error")
+	local failed = kept
+	if denied ~= nil and #denied > 0 then
+		local what = #denied == 1 and "Not deleted" or (format.count(#denied, "track") .. " not deleted")
+		self.toasts:show(what .. " · needs your permission")
+		failed = {}
+		local wasDenied = {}
+		for _, entry in ipairs(denied) do wasDenied[entry] = true end
+		for _, entry in ipairs(kept) do
+			if not wasDenied[entry] then failed[#failed + 1] = entry end
+		end
+	end
+	if #failed > 0 then
+		require("beat.log").write("warn", "could not delete " .. assert(failed[1]).path .. ": " .. tostring(firstErr))
+		self.toasts:show("Could not delete " .. namesOf(failed) .. " · " .. tostring(firstErr), "error")
 	end
 	if #done == 1 then
 		self.toasts:show("Deleted · " .. assert(done[1]).title)
@@ -154,6 +154,73 @@ local function finishDelete(self, entries, result)
 		self.toasts:show("Deleted " .. format.count(#done, "track"))
 	end
 	self.app:refresh()
+end
+
+--- The worker has answered. A file the phone refused because another app made it waits for the
+--- person's answer to one prompt for all of them; the rest are settled with it.
+---@param self beat.DeleteService
+---@param entries beat.DeleteEntry[]
+---@param result beat.FileResult
+local function finishDelete(self, entries, result)
+	local outcomes = result.outcomes or {}
+	---@type beat.DeleteEntry[]
+	local done = {}
+	---@type beat.DeleteEntry[]
+	local kept = {}
+	---@type beat.DeleteEntry[]
+	local refused = {}
+	local firstErr = nil
+	local refusedErr = nil
+	for at, entry in ipairs(entries) do
+		local outcome = outcomes[at]
+		if outcome ~= nil and outcome.outcome ~= nil then
+			done[#done + 1] = entry
+		elseif outcome ~= nil and not outcome.exists then
+			-- A file the trash refused that has gone anyway is as deleted as one it took.
+			done[#done + 1] = entry
+		elseif outcome ~= nil and Storage.refused(outcome.err) then
+			refusedErr = refusedErr or outcome.err
+			refused[#refused + 1] = entry
+		else
+			firstErr = firstErr or (outcome ~= nil and outcome.err) or result.err or "unknown error"
+			kept[#kept + 1] = entry
+		end
+	end
+	if #refused == 0 then return settle(self, done, kept, firstErr) end
+
+	local refusedPaths = {}
+	---@type table<string, boolean>
+	local listed = {}
+	for _, entry in ipairs(refused) do
+		if not listed[entry.path] then
+			listed[entry.path] = true
+			refusedPaths[#refusedPaths + 1] = entry.path
+		end
+	end
+	require("beat.log").write("info", "delete refused for " .. #refusedPaths .. " file(s): " .. tostring(refusedErr))
+	local asked = self.storage:ask("delete", refusedPaths, function(answer, detail)
+		if answer == "approved" then
+			-- Android deleted them itself; it names any that is somehow still there.
+			---@type table<string, boolean>
+			local still = {}
+			for line in (detail or ""):gmatch("[^\n]+") do still[line] = true end
+			for _, entry in ipairs(refused) do
+				if still[entry.path] then
+					firstErr = firstErr or "it is still there"
+					kept[#kept + 1] = entry
+				else
+					done[#done + 1] = entry
+				end
+			end
+			return settle(self, done, kept, firstErr)
+		end
+		for _, entry in ipairs(refused) do kept[#kept + 1] = entry end
+		if answer == "denied" then return settle(self, done, kept, firstErr, refused) end
+		return settle(self, done, kept, firstErr or detail or "Android could not ask to delete it")
+	end)
+	if asked then return end
+	for _, entry in ipairs(refused) do kept[#kept + 1] = entry end
+	settle(self, done, kept, firstErr or refusedErr)
 end
 
 --- Deletes the files of these tracks and removes every trace of them from the app. The tracks

@@ -413,10 +413,130 @@ test.it("puts a track back and names its file when the file could not be deleted
 		local failure = findText(toastTexts(), "Could not delete")
 		test.truthy(failure ~= nil and failure:find("song-1.opus", 1, true) ~= nil, "the error toast names the file")
 		test.truthy(findText(toastTexts(), "Deleted · ") ~= nil, "and the file that went is reported as deleted")
+		test.equal(App.services.storage.asking, nil, "a desktop never asks for permission")
 		local cached = LibraryCache.load(folder)
 		test.truthy(cached ~= nil and #cached.tracks == 1, "the library saved again with the track back")
 	end)
 	fs.chmod(stuckFolder, 493)
+	if not ok then error(err, 0) end
+	fs.rmdir(folder)
+end)
+
+--- What the phone's MediaStore bridge would be, answering what a test tells it to.
+---@return beat.StorageBridge bridge
+---@return string[] sent # The requests, as the Java side would receive them
+---@return string[][] answers # Answers to hand back, a kind and its detail each
+local function fakeStorage()
+	local sent = {}
+	local answers = {}
+	local bridge = {
+		send = function(_, command)
+			sent[#sent + 1] = command
+			return nil
+		end,
+		poll = function(_)
+			local answer = table.remove(answers, 1)
+			if answer == nil then return nil end
+			return answer[1], answer[2]
+		end
+	}
+	return bridge, sent, answers
+end
+
+--- A library of three tracks where the last two sit in a folder this account cannot change: the
+--- files the phone refuses, here refused by the desktop's permissions.
+---@return string folder, string ownedFile, string lockedFolder, string[] lockedFiles, beat.Library library
+local function partlyLockedLibrary()
+	local folder, files, library = taggedLibrary(3)
+	local lockedFolder = path.join(folder, "locked")
+	fs.mkdirAll(lockedFolder)
+	local lockedFiles = {}
+	for at = 2, 3 do
+		local track = nil
+		for _, candidate in ipairs(library.tracks) do
+			if candidate.path == files[at] then track = candidate end
+		end
+		assert(track ~= nil)
+		local moved = path.join(lockedFolder, path.basename(track.path))
+		assert(os.rename(track.path, moved))
+		track.path = moved
+		lockedFiles[#lockedFiles + 1] = moved
+	end
+	assert(fs.chmod(lockedFolder, 365))
+	return folder, assert(files[1]), lockedFolder, lockedFiles, library
+end
+
+---@param bridge beat.StorageBridge
+local function useStorage(bridge)
+	App.services.storage.bridge = bridge
+end
+
+test.it("asks once for every file the phone refused, and counts them deleted once allowed", function()
+	useXdgDataHome()
+	App:init({ scan = false })
+	local folder, ownedFile, lockedFolder, lockedFiles, library = partlyLockedLibrary()
+	useLibrary(App, library)
+	local bridge, sent, answers = fakeStorage()
+	useStorage(bridge)
+
+	local ok, err = pcall(function()
+		App:act({ type = "deleteAlbum", id = assert(library.albums[1]).id })
+		App:act({ type = "confirmDeleteTracks" })
+		settle()
+		test.falsy(fs.exists(ownedFile), "a file beat may delete went without asking")
+		test.equal(#sent, 1, "one prompt for the whole deletion")
+		test.equal(sent[1], "delete\n" .. table.concat(lockedFiles, "\n"), "naming only the refused files")
+		test.equal(#library.tracks, 0, "nothing comes back while the prompt is open")
+
+		-- Allowed: Android deletes the files itself before answering.
+		fs.chmod(lockedFolder, 493)
+		for _, file in ipairs(lockedFiles) do fs.delete(file) end
+		answers[1] = { "approved", "" }
+		App:tick(10, { width = 1200, height = 720, shouldRedraw = false })
+		settle()
+
+		test.equal(#library.tracks, 0, "the refused tracks stay out of the library")
+		test.equal(findText(toastTexts(), "Could not delete"), nil, "no error is shown")
+		test.truthy(findText(toastTexts(), "Deleted 3 tracks") ~= nil, "every file is reported as deleted")
+		test.equal(#sent, 1, "and nothing was asked again")
+		local cached = LibraryCache.load(folder)
+		test.truthy(cached ~= nil and #cached.tracks == 0, "the saved library has none of them")
+	end)
+	fs.chmod(lockedFolder, 493)
+	if not ok then error(err, 0) end
+	fs.rmdir(folder)
+end)
+
+test.it("puts back every refused track when the person denies the prompt", function()
+	useXdgDataHome()
+	App:init({ scan = false })
+	local folder, ownedFile, lockedFolder, lockedFiles, library = partlyLockedLibrary()
+	useLibrary(App, library)
+	local bridge, sent, answers = fakeStorage()
+	useStorage(bridge)
+
+	local ok, err = pcall(function()
+		App:act({ type = "deleteAlbum", id = assert(library.albums[1]).id })
+		App:act({ type = "confirmDeleteTracks" })
+		settle()
+		test.equal(#sent, 1)
+		answers[1] = { "denied", "" }
+		App:tick(10, { width = 1200, height = 720, shouldRedraw = false })
+		settle()
+
+		test.falsy(fs.exists(ownedFile), "the file beat could delete is gone")
+		for _, file in ipairs(lockedFiles) do test.truthy(fs.isfile(file), "a denied file stays") end
+		test.equal(#library.tracks, 2, "both denied tracks are back")
+		local backPaths = {}
+		for _, track in ipairs(library.tracks) do backPaths[track.path] = true end
+		for _, file in ipairs(lockedFiles) do test.truthy(backPaths[file], "under its own file") end
+		test.truthy(findText(toastTexts(), "2 tracks not deleted · needs your permission") ~= nil, "the toast says permission is what is missing")
+		test.equal(findText(toastTexts(), "Could not delete"), nil, "rather than an error")
+		test.truthy(findText(toastTexts(), "Deleted · ") ~= nil, "the file that went is still reported")
+		local cached = LibraryCache.load(folder)
+		test.truthy(cached ~= nil and #cached.tracks == 2, "the saved library has the denied tracks again")
+	end)
+	fs.chmod(lockedFolder, 493)
 	if not ok then error(err, 0) end
 	fs.rmdir(folder)
 end)

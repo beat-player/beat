@@ -486,3 +486,117 @@ test.it("the album editor's fields lead with the same glyph column", function()
 
 	fs.rmdir(folder)
 end)
+
+--- What the phone's MediaStore bridge would be, answering what a test tells it to.
+---@return beat.StorageBridge bridge
+---@return string[] sent # The requests, as the Java side would receive them
+---@return string[][] answers # Answers to hand back, a kind and its detail each
+local function fakeStorage()
+	local sent = {}
+	local answers = {}
+	local bridge = {
+		send = function(_, command)
+			sent[#sent + 1] = command
+			return nil
+		end,
+		poll = function(_)
+			local answer = table.remove(answers, 1)
+			if answer == nil then return nil end
+			return answer[1], answer[2]
+		end
+	}
+	return bridge, sent, answers
+end
+
+--- Two copies of the fixture in a folder this account cannot change, which refuses a rewrite the
+--- way the phone refuses one of a file another app made, and the library that has them.
+---@return string folder, string[] files, beat.Library library
+local function lockedLibrary()
+	local folder, first = copyFixture()
+	local second = folder .. "/song-2.opus"
+	assert(fs.copy(first, second))
+	local library = Library.new(folder)
+	for _, file in ipairs({ first, second }) do
+		library:add(assert(audio.inspect(file)), { path = file, dir = folder, name = path.basename(file), ext = "opus" }, nil)
+	end
+	library:finish()
+	assert(fs.chmod(folder, 365))
+	return folder, { first, second }, library
+end
+
+---@param sent string[]
+---@param count number
+local function tickUntilAsked(sent, count)
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	local deadline = os.clock() + 10
+	while #sent < count and os.clock() < deadline do App:tick(10, window) end
+end
+
+local function tickUntilWritten()
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	local deadline = os.clock() + 10
+	while App.services.metadata.task ~= nil and os.clock() < deadline do App:tick(10, window) end
+end
+
+test.it("asks once for every file the phone refused to rewrite, and writes them once allowed", function()
+	App:init({ scan = false })
+	local folder, files, library = lockedLibrary()
+	App.services.library.current = library
+	local bridge, sent, answers = fakeStorage()
+	App.services.storage.bridge = bridge
+
+	local ok, err = pcall(function()
+		local ids = {}
+		for at, track in ipairs(library.tracks) do ids[at] = track.id end
+		App:act({ type = "writeMetadata", trackIds = ids, changes = { title = "Allowed" } })
+		tickUntilAsked(sent, 1)
+		test.equal(#sent, 1, "one prompt for both files")
+		local asked = {}
+		for line in assert(sent[1]):gmatch("[^\n]+") do asked[#asked + 1] = line end
+		test.equal(asked[1], "write")
+		test.equal(#asked, 3, "naming both files")
+		test.truthy(App.services.metadata.task ~= nil, "the write waits for the answer")
+
+		-- Allowed: the files may be written now.
+		fs.chmod(folder, 493)
+		answers[1] = { "approved", "" }
+		tickUntilWritten()
+		test.equal(App.services.metadata.task, nil, "the write finished")
+		for _, file in ipairs(files) do test.equal(assert(audio.tags(file)).title, "Allowed", "the file has its new tag") end
+		for _, track in ipairs(library.tracks) do test.equal(track.title, "Allowed", "and the library shows it") end
+		test.equal(#sent, 1, "nothing was asked again")
+	end)
+	fs.chmod(folder, 493)
+	if not ok then error(err, 0) end
+	fs.rmdir(folder)
+end)
+
+test.it("leaves the tags as they were when the person denies the prompt", function()
+	App:init({ scan = false })
+	local folder, files, library = lockedLibrary()
+	App.services.library.current = library
+	local bridge, sent, answers = fakeStorage()
+	App.services.storage.bridge = bridge
+	local before = assert(audio.tags(assert(files[1]))).title
+
+	local ok, err = pcall(function()
+		local ids = {}
+		for at, track in ipairs(library.tracks) do ids[at] = track.id end
+		App:act({ type = "writeMetadata", trackIds = ids, changes = { title = "Denied" } })
+		tickUntilAsked(sent, 1)
+		test.equal(#sent, 1)
+		answers[1] = { "denied", "" }
+		tickUntilWritten()
+		test.equal(App.services.metadata.task, nil, "the write ended")
+		for _, file in ipairs(files) do test.equal(assert(audio.tags(file)).title, before, "the file is unchanged") end
+		for _, track in ipairs(library.tracks) do test.equal(track.title, before, "and so is the library") end
+		local denied = nil
+		for _, toast in ipairs(App.services.toasts.list) do
+			if toast.text:find("not changed · needs your permission", 1, true) then denied = toast end
+		end
+		test.truthy(denied ~= nil and denied.tone == "info", "a calm toast says permission is what is missing")
+	end)
+	fs.chmod(folder, 493)
+	if not ok then error(err, 0) end
+	fs.rmdir(folder)
+end)

@@ -123,6 +123,7 @@ local TRAY_MESSAGES = {
 ---@field search beat.SearchService
 ---@field settings beat.SettingsService
 ---@field sidebar beat.SidebarService
+---@field storage beat.StorageService
 ---@field system beat.SystemService
 ---@field textInput beat.TextInputService
 ---@field tasks beat.TasksService
@@ -778,6 +779,7 @@ function App:init(opts)
 		search = collection:get("search"),
 		settings = collection:get("settings"),
 		sidebar = collection:get("sidebar"),
+		storage = collection:get("storage"),
 		system = collection:get("system"),
 		textInput = collection:get("textInput"),
 		tasks = collection:get("tasks"),

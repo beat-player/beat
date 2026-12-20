@@ -3,12 +3,17 @@
 -- a task in the top bar. Each file is read again on the same thread once it is written, and the
 -- track takes its new place in the library straight away: a rescan of the folder would read every
 -- other file in it too, and a library kept in one folder would be read whole for one title.
+--
+-- A phone refuses to rewrite a file in shared storage that another app made. Those writes are
+-- set aside, and once the rest are done the system is asked about all of them in one prompt;
+-- allowed, they are written again, and denied, their tracks keep the tags they had.
 local path = require("path")
 local threading = require("threading")
 local Picker = require("beat.app.services.scan.picker")
 local platform = require("beat.platform")
 local artwork = require("beat.music.artwork")
 local artworkCache = require("beat.music.artwork_cache")
+local Storage = require("beat.app.services.system.storage")
 
 -- How often a dialog still waiting for an answer is checked.
 local PICK_INTERVAL = 0.25
@@ -16,6 +21,8 @@ local PICK_INTERVAL = 0.25
 ---@class beat.MetadataJob
 ---@field trackId number
 ---@field changes treble.TagChanges
+---@field granted boolean? # Written again after the person allowed it; refused now is a failure
+---@field refusal string? # Why the file refused the write, said if no prompt can be shown
 
 ---@class beat.MetadataService: beat.Service
 ---@field app beat.App?
@@ -24,6 +31,7 @@ local PICK_INTERVAL = 0.25
 ---@field tasks beat.TasksService
 ---@field covers beat.CoversService
 ---@field toasts beat.ToastsService
+---@field storage beat.StorageService
 ---@field emit fun(message: beat.Message)
 ---@field window fun(): winit.Window?
 ---@field jobs beat.MetadataJob[]
@@ -35,10 +43,13 @@ local PICK_INTERVAL = 0.25
 ---@field pick beat.FolderPick? # The cover image dialog, while it is open
 ---@field written number
 ---@field failures string[]
+---@field refused beat.MetadataJob[] # Writes the phone refused, to ask about once the rest are done
+---@field asking boolean # The permission prompt for them is open
 ---@field movedAlbums table<number, number> # Old album id to the album its tracks moved to
+---@field denied number? # Writes the person would not allow, in this run
 local Metadata = {}
 Metadata.__index = Metadata
-Metadata.needs = { "app", "library", "playback", "tasks", "covers", "toasts", "emit", "window" }
+Metadata.needs = { "app", "library", "playback", "tasks", "covers", "toasts", "storage", "emit", "window" }
 
 ---@class beat.StaleCovers
 ---@field files string[] # Cached covers the old picture was kept in
@@ -73,7 +84,7 @@ local function writeFile(file, changes, stale)
 	return true, info, stat?.modifyTime
 end
 
----@param deps { app: beat.App?, library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, emit: fun(message: beat.Message), window: fun(): winit.Window? }
+---@param deps { app: beat.App?, library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, storage: beat.StorageService, emit: fun(message: beat.Message), window: fun(): winit.Window? }
 ---@return beat.MetadataService
 function Metadata.new(deps)
 	return setmetatable({
@@ -83,6 +94,7 @@ function Metadata.new(deps)
 		tasks = deps.tasks,
 		covers = deps.covers,
 		toasts = deps.toasts,
+		storage = deps.storage,
 		emit = deps.emit,
 		window = deps.window,
 		jobs = {},
@@ -94,6 +106,8 @@ function Metadata.new(deps)
 		pick = nil,
 		written = 0,
 		failures = {},
+		refused = {},
+		asking = false,
 		movedAlbums = {}
 	}, Metadata)
 end
@@ -176,8 +190,56 @@ local function apply(self, job, info, modified)
 	if track.albumId ~= oldAlbumId then self.covers:forget(track.albumId) end
 end
 
+local startNext
+
+--- The writes the phone refused, asked about in one prompt. True while the prompt is open.
+---@param self beat.MetadataService
+---@return boolean asking
+local function askRefused(self)
+	local refused = self.refused
+	if #refused == 0 then return false end
+	self.refused = {}
+	local files = {}
+	---@type table<string, boolean>
+	local listed = {}
+	for _, job in ipairs(refused) do
+		local track = trackOf(self, job.trackId)
+		if track ~= nil and not listed[track.path] then
+			listed[track.path] = true
+			files[#files + 1] = track.path
+		end
+	end
+	require("beat.log").write("info", "tag write refused for " .. #files .. " file(s): " .. tostring(assert(refused[1]).refusal))
+	self.asking = true
+	local asked = self.storage:ask("write", files, function(answer, detail)
+		if not self.asking then return end -- The app let go of the run while the prompt was open
+		self.asking = false
+		if answer == "approved" then
+			for _, job in ipairs(refused) do
+				self.jobs[#self.jobs + 1] = { trackId = job.trackId, changes = job.changes, granted = true }
+			end
+		elseif answer == "denied" then
+			local count = #refused
+			self.toasts:show((count == 1 and "Tags not changed" or ("Tags of " .. count .. " files not changed")) .. " · needs your permission")
+			self.denied = (self.denied or 0) + count
+		else
+			for _ = 1, #refused do self.failures[#self.failures + 1] = detail or "Android could not ask to change it" end
+		end
+		startNext(self)
+	end)
+	if not asked then
+		self.asking = false
+		for _, job in ipairs(refused) do self.failures[#self.failures + 1] = job.refusal or "permission denied" end
+		return false
+	end
+	-- An ask that failed at once has answered already, and the run went on from there.
+	if self.asking then assert(self.task):update({ detail = "Waiting for your permission" }) end
+	return true
+end
+
 ---@param self beat.MetadataService
 local function finishAll(self)
+	if askRefused(self) then return end
 	local library = self.library
 	local current = library.current
 	if self.written > 0 and current ~= nil then
@@ -196,7 +258,9 @@ local function finishAll(self)
 	end
 	local task = assert(self.task)
 	local failed = #self.failures
-	if failed == 0 then
+	if failed == 0 and self.written == 0 and (self.denied or 0) > 0 then
+		task:cancelled()
+	elseif failed == 0 then
 		task:finish(self.written == 1 and "1 file updated" or (self.written .. " files updated"))
 	else
 		task:fail(failed .. (failed == 1 and " file" or " files") .. " could not be written: " .. (self.failures[1] or "unknown error"))
@@ -206,10 +270,11 @@ local function finishAll(self)
 	self.nextJob = 1
 	self.written = 0
 	self.failures = {}
+	self.denied = nil
 end
 
 ---@param self beat.MetadataService
-local function startNext(self)
+function startNext(self)
 	local job = self.jobs[self.nextJob]
 	if job == nil then
 		finishAll(self)
@@ -288,7 +353,13 @@ function Metadata:step(now)
 			if not joined then
 				self.failures[#self.failures + 1] = tostring(ok)
 			elseif not ok then
-				self.failures[#self.failures + 1] = tostring(infoOrErr)
+				local err = tostring(infoOrErr)
+				if not job.granted and Storage.refused(err) then
+					job.refusal = err
+					self.refused[#self.refused + 1] = job
+				else
+					self.failures[#self.failures + 1] = err
+				end
 			else
 				apply(self, job, infoOrErr --[[@as table]], modified --[[@as number?]])
 				self.written = self.written + 1
@@ -352,6 +423,9 @@ function Metadata:release()
 	self.nextJob = 1
 	self.task = nil
 	self.movedAlbums = {}
+	self.refused = {}
+	self.asking = false
+	self.denied = nil
 end
 
 Metadata.on = {
@@ -366,7 +440,7 @@ Metadata.on = {
 		if self.task == nil then
 			self.task = self.tasks:start({ title = "Writing tags", progress = 0 })
 		end
-		if self.handle == nil then startNext(self) end
+		if self.handle == nil and not self.asking then startNext(self) end
 	end,
 
 	---@param self beat.MetadataService
