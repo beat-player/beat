@@ -663,6 +663,10 @@ function App:init(opts)
 	for _, service in ipairs(self.serviceOrder or {}) do
 		if service.close ~= nil then service:close() end
 	end
+	-- The plugin modules from the old build belong to the files that provided them: release them
+	-- before the folder's bundles run again so a reinstalled bundle is not refused as a clash
+	-- with its own old copy, and the old code cannot keep running in its place.
+	PluginFiles.release()
 	self.queue = {}
 	self.delivering = false
 	self.uiContext = nil

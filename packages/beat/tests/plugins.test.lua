@@ -823,6 +823,36 @@ return {
 	test.equal(seenBuiltin, nil, "a built-in was given no file")
 end)
 
+test.it("reports a module clash with the other plugin file that provides it", function()
+	writePlugin("first.lua", [[
+package.preload["shared.thing"] = function()
+	return { from = "first" }
+end
+return {
+	name = "first",
+	version = "1.0.0",
+	setup = function() end,
+}
+]])
+	writePlugin("second.lua", [[
+package.preload["shared.thing"] = function()
+	return { from = "second" }
+end
+return {
+	name = "second",
+	version = "1.0.0",
+	setup = function() end,
+}
+]])
+	App:init({ scan = false })
+
+	test.equal(assert(entry("first")).state, "loaded", "the first file loaded")
+	test.equal(assert(entry("second")).state, "loaded", "the second file still loaded")
+	test.truthy(reported("shared.thing"), "the clash names the module")
+	test.truthy(reported("second.lua"), "the report names the file that clashed")
+	test.truthy(reported("first.lua"), "and the other plugin file that already provided the module")
+end)
+
 test.it("keeps starting when a plugin file raises, and lets a broken file be switched off", function()
 	_G.__beat_broken_runs = nil
 	writePlugin("broken.lua", '_G.__beat_broken_runs = (_G.__beat_broken_runs or 0) + 1\nerror("the bundle exploded")')

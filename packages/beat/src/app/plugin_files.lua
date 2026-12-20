@@ -26,6 +26,17 @@ local paths = require("beat.paths")
 
 local PluginFiles = {}
 
+--- Module names the plugin files in this process provided, by the file name that provided them.
+--- A clash names its provider, and releasing a file drops the modules it owns.
+---@type table<string, string>
+local owners = {}
+
+--- The release closures of the plugin files the last run loaded. They are called before the next
+--- run so a reinstalled bundle provides its modules afresh instead of clashing with its own old
+--- copies; failed files may already have released themselves, and a release is one-shot.
+---@type fun()[]
+local activeReleases = {}
+
 --- One file in the plugins folder after it was run. `error` is set when the file could not be
 --- loaded or raised; otherwise `module` is what it returned, valid or not.
 ---@class beat.PluginFile
@@ -222,15 +233,16 @@ local function saveCache(seen)
 	fs.write(cacheFile(), encoded)
 end
 
---- Drops the preload entries a file added, for a file that did not become a plugin. A module the
---- plugin already required stays loaded -- Lua has no way back from that -- but nothing new can
---- require the rest of it.
+--- Drops the modules a bundle added to `package.preload` and the ones it already loaded into
+--- `package.loaded`, so a later run of the same bundle adds its own copies again and runs its own
+--- code. The provided-module owner is forgotten with them.
 ---@param added table<string, fun(...): unknown>
-local function release(added)
+---@param owner string
+local function release(added, owner)
 	for name, loader in pairs(added) do
-		if package.loaded[name] == nil and package.preload[name] == loader then
-			package.preload[name] = nil
-		end
+		if package.preload[name] == loader then package.preload[name] = nil end
+		if package.loaded[name] ~= nil then package.loaded[name] = nil end
+		if owners[name] == owner then owners[name] = nil end
 	end
 end
 
@@ -298,6 +310,7 @@ end
 ---@return fun()? release # Undoes the preload entries this file added
 local function runIsolated(chunk, file, asked)
 	local real = package
+	local owner = path.basename(file)
 	local beforeCpath = real.cpath
 	local before = {}
 	for name in pairs(real.preload) do before[name] = true end
@@ -316,11 +329,15 @@ local function runIsolated(chunk, file, asked)
 			if provided then return end
 			if before[name] or real.loaded[name] ~= nil then
 				-- Another plugin put its module here first. First one wins, and the person is
-				-- told rather than one plugin quietly changing the module another one uses.
+				-- told which module and which other file provided it rather than one plugin
+				-- quietly changing the module another one uses.
+				local other = owners[name]
 				clashes[#clashes + 1] = name
+					.. (other ~= nil and (" (already provided by " .. other .. ")") or " (already provided by another plugin)")
 				return
 			end
 			added[name] = loader
+			owners[name] = owner
 			real.preload[name] = loader
 		end
 	})
@@ -339,11 +356,17 @@ local function runIsolated(chunk, file, asked)
 	local cpath = demoteAddedCpath(beforeCpath, real.cpath)
 	if cpath ~= nil then real.cpath = cpath end
 
+	local undone = false
+	local function undo()
+		if undone then return end
+		undone = true
+		release(added, owner)
+	end
 	if not ok then
-		release(added)
+		undo()
 		return nil, tostring(result), clashes, nil
 	end
-	return result, nil, clashes, function() release(added) end
+	return result, nil, clashes, undo
 end
 
 --- Loads and runs one plugin file.
@@ -370,16 +393,31 @@ local function runFile(file, key)
 	return { name = name, file = file, module = module, error = runError, clashes = clashes, release = undo }
 end
 
+--- Releases the modules every plugin file loaded from the plugins folder provided, clearing their
+--- `package.preload` and `package.loaded` entries. The app calls this when it is rebuilt, before
+--- any bundle runs again, so an upgraded or reinstalled file gets its own modules instead of
+--- clashing with the copies its previous load left behind.
+---@return boolean released
+function PluginFiles.release()
+	local list = activeReleases
+	activeReleases = {}
+	for at = 1, #list do pcall(list[at]) end
+	return #list > 0
+end
+
 --- Every `*.lua` file directly in the plugins folder, in file-name order so that which plugin
 --- provides a duplicated module is the same on every launch. A missing folder is no plugins.
 ---
---- A file named in `disabled` is returned without being loaded at all: the switch is keyed by file
---- name exactly so that a switched-off bundle cannot run its top level, and so a file that would
---- not load can still be switched off.
+--- Releases the files the previous run loaded before running them again: the previous run's
+--- modules belong to those files and not to another plugin. A file named in `disabled` is
+--- returned without being loaded at all: the switch is keyed by file name exactly so that a
+--- switched-off bundle cannot run its top level, and so a file that would not load can still be
+--- switched off.
 ---@param dir string? # The plugins folder; the config directory's when absent
 ---@param disabled string[]? # File names switched off in Settings
 ---@return beat.PluginFile[]
 function PluginFiles.found(dir, disabled)
+	PluginFiles.release()
 	local folder = dir or paths.file("plugins")
 	local found = {}
 	if not fs.isdir(folder) then return found end
@@ -408,7 +446,9 @@ function PluginFiles.found(dir, disabled)
 				seen[key] = true
 				preseed(key)
 			end
-			found[#found + 1] = runFile(file, key)
+			local candidate = runFile(file, key)
+			if candidate.release ~= nil then activeReleases[#activeReleases + 1] = candidate.release end
+			found[#found + 1] = candidate
 		end
 	end
 	saveCache(seen)

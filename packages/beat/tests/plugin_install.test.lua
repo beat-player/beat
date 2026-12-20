@@ -554,3 +554,69 @@ test.it("refuses a non-.lua file dropped on the Plugins page", function()
 	test.truthy(reported("Drop a .lua plugin bundle"), "the refusal was shown as a toast")
 	test.falsy(fs.isdir(paths.file("plugins")), "nothing was copied")
 end)
+
+---@class PluginInstallTest.ReloadValue
+---@field value number
+
+---@param value unknown
+---@return value is PluginInstallTest.ReloadValue
+local function isReloadValue(value)
+	return type(value) == "table" and type(value.value) == "number"
+end
+
+---@return PluginInstallTest.ReloadValue
+local function reloadModule()
+	local name = "reload.value"
+	local raw = require(name)
+	if not isReloadValue(raw) then error("reload.value did not return its value table") end
+	return raw
+end
+
+--- A bundle whose own preloaded module returns `value`, so a reinstall can tell old and new code
+--- apart through the module's package.loaded entry.
+---@param name string
+---@param version string
+---@param value number
+---@return string
+local function versionedBundle(name, version, value)
+	return table.concat({
+		'package.preload["reload.value"] = function() return { value = ' .. tostring(value) .. ' } end',
+		'return {',
+		'	name = "' .. name .. '",',
+		'	version = "' .. version .. '",',
+		'	setup = function(_handle) _G.__beat_reload_value = require("reload.value").value end,',
+		'}'
+	}, "\n")
+end
+
+test.it("replaces a plugin's own modules when a newer bundle is installed over it", function()
+	_G.__beat_reload_value = nil
+	App.uiPlugin = nil
+	App:init({ scan = false })
+	local target = path.join(paths.file("plugins"), "reloadable.lua")
+	local first = fakeCurl(versionedBundle("reloadable", "1.0.0", 1))
+	App.services.http.curl = first
+	App:act({ type = "pluginInstall", url = "https://example.test/reloadable.lua" })
+	App:tick(1, WINDOW)
+	assert(assert(first.batches[1]).order[1]).result = { ok = true, status = 200 }
+	App:tick(2, WINDOW)
+	test.equal(assert(entryAt(target)).version, "1.0.0", "the first bundle loaded")
+	test.equal(_G.__beat_reload_value, 1, "the first bundle's module ran")
+	test.equal(reloadModule().value, 1, "and its module is loaded")
+
+	local second = fakeCurl(versionedBundle("reloadable", "2.0.0", 2))
+	App.services.http.curl = second
+	App:act({ type = "pluginInstall", url = "https://example.test/reloadable.lua" })
+	App:tick(1, WINDOW)
+	assert(assert(second.batches[1]).order[1]).result = { ok = true, status = 200 }
+	App:tick(2, WINDOW)
+
+	local entry = assert(entryAt(target))
+	test.equal(entry.state, "loaded", "the reinstalled bundle loaded")
+	test.equal(entry.version, "2.0.0", "the new version replaced the old one")
+	test.equal(_G.__beat_reload_value, 2, "the new bundle's module ran")
+	test.equal(reloadModule().value, 2, "the old module is gone from package.loaded")
+	test.falsy(reported("brought modules"), "the reinstall did not clash with its own old modules")
+	test.falsy(reported("Could not load"), "and it loaded without an error")
+	_G.__beat_reload_value = nil
+end)
