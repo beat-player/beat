@@ -27,18 +27,21 @@ test.it("maps each profile to its background cadences and visualiser", function(
 	test.equal(performance.hiddenMediaCommand, 0.1)
 	test.equal(performance.backgroundWake, 75)
 	test.equal(performance.coverBusy, 1 / 60)
+	test.equal(performance.hiddenCoverRelease, math.huge)
 	test.truthy(performance.visualiser)
 
 	local balanced = battery.policy("balanced")
 	test.equal(balanced.hiddenMediaCommand, 0.25)
 	test.equal(balanced.backgroundWake, 100)
 	test.equal(balanced.coverBusy, 1 / 30)
+	test.equal(balanced.hiddenCoverRelease, 300)
 	test.truthy(balanced.visualiser)
 
 	local saver = battery.policy("saver")
 	test.equal(saver.hiddenMediaCommand, 0.5)
 	test.equal(saver.backgroundWake, 125)
 	test.equal(saver.coverBusy, 1 / 30)
+	test.equal(saver.hiddenCoverRelease, 30)
 	test.falsy(saver.visualiser)
 
 	test.equal(battery.policy(nil), balanced, "an unknown profile takes the balanced default")

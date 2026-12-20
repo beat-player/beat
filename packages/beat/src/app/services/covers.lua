@@ -41,12 +41,12 @@ local function tierFor(size)
 	return tier
 end
 
--- How long a window that is not showing keeps the pictures it was showing. A cover given back is
--- a texture freed and a decode to pay for when it is asked for again -- tens of milliseconds on a
--- phone, which is a screen that comes back with holes in it. A minimize or an app switch is
--- usually shorter than this; a window left in the tray for half a minute is not coming back to
--- the pictures it was on, so they are worth more as memory than as a cache.
-local HIDDEN_RELEASE = 30
+-- A hidden window keeps the pictures it was showing for as long as its battery profile says: a
+-- cover given back is a texture freed and a decode to pay for when it is asked for again --
+-- tens of milliseconds on a phone, which is a screen that comes back with holes in it. A
+-- minimize or an app switch is usually short; balanced gives the pictures back after five
+-- minutes, saver after half a minute, and performance never. The profile in force when a tick
+-- arrives decides, so changing it while hidden takes effect on that tick.
 
 -- How many covers decode at once. A decode is tens of milliseconds on a phone -- longer than a
 -- frame -- which on the window's own thread is a list that stutters every time a row of albums
@@ -414,14 +414,19 @@ end
 ---@return boolean changed
 ---@return boolean|number busy
 function Covers:step(now)
-	-- A hidden window keeps its pictures for a while: a quick minimize or app switch comes back
-	-- to the art it was showing instead of a page of placeholders while the decodes run. Only a
-	-- window hidden long enough gives the textures back.
+	-- A hidden window keeps its pictures for as long as the battery profile says: a quick
+	-- minimize or app switch comes back to the art it was showing instead of a page of
+	-- placeholders while the decodes run. Past its delay the textures are given back, and
+	-- performance never gives them back.
 	local since = self.hiddenSince
-	if since ~= nil and now - since >= HIDDEN_RELEASE then
-		self.hiddenSince = nil
-		self.releasedWhileHidden = true
-		self:releaseAll()
+	if since ~= nil then
+		local settings = self.settings
+		local profile = settings ~= nil and settings.values.batteryProfile or nil
+		if now - since >= battery.policy(profile).hiddenCoverRelease then
+			self.hiddenSince = nil
+			self.releasedWhileHidden = true
+			self:releaseAll()
+		end
 	end
 
 	-- A window that is not showing draws no cover: joining a decode would upload a texture nobody
@@ -608,8 +613,8 @@ function Covers:retryFailed()
 	end
 end
 
---- The window stopped showing: when it started matters only after a while, so the pictures stay
---- for now and a tick is what gives them back if the window stays away. See `HIDDEN_RELEASE`.
+--- The window stopped showing: when it started matters only after the battery profile's release
+--- delay, so the pictures stay for now and a tick is what gives them back if the window stays away.
 ---@param now number
 function Covers:hidden(now)
 	self.notShowing = true

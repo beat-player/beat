@@ -488,7 +488,7 @@ test.it("does not rebuild or repaint a hidden window, and presents the current s
 	App.services.playback.player:close()
 end)
 
-test.it("keeps the covers through a short hide and gives them back after thirty seconds", function()
+test.it("keeps the covers through a short hide and gives them back after five minutes", function()
 	App:init({ scan = false })
 	local window = { width = 1200, height = 720, visible = true, shouldRedraw = false }
 	App:tick(10, window)
@@ -507,15 +507,15 @@ test.it("keeps the covers through a short hide and gives them back after thirty 
 	App:tick(11, window)
 	test.equal(released, 0, "a window that was just hidden keeps its pictures")
 
-	App:tick(40, window)
-	test.equal(released, 0, "and still has them after twenty-nine seconds")
+	App:tick(310, window)
+	test.equal(released, 0, "and still has them after 299 seconds")
 
-	App:tick(41, window)
-	test.equal(released, 1, "half a minute away gives the GPU textures back")
+	App:tick(311, window)
+	test.equal(released, 1, "five minutes away gives the GPU textures back")
 
 	window.visible = true
 	window.shouldRedraw = false
-	App:tick(42, window)
+	App:tick(312, window)
 	test.truthy(window.shouldRedraw, "coming back asks for a full frame")
 
 	covers.releaseAll = realRelease

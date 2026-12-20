@@ -1291,8 +1291,9 @@ function App:tick(now, window)
 	-- The edge between shown and hidden. A hidden window draws nothing, so its covers are kept
 	-- for a while rather than given back on the first tick: an unminimize or an app switch is
 	-- usually short, and a cover given back is a decode to wait for when the window shows again.
-	-- Only a window hidden long enough gives its textures back (see `Covers:step`), and the
-	-- session is written once on the way out (the process may be killed while hidden).
+	-- Only a window hidden past its battery profile's release delay gives its textures back (see
+	-- `Covers:step`), and the session is written once on the way out (the process may be killed
+	-- while hidden).
 	local becameHidden = hidden and self.wasHidden ~= true
 	local becameVisible = not hidden and self.wasHidden == true
 	self.wasHidden = hidden

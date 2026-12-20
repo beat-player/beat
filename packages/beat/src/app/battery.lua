@@ -9,6 +9,7 @@ local battery = {}
 ---@field hiddenMediaCommand number # Seconds between media-session command polls while the window is hidden, and the hidden tick's own request
 ---@field backgroundWake number # Milliseconds the audio thread sleeps between wakes while the window is hidden
 ---@field coverBusy number # Seconds between cover ticks while covers wait or decode
+---@field hiddenCoverRelease number # Seconds a hidden window keeps its cover textures, `math.huge` to keep them
 ---@field visualiser boolean # Whether the player bar and now-playing screen draw the FFT visualiser
 
 ---@type beat.BatteryPolicy
@@ -16,6 +17,7 @@ local BALANCED = {
 	hiddenMediaCommand = 0.25,
 	backgroundWake = 100,
 	coverBusy = 1 / 30,
+	hiddenCoverRelease = 300,
 	visualiser = true
 }
 
@@ -25,6 +27,7 @@ local POLICIES = {
 		hiddenMediaCommand = 0.1,
 		backgroundWake = 75,
 		coverBusy = 1 / 60,
+		hiddenCoverRelease = math.huge,
 		visualiser = true
 	},
 	balanced = BALANCED,
@@ -32,6 +35,7 @@ local POLICIES = {
 		hiddenMediaCommand = 0.5,
 		backgroundWake = 125,
 		coverBusy = 1 / 30,
+		hiddenCoverRelease = 30,
 		visualiser = false
 	}
 }

@@ -600,3 +600,70 @@ test.it("evicts the albums the view has left, whole, once over the margin", func
 	test.equal(releases[oldBig], true)
 	covers:close()
 end)
+
+--- A service holding one decoded cover, hidden at time 1000, with a settings stand-in whose
+--- profile the caller can change while it stays hidden.
+---@param profile beat.BatteryProfile
+---@param name string
+---@return beat.CoversService covers
+---@return table<unknown, boolean> releases
+---@return beat.SettingsService settings
+---@return unknown asset
+local function hiddenCovers(profile, name)
+	local file = coverFile(name)
+	local uploads, releases = { n = 0 }, {}
+	local settings = { values = { batteryProfile = profile } } --[[@as beat.SettingsService]]
+	local covers = Covers.new({ scroll = idleScroll(), settings = settings })
+	covers:use(watchingAssets(uploads, releases) --[[@as wonderland.Assets]])
+	covers:beginFrame()
+	covers:request(album(70, file), 16)
+	test.truthy(settle(covers), "the cover decoded before hiding")
+	local asset = assert(covers:request(album(70, file), 16), "the cover is cached")
+	covers:hidden(1000)
+	return covers, releases, settings, asset
+end
+
+test.it("releases hidden covers at the battery profile's delay", function()
+	local performance, performanceReleases, _, performanceAsset = hiddenCovers("performance", "release-performance")
+	performance:step(1e9 + 1000)
+	test.equal(performanceReleases[performanceAsset], nil, "performance keeps covers however long hidden")
+	test.truthy(performance.entries[70] ~= nil)
+	performance:close()
+
+	local balanced, balancedReleases, _, balancedAsset = hiddenCovers("balanced", "release-balanced")
+	balanced:step(1029)
+	test.equal(balancedReleases[balancedAsset], nil, "balanced keeps covers before five minutes")
+	balanced:step(1299)
+	test.equal(balancedReleases[balancedAsset], nil, "balanced keeps covers one second short")
+	balanced:step(1300)
+	test.equal(balancedReleases[balancedAsset], true, "balanced gives covers back after five minutes")
+	test.equal(balanced.entries[70], nil)
+	balanced:close()
+
+	local saver, saverReleases, _, saverAsset = hiddenCovers("saver", "release-saver")
+	saver:step(1029)
+	test.equal(saverReleases[saverAsset], nil, "saver keeps covers before half a minute")
+	saver:step(1030)
+	test.equal(saverReleases[saverAsset], true, "saver gives covers back after half a minute")
+	test.equal(saver.entries[70], nil)
+	saver:close()
+end)
+
+test.it("reads the battery profile while hidden, so changing it takes effect", function()
+	local toSaver, toSaverReleases, toSaverSettings, toSaverAsset = hiddenCovers("performance", "switch-to-saver")
+	toSaver:step(5000)
+	test.equal(toSaverReleases[toSaverAsset], nil, "performance kept the covers")
+	toSaverSettings.values.batteryProfile = "saver"
+	toSaver:step(5001)
+	test.equal(toSaverReleases[toSaverAsset], true, "switching to saver releases covers hidden past its delay")
+	toSaver:close()
+
+	local toPerformance, toPerformanceReleases, toPerformanceSettings, toPerformanceAsset = hiddenCovers("saver", "switch-to-performance")
+	toPerformance:step(1010)
+	test.equal(toPerformanceReleases[toPerformanceAsset], nil, "saver kept the covers before its delay")
+	toPerformanceSettings.values.batteryProfile = "performance"
+	toPerformance:step(2000)
+	test.equal(toPerformanceReleases[toPerformanceAsset], nil, "switching to performance keeps them while hidden")
+	test.truthy(toPerformance.entries[70] ~= nil)
+	toPerformance:close()
+end)
