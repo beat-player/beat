@@ -538,6 +538,38 @@ test.it("loads a bundle from the plugins folder and keeps the host's copy of a b
 	test.equal(require("json").tampered, nil, "and the host's copy is still the one in use")
 end)
 
+test.it("keeps the host's cpath ahead of entries a bundle adds", function()
+	local original = package.cpath
+	writePlugin("nativecpath.lua", [[
+package.cpath = "/plugin-native/?.so;" .. package.cpath
+return {
+	name = "nativecpath",
+	version = "1.0.0",
+	setup = function() end,
+}
+]])
+
+	---@type string?
+	local result
+	local ok, err = pcall(function()
+		App:init({ scan = false })
+		result = package.cpath
+	end)
+	package.cpath = original
+	if not ok then error(err) end
+	result = assert(result)
+
+	local entries = {}
+	for entry in result:gmatch("[^;]+") do entries[#entries + 1] = entry end
+	local host = {}
+	for entry in original:gmatch("[^;]+") do host[#host + 1] = entry end
+	for index, entry in ipairs(host) do
+		test.equal(entries[index], entry, "host cpath entries come first")
+	end
+	test.equal(entries[#host + 1], "/plugin-native/?.so", "the bundle's entry moved to the end")
+	test.equal(#entries, #host + 1, "the bundle's entry is kept once")
+end)
+
 test.it("gives a folder plugin the bundle path as handle.file and a built-in nil", function()
 	_G.__beat_where_file = nil
 	local file = writePlugin("where.lua", [[

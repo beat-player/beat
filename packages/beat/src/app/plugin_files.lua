@@ -234,6 +234,52 @@ local function release(added)
 	end
 end
 
+--- Moves the cpath templates a bundle added behind the host's own, so a C module beat already
+--- provides still resolves from beat first. A generated bundle prepends its `.lde-native`
+--- directory; the plugin's own libraries are found only when the host has no earlier match.
+---@param before string
+---@param after string
+---@return string?
+local function demoteAddedCpath(before, after)
+	if before == after or before == "" then return nil end
+
+	local old = {}
+	local oldSet = {}
+	for entry in before:gmatch("[^;]+") do
+		old[#old + 1] = entry
+		oldSet[entry] = true
+	end
+
+	local added = {}
+	-- The bundle generator prepends its templates to the cpath it found, leaving the old ones
+	-- as a suffix; keep the host's list and append only what it brought.
+	if #after > #before and after:sub(-#before) == before then
+		local prefix = after:sub(1, #after - #before)
+		for entry in prefix:gmatch("[^;]+") do
+			if not oldSet[entry] then
+				oldSet[entry] = true
+				added[#added + 1] = entry
+			end
+		end
+		if #added == 0 then return before end
+		old[#old + 1] = table.concat(added, ";")
+		return table.concat(old, ";")
+	end
+
+	-- A bundle that rewrote the whole cpath: keep the entries the host had first.
+	local kept = {}
+	for entry in after:gmatch("[^;]+") do
+		if oldSet[entry] then
+			kept[#kept + 1] = entry
+		else
+			added[#added + 1] = entry
+		end
+	end
+	if #added == 0 then return nil end
+	for _, entry in ipairs(added) do kept[#kept + 1] = entry end
+	return table.concat(kept, ";")
+end
+
 --- A LuaJIT bytecode bundle only loads under the LuaJIT that wrote it. The first bytes say so
 --- before the loader does, which lets the error name the likely cause instead of only quoting it.
 ---@param file string
@@ -252,6 +298,7 @@ end
 ---@return fun()? release # Undoes the preload entries this file added
 local function runIsolated(chunk, file, asked)
 	local real = package
+	local beforeCpath = real.cpath
 	local before = {}
 	for name in pairs(real.preload) do before[name] = true end
 
@@ -289,6 +336,8 @@ local function runIsolated(chunk, file, asked)
 	_G.package = standIn
 	local ok, result = pcall(chunk)
 	_G.package = previous
+	local cpath = demoteAddedCpath(beforeCpath, real.cpath)
+	if cpath ~= nil then real.cpath = cpath end
 
 	if not ok then
 		release(added)
