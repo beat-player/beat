@@ -475,12 +475,14 @@ local function guardService(self, module, plugin)
 		if step ~= nil then
 			instance.step = function(service, now)
 				if plugin.disabled then return nil, false end
-				local ok, changed, busy = pcall(step, service, now)
+				-- Every value the tick reads is passed on: a plugin that only moved what a canvas
+				-- draws (a spinner turning) asks for a repaint, not a rebuild of the whole view.
+				local ok, changed, busy, repaint, hidden = pcall(step, service, now)
 				if not ok then
 					self:disable(plugin, tostring(changed))
 					return nil, false
 				end
-				return changed, busy
+				return changed, busy, repaint, hidden
 			end
 		end
 

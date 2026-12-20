@@ -678,6 +678,34 @@ test.it("builds a service a plugin added and lets it answer its own messages", f
 	test.equal(answered, 2, "the service was built and owns the message it handles")
 end)
 
+test.it("repaints for a plugin service whose step only moved what a canvas draws", function()
+	---@type beat.Service
+	local service = {
+		needs = {},
+		on = {},
+		new = function() return {} end,
+		step = function() return nil, true, true end
+	}
+	local plugin = beat.plugin({ name = "spinner", version = "1.0.0", setup = function(handle) handle.service("spinner:service", service) end })
+	App:init({ scan = false, plugins = { plugin } })
+
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	-- The first ticks build the screen the app starts on; the repaints counted are the ones after.
+	for now = 1, 3 do App:tick(now, window) end
+	local repaints, presents = 0, 0
+	local realRepaint, realPresent = App.repaint, App.present
+	App.repaint = function() repaints = repaints + 1 end
+	App.present = function() presents = presents + 1 end
+	local ok, err = pcall(function()
+		App:tick(4, window)
+		App:tick(5, window)
+	end)
+	App.repaint, App.present = realRepaint, realPresent
+	if not ok then error(err, 0) end
+	test.equal(presents, 0, "nothing asked for the view to be built again")
+	test.equal(repaints, 2, "each tick the plugin asked for a repaint repainted")
+end)
+
 test.it("switches off a service whose handler raises", function()
 	local calls = 0
 	---@param _ beat.ServiceInstance
