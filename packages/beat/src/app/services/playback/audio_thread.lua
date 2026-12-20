@@ -66,9 +66,9 @@ local WAIT_BUFFERING = 20
 local WAIT_BUFFERING_SLOW = 100
 local BUFFER_BACKOFF_SECONDS = 1
 
--- The buffer treble opens on the device, in milliseconds: `DEVICE_LATENCY_US` in its ALSA backend
--- (src/raw/alsa.lua) and `DEVICE_LATENCY_SECONDS` in its AAudio one (src/raw/aaudio.lua). How long
--- the loop may sleep between feeds is a fraction of this, whatever else it does.
+-- The shortest buffer treble opens on the device, in milliseconds: `DEVICE_LATENCY_US` in its ALSA
+-- backend (src/raw/alsa.lua). The AAudio backend asks for 250 ms in power-saving mode
+-- (`DEVICE_LATENCY_SECONDS` in src/raw/aaudio.lua), so the shorter one bounds the sleep below.
 local DEVICE_BUFFER_MS = 150
 
 -- What must stay decoded ahead while playing: one staging buffer plus one device buffer, so the
@@ -79,7 +79,9 @@ local LOW_SECONDS = STAGING_SECONDS + DEVICE_BUFFER_MS / 1000
 -- position and the heard frame are interpolated between snapshots, and 20 ms is often enough to
 -- keep the ring and the staging buffer fed. While the app shows nothing -- in the background, the
 -- screen off -- nobody watches a playhead or a meter, so the loop wakes only as often as the
--- device needs feeding: half its buffer, never less than 40 ms and never more than 100.
+-- device needs feeding: half its shortest buffer, never less than 40 ms and never more than 100.
+-- Each wake costs battery, so the slack a busy phone needs comes from AAudio's longer buffer
+-- rather than from waking more often.
 local WAIT_PLAYING = 20
 local WAIT_BACKGROUND = math.min(100, math.max(40, math.floor(DEVICE_BUFFER_MS / 2)))
 -- A device that stopped advancing may start again at any moment, so a stalled player is polled.
