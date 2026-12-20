@@ -133,6 +133,9 @@ local TRAY_MESSAGES = {
 --- | { window: winit.Window, name: "restore" }
 --- | { window: winit.Window, name: "trayClick" }
 --- | { window: winit.Window, name: "trayMenu", id: string }
+--- | { name: "fileDragEnter", x: number?, y: number? }
+--- | { name: "fileDragMove", x: number?, y: number? }
+--- | { name: "fileDragLeave" }
 --- | { name: "fileDrop", paths: string[]? }
 --- | { name: "mediaKey", action: string }
 --- | { name: "mousePress" }
@@ -160,6 +163,7 @@ local TRAY_MESSAGES = {
 ---@field mediaKeysTaken boolean?
 ---@field backTaken boolean? # The window's back gesture comes to the app rather than closing it
 ---@field loopHandler winit.EventManager? # What the last event came with: what leaving ends the loop through
+---@field fileDrag boolean? # Files are being dragged over the window, until they leave or are dropped
 ---@field trayShown boolean? # True while the minimize-to-tray icon is in the notification area
 ---@field trayTrackId number? # What the icon was last built for, so an unchanged message does not build it again
 ---@field trayTitle string?
@@ -662,6 +666,7 @@ function App:init(opts)
 	self.queue = {}
 	self.delivering = false
 	self.uiContext = nil
+	self.fileDrag = nil
 	self.trayShown = nil
 	self.trayTrackId, self.trayTitle, self.trayArtist = nil, nil, nil
 	self.trayPlaying, self.trayIcon = nil, nil
@@ -1214,7 +1219,27 @@ function App:event(event, handler)
 		return nil
 	end
 
+	if event.name == "fileDragEnter" then
+		if not self.fileDrag then
+			self.fileDrag = true
+			self:refresh()
+		end
+		return nil
+	elseif event.name == "fileDragMove" then
+		return nil
+	elseif event.name == "fileDragLeave" then
+		if self.fileDrag then
+			self.fileDrag = nil
+			self:refresh()
+		end
+		return nil
+	end
+
 	if event.name == "fileDrop" then
+		if self.fileDrag then
+			self.fileDrag = nil
+			self:refresh()
+		end
 		for _, drop in ipairs(event.paths or {}) do
 			if fs.isdir(drop) then
 				self:act({ type = "startScan", root = drop })

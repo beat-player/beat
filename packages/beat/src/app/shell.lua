@@ -3,6 +3,7 @@
 -- is the whole screen instead. Views are functions of state and window; they return elements and
 -- messages, and never change the app themselves.
 local wonderland = require("wonderland")
+local ui = require("beat-ui")
 local cache = require("beat-ui.cache")
 local onboarding = require("beat.app.components.onboarding")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -13,7 +14,7 @@ local mobileNav = require("beat.app.components.chrome.mobile_nav")
 local scanStatus = require("beat.app.components.chrome.scan_status")
 local toasts = require("beat.app.components.chrome.toasts")
 
-local div, sty = wonderland.div, wonderland.sty
+local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local shell = {}
 
@@ -74,6 +75,84 @@ local ANCHORED_LAYER_Z = 120
 ---@return wonderland.StyleBuilder
 local function overlayLayerStyle(ctx)
 	return sty():fill():offset(0, 0):z(OVERLAY_LAYER_Z)
+end
+
+---@class beat.ShellDropHint
+---@field icon string # A glyph name from beat-ui's icon set
+---@field title string
+---@field copy string
+
+--- What a file drag over the window is about to do on the page showing, or nil on a page that
+--- takes no drop of its own. Only pages that act on a drop draw the full-page overlay.
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.ShellDropHint?
+local function dropHint(app, page)
+	if page.kind == "plugins" then
+		return {
+			icon = "add",
+			title = "Drop to install plugin",
+			copy = "Release to add it to beat"
+		}
+	end
+
+	if page.kind == "album" and type(page.id) == "number" then
+		local library = app.services.library.current
+		if library ~= nil and library:album(page.id) ~= nil then
+			return {
+				icon = "disc",
+				title = "Drop to set cover",
+				copy = "Release to use it as the album's cover"
+			}
+		end
+	end
+
+	return nil
+end
+
+-- The drop layer stays on the root's own paint layer, where it is drawn last: the page and the
+-- bars are under it, while toasts and open overlays keep their own layers over it. The scrim is
+-- the theme's background at near-dialog opacity so the page under it does not compete with the
+-- card, and the accent border sits inset from the window edge around it.
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function dropOverlayStyle(ctx)
+	return sty():fill():offset(0, 0):pad(ctx:px(18)):bg(ctx:color("bg", 0.82))
+end
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function dropFrameStyle(ctx)
+	return sty()
+		:fill():radius(ctx:radius("lg")):column():align("center"):justify("center")
+		:border(ctx:px(2), ctx:color("accent", 0.75))
+end
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function dropCardContentStyle(ctx)
+	return sty():fill():column():align("center"):justify("center"):gap(ctx:px(12))
+end
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function dropIconBadgeStyle(ctx)
+	return sty()
+		:size(ctx:px(84), ctx:px(84)):radius(ctx:radius("full"))
+		:column():align("center"):justify("center")
+		:bg(ctx:color("accent", 0.14))
+end
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function dropTitleStyle(ctx)
+	return ctx:s():text(ctx:type("xl")):weight("bold"):fg(ctx:color("text"))
+end
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function dropCopyStyle(ctx)
+	return ctx:s():text(ctx:type("sm")):fg(ctx:color("muted"))
 end
 
 ---@param ctx beat.ui.Context
@@ -426,6 +505,44 @@ function shell.view(app, window)
 
 	local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
 	if toastLayer ~= nil then root:children(toastLayer) end
+
+	local drop = app.fileDrag and dropHint(app, page) or nil
+	if drop ~= nil then
+		local dropBox = cache.of(uiCtx, dropOverlayStyle, "shellFileDropOverlay")
+		local dropFrame = cache.of(uiCtx, dropFrameStyle, "shellFileDropFrame")
+		local dropContent = cache.of(uiCtx, dropCardContentStyle, "shellFileDropCardContent")
+		local dropIcon = cache.of(uiCtx, dropIconBadgeStyle, "shellFileDropIconBadge")
+		local dropTitle = cache.of(uiCtx, dropTitleStyle, "shellFileDropTitle")
+		local dropCopy = cache.of(uiCtx, dropCopyStyle, "shellFileDropCopy")
+		local cardWidth = math.min(uiCtx:px(380), width - uiCtx:px(56))
+		local card = ui.card(
+			uiCtx,
+			{
+				width = cardWidth,
+				height = uiCtx:px(240),
+				padding = uiCtx:px(28),
+				gap = 0,
+				radius = "lg",
+				children = {
+					div()
+						:style(dropContent)
+						:children({
+							div()
+								:style(dropIcon)
+								:children(ui.icon(uiCtx, { name = drop.icon, size = uiCtx:px(42), colour = uiCtx:color("accent") })),
+							text(drop.title):style(dropTitle),
+							text(drop.copy):style(dropCopy)
+						})
+				}
+			}
+		)
+		root:children(
+			div()
+				:style(dropBox)
+				:blockPointer()
+				:children(div():style(dropFrame):children(card))
+		)
+	end
 
 	local above = overlays(app, window, 1, uiCtx)
 	for index = 1, #above do root:children(above[index]) end

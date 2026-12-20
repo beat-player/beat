@@ -247,6 +247,92 @@ test.skipIf(not canRender)("draws every page the app has", function()
 	App.services.playback.player:close()
 end)
 
+test.skipIf(not canRender)("shows a full-page drop overlay on the pages that take a drop while files are dragged over the window", function()
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	local library = fixture()
+	App.services.library.current = library
+	App.services.scan.job = nil
+	local album = assert(library.albums[1])
+	App.page = App:pageFor({ kind = "plugins" })
+
+	---@type wonderland.Headless
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, { width = 1200, height = 720 })
+
+	local elements = require("wonderland.element")
+	---@param wanted string
+	---@return number
+	local function countText(wanted)
+		local tree, root = frameTree(screen)
+		local count = 0
+		local function walk(index)
+			local node = tree:node(index)
+			local element = elements.pointers[node.element]
+			if element ~= nil and elements.textOf(element) == wanted then
+				count += 1
+			end
+			for child = 0, node.childCount - 1 do
+				local nextIndex = tree.childIndices[node.firstChild + child - 1]
+				if nextIndex ~= nil then walk(nextIndex) end
+			end
+		end
+		walk(root)
+		return count
+	end
+
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 1, "the plugins page has its own drop target before a drag")
+	test.equal(App.fileDrag, nil)
+
+	App:event({ name = "fileDragEnter", x = 20, y = 30 })
+	test.equal(App.fileDrag, true, "entering a file drag reaches the app")
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 2, "the drag adds the full-page overlay")
+
+	App:event({ name = "fileDragMove", x = 40, y = 50 })
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 2, "moving keeps the overlay")
+
+	App:event({ name = "fileDragLeave" })
+	test.equal(App.fileDrag, nil, "leaving ends the drag state")
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 1, "leaving removes the overlay")
+
+	App:event({ name = "fileDragEnter", x = 20, y = 30 })
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 2)
+	App:event({ name = "fileDrop", paths = {} })
+	test.equal(App.fileDrag, nil, "a drop ends the drag state")
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 1, "a drop removes the overlay")
+
+	App.page = App:pageFor({ kind = "album", id = album.id })
+	screen:draw()
+	test.equal(countText("Drop to set cover"), 0)
+	App:event({ name = "fileDragEnter", x = 20, y = 30 })
+	screen:draw()
+	test.equal(countText("Drop to set cover"), 1, "an album page says what a drop will set")
+	App:event({ name = "fileDragLeave" })
+	screen:draw()
+	test.equal(countText("Drop to set cover"), 0)
+
+	App.page = App:pageFor({ kind = "home" })
+	App:event({ name = "fileDragEnter", x = 20, y = 30 })
+	screen:draw()
+	test.equal(countText("Drop to install plugin"), 0, "a page that takes no drop shows no overlay")
+	test.equal(countText("Drop to set cover"), 0)
+	App:event({ name = "fileDragLeave" })
+	screen:draw()
+
+	screen:close()
+	App.services.playback.player:close()
+end)
+
 test.skipIf(not canRender)("reuses the page-transition styles", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
