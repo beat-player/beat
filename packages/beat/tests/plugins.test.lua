@@ -538,6 +538,36 @@ test.it("loads a bundle from the plugins folder and keeps the host's copy of a b
 	test.equal(require("json").tampered, nil, "and the host's copy is still the one in use")
 end)
 
+test.it("gives a folder plugin the bundle path as handle.file and a built-in nil", function()
+	_G.__beat_where_file = nil
+	local file = writePlugin("where.lua", [[
+return {
+	name = "where",
+	version = "1.0.0",
+	setup = function(handle)
+		_G.__beat_where_file = handle.file
+	end,
+}
+]])
+	local seenBuiltin = "unset"
+	-- Ratings is switched off on a fresh install; turn it on so its setup, and the handle it is
+	-- given, run.
+	test.truthy(fs.write(paths.file("settings.json"), '{"disabledPlugins":[]}'))
+	local realRatings = package.loaded["beat.plugins.ratings"]
+	package.loaded["beat.plugins.ratings"] = {
+		name = "ratings",
+		version = "1.0.0",
+		---@param handle beat.PluginHandle
+		setup = function(handle) seenBuiltin = handle.file end
+	}
+	local ok, err = pcall(function() App:init({ scan = false }) end)
+	package.loaded["beat.plugins.ratings"] = realRatings
+	if not ok then error(err) end
+
+	test.equal(_G.__beat_where_file, file, "the folder plugin was given its bundle file")
+	test.equal(seenBuiltin, nil, "a built-in was given no file")
+end)
+
 test.it("keeps starting when a plugin file raises, and lets a broken file be switched off", function()
 	_G.__beat_broken_runs = nil
 	writePlugin("broken.lua", '_G.__beat_broken_runs = (_G.__beat_broken_runs or 0) + 1\nerror("the bundle exploded")')

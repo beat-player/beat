@@ -233,6 +233,7 @@ local ServiceCollection = require("beat.app.service_collection")
 --- What a plugin registers through: one function per kind of registration, each answering the
 --- undo that takes it out again.
 ---@class beat.PluginHandle
+---@field file string? # The bundle file the plugin was loaded from, when it came from the plugins folder; nil for a built-in
 ---@field settings fun(definition: beat.PluginSettingsDefinition)
 ---@field service fun(name: string, module: beat.Service)
 ---@field page fun(kind: string, surface: beat.PageSurface|string) # A surface, or the module name it is read from when first shown

@@ -12,7 +12,7 @@
 --   SHOT_DENSITY               physical pixels per density-independent pixel (default 1; a phone
 --                              also gets the system bars' insets, as the bench gives it)
 --   SHOT_PAGE                  starts on home, library, library-list, playlists, settings,
---                              search or folders; default is the page the app opens on
+--                              plugins, search or folders; default is the page the app opens on
 --   SHOT_ALBUM                 opens the album with this title instead, from the copied library
 --   SHOT_OVERLAY               opens this overlay over the page, e.g. playlist_picker
 --   SHOT_OVERLAY_PARAMS        a JSON object handed to the overlay, e.g. {"kind":"track","id":1}
@@ -129,6 +129,7 @@ local routes = {
 	["library-list"] = { kind = "library" },
 	playlists = { kind = "playlists" },
 	settings = { kind = "settings" },
+	plugins = { kind = "plugins" },
 	search = { kind = "search" },
 	folders = { kind = "folders" }
 }

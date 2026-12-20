@@ -1,7 +1,9 @@
 -- The plugins page: beat's own plugins and the ones in the plugins folder, in one list each, with a
--- switch for the plugins that can be off. Nothing here loads or unloads anything. A switch records
--- what the next start should load -- plugins are part of the app from its first frame, so changing
--- them means starting it again -- and the row says so until then.
+-- switch for the plugins that can be off, a link to install a bundle, and a Remove button for a
+-- bundle in the folder. A switch records what the next start should load -- plugins are part of the
+-- app from its first frame, so changing them means starting it again -- and the row says so until
+-- then. Installing and removing are messages a service answers by downloading or deleting the file
+-- and rebuilding the app.
 local wonderland = require("wonderland")
 local path = require("path")
 local ui = require("beat-ui")
@@ -26,6 +28,63 @@ local STATE = {
 
 ---@type beat.PageSurface
 local plugins = {}
+
+---@class beat.PluginsState: beat.PageState
+---@field installUrl string # What the install field holds, until the form is submitted
+
+---@param _app beat.App
+---@return beat.PluginsState
+function plugins.new(_app)
+	return { installUrl = "" }
+end
+
+--- The install field's handlers, made once per app: they read the page the frame drew, which the
+--- app already holds, so neither closure is made per frame.
+---@class beat.PluginsFormHandlers
+---@field input fun(value: string)
+---@field submit fun(): beat.PluginInstallMessage
+
+---@type table<beat.App, beat.PluginsFormHandlers>
+local formHandlers = setmetatable({}, { __mode = "k" })
+
+---@param app beat.App
+---@return beat.PluginsFormHandlers
+local function handlersFor(app)
+	local pair = formHandlers[app]
+	if pair == nil then
+		pair = {
+			---@param value string
+			input = function(value)
+				local state = app.page.state
+				if state ~= nil then state.installUrl = value end
+			end,
+			---@return beat.PluginInstallMessage
+			submit = function()
+				local state = app.page.state
+				local url = ""
+				if state ~= nil then
+					local value = state.installUrl
+					if type(value) == "string" then url = value end
+				end
+				return { type = "pluginInstall", url = url }
+			end
+		}
+		formHandlers[app] = pair
+	end
+	return pair
+end
+
+---@param _app beat.App
+---@param page beat.PageInstance
+---@param message beat.AnyMessage
+---@return boolean
+function plugins.update(_app, page, message)
+	if message.type == "pluginInstall" then
+		local state = page.state
+		if state ~= nil then state.installUrl = "" end
+	end
+	return false
+end
 
 --- The key a switch for this entry acts on. A built-in is named by its plugin name; a plugin from
 --- the folder by its file name, which is what the loader reads before the file runs. A plugin a
@@ -105,12 +164,14 @@ end
 
 --- A plugin's row: its name with its version and maker after it, what it is and does underneath,
 --- and on the right either the switch that turns it off or a badge saying it cannot be switched.
+--- A bundle in the plugins folder also has a Remove button beside its switch.
 ---@param app beat.App
+---@param ctx beat.ui.Context
 ---@param entry beat.PluginStatus
 ---@param width number # The settings column's width
 ---@param core boolean? # Drawn quieter, with the badge that says why it has no switch
 ---@return beat.components.SettingsItem
-local function entryRow(app, entry, width, core)
+local function entryRow(app, ctx, entry, width, core)
 	local theme = app.services.appearance.theme
 	local values = app.services.settings.values
 	local key = keyOf(entry)
@@ -136,25 +197,51 @@ local function entryRow(app, entry, width, core)
 			on = not isOff(values, entry),
 			onClick = { type = "pluginEnabled", file = key, enabled = isOff(values, entry) }
 		})
+		local main
+		local mainWidth
 		if pending(entry, values) ~= nil then
 			-- The switch has already been recorded, but this app was built before it: say so where
 			-- the switch is, since that is what someone looking at it just pressed.
 			local label = "Needs restart"
 			local gap = theme:px(10)
 			local noteWidth = math.ceil(measure.width(app, label, theme:s():text(theme:type("xs")):weight("semibold")) or theme:px(72)) + 1
-			local controlWidth = noteWidth + gap + toggleWidth
-			props.control = div()
-				:style(sty():row():w(controlWidth):h(theme:px(32)):gap(gap):align("center"))
+			mainWidth = noteWidth + gap + toggleWidth
+			main = div()
+				:style(sty():row():w(mainWidth):h(theme:px(32)):gap(gap):align("center"))
 				:children({
 					text(label):style(
 						theme:s():w(noteWidth):text(theme:type("xs")):weight("semibold"):fg(theme:color("warning"))
 					),
 					toggle
 				})
-			props.controlWidth = controlWidth
 		else
-			props.control = toggle
-			props.controlWidth = toggleWidth
+			main = toggle
+			mainWidth = toggleWidth
+		end
+		if not entry.builtin and entry.file ~= nil then
+			local gap = theme:px(8)
+			local removeWidth = theme:px(84)
+			local total = mainWidth + gap + removeWidth
+			props.control = div()
+				:style(sty():row():w(total):h(theme:px(32)):gap(gap):align("center"))
+				:children({
+					main,
+					ui.button(
+						ctx,
+						{
+							label = "Remove",
+							variant = "quiet",
+							onClick = { type = "pluginRemove", file = key },
+							height = theme:px(32),
+							width = removeWidth
+						}
+					)
+				})
+			props.controlWidth = total
+			props.controlHeight = theme:px(32)
+		else
+			props.control = main
+			props.controlWidth = mainWidth
 		end
 	end
 	return settingsList.row(app, props)
@@ -167,9 +254,60 @@ end
 local function noPluginsRow(app, width)
 	return settingsList.row(app, {
 		label = "No plugins installed",
-		description = "Put a plugin file in the plugins folder, then restart beat.",
+		description = "Install a bundle from a URL below, or put a file in the plugins folder.",
 		width = width
 	})
+end
+
+--- The row that installs a plugin bundle from a URL: a field for the link and an Install button.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param width number
+---@param state beat.PageState
+---@return beat.components.SettingsItem
+local function installRow(app, ctx, width, state)
+	local theme = app.services.appearance.theme
+	local handlers = handlersFor(app)
+	local gap = theme:px(8)
+	local buttonWidth = theme:px(88)
+	local fieldWidth = math.max(theme:px(160), math.min(theme:px(360), width - theme:px(34) - buttonWidth - gap))
+	local controlWidth = fieldWidth + gap + buttonWidth
+	local control = div()
+		:style(sty():row():w(controlWidth):h(theme:px(34)):gap(gap):align("center"))
+		:children({
+			ui.field(
+				ctx,
+				{
+					name = "pluginInstallUrl",
+					value = state.installUrl or "",
+					placeholder = "https://example.com/plugin.lua",
+					oninput = handlers.input,
+					onsubmit = handlers.submit,
+					width = fieldWidth
+				}
+			),
+			ui.button(
+				ctx,
+				{
+					label = "Install",
+					variant = "primary",
+					onClick = handlers.submit,
+					height = theme:px(32),
+					width = buttonWidth
+				}
+			)
+		})
+	return settingsList.row(
+		app,
+		{
+			label = "Install from URL",
+			description = "A link to a .lua plugin bundle",
+			control = control,
+			controlWidth = controlWidth,
+			controlHeight = theme:px(34),
+			width = width
+		}
+	)
 end
 
 --- The row that opens the plugins folder.
@@ -390,23 +528,25 @@ function plugins.view(app, page, window)
 		totalHeight += gap + height
 	end
 
+	local state = page.state
 	local coreRows = {}
 	for _, entry in ipairs(core) do
-		coreRows[#coreRows + 1] = entryRow(app, entry, column, true)
+		coreRows[#coreRows + 1] = entryRow(app, ctx, entry, column, true)
 	end
 	addGroup("Core plugins", coreRows)
 
 	local optionalRows = {}
 	for _, entry in ipairs(optional) do
-		optionalRows[#optionalRows + 1] = entryRow(app, entry, column)
+		optionalRows[#optionalRows + 1] = entryRow(app, ctx, entry, column)
 	end
 	addGroup("Built-in", optionalRows)
 
 	local installedRows = {}
 	for _, entry in ipairs(installed) do
-		installedRows[#installedRows + 1] = entryRow(app, entry, column)
+		installedRows[#installedRows + 1] = entryRow(app, ctx, entry, column)
 	end
 	if #installed == 0 then installedRows[1] = noPluginsRow(app, column) end
+	installedRows[#installedRows + 1] = installRow(app, ctx, column, state)
 	installedRows[#installedRows + 1] = folderRow(app, ctx, column)
 	addGroup("Installed", installedRows)
 

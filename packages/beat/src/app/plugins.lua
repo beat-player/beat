@@ -209,9 +209,11 @@ end
 ---@param registry beat.Registry
 ---@param plugin beat.Plugin
 ---@param undo fun()[]
-local function handleFor(registry, plugin, undo)
+---@param file string? # The bundle file the plugin was loaded from, when it came from the plugins folder
+local function handleFor(registry, plugin, undo, file)
 	---@type beat.PluginHandle
 	local handle = {}
+	handle.file = file
 
 	---@param callback fun()
 	local function record(callback) undo[#undo + 1] = callback end
@@ -328,7 +330,7 @@ local function loadOne(registry, candidate, builtin, loaded, entries)
 	}
 	if builtin then plugin.required = not Plugins.isOptional(module.name) end
 	local undo = {}
-	local handle = handleFor(registry, plugin, undo)
+	local handle = handleFor(registry, plugin, undo, candidate.file)
 	local setupOk, setupErr = pcall(module.setup, handle)
 	if not setupOk then
 		for at = #undo, 1, -1 do undo[at]() end

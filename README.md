@@ -25,7 +25,7 @@
 - **Tags and smart playlists.** Tag tracks, build playlists from rules, or add tracks by hand.
 - **Five-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
 - **Last.fm scrobbling.**
-- **Plugins** in Lua. Settings → Plugins opens the folder to drop them in.
+- **Plugins** in Lua: install a bundle from a URL or drop it in the plugins folder. See [docs/plugins.md](docs/plugins.md).
 - **Updates itself.** Choose release or nightly builds in Settings.
 - **Desktop and Android**, with media controls on the lock screen and minimize to tray where your desktop has one.
 

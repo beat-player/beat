@@ -1,0 +1,534 @@
+# Writing beat plugins
+
+beat is a LuaJIT application built with [lde](https://lde.sh). A plugin is a Lua package whose
+entry module returns a plugin table. It is built into one file with `lde bundle` and loaded from
+beat's config directory at startup; nothing in beat has to change for a plugin to add a service,
+a page, an overlay, menu entries, a sidebar destination or a settings card.
+
+Settings → Plugins lists built-ins and installed plugins, switches optional ones on or off, opens
+the plugins folder, and can install a bundle from a URL or remove one. A running app only changes
+plugins by being rebuilt, so applying a switch, installing or removing restarts the app in place.
+
+## Package layout
+
+A plugin is an ordinary lde package with `src/init.lua` as its entry:
+
+```text
+my-plugin/
+  lde.json
+  src/
+    init.lua
+    client.lua
+    pages/search.lua
+  tests/
+  AGENTS.md
+  README.md
+```
+
+`lde.json` lists beat as a **devDependency**, not a runtime dependency:
+
+```json
+{
+  "name": "my-plugin",
+  "version": "0.1.0",
+  "devDependencies": {
+    "beat": { "git": "https://github.com/bycruz/beat" },
+    "lde-test": { "git": "https://github.com/lde-org/lde" }
+  }
+}
+```
+
+beat is a devDependency because the host already contains `beat`, `beat-ui`, `wonderland`, `json`,
+`fs`, `path`, `treble`, `threading` and the other host modules. lde finds `packages/beat` by name
+in the git checkout, so `require("beat")` and the host packages type-check and resolve locally
+without beat being copied into the bundle. At runtime the host's copies win over any bundled
+copy: `src/app/plugin_files.lua` refuses to let a bundle replace a module beat already provides.
+
+`src/init.lua` returns `beat.plugin{...}`:
+
+```lua
+local beat = require("beat")
+local search = require("my-plugin.search")
+
+return beat.plugin({
+	name = "my-plugin",
+	version = "0.1.0",
+	author = "Your Name",
+	description = "One line for the Plugins page",
+	requires = { core = "^1.0.0", library = "^1.0.0" }, -- optional plugin version gates
+	---@param handle beat.PluginHandle
+	setup = function(handle)
+		handle.service("my-plugin:search", search)
+		handle.nav({
+			id = "my-plugin:search",
+			title = "My Plugin",
+			icon = "search",
+			page = { kind = "my-plugin:search" },
+			order = 50
+		})
+		handle.page("my-plugin:search", "my-plugin.pages.search")
+	end
+})
+```
+
+`name` is required and is the prefix of every name an outside plugin registers. `version` is
+`major.minor.patch`. `requires` names other plugins and version ranges (`^1.0.0`, `~1.2`, `>=1`); a
+plugin whose requirement is missing or does not match is listed as "Doesn't fit" and not set up.
+`setup` receives only the handle. A mistake in a built-in stops the app; a mistake in an outside
+plugin is reported and its registrations are rolled back.
+
+An outside plugin must namespace its own services, message types, pages, overlays and nav ids
+with `name .. ":"` — `handle.service("my-plugin:search", ...)`, `handle.page("my-plugin:search", ...)`,
+a message type `{ type = "my-plugin:done", custom = true }`. Actions, listeners, interceptors,
+settings, wraps and replaces are not namespaced.
+
+### `handle.file`
+
+`handle.file` is the absolute path of the bundle file the plugin was loaded from. It is `nil` for
+built-ins and for plugins a caller passed directly to the app. A plugin can keep it to load its
+own modules in a worker thread:
+
+```lua
+---@param handle beat.PluginHandle
+setup = function(handle)
+	local file = assert(handle.file)
+	handle.service("my-plugin:work", makeService(file))
+end
+```
+
+## Handle registrations
+
+Every registration returns an undo that is used if `setup` fails partway, so registering two
+things and then raising leaves nothing behind.
+
+### `handle.service(name, module)`
+
+A service is the plugin's state and behaviour. It is `{ needs?, new(deps), on?, step? }`; `new`
+receives only the dependency names listed in `needs`, and each message type in `on` has one owner.
+Built-in services available to `needs` include `http`, `toasts`, `scan`, `library`, `tasks`,
+`playback`, `collections`, `settings`, `appearance`, and provided values `emit`, `messages`,
+`options`, `registry`, `settingsValues`, `app`, `window`, `pointer`. Steps run on the UI ticker in
+dependency order; `step` returns `(changed?, busyOrDelay?, repaint?, hiddenBusy?)`. `flush`,
+`close` and `release` are called when settings are saved, the app is rebuilt, or it shuts down.
+
+From `src/plugins/lastfm.lua`:
+
+```lua
+return beat.plugin({
+	name = "lastfm",
+	version = "1.0.0",
+	requires = { core = "^1.0.0", playback = "^1.0.0" },
+	setup = function(handle)
+		handle.service("lastfm", require("my-plugin.service"))
+	end
+})
+```
+
+A service module is ordinary Lua, for example:
+
+```lua
+---@class my.Service
+---@field toasts beat.ToastsService
+local Service = {}
+Service.__index = Service
+Service.needs = { "toasts", "emit" }
+
+---@param deps { toasts: beat.ToastsService, emit: fun(message: beat.AnyMessage) }
+function Service.new(deps)
+	return setmetatable({ toasts = deps.toasts, emit = deps.emit }, Service)
+end
+
+Service.on = {
+	["my-plugin:refresh"] = function(self, message)
+		self.toasts:show("refreshed")
+	end
+}
+
+return Service
+```
+
+### `handle.page(kind, surfaceOrModule)`
+
+A page's surface has `new(app, page)`, optional `update(app, page, message)`, `leave(app, page)`,
+`view(app, page, window): wonderland.Element`, optional `header(app, page, window)` and `key`.
+`update` returns `true` when it consumed the message. A module name string is read lazily the
+first time the page is shown. From `src/plugins/core.lua`:
+
+```lua
+handle.page("settings", "beat.app.pages.settings")
+```
+
+An outside plugin registers `handle.page("my-plugin:search", "my-plugin.pages.search")` and draws
+with wonderland and `require("beat-ui")` components using `app:ui(window)`. A page reads its
+library through `app.services.library`, sends messages with `app:act(...)`, and gets its own state
+from `new`.
+
+### `handle.overlay(name, surfaceOrModule)`
+
+An overlay has `new(app, params)` (return `nil` to refuse opening), optional `update`, `view`,
+`close`; optional `light`, `anchored`, `fullscreen` flags. From `src/plugins/core.lua`:
+
+```lua
+handle.overlay("accent_picker", "beat.app.overlays.accent_picker")
+```
+
+`App:open(name, params)` passes the opening message as `params`; `App:close(name)` closes it.
+An outside plugin names its overlay `"my-plugin:card"`.
+
+### `handle.action(action)`
+
+Adds an entry to a context menu. The menu is `"album"`, `"track"` or `"playlist"`; `message` is a
+message table or a function `(ctx, app) -> message` evaluated when the menu opens. From
+`src/plugins/metadata.lua`:
+
+```lua
+handle.action({
+	menu = "album",
+	title = "Edit metadata",
+	icon = "edit",
+	order = 60,
+	message = |ctx| -> { type = "open", overlay = "metadata_editor", kind = "album", id = assert(ctx.album).id }
+})
+```
+
+`ctx` carries `album`, `track` or `playlist` for the item the menu was opened on; `tone = "danger"`
+styles destructive entries.
+
+### `handle.nav(entry)`
+
+Adds a destination to the sidebar and the phone's tabs. `id` must be `name .. ":" .. suffix`,
+`icon` is a beat-ui glyph name (`search`, `library`, `star`, ...), and `page` is a route-like
+table whose `kind` is the plugin's page. `order` places it after the built-in destinations.
+
+```lua
+handle.nav({
+	id = "my-plugin:search",
+	title = "My Plugin",
+	icon = "search",
+	page = { kind = "my-plugin:search" },
+	order = 50
+})
+```
+
+### `handle.settings(definition)`
+
+Asks the Plugins page to draw a card under the installed list. `defaults` are merged into the
+plugin's saved values under `settings.json`'s `plugins[name]`. `view(app, ctx)` returns a
+wonderland element and `height(app, ctx)` its height; `ctx` is
+`{ plugin, values, width, set(key, value) }`. `ctx.set` returns a `pluginSetting` message that saves
+the JSON value and redraws the page.
+
+```lua
+handle.settings({
+	title = "My plugin",
+	defaults = { showBadges = true, limit = 20 },
+	---@param app beat.App
+	---@param ctx beat.PluginSettingsContext
+	view = function(app, ctx)
+		local theme = app.services.appearance.theme
+		return div():style(sty():row():w(ctx.width):h(40):gap(theme:px(10)):align("center")):children({
+			text("Show badges"):style(theme:s():text(theme:type("sm")):fg(theme:color("text"))),
+			ui.button(app:ui(app.window), {
+				label = ctx.values.showBadges == true and "On" or "Off",
+				onClick = ctx.set("showBadges", not (ctx.values.showBadges == true)),
+				width = theme:px(80)
+			})
+		})
+	end,
+	height = function() return 40 end
+})
+```
+
+### `handle.on(kind, listener)`
+
+Hears a message after it has been delivered, with `(message, app)`. Useful for reacting to
+`libraryChanged`, `trackStarted`, a plugin's own message or any built-in message:
+
+```lua
+handle.on("libraryChanged", function(_message, app)
+	local library = app.services.library.current
+	if library ~= nil then app:act({ type = "toast", text = "Library updated" }) end
+end)
+```
+
+### `handle.intercept(kind, interceptor)`
+
+Sees a message before delivery as `(message, app, continue)`. Call `continue(message?)` to pass
+it on (optionally replacing it) or return without calling it to cancel it. From the plugin API
+tests, in the shape built-ins use for hooks:
+
+```lua
+handle.intercept("playAlbum", function(message, app, continue)
+	if message.shuffle ~= true then
+		app:act({ type = "playAlbum", id = message.id, shuffle = true })
+		return
+	end
+	continue(message)
+end)
+```
+
+### `handle.wrap(name, fn)` and `handle.replace(name, value)`
+
+Change a value another plugin registered. `name` is `service:<name>`, `page:<kind>` or
+`overlay:<name>`; `wrap` receives the original and returns the new value, `replace` supplies a
+value without seeing the original. Both run in registration order. A wrap that raises or returns
+`nil` disables the wrapping plugin and leaves the original in place. Typical uses are wrapping a
+page's `view` or a service's method:
+
+```lua
+handle.wrap("page:home", function(original)
+	local view = original --[[@as beat.PageSurface]]
+	return {
+		key = view.key,
+		new = view.new,
+		update = view.update,
+		leave = view.leave,
+		header = view.header,
+		view = function(app, page, window)
+			-- draw something over or beside the original element
+			return view.view(app, page, window)
+		end
+	}
+end)
+```
+
+## Messages a plugin can send
+
+Messages are tables with a `type`; `app:act(message)` (or the `emit` dependency in a service) delivers
+them through interceptors, overlays, the current page, the owning service and listeners. A plugin's
+own message type uses `custom = true` so lye accepts it through `beat.AnyMessage`; the service that
+owns it registers the handler in its `on` map. For example:
+
+```lua
+---@class MyPluginDoneMessage: beat.MessageFields
+---@field const type "my-plugin:done"
+---@field count number
+-- send: app:act({ type = "my-plugin:done", count = 3, custom = true })
+```
+
+The built-in messages plugins most often send:
+
+- **Toast** `{ type = "toast", text = "…", tone = "info" | "error" }`: a short message that slides
+  in at the top right. `"error"` stays longer and is logged. `toasts:show(text, tone)` does the
+  same from a service that needs `toasts`.
+- **Write tags** `{ type = "writeMetadata", trackIds = { … }, changes = { … } }`: rewrites the
+  files of the tracks on a worker and updates the library and queue without rescanning. `changes`
+  are `title`, `artist`, `album`, `albumArtist`, `track`, `trackCount`, `disc`, `date`, `genre`,
+  `comment`: `nil` leaves a field unchanged, `false` removes it, a value sets it. Supported files
+  are MP3 (ID3v2), FLAC, Ogg Vorbis/Opus and MP4/M4A; WAV/RIFF and raw AAC are not writable. The
+  service is `metadata`; the message needs track ids already in the library:
+  `library:track(id)` / `library.tracks`. For a file that is not in the library yet, add its
+  folder with `libraryAddFolder`, wait for `libraryChanged`, find the track by `track.path`, then
+  send `writeMetadata` with its `id`.
+- **Add a folder to the library** `{ type = "libraryAddFolder", path = folder }`: scans one folder
+  and replaces the tracks already under it while leaving the rest of the library, the queue and
+  what is playing alone. It works before a library exists (it makes one using the settings' root,
+  or the folder itself), shows its own progress and toast, saves the cache and emits
+  `libraryChanged`. It refuses while a full scan is running. `scan:addFolder(folder)` is the same
+  operation from a service that needs `scan`.
+- **Full scan** `{ type = "rescan" }` or `{ type = "startScan", root = path }`: rescans the library
+  root or switches to a new root. `{ type = "pickFolder", reply = "my-plugin:folder" }` asks the
+  user for a folder and answers with `{ type = "my-plugin:folder", path = folder? }`.
+- **Navigation** `{ type = "navigate", page = { kind = "my-plugin:search" } }`,
+  `{ type = "open", overlay = "my-plugin:card", … }`, `{ type = "openURL", url = … }` is handled by
+  the system service, and `{ type = "pluginSetting", plugin = name, key = key, value = value }`
+  saves a plugin setting. A plugin can also emit `pluginEnabled` to switch a folder plugin on or
+  off for the next start, though the Plugins page normally does that.
+
+## Using the HTTP service
+
+Declare `needs = { "http", ... }` on a service; the app constructs its dependencies before the
+service. The shared service runs up to four transfers at once on the UI tick and hands results
+back on the ticker thread. `request` returns a handle with `cancel()`; `download` writes to
+`<path>.part` and moves it to `<path>` only on success, so a failed transfer leaves no partial
+file where the library or loader can see it. Successful HTTP statuses are required for `http://`
+and `https://`; `file://` lacks a status line and is allowed.
+
+```lua
+---@field http beat.HttpService
+local Service = {}
+Service.needs = { "http", "emit" }
+
+function Service:fetch(url)
+	self.http:request({
+		url = url,
+		headers = { ["Accept"] = "application/json" },
+		---@param response beat.HttpResponse
+		onDone = function(response)
+			if response.error ~= nil then
+				self.emit({ type = "toast", text = "Download failed: " .. response.error, tone = "error" })
+				return
+			end
+			-- response.status, response.body
+		end
+	})
+end
+
+function Service:download(url, path)
+	self.http:download({
+		url = url,
+		path = path,
+		---@param received number
+		---@param total number?
+		onProgress = function(received, total) end,
+		---@param ok boolean
+		---@param err string?
+		onDone = function(ok, err)
+			if not ok then self.emit({ type = "toast", text = err or "download failed", tone = "error" }) end
+		end
+	})
+end
+```
+
+The service pins TLS 1.3 and retries once with TLS 1.2 on a handshake failure; requests time out
+after 30 seconds and send a browser-like user agent. There is no rate limiter in the shared
+service and no custom timeout or user-agent option; a plugin that needs those owns its own
+`curl-sys` batch, as `src/app/services/lastfm/client.lua` does.
+
+## Blocking work and worker threads
+
+Never block the UI thread: the UI ticker draws frames and delivers every message. `threading`
+gives plugins `threading.spawn(fn)`, `threading.pool(count, fn)` with
+`pool:run(...) -> PoolHandle?`, and `threading.channel()`. Workers are fresh Lua states with the
+standard libraries, the copied `package.path` and `package.cpath`, and host modules in a compiled
+build; they do **not** share the main state's `package.preload`, so a plugin's bundled modules
+are not `require`-able in a worker until the worker loads the bundle itself.
+
+That is what `handle.file` is for. In a worker, `dofile(handle.file)` runs the bundle, which puts
+the plugin's own modules into that worker's `package.preload`, runs its native-library extraction
+and updates `package.cpath`, and returns the plugin table. Capture `handle.file` as a string in
+the worker function (upvalues are copied by value and must be strings, numbers, booleans or tables
+of those):
+
+```lua
+local threading = require("threading")
+local fs = require("fs")
+
+---@param file string # handle.file
+---@param folder string
+---@return string[]
+local function worker(file, folder)
+	dofile(file)
+	local client = require("my-plugin.client") -- the bundle's own module, now preloaded
+	return client.scanFolder(folder)
+end
+```
+
+Run it from a service:
+
+```lua
+---@field pool threading.Pool?
+---@field job threading.PoolHandle?
+
+function Service:start(file, folder)
+	self.pool = self.pool or threading.pool(1, worker)
+	self.job = assert(self.pool:run(file, folder))
+end
+
+function Service:step()
+	local job = self.job
+	if job == nil then return false end
+	if not job:done() then return false, true end
+	self.job = nil
+	local ok, result = pcall(job.join, job)
+	if not ok then self.toasts:show(tostring(result), "error") end
+	-- update state and wake the page
+	return true
+end
+
+function Service:close()
+	if self.pool ~= nil then self.pool:close(); self.pool = nil end
+end
+```
+
+A job's arguments and results are copied with `string.buffer`, so they must be plain values. For
+long work, post progress through a channel or poll the pool from `step` rather than joining on
+the UI thread. Prefer a worker pool sized to the work; a pool's `run` returns `nil` when all its
+workers are busy.
+
+## Native libraries in bundles
+
+Dependencies with native code (for example an FFI library) are built per target by lde. A bundle
+made with `lde bundle` embeds those `.so`/`.dll`/`.dylib` files as bytes; when the bundle runs,
+its loader extracts them into a hidden `.lde-native` folder beside the bundle file and puts that
+folder at the front of `package.cpath` before any module is required. Because the bundle lives in
+beat's plugins folder, `.lde-native` is written beside it there too — on Android that is beat's
+app-private config folder, which is where loading native libraries is allowed.
+
+Keep these rules in mind:
+
+- **One bundle per platform.** Native bytes are for the target they were built for. Build with
+  `lde bundle --target <target>` (for example `android-aarch64` or `windows-x86-64`) and publish a
+  bundle per platform alongside a pure-Lua fallback where needed.
+- **Prefer an FFI C ABI over Lua C modules.** An FFI library needs only the platform's C ABI and
+  works from LuaJIT without linking to Lua symbols; a Lua C module is tied to the exact LuaJIT
+  version and ABI and is easier to get wrong across platforms. Load FFI libraries from the
+  extracted folder (next to the bundle in `.lde-native`) rather than from system paths.
+- **iOS cannot load plugin native libraries.** iOS forbids loading executable code from the app's
+  writable container, so native-dependent plugins cannot run there; keep plugin features behind a
+  lazy `require` and report a clear message when the platform is iOS.
+- **Android loads them from the app-private plugins folder.** Install the bundle there (the
+  normal plugins folder); native modules extracted anywhere else on Android are not loadable.
+
+## Types and lye
+
+Beat ships its type annotations in its Lua sources. With beat in `devDependencies`, lde links it
+into `target/` and lye resolves `require("beat")`, host modules and their types automatically:
+
+- `require("beat")` is `beat.PluginApi.plugin(definition: beat.PluginModule)`; `setup` receives
+  `beat.PluginHandle`.
+- `beat.PluginHandle` types every registration method and `file`; `beat.PageSurface`,
+  `beat.OverlaySurface`, `beat.Action`, `beat.Listener`, `beat.Interceptor`,
+  `beat.PluginSettingsDefinition`, `beat.PluginSettingsContext`, `beat.Service` and
+  `beat.ServiceInstance` cover the rest.
+- `beat.App`, `beat.Services`, `beat.PageState`, `beat.Route`, `beat.Message`, `beat.AnyMessage`
+  and each message class describe app state and messages. Custom message classes extend
+  `beat.MessageFields` and are passed with `custom = true`.
+- `treble.audio` (including `treble.TagChanges` and `treble.audio.Inspect`), `beat-ui` props and
+  wonderland elements have their own types.
+
+Annotate callback parameters (especially `setup`'s handle) with the beat types and run `lye check`
+on the package. When working against an unreleased checkout of beat, point the devDependency at
+that checkout locally (for example `{"path": "/path/to/beat/packages/beat"}`) and restore the git
+form before publishing. Do not hide errors with casts or `---@diagnostic`.
+
+## Building and distributing
+
+From the plugin package, build a single-file bundle with lde:
+
+```sh
+lde bundle                         # ./my-plugin.lua for this platform
+lde bundle --outfile my-plugin.lua
+lde bundle --target android-aarch64 --outfile my-plugin-android-aarch64.lua
+```
+
+The default entry is `src/init.lua` (or `bin` in `lde.json`). The bundle includes the plugin's
+modules and its runtime dependencies' modules; host modules such as `beat`, `beat-ui` and
+`wonderland` are still bundled by lde but are ignored by beat's loader in favour of the host's
+copies. Avoid `--bytecode` unless the bundle is guaranteed to run under the same LuaJIT build as
+beat: bytecode from another LuaJIT is rejected with a message saying so.
+
+A typical release workflow builds each platform's bundle and attaches them to a GitHub Release,
+for example `my-plugin.lua`, `my-plugin-android-aarch64.lua` and `my-plugin-windows-x86-64.lua`.
+The release asset download URL ends in `.lua` and can be pasted directly into beat's install
+field.
+
+## Installing plugins
+
+- **From the folder:** open Settings → Plugins → **Open folder** and drop the `.lua` bundle into
+  the plugins folder (on Linux `~/.config/beat/plugins`, on macOS `~/Library/Application
+  Support/beat/plugins`, on Windows `%APPDATA%\beat\plugins`). Restart beat, or use the page's
+  Restart button after a change. Every `*.lua` file directly in that folder is a plugin; files
+  are loaded in file-name order. A file that raises or does not return a plugin is listed as
+  Failed with its error and can be switched off by file name.
+- **From a URL:** on Settings → Plugins, paste a link ending in `.lua` into **Install from URL**
+  and press **Install**. beat downloads it with the shared HTTP service (atomically through a
+  `.part` file) into the plugins folder under the URL's file name, refuses names that do not end
+  in `.lua` and names that would replace a built-in plugin, then rebuilds the app the same way a
+  restart does. A toast says whether the plugin loaded or shows the load error. **Remove** on an
+  installed plugin deletes its file from the plugins folder and rebuilds the app without it.
+
+The Plugins page shows each plugin's state, version, author and description, a switch for
+optional built-ins and outside plugins, and any plugin settings cards. A switch, like installing
+or removing, is applied when the app is rebuilt: the page offers a Restart button and marks the
+row "Needs restart" until then.

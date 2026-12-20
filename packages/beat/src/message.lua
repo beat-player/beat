@@ -475,6 +475,12 @@
 ---@field const type "pluginEnabled"
 ---@field file string
 ---@field enabled boolean
+---@class beat.PluginInstallMessage: beat.MessageFields
+---@field const type "pluginInstall"
+---@field url string
+---@class beat.PluginRemoveMessage: beat.MessageFields
+---@field const type "pluginRemove"
+---@field file string
 ---@class beat.TaskCancelMessage: beat.MessageFields
 ---@field const type "taskCancel"
 ---@field id number
@@ -661,6 +667,8 @@
 --- | beat.TrackMessage
 --- | beat.PluginSettingMessage
 --- | beat.PluginEnabledMessage
+--- | beat.PluginInstallMessage
+--- | beat.PluginRemoveMessage
 --- | beat.TaskCancelMessage
 --- | beat.TaskDismissMessage
 --- | beat.HoverQueueMessage

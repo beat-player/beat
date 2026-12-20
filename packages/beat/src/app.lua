@@ -107,6 +107,7 @@ local TRAY_MESSAGES = {
 ---@field metadata beat.MetadataService
 ---@field motion beat.MotionService
 ---@field playback beat.PlaybackService
+---@field pluginInstall beat.PluginInstallService
 ---@field ripple beat.RippleService
 ---@field scan beat.ScanService
 ---@field scroll beat.ScrollService
@@ -176,6 +177,7 @@ local TRAY_MESSAGES = {
 ---@field queue beat.AnyMessage[] # Messages waiting their turn
 ---@field delivering boolean
 ---@field persistedPageKey string? # The page key the settings file already names
+---@field generation number # Bumped whenever the app is rebuilt, so a tick that restarts mid-step stops
 ---@field uiContext { window: wonderland.RenderWindow, theme: beat.Theme, assets: wonderland.Assets?, width: number, height: number, contentWidth: number, contentHeight: number, mobile: boolean, focusedId: string?, context: beat.ui.Context }?
 local App = wonderland.app("Beat")
 
@@ -653,6 +655,7 @@ end
 ---@param opts { scan: boolean?, plugins: table[]?, library: { current: beat.Library, outdated: string[]? }?, taxonomy: beat.Taxonomy?, session: beat.RestartSession? }?
 function App:init(opts)
 	opts = opts or {}
+	self.generation = (self.generation or 0) + 1
 	for _, service in ipairs(self.serviceOrder or {}) do
 		if service.close ~= nil then service:close() end
 	end
@@ -728,6 +731,7 @@ function App:init(opts)
 		metadata = collection:get("metadata"),
 		motion = collection:get("motion"),
 		playback = collection:get("playback"),
+		pluginInstall = collection:get("pluginInstall"),
 		ripple = collection:get("ripple"),
 		scan = collection:get("scan"),
 		scroll = collection:get("scroll"),
@@ -1323,10 +1327,14 @@ function App:tick(now, window)
 	-- track that is playing is a playhead and a spectrum, which a repaint of the screen already
 	-- built shows without the view and the solve a rebuild would cost on every frame of it.
 	local services = self.serviceOrder
+	local generation = self.generation
 	for at = 1, #services do
 		local service = services[at]
 		if service.step ~= nil then
 			local stepChanged, stepBusy, stepRepaint, stepHidden = service:step(now)
+			-- A service may rebuild the app from its step (installing a plugin does): the rest of
+			-- this tick belongs to services that were just closed.
+			if self.generation ~= generation then return FRAME_TICK end
 			if stepChanged then
 				changed = true
 			elseif stepRepaint then
