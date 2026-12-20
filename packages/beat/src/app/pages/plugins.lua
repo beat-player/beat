@@ -26,6 +26,12 @@ local STATE = {
 	["switched off"] = { label = "Switched off", tone = "danger" }
 }
 
+-- The Install button asks the page to install what the field holds. Click handlers are message
+-- values in wonderland; a function is silently ignored, and the URL is the page's state rather
+-- than a field a constant message could carry.
+---@type beat.CustomMessage
+local INSTALL = { type = "pluginsInstall", custom = true }
+
 ---@type beat.PageSurface
 local plugins = {}
 
@@ -74,12 +80,21 @@ local function handlersFor(app)
 	return pair
 end
 
----@param _app beat.App
+---@param app beat.App
 ---@param page beat.PageInstance
 ---@param message beat.AnyMessage
 ---@return boolean
-function plugins.update(_app, page, message)
-	if message.type == "pluginInstall" then
+function plugins.update(app, page, message)
+	if message.type == "pluginsInstall" then
+		local state = page.state
+		local url = ""
+		if state ~= nil then
+			local value = state.installUrl
+			if type(value) == "string" then url = value end
+		end
+		app:act({ type = "pluginInstall", url = url })
+		return true
+	elseif message.type == "pluginInstall" then
 		local state = page.state
 		if state ~= nil then state.installUrl = "" end
 	end
@@ -291,7 +306,7 @@ local function installRow(app, ctx, width, state)
 				{
 					label = "Install",
 					variant = "primary",
-					onClick = handlers.submit,
+					onClick = INSTALL,
 					height = theme:px(32),
 					width = buttonWidth
 				}

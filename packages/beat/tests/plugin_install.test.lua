@@ -7,6 +7,20 @@ local fs = require("fs")
 local path = require("path")
 local paths = require("beat.paths")
 local App = require("beat.app")
+local wonderland = require("wonderland")
+local elements = require("wonderland.element")
+local threading = require("threading")
+local image = require("image")
+local Library = require("beat.music.library")
+local time = require("wonderland.time")
+
+local canRender = true
+do
+	local ok = pcall(function()
+		wonderland.headless.new(function() return wonderland.div() end, { width = 8, height = 8 }):close()
+	end)
+	canRender = ok
+end
 
 local configDirectory = os.tmpname() .. "-beat-plugin-install"
 os.remove(configDirectory)
@@ -35,6 +49,7 @@ end
 test.afterEach(function()
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	App.layoutPlugin = nil
+	App.uiPlugin = nil
 	removeTree(paths.file("plugins"))
 	fs.delete(paths.file("settings.json"))
 end)
@@ -218,4 +233,239 @@ test.it("removes a plugin file from the plugins folder and reloads", function()
 	test.falsy(fs.isfile(file), "the Remove message deleted the bundle")
 	test.truthy(reported("Removed removable.lua"), "the removal was shown as a toast")
 	test.equal(entryAt(file), nil, "the rebuilt app no longer lists the plugin")
+end)
+
+--- The middle of a box whose click message has this type, as the frame drew it.
+---@param screen wonderland.Headless
+---@param kind string
+---@return { x: number, y: number }?
+local function clickCentre(screen, kind)
+	local layout = screen:getPlugin("layout")
+	if type(layout) ~= "table" or type(layout.contexts) ~= "table" then return nil end
+	---@type wonderland.plugin.Layout.Context?
+	local ctx
+	for _, context in pairs(layout.contexts) do ctx = context end
+	if ctx == nil then return nil end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return nil end
+	local found
+	local function walk(index, parentX, parentY)
+		if found ~= nil then return end
+		local node = tree:node(index)
+		local x, y = parentX + node.x, parentY + node.y
+		local element = elements.pointers[node.element]
+		if element ~= nil and element.onclick ~= 0 then
+			local message = elements.messages[element.onclick]
+			if type(message) == "table" and message.type == kind then
+				found = { x = x + node.width / 2, y = y + node.height / 2 }
+				return
+			end
+		end
+		for child = 0, node.childCount - 1 do
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
+			if nextIndex ~= nil then walk(nextIndex, x, y) end
+		end
+	end
+	walk(root, 0, 0)
+	return found
+end
+
+---@param screen wonderland.Headless
+---@param url string
+local function clickInstall(screen, url)
+	App.page = App:pageFor({ kind = "plugins" })
+	App.page.state.installUrl = url
+	screen:draw()
+	local button = assert(clickCentre(screen, "pluginsInstall"), "the Install button is drawn")
+	screen:click(button.x, button.y)
+end
+
+---@param id number
+---@param cover string
+---@return beat.Library
+local function fixtureLibrary(id, cover)
+	local library = Library.new("/beat-fixtures")
+	library:add(
+		{
+			format = "FLAC",
+			sampleRate = 44100,
+			channels = 2,
+			duration = 180,
+			hasPicture = false,
+			tags = { title = "Track", artist = "Artist", album = "Album", albumArtist = "Artist", track = id }
+		},
+		{ path = "/beat-fixtures/Artist/Album/" .. id .. ".flac", dir = "/beat-fixtures/Artist/Album", name = id .. ".flac", ext = "flac" },
+		cover,
+		cover
+	)
+	library:finish()
+	return library
+end
+
+---@param screen wonderland.Headless
+local function uiTick(screen)
+	local ticker = App.ticker
+	if ticker ~= nil then ticker.due = 0 end
+	screen.plugins.ui:tick(screen.window, screen.handler)
+end
+
+test.skipIf(not canRender)("installs from the Install button and removes from Remove with real clicks", function()
+	App.uiPlugin = nil
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.settings:save()
+	local target = path.join(paths.file("plugins"), "clicked.lua")
+	local curl = fakeCurl(bundle("clicked"))
+	App.services.http.curl = curl
+
+	local screen
+	screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, {
+		width = 1200,
+		height = 1400,
+		onMessage = function(message) App:act(message) end
+	})
+	App.layoutPlugin = screen.plugins.layout
+	App.window = screen.window
+	App.assets = screen.assets
+
+	clickInstall(screen, "https://example.test/clicked.lua")
+	App:tick(1, screen.window)
+	local state = assert(assert(curl.batches[1]).order[1])
+	test.equal(state.url, "https://example.test/clicked.lua", "the Install click started the download")
+	state.result = { ok = true, status = 200 }
+	App:tick(2, screen.window)
+	test.truthy(fs.isfile(target), "the clicked Install button installed the bundle")
+	test.equal(assert(entryAt(target)).state, "loaded")
+
+	App.page = App:pageFor({ kind = "plugins" })
+	screen:draw()
+	local remove = assert(clickCentre(screen, "pluginRemove"), "the installed plugin has a Remove button")
+	screen:click(remove.x, remove.y)
+	test.falsy(fs.isfile(target), "the clicked Remove button deleted the bundle")
+	test.equal(entryAt(target), nil, "and the rebuilt app no longer lists it")
+
+	screen:close()
+end)
+
+test.skipIf(not canRender)("keeps ticking and stepping services after a URL install rebuilds the app", function()
+	local screen
+	screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, {
+		width = 1200,
+		height = 720,
+		onMessage = function(message) App:act(message) end
+	})
+	App.layoutPlugin = screen.plugins.layout
+	App.uiPlugin = screen.plugins.ui
+	App.window = screen.window
+	App.assets = screen.assets
+	App:init({ scan = false })
+
+	local curl = fakeCurl(bundle("ticked"))
+	App.services.http.curl = curl
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.settings:save()
+
+	local coverPath = path.join(configDirectory, "cover.png")
+	local picture = image.new(16, 16, 4)
+	picture:fill(10, 20, 30, 255)
+	test.truthy(fs.write(coverPath, assert(picture:encode("png"))))
+	picture:close()
+	local library = fixtureLibrary(1, coverPath)
+	local album = assert(library.albums[1])
+	App.services.library.current = library
+
+	App.page = App:pageFor({ kind = "plugins" })
+	App.page.state.installUrl = "https://example.test/ticked.lua"
+	screen:draw()
+	App:act({ type = "pluginsInstall", custom = true })
+	uiTick(screen)
+	local state = assert(assert(curl.batches[1]).order[1])
+	test.equal(state.url, "https://example.test/ticked.lua")
+	state.result = { ok = true, status = 200 }
+	uiTick(screen)
+
+	local target = path.join(paths.file("plugins"), "ticked.lua")
+	test.equal(assert(entryAt(target)).state, "loaded", "the bundle loaded")
+	test.truthy(reported("Installed ticked"), "success was reported")
+
+	-- The ticker that ran the install must still be the screen's ticker, or nothing steps again.
+	local alive = false
+	for _, ticker in ipairs(screen.plugins.ui.tickers) do
+		if ticker == App.ticker and not ticker.cancelled then alive = true end
+	end
+	test.truthy(alive, "the app's ticker survives the restart")
+	test.truthy(App.ticker ~= nil and not App.ticker.cancelled, "and was not cancelled")
+
+	-- A toast expires on the next tick.
+	local toasts = App.services.toasts.list
+	test.truthy(#toasts > 0, "the install left a toast")
+	if toasts[#toasts] ~= nil then toasts[#toasts].expires = 0 end
+	uiTick(screen)
+	test.falsy(reported("Installed ticked"), "the next tick expired the toast")
+
+	-- A cover requested by the rebuilt view decodes through the ticker.
+	App.page = App:pageFor({ kind = "album", id = album.id })
+	screen:draw()
+	local decoded = false
+	local deadline = time.now() + 5
+	while time.now() < deadline do
+		uiTick(screen)
+		local byTier = App.services.covers.entries[album.id]
+		if byTier ~= nil then
+			for _, cover in pairs(byTier) do
+				if cover.asset ~= nil then decoded = true end
+			end
+		end
+		if decoded then break end
+		threading.sleep(2)
+	end
+	test.truthy(decoded, "a cover decoded after the install")
+
+	-- A page navigation's slide finishes on the ticker.
+	App:act({ type = "navigate", page = { kind = "settings" } })
+	test.truthy(App.services.motion.pageSlide ~= nil, "the navigation started a slide")
+	local slideDone = false
+	deadline = time.now() + 2
+	while time.now() < deadline do
+		uiTick(screen)
+		if App.services.motion.pageSlide == nil then
+			slideDone = true
+			break
+		end
+		threading.sleep(5)
+	end
+	test.truthy(slideDone, "the page slide completed")
+
+	-- Typed text reaches the topbar search field.
+	App.page = App:pageFor({ kind = "home" })
+	App.services.search.query = ""
+	screen:draw()
+	screen:click(500, 35)
+	local function key(name)
+		screen:event({
+			name = "keyPress",
+			key = name,
+			modifiers = { ctrl = false, alt = false, shift = false, lock = false, super = false },
+			window = screen.window
+		})
+		screen:draw()
+	end
+	key("a")
+	key("b")
+	key("c")
+	test.equal(App.services.search.query, "abc", "typed text reached the field")
+
+	if App.ticker ~= nil then App.ticker.cancel() end
+	screen:close()
 end)

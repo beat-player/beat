@@ -8,6 +8,36 @@ local log = {}
 
 local LIMIT = 1024 * 1024
 
+-- Android has no terminal and the app's config directory is private, so lines also go to logcat
+-- under the app's own tag. The binding is made on the first write that needs it: a desktop build
+-- has neither liblog nor the symbol, and loading ffi for a desktop that never logs there is waste.
+---@type (fun(priority: number, text: string): nil)?
+local writeLogcat = nil
+---@type boolean?
+local logcatTried = false
+local LOGCAT_PRIORITY = { verbose = 2, debug = 3, info = 4, warn = 5, error = 6, fatal = 7 }
+
+---@return (fun(priority: number, text: string): nil)?
+local function logcat()
+	if logcatTried then return writeLogcat end
+	logcatTried = true
+	local ok, ffi = pcall(require, "ffi")
+	if not ok then return nil end
+	pcall(ffi.cdef, [[
+		int __android_log_print(int prio, const char *tag, const char *fmt, ...);
+	]])
+	local loaded, library = pcall(ffi.load, "log")
+	if not loaded then library = ffi.C end
+	local found, printer = pcall(function() return library.__android_log_print end)
+	if not found or printer == nil then return nil end
+	---@param priority number
+	---@param text string
+	writeLogcat = function(priority, text)
+		printer(priority, "beat", "%s", text)
+	end
+	return writeLogcat
+end
+
 local function file()
 	return paths.file("beat.log")
 end
@@ -28,13 +58,11 @@ end
 ---@param message unknown
 ---@return boolean
 function log.write(level, message)
-	-- An Android app has no terminal and its config directory is private: logcat is where a
-	-- developer reads what went wrong.
+	local text = tostring(message)
 	if rawget(_G, "LDE_ANDROID_APP") ~= nil then
 		pcall(function()
-			local android = require("beat.app.services.system.android_api").load()
-			local write = android ~= nil and android.log or nil
-			if write ~= nil then write(level == "fatal" and "error" or level, "beat: " .. tostring(message)) end
+			local printer = logcat()
+			if printer ~= nil then printer(LOGCAT_PRIORITY[level] or LOGCAT_PRIORITY.info, text) end
 		end)
 	end
 
@@ -47,7 +75,7 @@ function log.write(level, message)
 
 		rotate()
 
-		local line = string.format("%s [%s] %s\n", os.date("%Y-%m-%d %H:%M:%S"), level, tostring(message))
+		local line = string.format("%s [%s] %s\n", os.date("%Y-%m-%d %H:%M:%S"), level, text)
 
 		local handle = assert(io.open(file(), "a"))
 		handle:write(line)

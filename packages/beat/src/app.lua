@@ -621,13 +621,13 @@ end
 
 --- Plugins are part of the app from its first frame, so applying a switch means building the app
 --- again in this process: every service is closed and made again, the plugin files are read
---- again, and the window stays where it is. The ticker belongs to the app that is going away, so
---- it is cancelled before the new one is made. What the old services already had and the switch
+--- again, and the window stays where it is. What the old services already had and the switch
 --- cannot change -- the library, its tags and the queue -- is handed to the new ones rather than
---- read back from disk.
+--- read back from disk. The ticker is kept when it is the one for this window: its callback reads
+--- `self.tick`, so it follows the new app, and replacing it while it is the ticker wonderland is
+--- running would make wonderland's ticker walk drop the replacement along with the cancelled one.
 function App:restart()
 	self:flush()
-	if self.ticker ~= nil then self.ticker.cancel() end
 	local window = self.window
 	local library = self.services.library
 	local current = library.current
@@ -804,7 +804,16 @@ function App:init(opts)
 		self.services.scan:resume()
 	end
 
-	self.ticker = self:onTick(|now, window| -> self:tick(now, window))
+	-- Reuse the ticker when it belongs to the same screen: a restart can happen inside its own
+	-- tick (installing a plugin from an http callback), and wonderland's ticker walk would prune a
+	-- replacement added during that walk along with the cancelled old one, leaving no ticks at all.
+	local existing = self.ticker
+	if existing ~= nil and not existing.cancelled and existing.ui == self.uiPlugin then
+		existing.due = 0
+	else
+		if existing ~= nil and not existing.cancelled then existing.cancel() end
+		self.ticker = self:onTick(|now, window| -> self:tick(now, window))
+	end
 end
 
 function App:refresh()
