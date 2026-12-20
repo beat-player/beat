@@ -3,6 +3,7 @@
 -- Nothing here is persisted. A scan fills this from the filesystem, a second scan replaces it,
 -- and the process ending is what forgets it. The indexes exist so a screen can ask for an album
 -- by id without walking the list, not so a later launch can skip the walk.
+local byte = string.byte
 local path = require("path")
 local time = require("wonderland.time")
 local names = require("beat.music.names")
@@ -105,6 +106,18 @@ end
 ---@field albums beat.Album[]
 ---@field artists beat.Artist[]
 ---@field tracks beat.Track[]
+---@field albumCandidates beat.Album[] # The matches in library order; a narrower query rescores only these
+---@field artistCandidates beat.Artist[]
+---@field trackCandidates beat.Track[]
+
+--- Where the index built ahead of a query stopped. The library version is part of it because a
+--- changed library can shift items and append new ones: a mismatch starts the walk again, which
+--- checks what is already folded cheaply and folds only what is new.
+---@class beat.SearchFold
+---@field version number
+---@field albums number # The next album to check
+---@field artists number # The next artist to check
+---@field tracks number # The next track to check
 
 --- A normalized path, typed where the path module's own table does not name its answer.
 ---@param p string
@@ -132,6 +145,7 @@ end
 ---@field albumMeta table # Serves `albumColumns` and the computed fields to the albums
 ---@field sweep beat.SearchSweep? # The last search, answered again for the same query
 ---@field searchWords beat.SearchWords? # The distinct words of the search text, for typos
+---@field searchFold beat.SearchFold? # Where the index being built ahead of the query is
 ---@field nextTrackId number # The id the next track is given; ids are never reused
 ---@field nextAlbumId number
 ---@field nextArtistId number
@@ -990,26 +1004,56 @@ end
 --- search of a library writes them; every later one finds the fields already there. They are kept
 --- on the album, artist and track because a title, an artist and an album do not change once the
 --- item is in the library, so the text cannot go stale. `forgetSearch` drops them again when the
---- field empties.
----@param self beat.Library
-local function prepareSearch(self)
+--- search screen is left.
+---
+--- The walk runs in slices: the search service calls this a couple of milliseconds a tick while
+--- the search screen is open, so the first keystroke finds the index ready instead of waiting for
+--- a full fold. A search that arrives before it finishes calls it with `math.huge` and completes
+--- the rest on the spot.
+---@param deadline number # Absolute time, as `wonderland.time.now` reads
+---@return boolean done # False when the slice ran out and another call should continue
+function Library:prepareSearch(deadline)
+	local state = self.searchFold
+	if state == nil or state.version ~= self.version then
+		state = { version = self.version, albums = 1, artists = 1, tracks = 1 }
+		self.searchFold = state
+	end
+	---@cast state beat.SearchFold
+
 	local vocabulary = self.searchWords
 	if vocabulary == nil then
 		vocabulary = { words = {}, letters = {}, known = {} } --[[@as beat.SearchWords]]
 		self.searchWords = vocabulary
 	end
 	---@cast vocabulary beat.SearchWords
+	local sliced = deadline ~= math.huge
 
 	local albums = self.albums
-	for at = 1, #albums do
+	for at = state.albums, #albums do
 		local album = albums[at]
-		if album.searchText == nil then learnAlbum(vocabulary, album) end
+		if album.searchText == nil then
+			learnAlbum(vocabulary, album)
+			if sliced and time.now() >= deadline then
+				state.albums = at + 1
+				return false
+			end
+		end
 	end
+	state.albums = #albums + 1
+
 	local artists = self.artists
-	for at = 1, #artists do
+	for at = state.artists, #artists do
 		local artist = artists[at]
-		if artist.searchText == nil then learnArtist(vocabulary, artist) end
+		if artist.searchText == nil then
+			learnArtist(vocabulary, artist)
+			if sliced and time.now() >= deadline then
+				state.artists = at + 1
+				return false
+			end
+		end
 	end
+	state.artists = #artists + 1
+
 	-- A track's folded text is a string of a hundred bytes and more, which is too much to keep on
 	-- thousands of track tables for a search nobody may type again: it lives in a column, so
 	-- dropping it is giving the column back.
@@ -1019,45 +1063,94 @@ local function prepareSearch(self)
 		self.columns.searchText = texts
 	end
 	local tracks = self.tracks
-	for at = 1, #tracks do
+	for at = state.tracks, #tracks do
 		local track = tracks[at]
-		if texts[track.id] == nil then learnTrack(vocabulary, texts, track) end
+		if texts[track.id] == nil then
+			learnTrack(vocabulary, texts, track)
+			if sliced and time.now() >= deadline then
+				state.tracks = at + 1
+				return false
+			end
+		end
 	end
+	state.tracks = #tracks + 1
+	return true
 end
 
 --- Drops the folded text and the word list the last search made. The search screen calls this
---- when its query empties: it is a few hundred kilobytes of strings kept for a search nobody is
---- looking at, and the next search folds the library again in one pass.
+--- when it is left: it is a few hundred kilobytes of strings kept for a search nobody is looking
+--- at, and the next visit builds it again ahead of the first query.
 function Library:forgetSearch()
 	for _, album in ipairs(self.albums) do album.searchText = nil end
 	for _, artist in ipairs(self.artists) do artist.searchText = nil end
 	self.columns.searchText = nil
 	self.searchWords = nil
+	self.searchFold = nil
 	self.sweep = nil
 end
 
+--- The index of the last space in a folded text, or 0 when it is one word.
+---@param text string
+---@return number
+local function lastSpace(text)
+	for at = #text, 1, -1 do
+		if byte(text, at) == 32 then return at end
+	end
+	return 0
+end
+
+--- Whether a query `needle` can only match what `previous` matched, so the last sweep's results
+--- are the only candidates worth scoring. Every word is required, so adding a word after the
+--- previous words keeps every match. Extending the last word while both the old and the new word
+--- are under four letters is also sound: matching is exact substring only there, and a longer
+--- substring appears in fewer texts. A word reaching four letters brings typo matches in, and a
+--- shortened or middle-edited word can bring new matches in, so those scan the whole library.
+---@param previous string
+---@param needle string
+---@return boolean
+local function narrows(previous, needle)
+	local previousLength = #previous
+	if #needle > previousLength
+		and byte(needle, previousLength + 1) == 32
+		and needle:sub(1, previousLength) == previous then
+		return true
+	end
+	local previousAt, needleAt = lastSpace(previous), lastSpace(needle)
+	if previousAt ~= needleAt then return false end
+	local last = needle:sub(needleAt + 1)
+	if #last >= 4 then return false end
+	local previousLast = previous:sub(previousAt + 1)
+	if #last <= #previousLast or last:sub(1, #previousLast) ~= previousLast then return false end
+	return previous:sub(1, previousAt) == needle:sub(1, needleAt)
+end
+
 --- The items of `list` the prepared query finds: those that hold every word as written first,
---- then those that hold them with typos, each in the list's own order.
+--- then those that hold them with typos, each in the list's own order. `matched` is the same
+--- items in the list's own order, so a query that narrows can score only them and still produce
+--- the order a full scan would.
 ---@generic T: { searchText: string? } # An album, an artist or a track
 ---@param list T[]
----@return T[]
+---@return T[] matches
+---@return T[] matched
 local function found(list)
-	---@type T[], T[]?
-	local exact, near = {}, nil
+	---@type T[], T[]?, T[]
+	local exact, near, matched = {}, nil, {}
 	for at = 1, #list do
 		local item = list[at]
 		local score = searchMatch.score(item.searchText)
 		if score == 2 then
 			exact[#exact + 1] = item
+			matched[#matched + 1] = item
 		elseif score == 1 then
 			near = near or {}
 			near[#near + 1] = item
+			matched[#matched + 1] = item
 		end
 	end
 	if near ~= nil then
 		for at = 1, #near do exact[#exact + 1] = near[at] end
 	end
-	return exact
+	return exact, matched
 end
 
 --- Albums, artists and tracks whose text holds every word of the query, with or without accents,
@@ -1070,19 +1163,36 @@ function Library:search(query)
 	if needle == "" then return {}, {}, {} end
 
 	local known = self.sweep
-	if known ~= nil and known.version == self.version and known.needle == needle then
-		return known.albums, known.artists, known.tracks
+	local previous = nil
+	if known ~= nil and known.version == self.version then
+		if known.needle == needle then return known.albums, known.artists, known.tracks end
+		if narrows(known.needle, needle) then previous = known end
 	end
 
-	prepareSearch(self)
+	self:prepareSearch(math.huge)
 	local vocabulary = assert(self.searchWords)
 	searchMatch.prepare(needle, vocabulary.words, vocabulary.letters)
+	local albums, albumCandidates
+	local artists, artistCandidates
+	local tracks, trackCandidates
+	if previous ~= nil then
+		albums, albumCandidates = found(previous.albumCandidates)
+		artists, artistCandidates = found(previous.artistCandidates)
+		tracks, trackCandidates = found(previous.trackCandidates)
+	else
+		albums, albumCandidates = found(self.albums)
+		artists, artistCandidates = found(self.artists)
+		tracks, trackCandidates = found(self.tracks)
+	end
 	local sweep = {
 		needle = needle,
 		version = self.version,
-		albums = found(self.albums),
-		artists = found(self.artists),
-		tracks = found(self.tracks)
+		albums = albums,
+		albumCandidates = albumCandidates,
+		artists = artists,
+		artistCandidates = artistCandidates,
+		tracks = tracks,
+		trackCandidates = trackCandidates
 	}
 	self.sweep = sweep
 	return sweep.albums, sweep.artists, sweep.tracks

@@ -5,6 +5,7 @@
 local test = require("lde-test")
 local Library = require("beat.music.library")
 local names = require("beat.music.names")
+local searchFold = require("beat.music.search_fold")
 
 local ROOT = "/music"
 
@@ -142,7 +143,7 @@ test.it("gives back a removed track's columns", function()
 	test.equal(#library.tracks, 0)
 end)
 
-test.it("folds the search text once and gives it back when the query empties", function()
+test.it("folds the search text once and gives it back when forgotten", function()
 	local library = Library.new(ROOT)
 	addTrack(library, 1)
 	library:finish()
@@ -153,7 +154,7 @@ test.it("folds the search text once and gives it back when the query empties", f
 	test.equal(assert(library.columns.searchText)[assert(library.tracks[1]).id], "song 1 mira vale night drive")
 
 	library:forgetSearch()
-	test.equal(library.columns.searchText, nil, "an empty query keeps no folded text")
+	test.equal(library.columns.searchText, nil, "a forgotten search keeps no folded text")
 end)
 
 ---@param library beat.Library
@@ -212,6 +213,127 @@ test.it("finds a word typed with a typo, after the ones typed right", function()
 	test.deepEqual(titles(search(library, "rdiohead")), { "Creep", "Radiohaed" })
 	test.equal(#select(3, library:search("abd")), 0, "a short word is only found as typed")
 	test.equal(#select(3, library:search("zzzzzzzz")), 0)
+end)
+
+test.it("builds the search index in slices and a search after it does not fold again", function()
+	local library = Library.new(ROOT)
+	for at = 1, 6 do addNamed(library, "Song " .. at, "Mira Vale") end
+	library:finish()
+
+	local slices = 0
+	while not library:prepareSearch(0) do
+		slices += 1
+		assert(slices < 100, "the sliced index finishes")
+	end
+	test.truthy(slices > 1, "the index took more than one slice")
+	for _, track in ipairs(library.tracks) do
+		test.truthy(assert(library.columns.searchText)[track.id] ~= nil, "every track is folded")
+	end
+
+	local original = searchFold.text
+	local folds = 0
+	searchFold.text = function(value)
+		folds += 1
+		return original(value)
+	end
+	local albums, artists, tracks = library:search("mira")
+	searchFold.text = original
+	test.equal(folds, 1, "the query is folded and the library is not")
+	test.equal(#albums, 6)
+	test.equal(#artists, 1)
+	test.equal(#tracks, 6)
+end)
+
+test.it("finishes the index on demand when a search arrives mid-slice", function()
+	local whole, sliced = Library.new(ROOT), Library.new(ROOT)
+	for at = 1, 6 do
+		addNamed(whole, "Song " .. at, "Mira Vale")
+		addNamed(sliced, "Song " .. at, "Mira Vale")
+	end
+	whole:finish()
+	sliced:finish()
+
+	test.equal(sliced:prepareSearch(0), false, "the first slice leaves work behind")
+	local albums, artists, tracks = sliced:search("mira")
+	local wholeAlbums, wholeArtists, wholeTracks = whole:search("mira")
+	test.equal(#albums, #wholeAlbums)
+	test.equal(#artists, #wholeArtists)
+	test.deepEqual(titles(tracks), titles(wholeTracks))
+end)
+
+test.it("folds what a change to the library adds", function()
+	local library = Library.new(ROOT)
+	addNamed(library, "Quiet Night", "Mira Vale")
+	library:finish()
+	while not library:prepareSearch(0) do end
+
+	addNamed(library, "Loud Day", "Mira Vale")
+	test.deepEqual(titles(search(library, "loud")), { "Loud Day" })
+	test.equal(library:removeUnder(ROOT .. "/Mira Vale"), true)
+	test.equal(#search(library, "loud"), 0, "a removed track leaves the results")
+end)
+
+---@param library beat.Library
+---@param query string
+local function sameAsWholeSearch(library, query)
+	local albums, artists, tracks = library:search(query)
+	local sweep = library.sweep
+	library.sweep = nil
+	local wholeAlbums, wholeArtists, wholeTracks = library:search(query)
+	test.equal(#albums, #wholeAlbums, "album count for " .. query)
+	for at = 1, #wholeAlbums do
+		test.equal(albums[at], wholeAlbums[at], "album " .. at .. " for " .. query)
+	end
+	test.equal(#artists, #wholeArtists, "artist count for " .. query)
+	for at = 1, #wholeArtists do
+		test.equal(artists[at], wholeArtists[at], "artist " .. at .. " for " .. query)
+	end
+	test.equal(#tracks, #wholeTracks, "track count for " .. query)
+	for at = 1, #wholeTracks do
+		test.equal(tracks[at], wholeTracks[at], "track " .. at .. " for " .. query)
+	end
+	library.sweep = sweep
+end
+
+---@param library beat.Library
+---@param queries string[]
+local function sameAsWholeSearchEach(library, queries)
+	for at = 1, #queries do sameAsWholeSearch(library, assert(queries[at])) end
+end
+
+---@param text string
+---@return string[]
+local function prefixes(text)
+	local list = {}
+	for at = 1, #text do list[at] = text:sub(1, at) end
+	return list
+end
+
+test.it("narrows a search to its previous results while words are added or a short word typed", function()
+	local library = Library.new(ROOT)
+	addNamed(library, "Night Drive", "Mira Vale")
+	addNamed(library, "The Night", "Aster")
+	addNamed(library, "Nigh Song", "Aster")
+	addNamed(library, "The Nigt", "Aster")
+	addNamed(library, "Moon Night", "Aster")
+	addNamed(library, "Radiohead", "Somebody Else")
+	library:finish()
+
+	sameAsWholeSearchEach(library, prefixes("the night"))
+
+	local shorter = {}
+	for at = #"the night", 1, -1 do shorter[#shorter + 1] = ("the night"):sub(1, at) end
+	sameAsWholeSearchEach(library, shorter)
+
+	sameAsWholeSearchEach(library, prefixes("might"))
+	sameAsWholeSearchEach(library, prefixes("raidohed"))
+
+	sameAsWholeSearchEach(library, {
+		"the night",
+		"the m night",
+		"the mo night",
+		"the moon night"
+	})
 end)
 
 --- Adds one track under its own album and artist, picked so that neither the album order nor the

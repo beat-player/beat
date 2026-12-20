@@ -1221,10 +1221,12 @@ function App:event(event, handler)
 
 	if event.name == "mousePress" then
 		-- A press on the search field changes layout focus without producing a message. The
-		-- focus ring is drawn from that state, so ask for the frame that shows it.
+		-- focus ring is drawn from that state, so ask for the frame that shows it, and wake the
+		-- ticker so the search service sees the focus and builds its index while the field waits.
 		local textInput = self.services ~= nil and self.services.textInput or nil
 		if textInput ~= nil and textInput.tap ~= nil then textInput:tap() end
 		self:refresh()
+		self:wake()
 		return nil
 	end
 

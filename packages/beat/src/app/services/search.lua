@@ -30,14 +30,22 @@ local names = require("beat.music.names")
 ---@field tagFilter table<number, boolean>
 ---@field match "all"|"any"
 ---@field cache beat.SearchCache?
+---@field keeping boolean # Whether the search screen is open, so the index is kept
+---@field focusKeeping boolean # Whether the search field alone was focused, which keeps it too
+---@field app beat.App
 ---@field library beat.LibraryService
 ---@field collections beat.CollectionsService
 ---@field emit fun(message: beat.Message)
 local Search = {}
 Search.__index = Search
-Search.needs = { "library", "collections", "emit" }
+Search.needs = { "library", "collections", "emit", "app" }
 
----@param deps { library: beat.LibraryService, collections: beat.CollectionsService, emit: fun(message: beat.Message) }
+-- How much of a frame one tick of the index built ahead of the search field may take. The first
+-- query over a large library folds it in tens of milliseconds; a couple of milliseconds a tick
+-- while the search screen sits open finishes the same work before a key is pressed.
+local INDEX_BUDGET = 0.002
+
+---@param deps { library: beat.LibraryService, collections: beat.CollectionsService, emit: fun(message: beat.Message), app: beat.App }
 ---@return beat.SearchService
 function Search.new(deps)
 	local self = setmetatable({
@@ -45,6 +53,9 @@ function Search.new(deps)
 		tagFilter = {},
 		match = "all",
 		cache = nil,
+		keeping = false,
+		focusKeeping = false,
+		app = deps.app,
 		library = deps.library,
 		collections = deps.collections,
 		emit = deps.emit
@@ -151,18 +162,57 @@ function Search:filterIds()
 	return ids
 end
 
---- Gives back the folded text the last query built. The pages draw nothing while the field is
---- empty, and the text is a few hundred kilobytes of strings kept for a search nobody is looking
---- at; the next query makes it again in one pass over the library.
+--- The search screen or its field is open: keep the folded text while it is, and have `step`
+--- finish building it before the first query arrives. Emptying the query keeps it: the screen
+--- stays open and the next query is usually typed a moment later.
+function Search:keepIndex()
+	self.keeping = true
+	self.focusKeeping = false
+end
+
+--- Drops the folded text when the search screen is left. It is a few hundred kilobytes of strings
+--- kept for a search nobody is looking at; the next visit builds it again ahead of the first key.
 function Search:releaseIndex()
+	self.keeping = false
+	self.focusKeeping = false
 	local library = self.library.current
-	if library ~= nil and library.sweep ~= nil then library:forgetSearch() end
+	if library ~= nil then library:forgetSearch() end
 end
 
 --- The search page clears the field itself when Escape is pressed before it leaves.
 function Search:clear()
 	self.query = ""
-	self:releaseIndex()
+end
+
+--- Builds the search index a slice of a tick while the search screen or field is open. Once it is
+--- complete `prepareSearch` is a walk of finished cursors and asks for no tick of its own, so an
+--- open search screen with nothing left to fold does not keep the app awake.
+---@param now number
+---@return boolean? changed
+---@return boolean? busy
+function Search:step(now)
+	if not self.keeping then
+		-- The top bar's field sits over every page, so it can be focused with no search page open;
+		-- typing there is about to become a search, so it asks for the index too. When it loses
+		-- focus without a search page left behind it, the index goes with it.
+		local layout = self.app.layoutPlugin
+		local window = self.app.window
+		local focused = layout ~= nil and layout.getFocusedId ~= nil and window ~= nil
+			and layout:getFocusedId(window)
+		if focused == "search" or focused == "pageSearch" then
+			self.focusKeeping = true
+		elseif self.focusKeeping then
+			self.focusKeeping = false
+			local library = self.library.current
+			if library ~= nil then library:forgetSearch() end
+			return nil
+		end
+	end
+	if not self.keeping and not self.focusKeeping then return nil end
+	local library = self.library.current
+	if library == nil then return nil end
+	if not library:prepareSearch(now + INDEX_BUDGET) then return false, true end
+	return false
 end
 
 --- The bar and the tag chips on the search screen.
@@ -174,8 +224,7 @@ Search.on = {
 	---@param message beat.SearchMessage
 	search = function(self, message)
 		self.query = message.value or ""
-		-- Typing back to an empty field is the other way a query stops reading the text.
-		if self.query == "" then self:releaseIndex() end
+		self:keepIndex()
 		self.emit({ type = "navigate", page = { kind = "search" }, keepFocus = true })
 	end,
 	---@param self beat.SearchService
@@ -184,6 +233,7 @@ Search.on = {
 	---@param self beat.SearchService
 	---@param message beat.OpenSearchMessage
 	openSearch = function(self, message)
+		self:keepIndex()
 		self.emit({ type = "navigate", page = { kind = "search" } })
 		self.emit({ type = "focus", field = "search", at = #self.query })
 	end,

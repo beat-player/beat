@@ -25,6 +25,52 @@ local trackRows = setmetatable({}, { __mode = "k" })
 ---@type { tracks: beat.Track[], ids: number[] }?
 local idsCache
 
+---@class beat.pages.SearchPad
+---@field height number?
+---@field style wonderland.StyleBuilder?
+
+---@class beat.pages.SearchPads
+---@field albumTop beat.pages.SearchPad
+---@field albumBottom beat.pages.SearchPad
+---@field artistTop beat.pages.SearchPad
+---@field artistBottom beat.pages.SearchPad
+---@field trackTop beat.pages.SearchPad
+---@field trackBottom beat.pages.SearchPad
+
+-- The padding boxes that stand in for off-screen rows of each result list: a scroll step rebuilds
+-- the page, and the slice's padding is the same for every frame that stays within the slice.
+---@type table<beat.Theme, beat.pages.SearchPads>
+local resultPads = setmetatable({}, { __mode = "k" })
+
+---@param theme beat.Theme
+---@return beat.pages.SearchPads
+local function padsFor(theme)
+	local kept = resultPads[theme]
+	if kept == nil then
+		kept = {
+			albumTop = {},
+			albumBottom = {},
+			artistTop = {},
+			artistBottom = {},
+			trackTop = {},
+			trackBottom = {}
+		}
+		resultPads[theme] = kept
+	end
+	return kept
+end
+
+---@param pad beat.pages.SearchPad
+---@param height number
+---@return wonderland.StyleBuilder
+local function padStyle(pad, height)
+	if pad.height ~= height then
+		pad.height = height
+		pad.style = sty():h(height)
+	end
+	return assert(pad.style)
+end
+
 -- The words a result count becomes, kept by the count: the page is built again on every frame it
 -- is scrolled, and "3 results found" does not change between them.
 ---@type table<number, string>
@@ -125,6 +171,7 @@ local RECENTLY_ADDED = { title = "Recently added" }
 ---@field clearMessage table
 
 ---@class beat.SearchPageState: beat.PageState
+---@field keepsIndex boolean? # Whether this page told the search service to keep its index
 
 ---@type beat.PageSurface
 local searchPage = {}
@@ -137,12 +184,23 @@ local searchPage = {}
 ---@param app beat.App
 ---@return beat.SearchPageState
 function searchPage.new(app)
+	local search = app.services.search
+	search:keepIndex()
 	local window = app.window
 	if window ~= nil and metrics.mobile(app, window.width) then
-		app.services.search:clear()
+		search:clear()
 		app:focusField("pageSearch", 0)
 	end
-	return {}
+	return { keepsIndex = true }
+end
+
+--- Leaving drops the folded search text: it is kept for the screen that reads it, not for the rest
+--- of the app.
+---@param app beat.App
+---@param page beat.PageInstance<beat.SearchPageState>
+function searchPage.leave(app, page)
+	page.state.keepsIndex = false
+	app.services.search:releaseIndex()
 end
 
 ---@param app beat.App
@@ -344,12 +402,18 @@ local function noResults(app, ctx, query, width)
 end
 
 ---@param app beat.App
----@param page beat.PageInstance
+---@param page beat.PageInstance<beat.SearchPageState>
 ---@param window wonderland.RenderWindow
 function searchPage.view(app, page, window)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local search = app.services.search
+	-- A page restored from history comes back without `new`: the search screen is showing again,
+	-- so the index it needs is built for the next query just as on a fresh open.
+	if not page.state.keepsIndex then
+		page.state.keepsIndex = true
+		search:keepIndex()
+	end
 	local library = app.services.library.current
 	if library == nil then
 		return ui.emptyState(
@@ -437,19 +501,14 @@ function searchPage.view(app, page, window)
 	local albumLimit = math.min(#albums, columns * 2)
 	local artistLimit = math.min(#artists, 10)
 	local trackLimit = math.min(#tracks, 100)
-	-- Each row sends the whole list with its click, so a tap queues the results from that row on
-	-- rather than that one track alone.
-	local trackIds = {}
-	for at, track in ipairs(tracks) do
-		if at > trackLimit then break end
-		trackIds[at] = track.id
-	end
 	-- The phone's rows are the collection table's taller two-line rows, so the page's own content
 	-- is that much taller too.
 	local trackRowHeight = theme:px(ctx.mobile and 64 or 48)
+	local artistRowHeight = theme:px(56)
 	local albumRows = math.ceil(albumLimit / columns)
 	local rowGap = theme:space(16)
 	local sectionGap = theme:space(16)
+	local columnGap = theme:space(16)
 	local sectionHeight = theme:px(24)
 	local countHeight = theme:px(18)
 	local height = countHeight + filterHeight
@@ -457,7 +516,7 @@ function searchPage.view(app, page, window)
 		height = height + sectionGap + sectionHeight + sectionGap + albumRows * cardHeight + math.max(0, albumRows - 1) * rowGap
 	end
 	if artistLimit > 0 then
-		height = height + sectionGap + sectionHeight + sectionGap + artistLimit * theme:px(56)
+		height = height + sectionGap + sectionHeight + sectionGap + artistLimit * artistRowHeight
 	end
 	if trackLimit > 0 then
 		height = height + sectionGap + sectionHeight + sectionGap + trackLimit * trackRowHeight
@@ -465,9 +524,58 @@ function searchPage.view(app, page, window)
 
 	local total = #albums + #artists + #tracks
 	local found = total > 0
+
+	-- Where the first row of each result list sits in the page's own content. The section
+	-- headings and rows are all direct children of the column, separated by `columnGap`, so a
+	-- padding box between two of them has to leave room for the two gaps it replaces as well.
+	local cursor = countHeight
+	if filter ~= nil then cursor = cursor + columnGap + filterHeight end
+	local albumRowTop = 0
+	if albumLimit > 0 then
+		cursor = cursor + columnGap + sectionHeight
+		albumRowTop = cursor + columnGap
+		cursor = albumRowTop + albumRows * cardHeight + math.max(0, albumRows - 1) * rowGap
+	end
+	local artistRowTop = 0
+	if artistLimit > 0 then
+		cursor = cursor + columnGap + sectionHeight
+		artistRowTop = cursor + columnGap
+		cursor = artistRowTop + artistLimit * artistRowHeight + math.max(0, artistLimit - 1) * columnGap
+	end
+	local trackRowTop = 0
+	if trackLimit > 0 then
+		cursor = cursor + columnGap + sectionHeight
+		trackRowTop = cursor + columnGap
+	end
+
+	local viewport = metrics.viewportHeight(app, window.width, window.height)
+	local scroll = app.services.scroll:offset(app:pageKey())
+	local albumFirst, albumLast, albumTop = app.services.scroll.slices(
+		albumRows,
+		1,
+		cardHeight,
+		math.max(0, scroll - albumRowTop),
+		viewport
+	)
+	local artistFirst, artistLast, artistTop = app.services.scroll.slices(
+		artistLimit,
+		1,
+		artistRowHeight,
+		math.max(0, scroll - artistRowTop),
+		viewport
+	)
+	local trackFirst, trackLast, trackTop = app.services.scroll.slices(
+		trackLimit,
+		1,
+		trackRowHeight,
+		math.max(0, scroll - trackRowTop),
+		viewport
+	)
+
 	local current = app.services.playback:current()
 	local playing = app.services.playback.player:isPlaying()
 	local loading = app.services.playback:isLoading()
+	local pads = padsFor(theme)
 	local children = {}
 	if found then
 		-- The field already says what was searched for; this says how much it found.
@@ -497,7 +605,11 @@ function searchPage.view(app, page, window)
 			shelfStyle = sty():row():wrel(1.0):h(cardHeight):gap(gap)
 			shelf.style = shelfStyle
 		end
-		for rowAt = 1, albumRows do
+		if albumFirst > 1 then
+			local padHeight = albumTop + (albumFirst - 2) * columnGap
+			children[#children + 1] = div():style(padStyle(pads.albumTop, padHeight))
+		end
+		for rowAt = albumFirst, albumLast do
 			local row = {}
 			for columnAt = 1, columns do
 				local at = (rowAt - 1) * columns + columnAt
@@ -507,6 +619,11 @@ function searchPage.view(app, page, window)
 				end
 			end
 			children[#children + 1] = div():style(assert(shelfStyle)):children(row)
+		end
+		local hiddenAlbums = albumRows - albumLast
+		if hiddenAlbums > 0 then
+			local padHeight = hiddenAlbums * cardHeight + (hiddenAlbums - 1) * columnGap
+			children[#children + 1] = div():style(padStyle(pads.albumBottom, padHeight))
 		end
 	end
 
@@ -521,21 +638,32 @@ function searchPage.view(app, page, window)
 			local built = artistStyles(ctx)
 			artistBox.row, artistBox.hover, artistBox.art, artistBox.name = built.row, built.hover, built.art, built.name
 		end
-		for at, artist in ipairs(artists) do
-			if at > artistLimit then break end
-			local top = artist.albums[1]
-			local art
-			if top ~= nil then
-				artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, theme:px(44), theme:radius("full")
-				art = cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]])
-			else
-				art = div():style(artistBox.art)
+		if artistFirst > 1 then
+			local padHeight = artistTop + (artistFirst - 2) * columnGap
+			children[#children + 1] = div():style(padStyle(pads.artistTop, padHeight))
+		end
+		for at = artistFirst, artistLast do
+			local artist = artists[at]
+			if artist ~= nil then
+				local top = artist.albums[1]
+				local art
+				if top ~= nil then
+					artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, theme:px(44), theme:radius("full")
+					art = cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]])
+				else
+					art = div():style(artistBox.art)
+				end
+				children[#children + 1] = div()
+					:style(artistBox.row)
+					:hover(artistBox.hover)
+					:onClick(artistAction(artist))
+					:children(art, text(artist.name):style(artistBox.name))
 			end
-			children[#children + 1] = div()
-				:style(artistBox.row)
-				:hover(artistBox.hover)
-				:onClick(artistAction(artist))
-				:children(art, text(artist.name):style(artistBox.name))
+		end
+		local hiddenArtists = artistLimit - artistLast
+		if hiddenArtists > 0 then
+			local padHeight = hiddenArtists * artistRowHeight + (hiddenArtists - 1) * columnGap
+			children[#children + 1] = div():style(padStyle(pads.artistBottom, padHeight))
 		end
 	end
 
@@ -547,33 +675,49 @@ function searchPage.view(app, page, window)
 		children[#children + 1] = ui.section(ctx, sectionProps)
 		local ids = idsCache
 		if ids == nil or ids.tracks ~= tracks then
+			local trackIds = {}
+			for at, track in ipairs(tracks) do
+				if at > trackLimit then break end
+				trackIds[at] = track.id
+			end
 			ids = { tracks = tracks, ids = trackIds }
 			idsCache = ids
 		end
-		for at, track in ipairs(tracks) do
-			if at > trackLimit then break end
-			local props = trackRows[track]
-			if props == nil or props.ids ~= ids.ids then
-				props = {
-					track = track,
-					onClick = { type = "playTrack", trackId = track.id, trackIds = ids.ids },
-					ids = ids.ids,
-					index = at,
-					current = current ~= nil and current.id == track.id,
-					playing = playing
-				}
-				trackRows[track] = props
+		if trackFirst > 1 then
+			local padHeight = trackTop + (trackFirst - 2) * columnGap
+			children[#children + 1] = div():style(padStyle(pads.trackTop, padHeight))
+		end
+		for at = trackFirst, trackLast do
+			local track = tracks[at]
+			if track ~= nil then
+				local props = trackRows[track]
+				if props == nil or props.ids ~= ids.ids then
+					props = {
+						track = track,
+						onClick = { type = "playTrack", trackId = track.id, trackIds = ids.ids },
+						ids = ids.ids,
+						index = at,
+						current = current ~= nil and current.id == track.id,
+						playing = playing
+					}
+					trackRows[track] = props
+				end
+				props.index = at
+				props.current = current ~= nil and current.id == track.id
+				props.playing = playing
+				props.loading = props.current and loading
+				props.width = content
+				props.showAlbum = true
+				props.showCover = true
+				props.mobile = ctx.mobile
+				props.ui = ctx
+				children[#children + 1] = trackRow.view(app, props)
 			end
-			props.index = at
-			props.current = current ~= nil and current.id == track.id
-			props.playing = playing
-			props.loading = props.current and loading
-			props.width = content
-			props.showAlbum = true
-			props.showCover = true
-			props.mobile = ctx.mobile
-			props.ui = ctx
-			children[#children + 1] = trackRow.view(app, props)
+		end
+		local hiddenTracks = trackLimit - trackLast
+		if hiddenTracks > 0 then
+			local padHeight = hiddenTracks * trackRowHeight + (hiddenTracks - 1) * columnGap
+			children[#children + 1] = div():style(padStyle(pads.trackBottom, padHeight))
 		end
 	end
 
@@ -586,7 +730,6 @@ function searchPage.view(app, page, window)
 
 	height = height + theme:space(24)
 	limit(height)
-	local columnGap = theme:space(16)
 	local column = styles.of(theme, "searchColumn", height) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
 	local columnStyle = column.style
 	if columnStyle == nil or column.gap ~= columnGap then

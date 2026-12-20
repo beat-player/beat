@@ -1047,6 +1047,75 @@ test.it("searches the library again after a track is added", function()
 	test.equal(#after, 10, "the kept results were dropped when the library changed")
 end)
 
+test.it("builds the search index a slice a tick and stops asking for ticks when it is ready", function()
+	App:init({ scan = false })
+	local library = fixture()
+	App.services.library.current = library
+	local search = App.services.search
+	search:keepIndex()
+
+	local original = library.prepareSearch
+	library.prepareSearch = function(self, _deadline)
+		return original(self, 0)
+	end
+	local ticks = 0
+	local busy = true
+	while busy do
+		local _, wants = search:step(0)
+		busy = wants == true
+		ticks += 1
+		assert(ticks < 100, "the index finishes over ticks")
+	end
+	test.truthy(ticks > 1, "the index took more than one tick")
+	test.truthy(assert(library.columns.searchText) ~= nil, "the folded tracks are in")
+	local _, wants = search:step(0)
+	test.truthy(wants ~= true, "a finished index asks for no tick")
+end)
+
+test.it("builds the search index while the search field is focused and drops it on blur", function()
+	App:init({ scan = false })
+	local library = fixture()
+	App.services.library.current = library
+	local search = App.services.search
+	local previousLayout, previousWindow = App.layoutPlugin, App.window
+	local focused = "search"
+	App.layoutPlugin = { getFocusedId = function() return focused end } --[[@as wonderland.plugin.Layout]]
+	App.window = { width = 1200, height = 720 }
+	local busy = true
+	while busy do
+		local _, wants = search:step(0)
+		busy = wants == true
+	end
+	test.truthy(assert(library.columns.searchText) ~= nil, "focusing the field folds the library")
+	focused = nil
+	search:step(0)
+	test.equal(library.columns.searchText, nil, "leaving the field drops the index")
+	App.layoutPlugin = previousLayout
+	App.window = previousWindow
+end)
+
+test.it("keeps the search index while the search page is open and drops it when left", function()
+	App:init({ scan = false })
+	local library = fixture()
+	App.services.library.current = library
+	local search = App.services.search
+	App.page = App:pageFor({ kind = "search" })
+	test.truthy(search.keeping, "opening the search page keeps the index")
+	while not library:prepareSearch(0) do end
+
+	search.query = "track"
+	local _, _, tracks = search:results()
+	test.equal(#tracks, 9)
+	search:clear()
+	test.equal(search.query, "")
+	test.truthy(library.columns.searchText ~= nil, "clearing the query keeps the folded text")
+
+	App:go({ kind = "home" })
+	test.equal(library.columns.searchText, nil, "leaving the page drops the folded text")
+	test.equal(library.searchWords, nil)
+	test.equal(search.keeping, false)
+end)
+
 test.it("persists tags and playlists beside settings", function()
 	local dir = os.tmpname() .. "-beat-tags"
 	fs.mkdirAll(dir)
@@ -1326,6 +1395,125 @@ test.skipIf(not canRender)("windows the library as it scrolls", function()
 	test.truthy(limit ~= nil and limit > 0, "the library publishes a scroll limit")
 	App:act({ type = "scroll", key = App:pageKey(), to = 1000000 })
 	test.equal(App.services.scroll:offset(App:pageKey()), limit, "the library stops at its last row")
+
+	screen:close()
+	App.services.playback.player:close()
+end)
+
+test.skipIf(not canRender)("builds only the search results in view", function()
+	local metrics = require("beat.app.components.helpers.metrics")
+	local albumCard = require("beat.app.components.album_card")
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.settings.values.sidebarWidth = 264
+	App.services.settings.values.sidebarCollapsed = false
+	local library = Library.new("/beat-fixtures")
+	for albumAt = 1, 40 do
+		local albumName = string.format("Night Album %03d", albumAt)
+		local artistName = string.format("Night Artist %03d", albumAt)
+		for trackAt = 1, 3 do
+			local dir = "/beat-fixtures/" .. albumAt
+			library:add({
+				format = "WAV",
+				sampleRate = 44100,
+				channels = 2,
+				duration = 180,
+				hasPicture = false,
+				tags = {
+					title = string.format("Night Track %03d %d", albumAt, trackAt),
+					artist = artistName,
+					album = albumName,
+					albumArtist = artistName,
+					track = trackAt
+				}
+			}, { path = dir .. "/" .. trackAt .. ".wav", dir = dir, name = trackAt .. ".wav", ext = "wav" })
+		end
+	end
+	library:finish()
+	App.services.library.current = library
+	App.services.scan.job = nil
+	App.services.search.query = "night"
+	App.page = App:pageFor({ kind = "search" })
+
+	---@type wonderland.Headless
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, { width = 1200, height = 720 })
+
+	local elements = require("wonderland.element")
+	local _, _, tracks = App.services.search:results()
+	local indexByTitle = {}
+	for at, track in ipairs(tracks) do
+		if at <= 100 then indexByTitle[track.title] = at end
+	end
+
+	local function trackTitles()
+		local tree, root = frameTree(screen)
+		---@type { index: number, text: string, y: number }[]
+		local found = {}
+		local function walk(index, parentX, parentY)
+			local node = tree:node(index)
+			local x, y = parentX + node.x, parentY + node.y
+			local element = elements.pointers[node.element]
+			local value = element ~= nil and elements.textOf(element) or nil
+			local rowIndex = value ~= nil and indexByTitle[value] or nil
+			if rowIndex ~= nil then
+				found[#found + 1] = { index = rowIndex, text = value, y = y }
+			end
+			for child = 0, node.childCount - 1 do
+				local nextIndex = tree.childIndices[node.firstChild + child - 1]
+				if nextIndex ~= nil then walk(nextIndex, x, y) end
+			end
+		end
+		walk(root, 0, 0)
+		table.sort(found, function(a, b) return a.y < b.y end)
+		return found
+	end
+
+	local theme = App.services.appearance.theme
+	local width = screen.window.width
+	local content = metrics.contentWidth(App, width)
+	local columns = metrics.gridColumns(App, content)
+	local gap = theme:space(16)
+	local cardWidth = math.max(120, math.floor((content - gap * (columns - 1)) / columns))
+	local cardHeight = albumCard.height(App, cardWidth)
+	local albumRows = math.ceil(math.min(#library.albums, columns * 2) / columns)
+	local height = theme:px(18)
+		+ theme:space(16) + theme:px(24) + theme:space(16) + albumRows * cardHeight + math.max(0, albumRows - 1) * theme:space(16)
+		+ theme:space(16) + theme:px(24) + theme:space(16) + 10 * theme:px(56)
+		+ theme:space(16) + theme:px(24) + theme:space(16) + 100 * theme:px(48)
+		+ theme:space(24)
+	local expectedLimit = metrics.pageScrollLimit(App, screen.window, height)
+
+	screen:draw()
+	test.equal(App.services.scroll:limit(App:pageKey()), expectedLimit, "the page keeps its full scroll height")
+	local base = trackTitles()
+	test.truthy(#base > 0, "the search builds the first track rows")
+	local baseY = assert(base[1]).y
+	local rowHeight = theme:px(48)
+	local stride = rowHeight + gap
+	local topbar = metrics.topbarHeight(App, width)
+	local bottom = screen.window.height - metrics.bottomHeight(App, width)
+
+	for _, offset in ipairs({ baseY - topbar + 100, baseY - topbar + 900, baseY - topbar + 1700 }) do
+		App:act({ type = "scroll", key = App:pageKey(), to = offset })
+		local scroll = App.services.scroll:offset(App:pageKey())
+		screen:draw()
+		local rows = trackTitles()
+		local shown = 0
+		for _, row in ipairs(rows) do
+			if row.y >= topbar and row.y < bottom then
+				shown = shown + 1
+				local expected = baseY + (row.index - 1) * stride - scroll
+				test.equal(row.y, expected, "track row " .. row.index .. " stays at its unvirtualized y at scroll " .. scroll)
+			end
+		end
+		test.truthy(shown > 0, "a track row is in the window at scroll " .. scroll)
+		test.equal(App.services.scroll:limit(App:pageKey()), expectedLimit, "the limit does not change with the slice")
+	end
 
 	screen:close()
 	App.services.playback.player:close()
