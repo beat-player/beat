@@ -64,7 +64,7 @@ function artwork.fit(source, maxSide)
 	local into = ffi.cast(u8, result.pixels)
 
 	if target == side and channels == 4 then
-		if left == 0 then
+		if source.width == side then
 			-- The scan worker's cached covers are square, so the crop is the whole picture and
 			-- every row is the picture one after another: one copy rather than one per row.
 			ffi.copy(into, from + top * source.width * 4, side * side * 4)
@@ -121,15 +121,41 @@ function artwork.fit(source, maxSide)
 					end
 					sy += stepY
 				end
-			else
+			elseif channels == 1 then
 				for sy = y0, y1 - 1, stepY do
 					local row = sy * width
 					for sx = x0, x1 - 1, stepX do
-						local at = (row + sx) * channels
+						local grey = from[row + sx]
+						r += grey
+						g += grey
+						b += grey
+						a += 255
+						count += 1
+					end
+				end
+			elseif channels == 2 then
+				for sy = y0, y1 - 1, stepY do
+					local row = sy * width
+					for sx = x0, x1 - 1, stepX do
+						local at = (row + sx) * 2
+						local grey = from[at]
+						r += grey
+						g += grey
+						b += grey
+						a += from[at + 1]
+						count += 1
+					end
+				end
+			else
+				-- Three channels: colour without alpha.
+				for sy = y0, y1 - 1, stepY do
+					local row = sy * width
+					for sx = x0, x1 - 1, stepX do
+						local at = (row + sx) * 3
 						r += from[at]
 						g += from[at + 1]
 						b += from[at + 2]
-						a += (channels >= 4 and from[at + 3] or 255)
+						a += 255
 						count += 1
 					end
 				end
@@ -154,16 +180,30 @@ end
 ---@return number b
 function artwork.dominant(source)
 	local pixels = ffi.cast(u8, source.pixels)
-	local step = math.max(1, math.floor(math.min(source.width, source.height) / 12))
+	local width = source.width
+	local channels = source.channels
+	local step = math.max(1, math.floor(math.min(width, source.height) / 12))
 	local r, g, b, count = 0, 0, 0, 0
 
-	for y = 0, source.height - 1, step do
-		for x = 0, source.width - 1, step do
-			local at = (y * source.width + x) * source.channels
-			r += pixels[at]
-			g += pixels[at + 1]
-			b += pixels[at + 2]
-			count += 1
+	if channels <= 2 then
+		for y = 0, source.height - 1, step do
+			for x = 0, width - 1, step do
+				local grey = pixels[(y * width + x) * channels]
+				r += grey
+				g += grey
+				b += grey
+				count += 1
+			end
+		end
+	else
+		for y = 0, source.height - 1, step do
+			for x = 0, width - 1, step do
+				local at = (y * width + x) * channels
+				r += pixels[at]
+				g += pixels[at + 1]
+				b += pixels[at + 2]
+				count += 1
+			end
 		end
 	end
 
@@ -334,6 +374,14 @@ function artwork.forAlbum(album, maxSide)
 
 	local decoded, err = loadImage(cache, { channels = 4 })
 	if decoded == nil then return nil, nil, err end
+
+	-- A decoder that gives back fewer channels than asked for would otherwise travel on as it is:
+	-- every cover upload reads four bytes a pixel, so a narrow decode is converted here.
+	if decoded.channels ~= 4 then
+		local converted = decoded:convert(4)
+		decoded:close()
+		decoded = converted
+	end
 
 	-- The scan worker writes the cover square, so when the screen asks for it at or above the
 	-- cached side the decode is already the picture: fitting it would only copy it into a buffer

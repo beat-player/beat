@@ -99,6 +99,14 @@ function coverPixels.decode(coverCache, size, source)
 
 	if fitted == nil then return nil end
 
+	-- The upload reads four channels a pixel whatever the decoder produced, so a narrow picture is
+	-- widened here rather than copied past its buffer.
+	if fitted.channels ~= 4 then
+		local converted = fitted:convert(4)
+		fitted:close()
+		fitted = converted
+	end
+
 	local width, height = fitted.width, fitted.height
 	local bytes = width * height * 4
 	local address = coverPixels.alloc(bytes)

@@ -50,6 +50,95 @@ test.it("copies a cropped square one row at a time", function()
 	source:close()
 end)
 
+test.it("crops a source one pixel wider than it is tall without shifting rows", function()
+	for _, shape in ipairs({ { 3, 2 }, { 501, 500 } }) do
+		local width, height = shape[1], shape[2]
+		local source = image.new(width, height, 4)
+		local pixels = ffi.cast("uint8_t*", source.pixels)
+		for y = 0, height - 1 do
+			for x = 0, width - 1 do
+				local at = (y * width + x) * 4
+				pixels[at] = x % 256
+				pixels[at + 1] = math.floor(x / 256)
+				pixels[at + 2] = y % 256
+				pixels[at + 3] = math.floor(y / 256)
+			end
+		end
+
+		local fitted = artwork.fit(source, 512)
+		test.equal(fitted.width, height)
+		test.equal(fitted.height, height)
+
+		local out = ffi.cast("uint8_t*", fitted.pixels)
+		local mismatches = 0
+		for y = 0, height - 1 do
+			for x = 0, height - 1 do
+				local at = (y * height + x) * 4
+				if out[at] ~= x % 256 or out[at + 1] ~= math.floor(x / 256)
+					or out[at + 2] ~= y % 256 or out[at + 3] ~= math.floor(y / 256) then
+					mismatches += 1
+				end
+			end
+		end
+		test.equal(mismatches, 0, "every cropped pixel is the source's own")
+
+		fitted:close()
+		source:close()
+	end
+end)
+
+test.it("fits pictures with one or two channels by their samples", function()
+	local grey = image.new(3, 2, 1)
+	local greyPixels = ffi.cast("uint8_t*", grey.pixels)
+	for y = 0, 1 do
+		for x = 0, 2 do
+			greyPixels[y * 3 + x] = 40 + y * 40 + x * 10
+		end
+	end
+
+	local fittedGrey = artwork.fit(grey, 2)
+	local greyOut = ffi.cast("uint8_t*", fittedGrey.pixels)
+	---@type number[]
+	local expectedGrey = { 40, 50, 80, 90 }
+	for index = 0, 3 do
+		local at = index * 4
+		local value = assert(expectedGrey[index + 1])
+		test.equal(greyOut[at], value)
+		test.equal(greyOut[at + 1], value)
+		test.equal(greyOut[at + 2], value)
+		test.equal(greyOut[at + 3], 255)
+	end
+	fittedGrey:close()
+	grey:close()
+
+	local greyAlpha = image.new(3, 2, 2)
+	local greyAlphaPixels = ffi.cast("uint8_t*", greyAlpha.pixels)
+	for y = 0, 1 do
+		for x = 0, 2 do
+			local at = (y * 3 + x) * 2
+			greyAlphaPixels[at] = 60 + y * 30 + x * 10
+			greyAlphaPixels[at + 1] = 200 - (x * 10 + y * 20)
+		end
+	end
+
+	local fittedGreyAlpha = artwork.fit(greyAlpha, 2)
+	local greyAlphaOut = ffi.cast("uint8_t*", fittedGreyAlpha.pixels)
+	---@type number[][]
+	local expectedGreyAlpha = { { 60, 200 }, { 70, 190 }, { 90, 180 }, { 100, 170 } }
+	for index = 0, 3 do
+		local at = index * 4
+		local expected = assert(expectedGreyAlpha[index + 1])
+		local value = assert(expected[1])
+		local alpha = assert(expected[2])
+		test.equal(greyAlphaOut[at], value)
+		test.equal(greyAlphaOut[at + 1], value)
+		test.equal(greyAlphaOut[at + 2], value)
+		test.equal(greyAlphaOut[at + 3], alpha)
+	end
+	fittedGreyAlpha:close()
+	greyAlpha:close()
+end)
+
 test.it("never upscales a small cover", function()
 	local source = solid(32, 48, 0, 200, 0)
 	local fitted = artwork.fit(source, 512)
@@ -70,6 +159,76 @@ test.it("returns a dominant colour from the pixels, not the average of black bor
 	test.truthy(b > 0.7)
 
 	source:close()
+end)
+
+test.it("averages pictures with one or two channels by their grey samples", function()
+	local expected = 130 / 255
+
+	local grey = image.new(4, 4, 1)
+	local greyPixels = ffi.cast("uint8_t*", grey.pixels)
+	for y = 0, 3 do
+		for x = 0, 3 do
+			greyPixels[y * 4 + x] = (x + y) % 2 == 0 and 80 or 180
+		end
+	end
+	local r, g, b = artwork.dominant(grey)
+	test.truthy(math.abs(r - expected) < 1e-9)
+	test.truthy(math.abs(g - expected) < 1e-9)
+	test.truthy(math.abs(b - expected) < 1e-9)
+	grey:close()
+
+	local greyAlpha = image.new(4, 4, 2)
+	local greyAlphaPixels = ffi.cast("uint8_t*", greyAlpha.pixels)
+	for y = 0, 3 do
+		for x = 0, 3 do
+			local at = (y * 4 + x) * 2
+			greyAlphaPixels[at] = (x + y) % 2 == 0 and 80 or 180
+			greyAlphaPixels[at + 1] = x % 2 == 0 and 10 or 240
+		end
+	end
+	r, g, b = artwork.dominant(greyAlpha)
+	test.truthy(math.abs(r - expected) < 1e-9)
+	test.truthy(math.abs(g - expected) < 1e-9)
+	test.truthy(math.abs(b - expected) < 1e-9)
+	greyAlpha:close()
+end)
+
+test.it("converts a non-four-channel decode in forAlbum", function()
+	local picture = image.new(4, 4, 1)
+	local pixels = ffi.cast("uint8_t*", picture.pixels)
+	for index = 0, 15 do
+		pixels[index] = 20 + index * 5
+	end
+
+	local savedImage = package.loaded["image"]
+	local savedArtwork = package.loaded["beat.music.artwork"]
+	package.loaded["image"] = setmetatable({
+		load = function() return picture, nil end,
+	}, { __index = image })
+	package.loaded["beat.music.artwork"] = nil
+
+	local fresh = require("beat.music.artwork")
+	package.loaded["image"] = savedImage
+	package.loaded["beat.music.artwork"] = savedArtwork
+
+	local album = { coverCache = "/unused" } --[[@as beat.Album]]
+	local fitted = fresh.forAlbum(album, 16)
+	test.truthy(fitted ~= nil)
+	if fitted ~= nil then
+		test.equal(fitted.channels, 4)
+		local out = ffi.cast("uint8_t*", fitted.pixels)
+		test.equal(out[0], 20)
+		test.equal(out[1], 20)
+		test.equal(out[2], 20)
+		test.equal(out[3], 255)
+		local last = 16 * 4 - 4
+		test.equal(out[last], 95)
+		test.equal(out[last + 1], 95)
+		test.equal(out[last + 2], 95)
+		test.equal(out[last + 3], 255)
+		fitted:close()
+	end
+	picture:close()
 end)
 
 test.it("uses the picture inside a track for its album cover", function()
