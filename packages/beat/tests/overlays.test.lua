@@ -933,3 +933,101 @@ test.skipIf(not canRender)("a smart playlist's track menu has no removal", funct
 	screen:close()
 	App.layoutPlugin = previousLayout
 end)
+
+-- A sidebar playlist row answers the right button with its menu, and deleting from it asks
+-- before the row and its page go.
+test.skipIf(not canRender)("a sidebar playlist's menu asks before deleting it", function()
+	local screen, library, previousLayout = openApp()
+	local playlist = assert(App.services.collections.taxonomy.playlists[1])
+	local row = assert(centreOf(screen, playlistRow), "the sidebar has a playlist row")
+
+	local menu = asMessage(screen:event({
+		name = "mousePress",
+		window = screen.window,
+		x = math.floor(row.x),
+		y = math.floor(row.y),
+		button = 3
+	}))
+	test.truthy(menu ~= nil and menu.type == "open" and menu.overlay == "menu" and menu.menu == "playlist", "a right-click opens the playlist menu")
+	test.equal(menu and menu.id, playlist.id)
+	App:act(assert(menu))
+	screen:draw()
+
+	local remove = assert(
+		rectOf(screen, function(message)
+			return message.type == "deletePlaylist" and message.id == playlist.id
+		end),
+		"the menu offers Delete playlist"
+	)
+	local x, y = middleOf(remove)
+	screen:click(x, y)
+	screen:draw()
+	test.equal(App:overlay("menu"), nil, "choosing delete closes the menu")
+	test.truthy(App:overlay("playlist_delete") ~= nil, "and asks for confirmation")
+
+	App:act({ type = "confirmDeletePlaylist" })
+	screen:draw()
+	test.equal(App.services.collections.taxonomy:playlist(playlist.id), nil, "confirming removes the playlist")
+	test.falsy(App:overlay("playlist_delete"), "and closes the confirmation")
+	test.falsy(
+		rectOf(screen, function(message)
+			return message.type == "navigate"
+				and message.page ~= nil
+				and message.page.kind == "playlist"
+				and message.page.id == playlist.id
+		end),
+		"the sidebar no longer draws the deleted playlist"
+	)
+
+	App.services.playback.player:close()
+	screen:close()
+	App.layoutPlugin = previousLayout
+end)
+
+-- The playlist page has its own menu control; confirming from it removes the open playlist and
+-- navigates to the playlists page.
+test.skipIf(not canRender)("the playlist page menu deletes the playlist and leaves its page", function()
+	local screen, library, previousLayout = openApp()
+	local playlist = assert(App.services.collections.taxonomy.playlists[1])
+	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
+	screen:draw()
+
+	local menuButton = assert(
+		rectOf(screen, function(message)
+			return message.type == "open"
+				and message.overlay == "menu"
+				and message.menu == "playlist"
+				and message.id == playlist.id
+		end),
+		"the playlist page draws a menu control"
+	)
+	local x, y = middleOf(menuButton)
+	screen:click(x, y)
+	screen:draw()
+	test.truthy(App:overlay("menu") ~= nil, "the page menu opens")
+
+	local remove = assert(
+		rectOf(screen, function(message)
+			return message.type == "deletePlaylist" and message.id == playlist.id
+		end),
+		"the playlist menu offers Delete playlist"
+	)
+	x, y = middleOf(remove)
+	screen:click(x, y)
+	screen:draw()
+	test.equal(App:overlay("menu"), nil, "choosing delete closes the menu")
+
+	local confirm = assert(
+		rectOf(screen, function(message) return message.type == "confirmDeletePlaylist" end),
+		"the confirmation draws its Delete button"
+	)
+	x, y = middleOf(confirm)
+	screen:click(x, y)
+	screen:draw()
+	test.equal(App.services.collections.taxonomy:playlist(playlist.id), nil)
+	test.equal(App.page.kind, "playlists", "the open playlist page navigates away")
+
+	App.services.playback.player:close()
+	screen:close()
+	App.layoutPlugin = previousLayout
+end)

@@ -42,6 +42,22 @@ local function playlistMessage(playlist)
 	return message
 end
 
+-- The right-click menu of a playlist row, by the playlist's id: it names the playlist, and the
+-- menu opens where the pointer pressed.
+---@type table<number, beat.OpenMessage>
+local playlistMenus = {}
+
+---@param playlist beat.Playlist
+---@return beat.OpenMessage
+local function playlistMenu(playlist)
+	local message = playlistMenus[playlist.id]
+	if message == nil then
+		message = { type = "open", overlay = "menu", menu = "playlist", id = playlist.id }
+		playlistMenus[playlist.id] = message
+	end
+	return message
+end
+
 -- What a click on a plugin's destination says, by the registration that made it.
 ---@type table<beat.NavEntry, beat.NavigateMessage>
 local navMessages = setmetatable({}, { __mode = "k" })
@@ -770,7 +786,10 @@ local function buildSidebar()
 		-- their icons instead of sitting flush against the rail's own padding.
 		rowProps.padding, rowProps.justify, rowProps.active = playPad, "space-between", active
 		rowProps.key, rowProps.onClick, rowProps.children = playlistKey(playlist.id), playlistMessage(playlist), rowChildren
-		rows[#rows + 1] = ui.listRow(ctx, rowProps)
+		local row = ui.listRow(ctx, rowProps)
+		-- A tag's automatic playlist is removed with its tag rather than from its row.
+		if playlist.autoTagId == nil then row:onContextMenu(playlistMenu(playlist)) end
+		rows[#rows + 1] = row
 	end
 
 	-- The create row's geometry is the playlist rows' height and artwork, so the two read as one

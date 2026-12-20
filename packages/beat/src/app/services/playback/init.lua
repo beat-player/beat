@@ -148,6 +148,18 @@ Playback.needs = { "settings", "library", "collections", "toasts", "emit", "opti
 ---@field emit fun(message: unknown)
 ---@field options beat.PlaybackOptions?
 
+--- Drops a deleted playlist from the queue's source label. The queued tracks stay where they
+--- are; no later listen counts towards a list that no longer exists and the session does not
+--- restore a name for it.
+---@param playlistId number
+function Playback:forgetPlaylist(playlistId)
+	local queue = self.player.queue
+	if queue == nil then return end
+	if queue.source == "playlist:" .. tostring(playlistId) then
+		queue.source = "library"
+	end
+end
+
 ---@param deps beat.PlaybackDeps
 ---@return beat.PlaybackService
 function Playback.new(deps)
@@ -180,6 +192,12 @@ function Playback.new(deps)
 	local pcm = self.player.pcm --[[@as beat.PcmRing]]
 	-- The audio thread writes the PCM the meter is made of into the ring the player made.
 	self.spectrum = Spectrum.new(pcm.pointer)
+
+	-- Playlists are collections' data; when one is removed the queue that still holds its tracks
+	-- must stop naming it as its source.
+	deps.collections.playlistDeleted:connect(function(playlistId)
+		self:forgetPlaylist(playlistId)
+	end)
 
 	local values = self.settings.values
 	self.player:setVolume(values.volume)

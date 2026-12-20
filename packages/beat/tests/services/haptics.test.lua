@@ -34,6 +34,7 @@ end)
 
 test.it("answers removing something with a heavy click", function()
 	test.equal(strengthOf("deletePlaylist"), "heavy")
+	test.equal(strengthOf("confirmDeletePlaylist"), "heavy")
 	test.equal(strengthOf("playlistRemove"), "heavy")
 	test.equal(strengthOf("playlistRemoveAlbum"), "heavy")
 	test.equal(strengthOf("playlistAdderRemoveTrack"), "heavy")

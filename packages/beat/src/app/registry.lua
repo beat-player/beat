@@ -69,6 +69,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field more beat.MoreState
 ---@field now_playing beat.NowPlayingState
 ---@field playlist_adder beat.PlaylistAdderState
+---@field playlist_delete beat.PlaylistDeleteState
 ---@field playlist_dialog beat.PlaylistDialogState
 ---@field playlist_picker beat.PlaylistPickerState
 ---@field queue beat.QueueState

@@ -977,16 +977,63 @@ test.it("renames and deletes tags without changing their ids", function()
 	test.equal(App.services.collections.taxonomy:playlist(assert(auto).id), nil)
 end)
 
-test.it("deletes a playlist from its row menu", function()
+test.it("asks before deleting a playlist from its row menu and leaves its page", function()
 	App:init({ scan = false })
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.services.collections.save = function() end
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Temporary", false))
+	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
 	App:act({ type = "open", overlay = "menu", menu = "playlist", id = playlist.id, x = 20, y = 20 })
 	test.truthy(App:overlay("menu") ~= nil, "the row opens a playlist menu")
+
 	App:act({ type = "deletePlaylist", id = playlist.id })
-	test.equal(App.services.collections.taxonomy:playlist(playlist.id), nil)
-	test.equal(App:overlay("menu"), nil, "deleting closes the menu")
+	test.equal(App.services.collections.taxonomy:playlist(playlist.id), playlist, "the list waits for confirmation")
+	test.equal(App:overlay("menu"), nil, "the menu closes as the confirmation opens")
+	test.equal(assert(App:overlay("playlist_delete")).state.id, playlist.id)
+
+	App:act({ type = "cancelDeletePlaylist" })
+	test.equal(App.services.collections.taxonomy:playlist(playlist.id), playlist, "cancelling keeps the list")
+	test.equal(App:overlay("playlist_delete"), nil)
+
+	App:act({ type = "deletePlaylist", id = playlist.id })
+	App:act({ type = "confirmDeletePlaylist" })
+	test.equal(App.services.collections.taxonomy:playlist(playlist.id), nil, "confirming removes the list")
+	test.equal(App.services.collections.taxonomy.tagById[assert(playlist.hiddenTagId)], nil, "and its hidden tag")
+	test.equal(App:overlay("playlist_delete"), nil)
+	test.equal(App.page.kind, "playlists", "an open playlist page leaves for the playlists screen")
+	for _, page in ipairs(App.history) do
+		test.falsy(page.kind == "playlist" and page.id == playlist.id, "the deleted page is not left in the history")
+	end
+end)
+
+test.it("cleans playlist references when deleting one", function()
+	App:init({ scan = false })
+	local library = fixture()
+	App.services.library.current = library
+	App.services.collections.taxonomy = Taxonomy.new()
+	App.services.collections.save = function() end
+	local taxonomy = App.services.collections.taxonomy
+	local playlist = assert(taxonomy:addPlaylist("Temporary", false))
+	local album = assert(library.albums[1])
+	taxonomy:setPlaylistAlbum(playlist, album)
+	taxonomy:recordListen(assert(album.tracks[1]), library, playlist.id, 100)
+
+	local recent = App.services.collections:recentPlaylists(5)
+	local listed = false
+	for _, item in ipairs(recent) do
+		if item.id == playlist.id then listed = true end
+	end
+	test.truthy(listed, "the recent list names the playlist before it is deleted")
+	App.services.playback.player.queue = Queue.new(album.tracks, 1, { source = "playlist:" .. tostring(playlist.id) })
+
+	App:act({ type = "deletePlaylist", id = playlist.id })
+	App:act({ type = "confirmDeletePlaylist" })
+	test.equal(taxonomy:playlist(playlist.id), nil)
+	for _, item in ipairs(App.services.collections:recentPlaylists(5)) do
+		test.truthy(item.id ~= playlist.id, "the recent list no longer names the deleted playlist")
+	end
+	test.equal(assert(App.services.playback.player.queue).source, "library", "the queue drops the deleted source")
+	test.equal(taxonomy.metrics.playlists[playlist.id], nil, "no metrics refer to the deleted playlist")
 end)
 
 test.it("confirms deleting a tag only when it has been applied", function()

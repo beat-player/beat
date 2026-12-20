@@ -16,10 +16,12 @@ local SAVE_DELAY = 2
 
 ---@class beat.CollectionsService: beat.Service
 ---@field on table<string, fun(self: beat.ServiceInstance, message: beat.Message): unknown>?
+---@field app beat.App? # The app whose page and history may name a playlist being deleted
 ---@field taxonomy beat.Taxonomy
 ---@field library beat.LibraryService
 ---@field toasts beat.ToastsService
 ---@field changed beat.Signal<nil> # Fired after tags or playlists changed and were written
+---@field playlistDeleted beat.Signal<number> # Fired after a playlist and its hidden tag are gone, so the queue can drop its source
 ---@field dirtyAt number? # When the deferred tags.json write is due; nil when disk has the current taxonomy
 ---@field playlistTracksCache table<beat.Playlist, beat.CollectionsService.PlaylistTracksEntry> # By the playlist itself: its id is a number, and a table keyed by both the positive ids and the built-in lists' negative ones is mixed, which the trace compiler will not index
 ---@field recentPlaylistsCache beat.CollectionsService.RecentPlaylistsEntry?
@@ -28,7 +30,7 @@ local SAVE_DELAY = 2
 ---@field recordListen fun(self: beat.CollectionsService, track: beat.Track, playlistId: number?, at: number?) # Counts a track start for last.fm and recently played
 local Collections = {}
 Collections.__index = Collections
-Collections.needs = { "library", "toasts", "options" }
+Collections.needs = { "library", "toasts", "options", "app" }
 
 --- One playlist's tracks as they were when the taxonomy and library last changed. The array is
 --- the cache's own and every caller gets the same one, so a caller only reads it: playback's
@@ -66,15 +68,17 @@ Collections.needs = { "library", "toasts", "options" }
 -- nothing. Callers only read them.
 local NO_TAGS = {}
 
----@param deps { library: beat.LibraryService, toasts: beat.ToastsService, options: { taxonomy: beat.Taxonomy? }? }
+---@param deps { library: beat.LibraryService, toasts: beat.ToastsService, app: beat.App?, options: { taxonomy: beat.Taxonomy? }? }
 ---@return beat.CollectionsService
 function Collections.new(deps)
 	local reused = deps.options ~= nil and deps.options.taxonomy or nil
 	local self = setmetatable({
+		app = deps.app,
 		taxonomy = reused or TagStore.load(),
 		library = deps.library,
 		toasts = deps.toasts,
 		changed = Signal.new(),
+		playlistDeleted = Signal.new(),
 		dirtyAt = nil,
 		playlistTracksCache = {},
 		recentPlaylistsCache = nil,
@@ -352,27 +356,71 @@ function Collections:createTag(name, kind, id)
 	return tag, applied
 end
 
+---@param self beat.CollectionsService
+---@param playlist beat.Playlist
+local function forgetPlaylistCaches(self, playlist)
+	self.playlistTracksCache[playlist] = nil
+	self.playlistKeysCache[playlist] = nil
+	self.recentPlaylistsCache = nil
+end
+
+---@param list beat.PageInstance[]
+---@param playlistId number
+local function removePlaylistPages(list, playlistId)
+	for at = #list, 1, -1 do
+		local page = list[at]
+		if page.kind == "playlist" and page.id == playlistId then table.remove(list, at) end
+	end
+end
+
+--- Leaves a playlist's page if it is showing and drops it from the back and forward history:
+--- the page would otherwise have nowhere to navigate and no list to draw.
+---@param app beat.App
+---@param playlistId number
+local function leaveDeletedPlaylist(app, playlistId)
+	local page = app.page
+	local showing = page ~= nil and page.kind == "playlist" and page.id == playlistId
+	removePlaylistPages(app.history, playlistId)
+	removePlaylistPages(app.future, playlistId)
+	if showing then
+		app:go({ kind = "playlists" })
+		removePlaylistPages(app.history, playlistId)
+	end
+end
+
 --- Removes a tag and its automatic playlist. The caller draws the frame; a used tag comes here
 --- only after the confirmation dialog, because its removal takes tracks out of a playlist.
 ---@param tagId number
 function Collections:deleteTag(tagId)
 	local tag = self.taxonomy.tagById[tagId]
 	if tag == nil then return end
+	---@type beat.Playlist[]
+	local removed = {}
+	for _, playlist in ipairs(self.taxonomy.playlists) do
+		if playlist.autoTagId == tagId then removed[#removed + 1] = playlist end
+	end
 	self.taxonomy:removeTag(tagId)
+	for _, playlist in ipairs(removed) do forgetPlaylistCaches(self, playlist) end
 	self:save()
+	for _, playlist in ipairs(removed) do self.playlistDeleted:fire(playlist.id) end
 	self.toasts:show("Tag deleted · " .. tag.name)
 end
 
 --- Removes a playlist and the hidden tag that holds its hand-added tracks. The tag definitions
---- themselves are untouched. A page showing the playlist draws its not-found state from the
---- taxonomy on the next frame; the overlay that asked closes itself.
+--- themselves are untouched; a tag's automatic playlist is removed with its tag instead. The
+--- write is immediate, the queue drops the deleted list's source label, and an open page for the
+--- list leaves for the playlists screen.
 ---@param playlistId number
 function Collections:deletePlaylist(playlistId)
 	local playlist = self.taxonomy:playlist(playlistId)
-	if playlist == nil or playlist.builtin then return end
+	if playlist == nil or playlist.builtin or playlist.autoTagId ~= nil then return end
 	self.taxonomy:removePlaylist(playlistId)
+	forgetPlaylistCaches(self, playlist)
 	self:save()
+	self.playlistDeleted:fire(playlistId)
 	self.toasts:show("Playlist deleted · " .. playlist.name)
+	local app = self.app
+	if app ~= nil then leaveDeletedPlaylist(app, playlistId) end
 end
 
 --- Takes one row out of a manual playlist. `index` names the track the page listed; a manual
@@ -419,14 +467,21 @@ local function isCollectionsService(value)
 end
 
 Collections.on = {
-	--- The playlist menu's one entry arrives as a message rather than a call, because the menu is
-	--- a list of actions now. The overlay that sent it is light and closes as the message passes.
+	--- The playlist menu's one entry asks first. The menu is light and closes as this message
+	--- passes; the confirmation overlay the app opens next is the one that removes the list.
 	---@param self beat.ServiceInstance
 	---@param message beat.AnyMessage
 	deletePlaylist = function(self, message)
 		if not isCollectionsService(self) then return end
 		if message.type ~= "deletePlaylist" then return end
-		self:deletePlaylist(message.id)
+		local playlist = self.taxonomy:playlist(message.id)
+		if playlist == nil or playlist.builtin or playlist.autoTagId ~= nil then return end
+		local app = self.app
+		if app ~= nil then
+			app:open("playlist_delete", { id = playlist.id })
+		else
+			self:deletePlaylist(playlist.id)
+		end
 	end,
 	--- A row's own menu entry names the playlist and the row it was opened on, so exactly the
 	--- occurrence the listener pointed at leaves.

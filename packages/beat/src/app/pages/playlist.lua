@@ -43,6 +43,20 @@ local function addFor(playlist)
 	return kept
 end
 
+---@type table<beat.Playlist, beat.Message>
+local menuMessages = setmetatable({}, { __mode = "k" })
+
+---@param playlist beat.Playlist
+---@return beat.Message
+local function menuFor(playlist)
+	local kept = menuMessages[playlist]
+	if kept == nil then
+		kept = { type = "open", overlay = "menu", menu = "playlist", id = playlist.id }
+		menuMessages[playlist] = kept
+	end
+	return kept
+end
+
 -- What the page's shuffle button sends, one record per playlist: the page is built again every
 -- frame it is scrolled, and neither the plain shuffle nor its mode menu changes with the page.
 ---@type table<beat.Playlist, { action: table, menu: table }>
@@ -145,12 +159,16 @@ function playlistPage.view(app, page, window)
 	if not builtin then meta = meta .. " · " .. PlaylistArt.editedLabel(playlist.updatedAt) end
 
 	local shuffle = shuffleFor(playlist)
+	-- A tag's automatic list belongs to its tag, and a built-in list is always there: neither
+	-- offers deletion of its own.
+	local menu = not builtin and playlist.autoTagId == nil and menuFor(playlist) or nil
 	return collection.view(
 		app,
 		{
 			window = window,
 			label = builtin ? "SMART PLAYLIST" : "PLAYLIST",
 			icons = builtin ? nil : PlaylistArt.icons(app, { playlist = playlist, ui = ctx }),
+			coverMenu = menu,
 			cover = |size| -> PlaylistArt.view(
 				app,
 				{
@@ -170,6 +188,7 @@ function playlistPage.view(app, page, window)
 			shuffleAction = shuffle.action,
 			shuffleMenu = shuffle.menu,
 			addAction = builtin ? nil : addFor(playlist),
+			moreAction = menu,
 			tracks = tracks,
 			trackAction = |track| -> { type = "playPlaylistTrack", playlistId = playlist.id, trackId = track.id },
 			empty = empty

@@ -198,6 +198,35 @@ test.it("waits to write play counts and ratings, and writes them on the ticker o
 	test.equal(assert(flushed.ratings[1]).value, 5, "a flush writes it at once")
 end)
 
+test.it("deletes a playlist, its hidden tag, and writes the change", function()
+	clean()
+	local current = library({
+		{ path = "/music/a.flac", fingerprint = "aaaabbbbccccdddd" },
+		{ path = "/music/b.flac", fingerprint = "1111222233334444" }
+	})
+	local libraries = libraryService(current)
+	---@cast libraries beat.LibraryService
+	local service = Collections.new({ library = libraries, toasts = toasts })
+	local taxonomy = service.taxonomy
+	local playlist = assert(taxonomy:addPlaylist("Temporary", false))
+	taxonomy:setPlaylistAlbum(playlist, assert(current.albums[1]))
+	service:save()
+	TagStore.flush()
+	test.truthy(TagStore.load():playlist(playlist.id), "the playlist is on disk before deletion")
+
+	local deletedId
+	service.playlistDeleted:connect(function(id) deletedId = id end)
+	service:deletePlaylist(playlist.id)
+	TagStore.flush()
+
+	test.equal(taxonomy:playlist(playlist.id), nil, "the playlist is gone from the taxonomy")
+	test.equal(taxonomy.tagById[assert(playlist.hiddenTagId)], nil, "and so is its hidden tag")
+	test.equal(deletedId, playlist.id, "the queue is told which playlist was removed")
+	local loaded = TagStore.load()
+	test.equal(loaded:playlist(playlist.id), nil, "the deletion is on disk")
+	test.equal(loaded.tagById[assert(playlist.hiddenTagId)], nil, "the hidden tag is not written either")
+end)
+
 test.it("reads an item's tags and a playlist's keys once per revision", function()
 	clean()
 	local current = library({

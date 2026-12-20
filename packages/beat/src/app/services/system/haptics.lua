@@ -154,6 +154,7 @@ local STRENGTH = {
 	restartApp = "tick",
 	-- Removing something is the one press with a heavier answer.
 	deletePlaylist = "heavy",
+	confirmDeletePlaylist = "heavy",
 	playlistRemove = "heavy",
 	playlistRemoveAlbum = "heavy",
 	playlistAdderRemoveTrack = "heavy",

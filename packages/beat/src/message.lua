@@ -314,6 +314,10 @@
 ---@class beat.DeletePlaylistMessage: beat.MessageFields
 ---@field const type "deletePlaylist"
 ---@field id number
+---@class beat.ConfirmDeletePlaylistMessage: beat.MessageFields
+---@field const type "confirmDeletePlaylist"
+---@class beat.CancelDeletePlaylistMessage: beat.MessageFields
+---@field const type "cancelDeletePlaylist"
 ---@class beat.DeleteTagMessage: beat.MessageFields
 ---@field const type "deleteTag"
 ---@field id number
@@ -613,6 +617,8 @@
 --- | beat.CreatePlaylistMessage
 --- | beat.CreateTagMessage
 --- | beat.DeletePlaylistMessage
+--- | beat.ConfirmDeletePlaylistMessage
+--- | beat.CancelDeletePlaylistMessage
 --- | beat.DeleteTagMessage
 --- | beat.ConfirmDeleteTagMessage
 --- | beat.CancelDeleteTagMessage

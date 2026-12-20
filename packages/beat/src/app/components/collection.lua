@@ -105,6 +105,7 @@ end
 ---@field shuffleAction beat.Message
 ---@field shuffleMenu beat.Message? # The shuffle-mode menu a right-click or long press on the button opens
 ---@field addAction beat.Message? # The extra control, when the collection can grow by hand
+---@field moreAction beat.Message? # The menu control, when the collection has actions of its own
 ---@field rating number? # The collection's own stars, 0 to 5, drawn beside the buttons
 ---@field onRate (fun(stars: number): beat.Message)? # The message for setting them; without it there are no header stars
 ---@field tracks beat.Track[]
@@ -129,6 +130,7 @@ end
 ---@field shuffleAction beat.Message
 ---@field shuffleMenu beat.Message?
 ---@field addAction beat.Message?
+---@field moreAction beat.Message?
 ---@field onRate (fun(stars: number): beat.Message)?
 ---@field rating number?
 ---@field ratings boolean
@@ -145,12 +147,57 @@ end
 ---@field shuffleAction beat.Message
 ---@field shuffleMenu beat.Message?
 ---@field addAction beat.Message?
+---@field moreAction beat.Message?
 ---@field onRate (fun(stars: number): beat.Message)?
 ---@field rating number?
 ---@field ratings boolean
 local actionsBuild = {} --[[@as beat.components.CollectionActionsBuild]]
 ---@type beat.components.CollectionActionsVersion?
 local actionsVersion
+
+---@class beat.components.CollectionDots
+---@field style wonderland.StyleBuilder
+---@field draw fun(canvas: wonderland.Canvas)
+
+---@param size number
+---@param colour string
+---@return fun(canvas: wonderland.Canvas)
+local function dotsDraw(size, colour)
+	local radius = math.max(1.2, math.floor(size * 0.064))
+	return function(canvas)
+		local y = math.floor(canvas.height / 2 - radius)
+		for at = 0, 2 do
+			local x = math.floor(canvas.width / 2 + (at - 1) * size * 0.21 - radius)
+			canvas:rect(x, y, radius * 2, radius * 2, colour, radius)
+		end
+	end
+end
+
+---@param theme beat.Theme
+---@param size number
+---@param colour string
+---@return wonderland.Element
+local function dotsFor(theme, size, colour)
+	local cache = theme:cache()
+	local bySize = cache.collectionDots --[[@as table<number, table<string, beat.components.CollectionDots>>?]]
+	if bySize == nil then
+		bySize = {}
+		cache.collectionDots = bySize
+	end
+	local byColour = bySize[size]
+	if byColour == nil then
+		byColour = {}
+		bySize[size] = byColour
+	end
+	local mark = byColour[colour]
+	if mark == nil then
+		---@type beat.components.CollectionDots
+		local made = { style = sty():size(size, size), draw = dotsDraw(size, colour) }
+		mark = made
+		byColour[colour] = made
+	end
+	return div():style(mark.style):canvas(mark.draw)
+end
 
 ---@return wonderland.Element
 local function buildCollectionActions()
@@ -176,6 +223,15 @@ local function buildCollectionActions()
 			size = theme:px(30),
 			onClick = s.addAction,
 			key = "collection.add"
+		})
+	end
+	if s.moreAction ~= nil then
+		local size = theme:px(30)
+		actions[#actions + 1] = ui.iconButton(s.ctx, {
+			size = size,
+			onClick = s.moreAction,
+			content = dotsFor(theme, size, theme:color("muted")),
+			key = "collection.more"
 		})
 	end
 	if s.onRate ~= nil and s.ratings then
@@ -373,6 +429,7 @@ function collection.view(app, props)
 		or version.shuffleAction ~= props.shuffleAction
 		or version.shuffleMenu ~= props.shuffleMenu
 		or version.addAction ~= props.addAction
+		or version.moreAction ~= props.moreAction
 		or version.onRate ~= props.onRate
 		or version.rating ~= props.rating
 		or version.ratings ~= ratings
@@ -391,6 +448,7 @@ function collection.view(app, props)
 			shuffleAction = props.shuffleAction,
 			shuffleMenu = props.shuffleMenu,
 			addAction = props.addAction,
+			moreAction = props.moreAction,
 			onRate = props.onRate,
 			rating = props.rating,
 			ratings = ratings
@@ -402,6 +460,7 @@ function collection.view(app, props)
 	actionsBuild.playIcon, actionsBuild.loading = props.playIcon, props.loading
 	actionsBuild.playAction, actionsBuild.shuffleAction = props.playAction, props.shuffleAction
 	actionsBuild.shuffleMenu, actionsBuild.addAction = props.shuffleMenu, props.addAction
+	actionsBuild.moreAction = props.moreAction
 	actionsBuild.onRate, actionsBuild.rating, actionsBuild.ratings = props.onRate, props.rating, ratings
 	local actionsRow = memo("collection.actions", version, buildCollectionActions)
 

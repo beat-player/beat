@@ -10,6 +10,7 @@ local playlistsPage = "beat.app.pages.playlists"
 local playlistPage = "beat.app.pages.playlist"
 
 local playlistAdder = "beat.app.overlays.playlist_adder"
+local playlistDelete = "beat.app.overlays.playlist_delete"
 local playlistDialog = "beat.app.overlays.playlist_dialog"
 local playlistPicker = "beat.app.overlays.playlist_picker"
 local tagPicker = "beat.app.overlays.tag_picker"
@@ -24,6 +25,7 @@ return beat.plugin({ name = "collections", version = "1.0.0", author = "beat", d
 	handle.page("playlist", playlistPage)
 
 	handle.overlay("playlist_adder", playlistAdder)
+	handle.overlay("playlist_delete", playlistDelete)
 	handle.overlay("playlist_dialog", playlistDialog)
 	handle.overlay("playlist_picker", playlistPicker)
 	handle.overlay("tag_picker", tagPicker)
@@ -32,5 +34,13 @@ return beat.plugin({ name = "collections", version = "1.0.0", author = "beat", d
 
 	handle.action({ menu = "track", title = "Tag track", icon = "tag", order = 25, message = |ctx| -> { type = "open", overlay = "tag_picker", kind = "track", id = assert(ctx.track).id } })
 	handle.action({ menu = "album", title = "Tag album", icon = "tag", order = 25, message = |ctx| -> { type = "open", overlay = "tag_picker", kind = "album", id = assert(ctx.album).id } })
-	handle.action({ menu = "playlist", title = "Delete playlist", icon = "close", order = 10, tone = "danger", message = |ctx| -> { type = "deletePlaylist", id = assert(ctx.playlist).id } })
+	handle.action({
+		menu = "playlist",
+		title = "Delete playlist",
+		icon = "close",
+		order = 10,
+		tone = "danger",
+		when = |ctx| -> ctx.playlist ~= nil and not ctx.playlist.builtin and ctx.playlist.autoTagId == nil,
+		message = |ctx| -> { type = "deletePlaylist", id = assert(ctx.playlist).id }
+	})
 end })
