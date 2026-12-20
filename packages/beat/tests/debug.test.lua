@@ -1,5 +1,5 @@
 -- The performance overlay's numbers, without a window: the ring the frames go into, the second it
--- is read over, and the two lines the overlay shows.
+-- is read over, the mode and native stages it reports, and the lines the overlay shows.
 local test = require("lde-test")
 local Debug = require("beat.app.services.debug.stats")
 
@@ -58,6 +58,7 @@ test.it("asks for one frame when the screen goes idle and then leaves it alone",
 	service.lastFrameAt = 15
 	service.idleShown = false
 	test.equal(service:step(16), true, "the next quiet second is drawn once too")
+	service:close()
 end)
 
 test.it("formats the rate, the frame times and the memory", function()
@@ -73,5 +74,51 @@ test.it("formats the rate, the frame times and the memory", function()
 	test.equal(
 		Debug.format({ frames = 0, average = 0, max = 0 }, 44 * 1024, 180 * 1024),
 		"idle\nlua 44.0 MB  rss 180 MB"
+	)
+end)
+
+test.it("detects the build mode", function()
+	test.equal(Debug.mode(true, true, false), "JIT")
+	test.equal(Debug.mode(false, true, true), "interp (BEAT_INTERP)")
+	test.equal(Debug.mode(false, true, false), "interp", "the JIT off without the env is still interp")
+	test.equal(Debug.mode(false, false, false), "interp (no JIT in this build)")
+	test.equal(Debug.mode(false, false, true), "interp (no JIT in this build)", "no compiler wins over the env")
+end)
+
+test.it("formats the runtime lines with the VM states and trace churn", function()
+	local runtime = {
+		mode = "JIT",
+		native = { build = true, solve = true, hit = true },
+		states = { N = 82, I = 10, C = 5, G = 2, J = 1 },
+		traces = { compiled = 12, aborted = 3 }
+	}
+	test.equal(
+		Debug.format({ frames = 60, average = 8.34, max = 21.0 }, 44 * 1024, 180 * 1024, runtime),
+		"60 fps  cpu 8.3 ms  max 21.0 ms\nlua 44.0 MB  rss 180 MB\n"
+			.. "JIT  native build solve hit\nN 82%  I 10%  C 5%  G 2%  J 1%  traces 12/3"
+	)
+
+	local interp = {
+		mode = "interp (BEAT_INTERP)",
+		native = { build = true, solve = true, hit = false },
+		states = { N = 0, I = 100, C = 0, G = 0, J = 0 }
+	}
+	test.equal(
+		Debug.format({ frames = 30, average = 30.0, max = 50.0 }, 44 * 1024, nil, interp),
+		"30 fps  cpu 30.0 ms  max 50.0 ms\nlua 44.0 MB\n"
+			.. "interp (BEAT_INTERP)  native build solve\nN 0%  I 100%  C 0%  G 0%  J 0%"
+	)
+
+	local luaOnly = {
+		mode = "interp (no JIT in this build)",
+		native = { build = false, solve = false, hit = false },
+		states = { N = 0, I = 0, C = 0, G = 0, J = 0 },
+		traces = { compiled = 0, aborted = 0 }
+	}
+	test.equal(
+		Debug.format({ frames = 0, average = 0, max = 0 }, 44 * 1024, nil, luaOnly),
+		"idle\nlua 44.0 MB\ninterp (no JIT in this build)  lua\n"
+			.. "N 0%  I 0%  C 0%  G 0%  J 0%  traces 0/0",
+		"no samples is all zero, and a no-compiler build can still show traces if the JIT is on"
 	)
 end)

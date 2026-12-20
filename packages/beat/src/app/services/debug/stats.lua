@@ -84,14 +84,78 @@ function Window:summary(now)
 	return { frames = count, average = total / count, max = longest }
 end
 
---- The overlay's two lines. The rate and the frame times are the window's, and the two memory
+---@class beat.Debug.NativeStages
+---@field build boolean
+---@field solve boolean
+---@field hit boolean
+
+---@class beat.Debug.TraceCounts
+---@field compiled number
+---@field aborted number
+
+---@class beat.Debug.Runtime
+---@field mode string
+---@field native beat.Debug.NativeStages
+---@field states table<string, number> # VM samples by state letter: N, I, C, G, J
+---@field traces beat.Debug.TraceCounts? # Nil while the JIT is off
+
+--- Which build mode the process is actually running in. `jit.status()` says whether the
+--- interpreter is the only choice right now; `hasCompiler` is false in a build without the LuaJIT
+--- compiler (iOS), and `forced` is BEAT_INTERP=1, which turns the compiler off in a build that has
+--- one. The no-compiler answer comes first because that build is interpreted whatever the
+--- environment says.
+---@param jitOn boolean
+---@param hasCompiler boolean
+---@param forced boolean
+---@return string
+local function formatMode(jitOn, hasCompiler, forced)
+	if jitOn then return "JIT" end
+	if not hasCompiler then return "interp (no JIT in this build)" end
+	if forced then return "interp (BEAT_INTERP)" end
+	return "interp"
+end
+
+---@param native beat.Debug.NativeStages
+---@return string
+local function formatNative(native)
+	local stages = nil
+	if native.build then stages = "build" end
+	if native.solve then stages = stages ~= nil and stages .. " solve" or "solve" end
+	if native.hit then stages = stages ~= nil and stages .. " hit" or "hit" end
+	if stages == nil then return "lua" end
+	return "native " .. stages
+end
+
+---@param count number
+---@param total number
+---@return number
+local function share(count, total)
+	if total == 0 then return 0 end
+	return math.floor(count * 100 / total + 0.5)
+end
+
+---@param states table<string, number>
+---@return string
+local function formatStates(states)
+	local n, i, c, g, j = states.N or 0, states.I or 0, states.C or 0, states.G or 0, states.J or 0
+	local total = n + i + c + g + j
+	return string.format(
+		"N %d%%  I %d%%  C %d%%  G %d%%  J %d%%",
+		share(n, total), share(i, total), share(c, total), share(g, total), share(j, total)
+	)
+end
+
+--- The overlay's lines. The rate and the frame times are the window's, and the two memory
 --- numbers are what the process holds now; a machine without `/proc/self/statm` leaves the
---- resident size out rather than showing a number it does not have.
+--- resident size out rather than showing a number it does not have. The runtime lines say which
+--- mode and native stages are in use, where the main thread's samples landed, and -- while the
+--- JIT is on -- how many traces were compiled and aborted over the same second.
 ---@param summary { frames: number, average: number, max: number }
 ---@param heapKiB number
 ---@param rssKiB number?
+---@param runtime beat.Debug.Runtime?
 ---@return string
-local function formatLine(summary, heapKiB, rssKiB)
+local function formatLine(summary, heapKiB, rssKiB, runtime)
 	local first
 	if summary.frames == 0 then
 		first = "idle"
@@ -101,10 +165,21 @@ local function formatLine(summary, heapKiB, rssKiB)
 
 	local second = string.format("lua %.1f MB", heapKiB / 1024)
 	if rssKiB ~= nil then second = second .. string.format("  rss %.0f MB", rssKiB / 1024) end
-	return first .. "\n" .. second
+	local line = first .. "\n" .. second
+
+	if runtime ~= nil then
+		line = line .. "\n" .. runtime.mode .. "  " .. formatNative(runtime.native)
+		line = line .. "\n" .. formatStates(runtime.states)
+		if runtime.traces ~= nil then
+			line = line .. string.format("  traces %d/%d", runtime.traces.compiled, runtime.traces.aborted)
+		end
+	end
+
+	return line
 end
 
 return {
 	Window = { new = newWindow },
-	format = formatLine
+	format = formatLine,
+	mode = formatMode
 }
