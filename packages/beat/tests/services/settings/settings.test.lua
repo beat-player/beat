@@ -4,6 +4,7 @@ local path = require("path")
 local json = require("json")
 local paths = require("beat.paths")
 local settingsModel = require("beat.app.services.settings.model")
+local SettingsService = require("beat.app.services.settings")
 
 local function tempDir()
 	local dir = os.tmpname() .. "-beat-settings"
@@ -177,5 +178,22 @@ test.it("drops a profile that is not a profile", function()
 	test.equal(loaded.equalizerPreamp, 0)
 	test.falsy(loaded.equalizerProfile)
 	fs.delete(paths.file("settings.json", dir))
+	fs.rmdir(dir)
+end)
+
+test.it("counts every settings change so a memoized view redraws for it", function()
+	local dir = tempDir()
+	local settings = SettingsService.new({ settingsValues = settingsModel.load(dir) })
+	test.equal(settings.revision, 0, "a fresh service has no changes yet")
+
+	settings:changed()
+	test.equal(settings.revision, 1, "a direct change is counted")
+
+	local on = assert(SettingsService.on)
+	---@type beat.SidebarWidthMessage
+	local message = { type = "sidebarWidth", width = 300 }
+	on.sidebarWidth(settings, message)
+	test.equal(settings.values.sidebarWidth, 300)
+	test.equal(settings.revision, 2, "a message that changes a value counts too")
 	fs.rmdir(dir)
 end)

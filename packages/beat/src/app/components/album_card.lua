@@ -5,8 +5,10 @@ local cover = require("beat.app.components.cover")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 -- What the play control sends on the album that is already the current one.
+---@type beat.TogglePlayMessage
 local TOGGLE_PLAY = { type = "togglePlay" }
 
 ---@class beat.components.AlbumActions
@@ -29,6 +31,47 @@ local albumCard = {}
 
 ---@type table<beat.Album, beat.components.AlbumKept>
 local propsOf = setmetatable({}, { __mode = "k" })
+
+-- The version each card slot is drawn at, kept per album: a card is built on every frame of a
+-- scroll, and the record is replaced only when one of the things its builder reads has moved.
+---@type table<beat.Album, table<number, table>>
+local versions = setmetatable({}, { __mode = "k" })
+
+-- The inputs of the card the memo builder is making, written before it is called. A closure made
+-- per card per frame would be an upvalue the trace compiler closes each time.
+---@class beat.components.AlbumCardBuild
+---@field app beat.App
+---@field album beat.Album
+---@field width number
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field actions beat.components.AlbumActions
+---@field onPlay beat.Message
+---@field styles beat.components.AlbumCardStyles
+---@field coverProps beat.components.CoverProps
+---@field iconProps beat.ui.IconProps
+local cardBuild = {} --[[@as beat.components.AlbumCardBuild]]
+
+---@return wonderland.Element
+local function buildCard()
+	local s = cardBuild
+	local app, album, ctx = s.app, s.album, s.ctx
+	local actions, styles, onPlay = s.actions, s.styles, s.onPlay
+	return div()
+		:style(styles.card):hover(styles.cardHover):onClick(actions.open)
+		:onContextMenu(actions.menu)
+		:children(
+			div()
+				:style(styles.art)
+				:children(
+					cover.view(app, s.coverProps),
+					div():style(styles.play):onClick(onPlay):children(ui.icon(ctx, s.iconProps))
+				),
+			div()
+				:style(styles.block)
+				:children(text(album.title):style(styles.title), text(album.artist):style(styles.artist))
+		)
+end
 
 --- The messages a card or a row of one album sends, shared by every view that shows the album.
 --- A message is read by whoever handles it, never changed, so the same table can be sent again.
@@ -85,8 +128,9 @@ end
 ---@param album beat.Album
 ---@param width number # The card's width; the cover is square
 ---@param ctx beat.ui.Context
+---@param slot number? # Which card of the album this is when a page shows it twice; 0 by default
 ---@return wonderland.Element
-function albumCard.view(app, album, width, ctx)
+function albumCard.view(app, album, width, ctx, slot)
 	local theme = app.services.appearance.theme
 	local actions = albumCard.actions(album)
 	local current = app.services.playback:current()
@@ -134,22 +178,56 @@ function albumCard.view(app, album, width, ctx)
 	local iconProps = kept.icon
 	iconProps.name, iconProps.size, iconProps.colour = playing ? "pause" : "play", s.iconSize, theme.accentInk
 
-	-- The children are handed over one at a time rather than as a table: this runs for every card of
-	-- every frame, and a table a card is only a list of is a table that frame no longer needs.
-	return div()
-		:style(s.card):hover(s.cardHover):onClick(actions.open)
-		:onContextMenu(actions.menu)
-		:children(
-			div()
-				:style(s.art)
-				:children(
-					cover.view(app, coverProps),
-					div():style(s.play):onClick(onPlay):children(ui.icon(ctx, iconProps))
-				),
-			div()
-				:style(s.block)
-				:children(text(album.title):style(s.title), text(album.artist):style(s.artist))
-		)
+	-- The cover is still asked for every frame, outside the memo, so the cover service knows the
+	-- card is on screen and its sweep keeps the texture the cached subtree draws. The asset is part
+	-- of the version, so a placeholder is replaced as soon as the decode lands.
+	local coverAsset = app.services.covers:request(album, width)
+
+	-- The key is the album and its slot on the page: the same album can sit in more than one shelf
+	-- of Home. The version record is replaced only when one of the card's inputs moves, so the
+	-- memo compares one table identity rather than building a table per card per frame.
+	local book = versions[album]
+	if book == nil then
+		book = {}
+		versions[album] = book
+	end
+	local token = slot or 0
+	local version = book[token]
+	local mix = theme.mix
+	if
+		version == nil
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.width ~= width
+		or version.id ~= album.id
+		or version.title ~= album.title
+		or version.artist ~= album.artist
+		or version.coverAsset ~= coverAsset
+		or version.thisAlbum ~= thisAlbum
+		or version.playing ~= playing
+	then
+		version = {
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			id = album.id,
+			title = album.title,
+			artist = album.artist,
+			coverAsset = coverAsset,
+			thisAlbum = thisAlbum,
+			playing = playing
+		}
+		book[token] = version
+	end
+
+	cardBuild.app, cardBuild.album, cardBuild.width, cardBuild.ctx = app, album, width, ctx
+	cardBuild.theme, cardBuild.actions, cardBuild.onPlay = theme, actions, onPlay
+	cardBuild.styles, cardBuild.coverProps, cardBuild.iconProps = s, coverProps, iconProps
+	return memo(album.id * 8 + token, version, buildCard)
 end
 
 return albumCard

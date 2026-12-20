@@ -2,6 +2,7 @@
 -- volume, and the phone's one row that opens the individual track view.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local iconGlyph = require("beat-ui.icon").glyph
 local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
@@ -11,6 +12,7 @@ local slider = require("beat.app.components.slider")
 local tapButton = require("beat.app.components.tap_button")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 local spinner = require("beat.app.components.spinner")
 
@@ -377,7 +379,8 @@ local function volumeControl(app, ctx, theme, styles)
 	local icon = ui.iconButton(ctx, {
 		name = values.isMuted ? "mute" : "volume",
 		size = styles.volumeSize,
-		onClick = TOGGLE_BAR_VOLUME
+		onClick = TOGGLE_BAR_VOLUME,
+		key = "playerBar.volume"
 	})
 	icon:onContextMenu(MUTE)
 
@@ -429,35 +432,44 @@ function playerBar.volumeLayer(app)
 	return div():style(volumeLayerStyle):blockPointer():onClick(TOGGLE_BAR_VOLUME)
 end
 
----@param app beat.App
----@param props beat.components.chrome.PlayerBarProps
+-- The inputs of the desktop bar's memoized pieces, written before each builder is called: the
+-- bar sits on every frame, and closures made here would be upvalues the trace compiler closes
+-- every time.
+---@class beat.components.chrome.PlayerBarDesktopBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field styles beat.components.chrome.PlayerBarStyles
+---@field width number
+---@field track beat.Track?
+---@field album beat.Album?
+---@field player beat.Player
+---@field playing boolean
+---@field loading boolean
+---@field shuffleMode string
+---@field repeatMode string
+---@field muted boolean
+---@field volume number
+---@field volumeStep number
+local desktopBuild = {} --[[@as beat.components.chrome.PlayerBarDesktopBuild]]
+
+---@type table?
+local controlsVersion
+---@type table?
+local trackVersion
+---@type table?
+local rightVersion
+---@type table?
+local spectrumVersion
+
 ---@return wonderland.Element
-function playerBar.view(app, props)
-	local width = props.width
-	local ctx = props.ui
-	local theme = app.services.appearance.theme
-	local styles = barStyles(theme, width)
-	local track = app.services.playback:current()
-	local player = app.services.playback.player
-	if track == nil then return div():style(styles.empty) end
-
-	local album = albumOf(app, track)
-	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm")
-	local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
-	if album.id ~= 0 then
-		art:onClick({ type = "navigate", page = { kind = "album", id = album.id } })
-		-- The album's own menu message, kept with the album: a right-click opens it at the pointer,
-		-- and the bar's view makes no closure for it on any frame.
-		art:onContextMenu(albumCard.actions(album).menu)
-	end
-
-	local isPlaying = player:isPlaying()
-	local loading = player:isLoading()
+local function buildControls()
+	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
+	local isPlaying, loading = desktopBuild.playing, desktopBuild.loading
+	local shuffleMode, repeatMode = desktopBuild.shuffleMode, desktopBuild.repeatMode
 	local playMark = loading
 			and spinner.view(app, theme:px(PLAY_GLYPH_SIZE), theme.accentInk)
 		or iconGlyph(ctx, isPlaying ? "pause" : "play", theme:px(PLAY_GLYPH_SIZE), theme.accentInk)
-	local queue = player.queue
-	local shuffleMode = queue ~= nil and queue.shuffleMode or "off"
 	local shuffleSize = theme:px(CONTROL_SIZE)
 	local shuffleButton
 	local badge = SHUFFLE_BADGES[shuffleMode]
@@ -476,33 +488,239 @@ function playerBar.view(app, props)
 				),
 				div():style(mark.badge):children(iconGlyph(ctx, badge, mark.badgeGlyph, theme:color("accent")))
 			}),
-			onClick = SHUFFLE
+			onClick = SHUFFLE,
+			key = "playerBar.shuffle"
 		})
 	else
 		shuffleButton = ui.iconButton(ctx, {
 			name = "shuffle",
 			size = shuffleSize,
 			onClick = SHUFFLE,
-			active = shuffleMode ~= "off"
+			active = shuffleMode ~= "off",
+			key = "playerBar.shuffle"
 		})
 	end
 	shuffleButton:onContextMenu(SHUFFLE_MENU)
 
-	local nextButton = ui.iconButton(ctx, { name = "next", size = theme:px(CONTROL_SIZE), onClick = NEXT })
+	local nextButton = ui.iconButton(ctx, {
+		name = "next",
+		size = theme:px(CONTROL_SIZE),
+		onClick = NEXT,
+		key = "playerBar.next"
+	})
 	nextButton:onContextMenu(SKIP_MENU)
 
-	local controls = div():style(styles.controls):children({
+	return div():style(styles.controls):children({
 		shuffleButton,
-		ui.iconButton(ctx, { name = "previous", size = theme:px(CONTROL_SIZE), onClick = PREVIOUS }),
+		ui.iconButton(ctx, {
+			name = "previous",
+			size = theme:px(CONTROL_SIZE),
+			onClick = PREVIOUS,
+			key = "playerBar.previous"
+		}),
 		div():style(styles.play):onClick(TOGGLE_PLAY):children(playMark),
 		nextButton,
 		ui.iconButton(ctx, {
-			name = player.queue?.repeatMode == "one" ? "repeatOne" : "repeat",
+			name = repeatMode == "one" ? "repeatOne" : "repeat",
 			size = theme:px(CONTROL_SIZE),
 			onClick = REPEAT,
-			active = player.queue and player.queue.repeatMode ~= "off"
+			active = repeatMode ~= "off",
+			key = "playerBar.repeat"
 		})
 	})
+end
+
+---@return wonderland.Element
+local function buildTrackBlock()
+	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
+	local album, track = desktopBuild.album --[[@as beat.Album]], desktopBuild.track --[[@as beat.Track]]
+	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm")
+	local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
+	local open = album.id ~= 0 and albumCard.actions(album).open or nil
+	if open ~= nil then
+		art:onClick(open)
+		-- The album's own menu message, kept with the album: a right-click opens it at the pointer,
+		-- and the bar's view makes no closure for it on any frame.
+		art:onContextMenu(albumCard.actions(album).menu)
+	end
+	return div():style(styles.track):children({
+		art,
+		div():style(styles.info):onClick(open):children({
+			text(track.title):style(styles.title),
+			text(track.artist):style(styles.artist)
+		})
+	})
+end
+
+---@return wonderland.Element
+local function buildRightBlock()
+	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
+	return div():style(styles.right):children({
+		ui.iconButton(ctx, {
+			name = "chevronUp",
+			size = theme:px(CHEVRON_SIZE),
+			onClick = OPEN_NOW_PLAYING,
+			key = "playerBar.nowPlaying"
+		}),
+		volumeControl(app, ctx, theme, styles)
+	})
+end
+
+---@return wonderland.Element
+local function buildSpectrum()
+	return spectrumBackground.view(desktopBuild.app)
+end
+
+---@param app beat.App
+---@param props beat.components.chrome.PlayerBarProps
+---@return wonderland.Element
+function playerBar.view(app, props)
+	local width = props.width
+	local ctx = props.ui
+	local theme = app.services.appearance.theme
+	local styles = barStyles(theme, width)
+	local playback = app.services.playback
+	local track = playback:current()
+	local player = playback.player
+	if track == nil then return div():style(styles.empty) end
+
+	local album = albumOf(app, track)
+	local isPlaying = player:isPlaying()
+	local loading = player:isLoading()
+	local queue = player.queue
+	local shuffleMode = queue ~= nil and queue.shuffleMode or "off"
+	local repeatMode = queue ~= nil and queue.repeatMode or "off"
+	local values = app.services.settings.values
+	local isMuted, volume = values.isMuted, values.volume
+	local out = app.services.motion.clock:get(BAR_VOLUME_KEY, 0)
+	local volumeStep = math.floor(math.max(0, math.min(1, out)) * BAR_VOLUME_STEPS + 0.5)
+	local spectrum = playback.spectrum
+	local mix = theme.mix
+
+	-- The track block's cover is still asked for every frame, outside the memo, so its texture
+	-- stays marked on screen for the cover sweep; the asset is part of the version.
+	local coverAsset = app.services.covers:request(album, styles.artSize)
+
+	local rippleGeneration = ripple.generation
+	local controls = controlsVersion
+	if
+		controls == nil
+		or controls.rippleGeneration ~= rippleGeneration
+		or controls.app ~= app
+		or controls.theme ~= theme
+		or controls.mix ~= mix
+		or controls.assets ~= app.assets
+		or controls.width ~= width
+		or controls.playing ~= isPlaying
+		or controls.loading ~= loading
+		or controls.shuffleMode ~= shuffleMode
+		or controls.repeatMode ~= repeatMode
+	then
+		controls = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			playing = isPlaying,
+			loading = loading,
+			shuffleMode = shuffleMode,
+			repeatMode = repeatMode
+		}
+		controlsVersion = controls
+	end
+
+	local trackDraw = trackVersion
+	if
+		trackDraw == nil
+		or trackDraw.app ~= app
+		or trackDraw.theme ~= theme
+		or trackDraw.mix ~= mix
+		or trackDraw.assets ~= app.assets
+		or trackDraw.width ~= width
+		or trackDraw.trackId ~= track.id
+		or trackDraw.title ~= track.title
+		or trackDraw.artist ~= track.artist
+		or trackDraw.albumId ~= track.albumId
+		or trackDraw.albumIdValue ~= album.id
+		or trackDraw.albumTitle ~= album.title
+		or trackDraw.coverAsset ~= coverAsset
+	then
+		trackDraw = {
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			trackId = track.id,
+			title = track.title,
+			artist = track.artist,
+			albumId = track.albumId,
+			albumIdValue = album.id,
+			albumTitle = album.title,
+			coverAsset = coverAsset
+		}
+		trackVersion = trackDraw
+	end
+
+	local settingsRevision = app.services.settings.revision
+	local right = rightVersion
+	if
+		right == nil
+		or right.rippleGeneration ~= rippleGeneration
+		or right.app ~= app
+		or right.theme ~= theme
+		or right.mix ~= mix
+		or right.assets ~= app.assets
+		or right.width ~= width
+		or right.muted ~= isMuted
+		or right.volume ~= volume
+		or right.volumeStep ~= volumeStep
+		or right.settingsRevision ~= settingsRevision
+	then
+		right = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			muted = isMuted,
+			volume = volume,
+			volumeStep = volumeStep,
+			settingsRevision = settingsRevision
+		}
+		rightVersion = right
+	end
+
+	local spectrumDraw = spectrumVersion
+	if
+		spectrumDraw == nil
+		or spectrumDraw.app ~= app
+		or spectrumDraw.theme ~= theme
+		or spectrumDraw.mix ~= mix
+		or spectrumDraw.spectrum ~= spectrum
+	then
+		spectrumDraw = {
+			app = app,
+			theme = theme,
+			mix = mix,
+			spectrum = spectrum
+		}
+		spectrumVersion = spectrumDraw
+	end
+
+	desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles = app, ctx, theme, styles
+	desktopBuild.width, desktopBuild.track, desktopBuild.album = width, track, album
+	desktopBuild.player, desktopBuild.playing, desktopBuild.loading = player, isPlaying, loading
+	desktopBuild.shuffleMode, desktopBuild.repeatMode = shuffleMode, repeatMode
+	desktopBuild.muted, desktopBuild.volume, desktopBuild.volumeStep = isMuted, volume, volumeStep
+
+	local controlsElement = memo("playerBar.controls", controls, buildControls)
+	local trackElement = memo("playerBar.track", trackDraw, buildTrackBlock)
+	local rightElement = memo("playerBar.right", right, buildRightBlock)
+	local spectrumElement = memo("playerBar.spectrum", spectrumDraw, buildSpectrum)
 
 	local currentProgress = progressProps
 	if currentProgress == nil then
@@ -513,25 +731,13 @@ function playerBar.view(app, props)
 		currentProgress.track, currentProgress.player, currentProgress.width = track, player, styles.progressWidth
 	end
 	local center = div():style(styles.center):children({
-		div():style(styles.track):children({
-			art,
-			div():style(styles.info):onClick(album.id ~= 0 ? { type = "navigate", page = { kind = "album", id = album.id } } : nil):children({
-				text(track.title):style(styles.title),
-				text(track.artist):style(styles.artist)
-			})
-		}),
+		trackElement,
 		div():style(styles.seek):children(progress.view(app, currentProgress))
-	})
-	-- The volume is the last child, so it is on the far right and its slider is drawn over the
-	-- chevron as it slides out to the left.
-	local right = div():style(styles.right):children({
-		ui.iconButton(ctx, { name = "chevronUp", size = theme:px(CHEVRON_SIZE), onClick = OPEN_NOW_PLAYING }),
-		volumeControl(app, ctx, theme, styles)
 	})
 
 	return div():style(styles.bar):onMouseMove(hoverClearFor(app)):children(
-		spectrumBackground.view(app),
-		div():style(styles.row):children(controls, center, right)
+		spectrumElement,
+		div():style(styles.row):children(controlsElement, center, rightElement)
 	)
 end
 
@@ -680,10 +886,17 @@ local function mobileRow(app, ctx, theme, styles, track, album, playing, loading
 	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm")
 	local nextProps = nextControlProps
 	if nextProps == nil then
-		nextProps = { name = "next", size = styles.nextSize, hit = styles.nextHit, onClick = NEXT }
+		nextProps = {
+			name = "next",
+			size = styles.nextSize,
+			hit = styles.nextHit,
+			onClick = NEXT,
+			key = "playerBar.mobile.next"
+		}
 		nextControlProps = nextProps
 	else
 		nextProps.name, nextProps.size, nextProps.hit, nextProps.onClick = "next", styles.nextSize, styles.nextHit, NEXT
+		nextProps.key = "playerBar.mobile.next"
 	end
 	local nextButton = tapButton.view(ctx, nextProps)
 	nextButton:onContextMenu(SKIP_MENU)
@@ -695,6 +908,27 @@ local function mobileRow(app, ctx, theme, styles, track, album, playing, loading
 	)
 end
 
+---@class beat.components.chrome.PlayerBarMobileBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field styles beat.components.chrome.PlayerBarMobileStyles
+---@field track beat.Track
+---@field album beat.Album
+---@field playing boolean
+---@field loading boolean
+local mobileBuild = {} --[[@as beat.components.chrome.PlayerBarMobileBuild]]
+
+---@type table?
+local mobileVersion
+
+---@return wonderland.Element
+local function buildMobileBar()
+	local s = mobileBuild
+	local row = mobileRow(s.app, s.ctx, s.theme, s.styles, s.track, s.album, s.playing, s.loading)
+	return div():style(s.styles.bar):onClick(OPEN_NOW_PLAYING):children(spectrumBackground.view(s.app), row)
+end
+
 ---@param app beat.App
 ---@param props beat.components.chrome.PlayerBarProps
 ---@return wonderland.Element
@@ -703,20 +937,77 @@ function playerBar.mobile(app, props)
 	local ctx = props.ui
 	local theme = app.services.appearance.theme
 	local styles = mobileStyles(theme, width)
-	local track = app.services.playback:current()
-	local playing = app.services.playback.player:isPlaying()
-	local loading = app.services.playback.player:isLoading()
+	local playback = app.services.playback
+	local track = playback:current()
+	local playing = playback.player:isPlaying()
+	local loading = playback.player:isLoading()
 	if track == nil then return div():style(styles.empty) end
 
 	local album = albumOf(app, track)
+	local coverAsset = app.services.covers:request(album, styles.artSize)
 
-	local row = mobileRow(app, ctx, theme, styles, track, album, playing, loading)
+	-- The progress strip's draw reads these when the frame is painted, so they are written every
+	-- frame even when the memo restores the row around the canvas.
+	progressDraw.playback, progressDraw.track = playback, track
+	progressDraw.lineHeight, progressDraw.line, progressDraw.played = styles.lineHeight, styles.line, styles.played
 
-	-- The meter is the desktop bar's own, put behind the row: it reads the levels when the frame
-	-- is drawn, so the app's repaints move it while the music plays and leave it still once it stops.
-	-- The bar answers a press itself, but a press in one of the controls meets that control first:
-	-- the enlarged boxes take their presses without the track view opening under them.
-	return div():style(styles.bar):onClick(OPEN_NOW_PLAYING):children(spectrumBackground.view(app), row)
+	local version = mobileVersion
+	local mix = theme.mix
+	local spectrum = playback.spectrum
+	local rippleGeneration = ripple.generation
+	if
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.width ~= width
+		or version.spectrum ~= spectrum
+		or version.track ~= track
+		or version.trackId ~= track.id
+		or version.title ~= track.title
+		or version.artist ~= track.artist
+		or version.albumId ~= track.albumId
+		or version.duration ~= track.duration
+		or version.album ~= album
+		or version.albumIdValue ~= album.id
+		or version.albumTitle ~= album.title
+		or version.albumArtist ~= album.artist
+		or version.coverAsset ~= coverAsset
+		or version.playing ~= playing
+		or version.loading ~= loading
+	then
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			spectrum = spectrum,
+			track = track,
+			trackId = track.id,
+			title = track.title,
+			artist = track.artist,
+			albumId = track.albumId,
+			duration = track.duration,
+			album = album,
+			albumIdValue = album.id,
+			albumTitle = album.title,
+			albumArtist = album.artist,
+			coverAsset = coverAsset,
+			playing = playing,
+			loading = loading
+		}
+		mobileVersion = version
+	end
+
+	mobileBuild.app, mobileBuild.ctx, mobileBuild.theme, mobileBuild.styles = app, ctx, theme, styles
+	mobileBuild.track, mobileBuild.album = track, album
+	mobileBuild.playing, mobileBuild.loading = playing, loading
+
+	return memo("playerBar.mobile", version, buildMobileBar)
 end
 
 return playerBar

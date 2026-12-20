@@ -1,6 +1,7 @@
 -- The album shelf: every album in the library, as cards or as rows, windowed as it scrolls.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local format = require("beat.app.components.helpers.format")
 local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
@@ -9,6 +10,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 ---@class beat.LibraryRowStyles
 ---@field row wonderland.StyleBuilder
@@ -184,7 +186,52 @@ local function viewButton(app, ctx, size, grid)
 		kept.paint = markPaint(grid, inner, colour, gap)
 	end
 
-	return ui.iconButton(ctx, { size = size, onClick = TOGGLE_VIEW, content = div():style(kept.mark):canvas(kept.paint) })
+	return ui.iconButton(ctx, {
+		size = size,
+		onClick = TOGGLE_VIEW,
+		content = div():style(kept.mark):canvas(kept.paint),
+		key = "library.view"
+	})
+end
+
+---@class beat.pages.LibraryHeaderBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field titleBlock wonderland.StyleBuilder
+---@field controls wonderland.StyleBuilder
+---@field header wonderland.StyleBuilder
+---@field titleStyle wonderland.StyleBuilder
+---@field summaryStyle wonderland.StyleBuilder
+---@field summaryText string
+---@field labelText string
+---@field sortWidth number
+---@field viewWidth number
+---@field list boolean
+local headerBuild = {} --[[@as beat.pages.LibraryHeaderBuild]]
+---@type table?
+local headerVersion
+
+---@return wonderland.Element
+local function buildHeader()
+	local s = headerBuild
+	local titleBlock = div():style(s.titleBlock):children(
+		text("Library"):style(s.titleStyle),
+		text(s.summaryText):style(s.summaryStyle)
+	)
+	local controls = div():style(s.controls):children(
+		ui.button(
+			s.ctx,
+			{
+				label = s.labelText,
+				onClick = OPEN_SORT,
+				height = s.ctx.theme:px(32),
+				width = s.sortWidth,
+				key = "library.sort"
+			}
+		),
+		viewButton(s.app, s.ctx, s.viewWidth, s.list)
+	)
+	return div():style(s.header):children(titleBlock, controls)
 end
 
 ---@param app beat.App
@@ -272,25 +319,66 @@ function libraryPage.view(app, page, window)
 		label.text = narrow and "Sort" or ("Sort: " .. (SORT_LABELS[sort] or sort))
 	end
 
-	local titleBlock = div():style(kept.titleBlock):children(
-		text("Library"):style(titleStyle),
-		text(summary.text):style(summaryStyle)
-	)
-
-	local controls = div():style(kept.controls):children(
-		ui.button(
-			ctx,
-			{
-				label = label.text,
-				onClick = OPEN_SORT,
-				height = theme:px(32),
-				width = sortWidth
-			}
-		),
-		viewButton(app, ctx, viewWidth, list)
-	)
-
-	local header = div():style(kept.header):children(titleBlock, controls)
+	-- The header is drawn on every frame of a scroll, and nothing about it changes while the list
+	-- moves: the version record is replaced only when the width, the counts, the sort or the view
+	-- mode move.
+	local view = app.services.settings.values
+	local version = headerVersion
+	local mix = theme.mix
+	local rippleGeneration = ripple.generation
+	if
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.width ~= window.width
+		or version.content ~= content
+		or version.stacked ~= stacked
+		or version.headerHeight ~= headerHeight
+		or version.blockWidth ~= blockWidth
+		or version.sortWidth ~= sortWidth
+		or version.viewWidth ~= viewWidth
+		or version.list ~= list
+		or version.view ~= view.view
+		or version.sort ~= view.sort
+		or version.revision ~= app.services.settings.revision
+		or version.albums ~= #albums
+		or version.tracks ~= #library.tracks
+		or version.summary ~= summary.text
+		or version.label ~= label.text
+	then
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = window.width,
+			content = content,
+			stacked = stacked,
+			headerHeight = headerHeight,
+			blockWidth = blockWidth,
+			sortWidth = sortWidth,
+			viewWidth = viewWidth,
+			list = list,
+			view = view.view,
+			sort = view.sort,
+			revision = app.services.settings.revision,
+			albums = #albums,
+			tracks = #library.tracks,
+			summary = summary.text,
+			label = label.text
+		}
+		headerVersion = version
+	end
+	headerBuild.app, headerBuild.ctx = app, ctx
+	headerBuild.titleBlock, headerBuild.controls, headerBuild.header = kept.titleBlock, kept.controls, kept.header
+	headerBuild.titleStyle, headerBuild.summaryStyle = titleStyle, summaryStyle
+	headerBuild.summaryText, headerBuild.labelText = assert(summary.text), label.text
+	headerBuild.sortWidth, headerBuild.viewWidth, headerBuild.list = sortWidth, viewWidth, list
+	local header = memo("library.header", version, buildHeader)
 
 	local cardHeight = albumCard.height(app, cardWidth)
 	local rowHeight = list ? (theme:px(64)) : cardHeight + (theme:space(12))

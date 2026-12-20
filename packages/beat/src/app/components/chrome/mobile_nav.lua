@@ -2,10 +2,12 @@
 -- thumb can reach every primary page without the desktop rail.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local cache = require("beat-ui.cache")
 local metrics = require("beat.app.components.helpers.metrics")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 local mobileNav = {}
 
@@ -220,16 +222,23 @@ local function addTabs(app, ctx, theme, set, bar, destinations)
 	end
 end
 
----@param app beat.App
----@param props beat.components.chrome.MobileNavProps
+---@class beat.components.chrome.MobileNavBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field width number
+---@field destinations beat.NavEntry[]
+local viewBuild = {} --[[@as beat.components.chrome.MobileNavBuild]]
+
+---@type table?
+local navVersion
+
 ---@return wonderland.Element
-function mobileNav.view(app, props)
-	local width = props.width
-	local ctx = props.ui
-	local theme = app.services.appearance.theme
+local function buildMobileNav()
+	local app, ctx, theme = viewBuild.app, viewBuild.ctx, viewBuild.theme
 	local height = theme:px(58)
-	local destinations = app.registry:nav()
-	local tabWidth = math.floor(width / (#OWN_ITEMS + #destinations))
+	local destinations = viewBuild.destinations
+	local tabWidth = math.floor(viewBuild.width / (#OWN_ITEMS + #destinations))
 
 	-- Every tab is the same cell, so the cell and its hover are one record of builders for the whole
 	-- bar; only the glyph's colour and the label change with the destination.
@@ -240,6 +249,55 @@ function mobileNav.view(app, props)
 	local bar = div():style(barStyle)
 	addTabs(app, ctx, theme, set, bar, destinations)
 	return bar
+end
+
+---@param app beat.App
+---@param props beat.components.chrome.MobileNavProps
+---@return wonderland.Element
+function mobileNav.view(app, props)
+	local width = props.width
+	local ctx = props.ui
+	local theme = app.services.appearance.theme
+	local destinations = app.registry:nav()
+	local _, inset = metrics.insets()
+	local page = app.page
+	local overlayMore = app:overlay("mobile_menu") ~= nil
+	local version = navVersion
+	local mix = theme.mix
+	local rippleGeneration = ripple.generation
+	if
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.width ~= width
+		or version.destinations ~= destinations
+		or version.pageKind ~= page.kind
+		or version.pageId ~= page.id
+		or version.overlayMore ~= overlayMore
+		or version.inset ~= inset
+	then
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			destinations = destinations,
+			pageKind = page.kind,
+			pageId = page.id,
+			overlayMore = overlayMore,
+			inset = inset
+		}
+		navVersion = version
+	end
+
+	viewBuild.app, viewBuild.ctx, viewBuild.theme = app, ctx, theme
+	viewBuild.width, viewBuild.destinations = width, destinations
+	return memo("mobileNav", version, buildMobileNav)
 end
 
 return mobileNav

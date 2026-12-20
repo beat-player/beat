@@ -95,6 +95,7 @@ end
 ---@field list beat.Task[]
 ---@field nextId number
 ---@field dirty boolean
+---@field revision number # Incremented whenever the list or a task in it changes
 ---@field emit fun(message: beat.AnyMessage)
 local Tasks = {}
 Tasks.__index = Tasks
@@ -103,11 +104,12 @@ Tasks.needs = { "emit" }
 ---@param deps { emit: fun(message: beat.AnyMessage) }
 ---@return beat.TasksService
 function Tasks.new(deps)
-	return setmetatable({ list = {}, nextId = 0, dirty = false, emit = deps.emit }, Tasks)
+	return setmetatable({ list = {}, nextId = 0, dirty = false, revision = 0, emit = deps.emit }, Tasks)
 end
 
 --- Something changed outside a message: the next tick is what puts it on screen.
 function Tasks:changed()
+	self.revision += 1
 	self.dirty = true
 end
 
@@ -219,7 +221,10 @@ function Tasks:step(now)
 			kept[#kept + 1] = task
 		end
 	end
-	if kept ~= nil then self.list = kept end
+	if kept ~= nil then
+		self.list = kept
+		self.revision += 1
+	end
 
 	local busy = false
 	for at = 1, #self.list do

@@ -2,6 +2,7 @@
 -- name a row gives back while the pointer is on it.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 local logo = require("beat.app.components.logo")
@@ -11,6 +12,7 @@ local measure = require("beat.app.components.helpers.measure")
 local PlaylistArt = require("beat.app.components.playlist_art")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 local sidebar = {}
 
@@ -559,46 +561,80 @@ local function playlistKey(id)
 	return key
 end
 
----@param app beat.App
----@param props beat.components.chrome.SidebarProps
+-- The inputs of the rail the memo builder is making, written before it is called: the rail is
+-- built on every frame of a scroll, and a builder function that read locals would be a closure
+-- the trace compiler closes each time.
+---@class beat.components.chrome.SidebarVersion
+---@field rippleGeneration number
+---@field app beat.App
+---@field theme beat.Theme
+---@field mix number
+---@field assets wonderland.Assets?
+---@field layout unknown
+---@field width number
+---@field height number
+---@field side number
+---@field pageKind string
+---@field pageId number?
+---@field navSource beat.NavEntry[]
+---@field taxonomy beat.Taxonomy
+---@field revision number
+---@field library beat.Library?
+---@field libraryVersion number?
+---@field settingWidth number?
+---@field collapsed boolean?
+---@field settingsRevision number
+---@field playlists beat.Playlist[]
+---@field playlistCount number
+---@field cellCount number
+---@field ids number[]
+---@field names string[]
+---@field tracks beat.Track[][]
+---@field cells unknown[]
+
+---@class beat.components.chrome.SidebarBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field types beat.Theme.Types
+---@field current beat.PageKey
+---@field nav beat.components.chrome.NavItem[]
+---@field side number
+---@field open number
+---@field height number
+---@field railPad number
+---@field rowPad number
+---@field inner number
+---@field navIcon number
+---@field navGap number
+---@field navPad number
+---@field navRoom number
+---@field navRowHeight number
+---@field navHeight number
+local viewBuild = {} --[[@as beat.components.chrome.SidebarBuild]]
+
+---@type beat.components.chrome.SidebarVersion?
+local sidebarVersion
+---@type beat.Track[][]
+local playlistTracksScratch = {}
+---@type unknown[]
+local playlistCellsScratch = {}
+
 ---@return wonderland.Element
-function sidebar.view(app, props)
-	local width, height = props.width, props.height
-	local ctx = props.ui
-	local theme = app.services.appearance.theme
-	local types = theme.types
-	-- The rail is sized once for both this view and the shell's content box: the caller passes the
-	-- width it already asked for so the two cannot land on either side of an animation step.
-	local side = props.side or sidebar.width(app, width)
-	local current = app.page
+local function buildSidebar()
+	local app, ctx, theme, types = viewBuild.app, viewBuild.ctx, viewBuild.theme, viewBuild.types
+	local current = viewBuild.current
 	local state = stateOf(app)
-
-	-- The rail's rows: the app's own three and the plugin destinations, rebuilt only when the
-	-- registry's list changes rather than on every frame it draws them.
-	local nav = navOf(app, state)
-
-	-- The rail's own inset and the width it has to draw in. `open` is how far it is from the narrow
-	-- form, read from the width the animation is already at, so every row's inset moves with the
-	-- same eased steps as the rail itself.
-	local railPad = theme:px(16)
-	local rowPad = theme:px(10)
+	local side, open, height = viewBuild.side, viewBuild.open, viewBuild.height
 	local collapsedWidth = theme:px(76)
-	local expandedWidth = theme:px(app.services.settings.values.sidebarWidth or 264)
-	if expandedWidth <= collapsedWidth then expandedWidth = collapsedWidth + 1 end
-	local open = openShare(side, collapsedWidth, expandedWidth)
-	local inner = side - railPad * 2
-
-	local navIcon = theme:px(19)
-	local navGap = theme:px(12)
-	local navPad = rowInset(side, railPad, navIcon, rowPad, open)
-	local navRoom = inner - navPad * 2
+	local nav = viewBuild.nav
+	local railPad, rowPad, inner = viewBuild.railPad, viewBuild.rowPad, viewBuild.inner
+	local navIcon, navGap, navPad, navRoom = viewBuild.navIcon, viewBuild.navGap, viewBuild.navPad, viewBuild.navRoom
 	local baseInk = types.base
 	local smallInk = types.sm
 	local smallLatin = 0.52
 	local navMeasure = cache.of(ctx, navMeasureStyle, "sidebarNavMeasure") --[[@as wonderland.StyleBuilder]]
-
-	local navRowHeight = theme:px(42)
-	local navHeight = navRowHeight * #nav + math.max(0, #nav - 1) * theme:px(2) + theme:px(20)
+	local navRowHeight, navHeight = viewBuild.navRowHeight, viewBuild.navHeight
 	local navChildren = {}
 	local navCount = #nav
 	for at = 1, navCount do
@@ -762,7 +798,7 @@ function sidebar.view(app, props)
 	if createAlpha > 0 then createChildren[#createChildren + 1] = text("New playlist"):style(createSet.label) end
 	local create = ui.ripple(
 		div():style(createSet.base):hover(createSet.hover):onClick(NEW_PLAYLIST):children(createChildren),
-		nil,
+		"sidebar.create",
 		theme:color("text")
 	)
 	rows[#rows + 1] = create
@@ -808,6 +844,219 @@ function sidebar.view(app, props)
 				div():style(listBox):children(rows)
 			}
 		)
+end
+
+---@param app beat.App
+---@param props beat.components.chrome.SidebarProps
+---@return wonderland.Element
+function sidebar.view(app, props)
+	local width, height = props.width, props.height
+	local ctx = props.ui
+	local theme = app.services.appearance.theme
+	local types = theme.types
+	-- The rail is sized once for both this view and the shell's content box: the caller passes the
+	-- width it already asked for so the two cannot land on either side of an animation step.
+	local side = props.side or sidebar.width(app, width)
+	local current = app.page
+	local state = stateOf(app)
+	local settings = app.services.settings
+	local values = settings.values
+	local library = app.services.library.current
+	local taxonomy = app.services.collections.taxonomy
+
+	-- The rail's rows: the app's own three and the plugin destinations, rebuilt only when the
+	-- registry's list changes rather than on every frame it draws them.
+	local nav = navOf(app, state)
+	local navSource = assert(state.navSource)
+
+	-- The rail's own inset and the width it has to draw in. `open` is how far it is from the narrow
+	-- form, read from the width the animation is already at, so every row's inset moves with the
+	-- same eased steps as the rail itself.
+	local railPad = theme:px(16)
+	local rowPad = theme:px(10)
+	local collapsedWidth = theme:px(76)
+	local expandedWidth = theme:px(values.sidebarWidth or 264)
+	if expandedWidth <= collapsedWidth then expandedWidth = collapsedWidth + 1 end
+	local open = openShare(side, collapsedWidth, expandedWidth)
+	local inner = side - railPad * 2
+
+	local navIcon = theme:px(19)
+	local navGap = theme:px(12)
+	local navPad = rowInset(side, railPad, navIcon, rowPad, open)
+	local navRoom = inner - navPad * 2
+	local navRowHeight = theme:px(42)
+	local navHeight = navRowHeight * #nav + math.max(0, #nav - 1) * theme:px(2) + theme:px(20)
+
+	local brandMark = theme:px(22)
+	local brandGap = theme:px(10)
+	local brandPad = rowInset(side, railPad, brandMark, 0, open)
+	local brandRoom = inner - brandPad * 2
+
+	local rowGap = theme:px(3)
+	local sectionGap = theme:px(4)
+	local playlists = recentPlaylists(app, state)
+	local playlistCount = #playlists
+	local rowCount = playlistCount + 1
+	local headerHeight = theme:px(24)
+	-- The sidebar gaps and the header are style values, so the hover hit test can be the rows'
+	-- own geometry without asking the layout that has not run yet. The header keeps its room even
+	-- while its label is hidden, so a label fading in does not move the rows under it.
+	local sectionTop = theme:px(52) + theme:px(1) + theme:px(16) + theme:px(1) + navHeight + theme:px(4) * 5
+	local sectionInset = headerHeight + sectionGap
+	local available = height - sectionTop - sectionInset
+	local baseRowHeight = theme:px(52)
+	local rowHeight = math.min(
+		baseRowHeight,
+		math.max(theme:px(36), math.floor((available - (rowCount - 1) * rowGap) / rowCount))
+	)
+	-- The expanded rail's artwork, and the smaller square the narrow rail has room for: its hover box
+	-- is 44 px wide there, so the art keeps the same 6 px of background around it that a navigation
+	-- row's glyph has. Between the two forms it grows with the rail's own eased progress, a whole
+	-- pixel at a time, so a frame asks for one of a handful of artwork sizes.
+	local expandedArt = math.min(theme:px(40), rowHeight - theme:px(8))
+	local collapsedArt = math.min(expandedArt, collapsedWidth - railPad * 2 - theme:px(12))
+	local artSize = math.floor(collapsedArt + (expandedArt - collapsedArt) * open + 0.5)
+	local playGap = theme:px(10)
+	local playPad = rowInset(side, railPad, artSize, rowPad, open)
+	local playRoom = inner - playPad * 2
+	local rowStep = rowHeight + rowGap
+	local listTop = sectionTop + sectionInset
+
+	-- The playlist mosaics' covers are asked for here, outside the memo, every frame: the cover
+	-- service marks what was asked for as on screen and releases the rest on sweep. The albums
+	-- and assets each cell is built from are part of the version, so a finished decode or a
+	-- changed playlist redraws the rail.
+	local cellCount = 0
+	local covers = app.services.covers
+	for at = 1, playlistCount do
+		local playlist = playlists[at]
+		local tracks = PlaylistArt.tracks(app, playlist)
+		playlistTracksScratch[at] = tracks
+		local picked = PlaylistArt.mosaicTracks(tracks)
+		local count = #picked
+		if count <= 1 then
+			local track = picked[1]
+			local album = track ~= nil and library ~= nil ? (library:album(track.albumId)) : nil
+			local asset = album ~= nil ? (covers:request(album, artSize)) : nil
+			local base = cellCount * 3
+			playlistCellsScratch[base + 1] = album
+			playlistCellsScratch[base + 2] = album ~= nil and album.title or nil
+			playlistCellsScratch[base + 3] = asset
+			cellCount += 1
+		else
+			local gap = math.max(1, math.floor(artSize * 0.02))
+			local cellSize = math.floor((artSize - gap) / 2)
+			for slot = 1, 4 do
+				local track = picked[slot]
+				local album = track ~= nil and library ~= nil ? (library:album(track.albumId)) : nil
+				local asset = album ~= nil ? (covers:request(album, cellSize)) : nil
+				local base = cellCount * 3
+				playlistCellsScratch[base + 1] = album
+				playlistCellsScratch[base + 2] = album ~= nil and album.title or nil
+				playlistCellsScratch[base + 3] = asset
+				cellCount += 1
+			end
+		end
+	end
+
+	local handlerState = handlersOf(app)
+	handlerState.listTop, handlerState.rowStep, handlerState.rowHeight = listTop, rowStep, rowHeight
+	handlerState.playlists, handlerState.artSize = playlists, artSize
+	handlerState.artX = railPad + playPad + artSize / 2
+
+	local version = sidebarVersion
+	local mix = theme.mix
+	local libraryVersion = library ~= nil and library.version or nil
+	local rippleGeneration = ripple.generation
+	local same = version ~= nil
+		and version.rippleGeneration == rippleGeneration
+		and version.app == app
+		and version.theme == theme
+		and version.mix == mix
+		and version.assets == app.assets
+		and version.layout == app.layoutPlugin
+		and version.width == width
+		and version.height == height
+		and version.side == side
+		and version.pageKind == current.kind
+		and version.pageId == current.id
+		and version.navSource == navSource
+		and version.taxonomy == taxonomy
+		and version.revision == taxonomy.revision
+		and version.library == library
+		and version.libraryVersion == libraryVersion
+		and version.settingWidth == values.sidebarWidth
+		and version.collapsed == values.sidebarCollapsed
+		and version.settingsRevision == settings.revision
+		and version.playlists == playlists
+		and version.playlistCount == playlistCount
+		and version.cellCount == cellCount
+	if same then
+		local ids, names, tracks, cells = version.ids, version.names, version.tracks, version.cells
+		for at = 1, playlistCount do
+			local playlist = playlists[at]
+			if ids[at] ~= playlist.id or names[at] ~= playlist.name or tracks[at] ~= playlistTracksScratch[at] then
+				same = false
+				break
+			end
+		end
+		if same then
+			local cellsLength = cellCount * 3
+			for at = 1, cellsLength do
+				if cells[at] ~= playlistCellsScratch[at] then
+					same = false
+					break
+				end
+			end
+		end
+	end
+	if not same then
+		local ids, names, tracks, cells = {}, {}, {}, {}
+		for at = 1, playlistCount do
+			local playlist = playlists[at]
+			ids[at], names[at], tracks[at] = playlist.id, playlist.name, playlistTracksScratch[at]
+		end
+		local cellsLength = cellCount * 3
+		for at = 1, cellsLength do cells[at] = playlistCellsScratch[at] end
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			layout = app.layoutPlugin,
+			width = width,
+			height = height,
+			side = side,
+			pageKind = current.kind,
+			pageId = current.id,
+			navSource = navSource,
+			taxonomy = taxonomy,
+			revision = taxonomy.revision,
+			library = library,
+			libraryVersion = libraryVersion,
+			settingWidth = values.sidebarWidth,
+			collapsed = values.sidebarCollapsed,
+			settingsRevision = settings.revision,
+			playlists = playlists,
+			playlistCount = playlistCount,
+			cellCount = cellCount,
+			ids = ids,
+			names = names,
+			tracks = tracks,
+			cells = cells
+		}
+		sidebarVersion = version
+	end
+
+	viewBuild.app, viewBuild.ctx, viewBuild.theme, viewBuild.types = app, ctx, theme, types
+	viewBuild.current, viewBuild.nav = current, nav
+	viewBuild.side, viewBuild.open, viewBuild.height = side, open, height
+	viewBuild.railPad, viewBuild.rowPad, viewBuild.inner = railPad, rowPad, inner
+	viewBuild.navIcon, viewBuild.navGap, viewBuild.navPad, viewBuild.navRoom = navIcon, navGap, navPad, navRoom
+	viewBuild.navRowHeight, viewBuild.navHeight = navRowHeight, navHeight
+
+	return memo("sidebar", version, buildSidebar)
 end
 
 --- The name a sidebar playlist hides until it is pointed at. It is drawn over the page rather

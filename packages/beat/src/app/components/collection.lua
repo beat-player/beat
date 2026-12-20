@@ -2,6 +2,7 @@
 -- differ in the words and the one extra control they offer, not in how the page is built.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local iconGlyph = require("beat-ui.icon").glyph
 local trackRow = require("beat.app.components.track_row")
 local spinner = require("beat.app.components.spinner")
@@ -11,6 +12,7 @@ local names = require("beat.music.names")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 local collection = {}
 
@@ -112,6 +114,79 @@ end
 ---@field titleOnly boolean? # Rows show titles only; the header names the artist
 ---@field ratings boolean? # Rows show each track's stars, and set them
 ---@field phoneHero boolean? # On a phone, a large centred cover above a centred title block
+
+---@class beat.components.CollectionActionsVersion
+---@field rippleGeneration number
+---@field app beat.App
+---@field theme beat.Theme
+---@field mix number
+---@field assets wonderland.Assets?
+---@field actionsRowStyle wonderland.StyleBuilder
+---@field playStyle wonderland.StyleBuilder
+---@field playIcon string
+---@field loading boolean?
+---@field playAction beat.Message
+---@field shuffleAction beat.Message
+---@field shuffleMenu beat.Message?
+---@field addAction beat.Message?
+---@field onRate (fun(stars: number): beat.Message)?
+---@field rating number?
+---@field ratings boolean
+
+---@class beat.components.CollectionActionsBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field actionsRowStyle wonderland.StyleBuilder
+---@field playStyle wonderland.StyleBuilder
+---@field playIcon string
+---@field loading boolean?
+---@field playAction beat.Message
+---@field shuffleAction beat.Message
+---@field shuffleMenu beat.Message?
+---@field addAction beat.Message?
+---@field onRate (fun(stars: number): beat.Message)?
+---@field rating number?
+---@field ratings boolean
+local actionsBuild = {} --[[@as beat.components.CollectionActionsBuild]]
+---@type beat.components.CollectionActionsVersion?
+local actionsVersion
+
+---@return wonderland.Element
+local function buildCollectionActions()
+	local s = actionsBuild
+	local theme = s.theme
+	local playMark = s.loading
+			and spinner.view(s.app, theme:px(24), theme.accentInk)
+		or iconGlyph(s.ctx, s.playIcon, theme:px(24), theme.accentInk)
+	local shuffle = ui.iconButton(s.ctx, {
+		name = "shuffle",
+		size = theme:px(30),
+		onClick = s.shuffleAction,
+		key = "collection.shuffle"
+	})
+	if s.shuffleMenu ~= nil then shuffle:onContextMenu(s.shuffleMenu) end
+	local actions = {
+		div():style(s.playStyle):onClick(s.playAction):children(playMark),
+		shuffle
+	}
+	if s.addAction ~= nil then
+		actions[#actions + 1] = ui.iconButton(s.ctx, {
+			name = "add",
+			size = theme:px(30),
+			onClick = s.addAction,
+			key = "collection.add"
+		})
+	end
+	if s.onRate ~= nil and s.ratings then
+		actions[#actions + 1] = ui.rating(s.ctx, {
+			value = s.rating or 0,
+			onRate = s.onRate,
+			size = theme:px(20)
+		})
+	end
+	return div():style(s.actionsRowStyle):children(actions)
+end
 
 ---@param app beat.App
 ---@param props beat.components.CollectionProps
@@ -280,28 +355,62 @@ function collection.view(app, props)
 		if props.subtitleAction ~= nil then subtitle:onClick(props.subtitleAction) end
 	end
 
-	local playMark = props.loading
-			and spinner.view(app, theme:px(24), theme.accentInk)
-		or iconGlyph(ctx, props.playIcon, theme:px(24), theme.accentInk)
-	local shuffle = ui.iconButton(ctx, { name = "shuffle", size = theme:px(30), onClick = props.shuffleAction })
-	if props.shuffleMenu ~= nil then shuffle:onContextMenu(props.shuffleMenu) end
-	local actions = {
-		div():style(style.play):onClick(props.playAction):children(playMark),
-		shuffle
-	}
-	if props.addAction ~= nil then
-		actions[#actions + 1] = ui.iconButton(ctx, { name = "add", size = theme:px(30), onClick = props.addAction })
+	local mix = theme.mix
+	local rippleGeneration = ripple.generation
+	local version = actionsVersion
+	if
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.actionsRowStyle ~= style.actionsRow
+		or version.playStyle ~= style.play
+		or version.playIcon ~= props.playIcon
+		or version.loading ~= props.loading
+		or version.playAction ~= props.playAction
+		or version.shuffleAction ~= props.shuffleAction
+		or version.shuffleMenu ~= props.shuffleMenu
+		or version.addAction ~= props.addAction
+		or version.onRate ~= props.onRate
+		or version.rating ~= props.rating
+		or version.ratings ~= ratings
+	then
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			actionsRowStyle = style.actionsRow,
+			playStyle = style.play,
+			playIcon = props.playIcon,
+			loading = props.loading,
+			playAction = props.playAction,
+			shuffleAction = props.shuffleAction,
+			shuffleMenu = props.shuffleMenu,
+			addAction = props.addAction,
+			onRate = props.onRate,
+			rating = props.rating,
+			ratings = ratings
+		}
+		actionsVersion = version
 	end
-	if props.onRate ~= nil and ratings then
-		actions[#actions + 1] = ui.rating(ctx, { value = props.rating or 0, onRate = props.onRate, size = theme:px(20) })
-	end
+	actionsBuild.app, actionsBuild.ctx, actionsBuild.theme = app, ctx, theme
+	actionsBuild.actionsRowStyle, actionsBuild.playStyle = style.actionsRow, style.play
+	actionsBuild.playIcon, actionsBuild.loading = props.playIcon, props.loading
+	actionsBuild.playAction, actionsBuild.shuffleAction = props.playAction, props.shuffleAction
+	actionsBuild.shuffleMenu, actionsBuild.addAction = props.shuffleMenu, props.addAction
+	actionsBuild.onRate, actionsBuild.rating, actionsBuild.ratings = props.onRate, props.rating, ratings
+	local actionsRow = memo("collection.actions", version, buildCollectionActions)
 
 	--- The info column's lines in order, the label and subtitle only where there is one.
 	local info = div():style(style.info)
 	if label ~= nil then info:children(label) end
 	info:children(text(props.title):style(lines.title))
 	if subtitle ~= nil then info:children(subtitle) end
-	info:children(text(props.meta):style(lines.meta), div():style(style.actionsRow):children(actions))
+	info:children(text(props.meta):style(lines.meta), actionsRow)
 
 	local hero = div():style(style.hero)
 	if phoneHero or stacked then

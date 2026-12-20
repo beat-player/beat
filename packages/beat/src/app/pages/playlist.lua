@@ -11,6 +11,38 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@type beat.PageSurface
 local playlistPage = {}
 
+---@type beat.TogglePlayMessage
+local TOGGLE_PLAY = { type = "togglePlay" }
+
+--- Messages the page's own controls send, kept per playlist: the page is built again on every
+--- frame of a scroll, and the same tables are handed back each time.
+---@type table<beat.Playlist, beat.Message>
+local playMessages = setmetatable({}, { __mode = "k" })
+---@type table<beat.Playlist, beat.Message>
+local addMessages = setmetatable({}, { __mode = "k" })
+
+---@param playlist beat.Playlist
+---@return beat.Message
+local function playFor(playlist)
+	local kept = playMessages[playlist]
+	if kept == nil then
+		kept = { type = "playPlaylist", id = playlist.id }
+		playMessages[playlist] = kept
+	end
+	return kept
+end
+
+---@param playlist beat.Playlist
+---@return beat.Message
+local function addFor(playlist)
+	local kept = addMessages[playlist]
+	if kept == nil then
+		kept = { type = "open", overlay = "playlist_adder", playlistId = playlist.id }
+		addMessages[playlist] = kept
+	end
+	return kept
+end
+
 -- What the page's shuffle button sends, one record per playlist: the page is built again every
 -- frame it is scrolled, and neither the plain shuffle nor its mode menu changes with the page.
 ---@type table<beat.Playlist, { action: table, menu: table }>
@@ -132,12 +164,12 @@ function playlistPage.view(app, page, window)
 			title = playlist.name,
 			subtitle = subtitle,
 			meta = meta,
-			playAction = thisPlaylist ? { type = "togglePlay" } : { type = "playPlaylist", id = playlist.id },
+			playAction = thisPlaylist ? TOGGLE_PLAY : playFor(playlist),
 			playIcon = playing and thisPlaylist ? "pause" : "play",
 			loading = thisPlaylist and app.services.playback.player:isLoading(),
 			shuffleAction = shuffle.action,
 			shuffleMenu = shuffle.menu,
-			addAction = builtin ? nil : { type = "open", overlay = "playlist_adder", playlistId = playlist.id },
+			addAction = builtin ? nil : addFor(playlist),
 			tracks = tracks,
 			trackAction = |track| -> { type = "playPlaylistTrack", playlistId = playlist.id, trackId = track.id },
 			empty = empty

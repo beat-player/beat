@@ -2,12 +2,14 @@
 -- phone has no bar of its own: the search page carries a field and the bottom menu has settings.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 local metrics = require("beat.app.components.helpers.metrics")
 local searchField = require("beat.app.components.search_field")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 local topbar = {}
 
@@ -124,7 +126,12 @@ local function tasksButton(app, ctx, size)
 		content:children({ bar })
 	end
 
-	return ui.iconButton(ctx, { size = size, onClick = OPEN_TASKS, content = content })
+	return ui.iconButton(ctx, {
+		size = size,
+		onClick = OPEN_TASKS,
+		content = content,
+		key = "topbar.tasks"
+	})
 end
 
 ---@param ctx beat.ui.Context
@@ -132,15 +139,67 @@ end
 ---@param name string
 ---@param action beat.Message
 ---@param enabled boolean
+---@param key string
 ---@return wonderland.Element
-local function navButton(ctx, size, name, action, enabled)
-	if not enabled then return ui.iconButton(ctx, { name = name, size = size, active = false }) end
-	return ui.iconButton(ctx, { name = name, size = size, onClick = action, active = true })
+local function navButton(ctx, size, name, action, enabled, key)
+	if not enabled then
+		return ui.iconButton(ctx, { name = name, size = size, active = false, key = key })
+	end
+	return ui.iconButton(ctx, { name = name, size = size, onClick = action, active = true, key = key })
 end
 
 ---@class beat.components.chrome.TopbarProps
 ---@field width number # The window's width
 ---@field ui beat.ui.Context
+
+-- The inputs the top bar's memoized buttons are built from. The search field between them makes
+-- the input element, so it stays fresh; the static controls around it are kept across frames.
+---@class beat.components.chrome.TopbarBuild
+---@field app beat.App
+---@field ctx beat.ui.Context
+---@field theme beat.Theme
+---@field iconSize number
+---@field back boolean
+---@field forward boolean
+local viewBuild = {} --[[@as beat.components.chrome.TopbarBuild]]
+
+---@type table?
+local backVersion
+---@type table?
+local forwardVersion
+---@type table?
+local settingsVersion
+---@type table?
+local tasksVersion
+
+---@return wonderland.Element
+local function buildBack()
+	local s = viewBuild
+	return navButton(s.ctx, s.iconSize, "chevronLeft", BACK, s.back, "topbar.back")
+end
+
+---@return wonderland.Element
+local function buildForward()
+	local s = viewBuild
+	return navButton(s.ctx, s.iconSize, "chevronRight", FORWARD, s.forward, "topbar.forward")
+end
+
+---@return wonderland.Element
+local function buildSettings()
+	local s = viewBuild
+	return ui.iconButton(s.ctx, {
+		name = "settings",
+		size = s.iconSize,
+		onClick = OPEN_SETTINGS,
+		key = "topbar.settings"
+	})
+end
+
+---@return wonderland.Element
+local function buildTasks()
+	local s = viewBuild
+	return tasksButton(s.app, s.ctx, s.iconSize)
+end
 
 ---@param app beat.App
 ---@param props beat.components.chrome.TopbarProps
@@ -159,25 +218,140 @@ function topbar.view(app, props)
 	local leftWidth = available - rightWidth - gap
 	local searchWidth = leftWidth - theme:px(84)
 
+	-- The tasks button's version names the count it shows and the single progress bar it can draw.
+	local taskCount = #tasks
+	local runningCount, runningProgress = 0, nil
+	for _, task in ipairs(tasks) do
+		if task.state == "running" then
+			runningCount += 1
+			if runningCount == 1 then runningProgress = task.progress end
+		end
+	end
+	if runningCount ~= 1 then runningProgress = nil end
+
+	local back = #app.history > 0
+	local forward = #app.future > 0
+	local mix = theme.mix
+	local rippleGeneration = ripple.generation
+	local version = backVersion
+	if
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.iconSize ~= iconSize
+		or version.enabled ~= back
+	then
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			iconSize = iconSize,
+			enabled = back
+		}
+		backVersion = version
+	end
+	local forwardRecord = forwardVersion
+	if
+		forwardRecord == nil
+		or forwardRecord.rippleGeneration ~= rippleGeneration
+		or forwardRecord.app ~= app
+		or forwardRecord.theme ~= theme
+		or forwardRecord.mix ~= mix
+		or forwardRecord.assets ~= app.assets
+		or forwardRecord.iconSize ~= iconSize
+		or forwardRecord.enabled ~= forward
+	then
+		forwardRecord = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			iconSize = iconSize,
+			enabled = forward
+		}
+		forwardVersion = forwardRecord
+	end
+	local settingsRecord = settingsVersion
+	if
+		settingsRecord == nil
+		or settingsRecord.rippleGeneration ~= rippleGeneration
+		or settingsRecord.app ~= app
+		or settingsRecord.theme ~= theme
+		or settingsRecord.mix ~= mix
+		or settingsRecord.assets ~= app.assets
+		or settingsRecord.iconSize ~= iconSize
+	then
+		settingsRecord = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			iconSize = iconSize
+		}
+		settingsVersion = settingsRecord
+	end
+	local tasksRecord = tasksVersion
+	local tasksRevision = app.services.tasks.revision
+	if
+		tasksRecord == nil
+		or tasksRecord.rippleGeneration ~= rippleGeneration
+		or tasksRecord.app ~= app
+		or tasksRecord.theme ~= theme
+		or tasksRecord.mix ~= mix
+		or tasksRecord.assets ~= app.assets
+		or tasksRecord.iconSize ~= iconSize
+		or tasksRecord.revision ~= tasksRevision
+		or tasksRecord.count ~= taskCount
+		or tasksRecord.runningCount ~= runningCount
+		or tasksRecord.runningProgress ~= runningProgress
+	then
+		tasksRecord = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			iconSize = iconSize,
+			revision = tasksRevision,
+			count = taskCount,
+			runningCount = runningCount,
+			runningProgress = runningProgress
+		}
+		tasksVersion = tasksRecord
+	end
+
+	viewBuild.app, viewBuild.ctx, viewBuild.theme = app, ctx, theme
+	viewBuild.iconSize, viewBuild.back, viewBuild.forward = iconSize, back, forward
+
+	local backButton = memo("topbar.back", version, buildBack)
+	local forwardButton = memo("topbar.forward", forwardRecord, buildForward)
+	local settingsButton = memo("topbar.settings", settingsRecord, buildSettings)
+	local tasksButtonElement = hasTasks and memo("topbar.tasks", tasksRecord, buildTasks) or nil
+
 	local search = app.services.search.query
 	local placeholder = metrics.units(app, width) < 480 and "Search" or "Search artists, albums, tracks"
-	local leftChildren = {
-		navButton(ctx, iconSize, "chevronLeft", BACK, #app.history > 0),
-		navButton(ctx, iconSize, "chevronRight", FORWARD, #app.future > 0),
-		searchField.view(ctx, { name = "search", value = search, width = searchWidth, placeholder = placeholder })
-	}
 	local leftBox = cache.of(ctx, leftStyle, "topbarLeft", leftWidth, pillHeight) --[[@as wonderland.StyleBuilder]]
-	local left = div():style(leftBox):children(leftChildren)
+	local left = div():style(leftBox):children(
+		backButton,
+		forwardButton,
+		searchField.view(ctx, { name = "search", value = search, width = searchWidth, placeholder = placeholder })
+	)
 
-	local rightChildren = {}
-	if hasTasks then rightChildren[#rightChildren + 1] = tasksButton(app, ctx, iconSize) end
-	rightChildren[#rightChildren + 1] = ui.iconButton(ctx, { name = "settings", size = iconSize, onClick = OPEN_SETTINGS })
 	local rightBox = cache.of(ctx, rightStyle, "topbarRight", rightWidth, pillHeight) --[[@as wonderland.StyleBuilder]]
-	local right = div():style(rightBox):children(rightChildren)
+	local right = div():style(rightBox)
+	if tasksButtonElement ~= nil then right:children(tasksButtonElement) end
+	right:children(settingsButton)
 
 	local top = cache.of(ctx, barStyle, "topbar", metrics.topbarHeight(app, width), metrics.pad(app, width), metrics.topbarInset(app, width)) --[[@as wonderland.StyleBuilder]]
 
-	return div():style(top):children({ left, right })
+	return div():style(top):children(left, right)
 end
 
 return topbar

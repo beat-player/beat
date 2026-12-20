@@ -115,3 +115,19 @@ test.it("treats a progress outside nothing-to-one as the end it is nearest", fun
 	task:update({ progress = -1 })
 	test.equal(task.progress, 0)
 end)
+
+test.it("counts every task change so a memoized bar redraws for it", function()
+	local tasks = service()
+	test.equal(tasks.revision, 0, "a fresh service has no changes yet")
+
+	local task = tasks:start({ title = "Syncing" })
+	test.equal(tasks.revision, 1, "starting a task is a change")
+	task:update({ progress = 0.5 })
+	test.equal(tasks.revision, 2, "its progress moving is a change")
+	task:finish()
+	test.equal(tasks.revision, 3, "finishing it is a change")
+
+	local endedAt = assert(task.endedAt)
+	tasks:step(endedAt + 6)
+	test.equal(tasks.revision, 4, "letting a finished task go is a change")
+end)

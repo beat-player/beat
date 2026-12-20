@@ -10,9 +10,28 @@ local trackRow = require("beat.app.components.track_row")
 local metrics = require("beat.app.components.helpers.metrics")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local memo = wonderland.memo
 
 ---@type beat.PageSurface
 local searchAll = {}
+
+---@param app beat.App
+---@param width number
+---@return number
+local function tagColumns(app, width)
+	local units = metrics.units(app, width)
+	return units >= 900 and 6 or (units >= 600 and 4 or 3)
+end
+
+---@param theme beat.Theme
+---@param tagCount number
+---@param columns number
+---@return number
+local function tagFilterHeight(theme, tagCount, columns)
+	if tagCount == 0 then return 0 end
+	local rows = math.ceil(tagCount / columns)
+	return theme:px(18) + theme:px(8) + rows * theme:px(28) + math.max(0, rows - 1) * theme:px(8) + theme:px(4)
+end
 
 --- Two searches of different categories are different pages: they keep their own scroll.
 ---@param page beat.PageKey
@@ -31,8 +50,7 @@ local function searchTagFilter(app, width)
 	if #tags == 0 then return nil, 0 end
 	local theme = app.services.appearance.theme
 	local search = app.services.search
-	local units = metrics.units(app, width)
-	local columns = units >= 900 ? 6 : units >= 600 and 4 or 3
+	local columns = tagColumns(app, width)
 	local pills = tagPills.view(
 		app,
 		{
@@ -68,8 +86,7 @@ local function searchTagFilter(app, width)
 		div():style(sty():row():w(theme:px(120)):gap(theme:px(8)):align("center"):justify("end")):children(headerActions)
 	}
 
-	local rows = math.ceil(#tags / columns)
-	local height = theme:px(18) + theme:px(8) + rows * theme:px(28) + math.max(0, rows - 1) * theme:px(8) + theme:px(4)
+	local height = tagFilterHeight(theme, #tags, columns)
 	return div()
 		:style(sty():column():wrel(1.0):h(height):gap(theme:px(8)))
 		:children(
@@ -78,6 +95,52 @@ local function searchTagFilter(app, width)
 				pills
 			}
 		), height
+end
+
+---@class beat.pages.SearchAllHeaderBuild
+---@field app beat.App
+---@field width number
+---@field label string
+---@field unit string
+---@field count number
+---@field query string
+---@field headerHeight number
+local headerBuild = {} --[[@as beat.pages.SearchAllHeaderBuild]]
+
+---@class beat.pages.SearchAllHeaderVersion
+---@field app beat.App
+---@field theme beat.Theme
+---@field mix number
+---@field assets wonderland.Assets?
+---@field width number
+---@field category string?
+---@field query string
+---@field match string
+---@field count number
+---@field taxonomy beat.Taxonomy
+---@field revision number
+---@field tagCount number
+---@field selectedCount number
+---@field selected number[]
+---@field headerHeight number
+---@type beat.pages.SearchAllHeaderVersion?
+local headerVersion
+---@type number[]
+local selectedScratch = {}
+
+---@return wonderland.Element
+local function buildSearchAllHeader()
+	local s = headerBuild
+	local app = s.app
+	local theme = app.services.appearance.theme
+	local filter = searchTagFilter(app, s.width)
+	local countText = format.count(s.count, s.unit) .. " for \"" .. s.query .. "\""
+	local headerChildren = {
+		text(s.label):style(theme:s():text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))),
+		text(countText):style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis())
+	}
+	if filter ~= nil then headerChildren[#headerChildren + 1] = filter end
+	return div():style(sty():column():wrel(1.0):h(s.headerHeight):gap(theme:px(4))):children(headerChildren)
 end
 
 ---@param app beat.App
@@ -114,13 +177,27 @@ function searchAll.view(app, page, window)
 		trackIds[#trackIds + 1] = track.id
 	end
 	local width = metrics.contentWidth(app, window.width)
-	local filter, filterHeight = searchTagFilter(app, width)
+	local taxonomy = app.services.collections.taxonomy
+	local tagCount, tagColumnCount = 0, tagColumns(app, width)
+	local visibleTags = taxonomy.tags
+	local selectedCount = 0
+	for at = 1, #visibleTags do
+		local tag = visibleTags[at]
+		if not tag.hidden then
+			tagCount += 1
+			if search.tagFilter[tag.id] == true then
+				selectedCount += 1
+				selectedScratch[selectedCount] = tag.id
+			end
+		end
+	end
+	local filterHeight = tagFilterHeight(theme, tagCount, tagColumnCount)
 	local gap = theme:space(16)
 	local columns = metrics.gridColumns(app, width)
 	local cardWidth = math.max(120, math.floor((width - gap * (columns - 1)) / columns))
 	local cardHeight = albumCard.height(app, cardWidth)
 	local headerHeight = theme:px(58) + filterHeight
-	local listStart = headerHeight + gap + (filter ~= nil and gap or 0)
+	local listStart = headerHeight + gap + (filterHeight > 0 and gap or 0)
 	local rowHeight, perRow
 	local currentTrack = app.services.playback:current()
 	local playing = app.services.playback.player:isPlaying()
@@ -154,16 +231,60 @@ function searchAll.view(app, page, window)
 	---@cast last number
 	---@cast top number
 
+	local unit = category == "albums" and "album" or category == "artists" and "artist" or "track"
 	local label = category == "albums" and "All albums" or category == "artists" and "All artists" or "All tracks"
-	local headerChildren = {
-		text(label):style(theme:s():text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))),
-		text(
-			format.count(count, category == "albums" and "album" or category == "artists" and "artist" or "track") .. " for \"" .. search.query .. "\""
-		)
-			:style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis())
-	}
-	if filter ~= nil then headerChildren[#headerChildren + 1] = filter end
-	local header = div():style(sty():column():wrel(1.0):h(headerHeight):gap(theme:px(4))):children(headerChildren)
+	local version = headerVersion
+	local mix = theme.mix
+	local same = version ~= nil
+		and version.app == app
+		and version.theme == theme
+		and version.mix == mix
+		and version.assets == app.assets
+		and version.width == width
+		and version.category == category
+		and version.query == search.query
+		and version.match == search.match
+		and version.count == count
+		and version.taxonomy == taxonomy
+		and version.revision == taxonomy.revision
+		and version.tagCount == tagCount
+		and version.selectedCount == selectedCount
+		and version.headerHeight == headerHeight
+	if same then
+		local selected = version.selected
+		for at = 1, selectedCount do
+			if selected[at] ~= selectedScratch[at] then
+				same = false
+				break
+			end
+		end
+	end
+	if not same then
+		local selected = {}
+		for at = 1, selectedCount do selected[at] = selectedScratch[at] end
+		version = {
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			width = width,
+			category = category,
+			query = search.query,
+			match = search.match,
+			count = count,
+			taxonomy = taxonomy,
+			revision = taxonomy.revision,
+			tagCount = tagCount,
+			selectedCount = selectedCount,
+			selected = selected,
+			headerHeight = headerHeight
+		}
+		headerVersion = version
+	end
+	headerBuild.app, headerBuild.width = app, width
+	headerBuild.label, headerBuild.unit, headerBuild.count = label, unit, count
+	headerBuild.query, headerBuild.headerHeight = search.query, headerHeight
+	local header = memo("searchAll.header", version, buildSearchAllHeader)
 
 	local list = {}
 	if top > 0 then list[#list + 1] = div():style(sty():h(top)) end

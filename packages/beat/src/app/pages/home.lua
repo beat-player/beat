@@ -55,7 +55,8 @@ end
 ---@param rowBox wonderland.StyleBuilder
 ---@param cardWidth number
 ---@param ctx beat.ui.Context
-local function cardRow(app, albums, limit, rowBox, cardWidth, ctx)
+---@param slot number # Which shelf of the home page this row is, so a repeated album has its own card
+local function cardRow(app, albums, limit, rowBox, cardWidth, ctx, slot)
 	-- A count first, then a plain numeric walk: the iterator and the early break inside this loop
 	-- were what left it interpreted at the root of the home shelf's trace.
 	local count = #albums
@@ -63,7 +64,7 @@ local function cardRow(app, albums, limit, rowBox, cardWidth, ctx)
 	local children = {}
 	for at = 1, count do
 		local album = albums[at]
-		if album ~= nil then children[#children + 1] = albumCard.view(app, album, cardWidth, ctx) end
+		if album ~= nil then children[#children + 1] = albumCard.view(app, album, cardWidth, ctx, slot) end
 	end
 	return div():style(rowBox):children(children)
 end
@@ -140,13 +141,13 @@ function home.view(app, page, window)
 	local height = 0
 	if #listened > 0 then
 		children[#children + 1] = ui.section(ctx, RECENTLY_LISTENED)
-		children[#children + 1] = cardRow(app, listened, nil, rowBox, cardWidth, ctx)
+		children[#children + 1] = cardRow(app, listened, nil, rowBox, cardWidth, ctx, 1)
 		height = height + sectionHeight + cardHeight + gap * 2
 	end
 	children[#children + 1] = ui.section(ctx, RECENTLY_ADDED)
-	children[#children + 1] = cardRow(app, recent, nil, rowBox, cardWidth, ctx)
+	children[#children + 1] = cardRow(app, recent, nil, rowBox, cardWidth, ctx, 2)
 	children[#children + 1] = ui.section(ctx, YOUR_ALBUMS)
-	children[#children + 1] = cardRow(app, library.albums, columns, rowBox, cardWidth, ctx)
+	children[#children + 1] = cardRow(app, library.albums, columns, rowBox, cardWidth, ctx, 3)
 	height = height + sectionHeight + cardHeight + sectionHeight + cardHeight + gap * 4
 
 	if #library.artists > 0 then

@@ -25,6 +25,7 @@ local SAVE_DELAY = 0.6
 ---@field registry beat.Registry?
 ---@field toasts beat.ToastsService?
 ---@field dirtyAt number? # When the deferred save is due; nil when disk has the current values
+---@field revision number # Incremented whenever a remembered value changes
 ---@field changed fun(self: beat.SettingsService) # A value changed: save once the changes settle
 local Settings = {}
 Settings.__index = Settings
@@ -39,7 +40,8 @@ function Settings.new(deps)
 			values = deps.settingsValues or settingsModel.load(),
 			registry = deps.registry,
 			toasts = deps.toasts,
-			dirtyAt = nil
+			dirtyAt = nil,
+			revision = 0
 		},
 		Settings
 	)
@@ -72,8 +74,10 @@ function Settings:refuse(text)
 	if self.toasts ~= nil then self.toasts:show(text, "error") end
 end
 
---- A value changed: save once the changes settle.
+--- A value changed: save once the changes settle, and note that views reading a value should
+--- draw again.
 function Settings:changed()
+	self.revision += 1
 	self.dirtyAt = time.now() + SAVE_DELAY
 end
 
