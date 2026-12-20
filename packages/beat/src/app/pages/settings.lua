@@ -443,7 +443,7 @@ function settings.view(app, page, window)
 				rowSlot(22),
 				column,
 				"Battery profile",
-				"Background work only; playback stays smooth",
+				"Reduce extra background and visual work (playback stays smooth)",
 				batteryControl,
 				batteryWidth,
 				theme:px(32)
