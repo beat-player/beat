@@ -355,22 +355,24 @@ local DEFAULTS = {}
 ---@param props beat.components.SpectrumBackgroundProps?
 ---@return wonderland.Element
 function spectrumBackground.view(app, props)
-	if not visualiserEnabled(app) then return div() end
-	spectrumBackground.claim(app)
-	props = props or DEFAULTS
-	local intensity = props.intensity or 1
-	local reach = props.reach or 0.82
-	local bold = props.bold == true
 	local theme = app.services.appearance.theme
-	local spectrum = app.services.playback.spectrum
-	local levels = spectrum ~= nil ? (spectrum:values()) : {}
-
 	local cache = theme:cache()
 	local style = cache.spectrumBackground
 	if not isStyleBuilder(style) then
 		style = sty():fill():offset(0, 0)
 		cache.spectrumBackground = style
 	end
+
+	-- With the visualiser off the layer stays, positioned and empty: an unstyled box would be laid
+	-- out as a child of the bar like any other and push the bar's own row out of it.
+	if not visualiserEnabled(app) then return div():style(style) end
+	spectrumBackground.claim(app)
+	props = props or DEFAULTS
+	local intensity = props.intensity or 1
+	local reach = props.reach or 0.82
+	local bold = props.bold == true
+	local spectrum = app.services.playback.spectrum
+	local levels = spectrum ~= nil ? (spectrum:values()) : {}
 
 	return div():style(style):canvas(meterOf(app, theme, levels, intensity, reach, bold))
 end
