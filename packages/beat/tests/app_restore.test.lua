@@ -3,6 +3,7 @@
 -- `App:init` twice against one config directory, which is how the real thing starts.
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
 local json = require("json")
 local threading = require("threading")
 local paths = require("beat.paths")
@@ -18,12 +19,14 @@ local realDirectory = paths.directory
 paths.directory = function() return configDirectory end
 
 test.afterAll(function()
+	files.drain()
 	paths.directory = realDirectory
 	fs.rmdir(configDirectory)
 end)
 
 --- A fresh config directory, so a case never starts from what the one before it wrote.
 local function freshConfig()
+	files.drain()
 	fs.rmdir(configDirectory)
 	fs.mkdirAll(configDirectory)
 end
@@ -70,6 +73,8 @@ local function useLibrary(library)
 	App.services.settings:save()
 	App.services.library.current = library
 	App.services.library:save()
+	App.services.library:flush()
+	files.drain()
 end
 
 test.it("opens the album the last launch was on, even after a rescan reorders it", function()
@@ -87,6 +92,8 @@ test.it("opens the album the last launch was on, even after a rescan reorders it
 	local rescanned = fixture("/restore-fixtures", { 2, 1 })
 	App.services.library.current = rescanned
 	App.services.library:save()
+	App.services.library:flush()
+	files.drain()
 	App:init()
 	App.services.library:load()
 
@@ -114,6 +121,8 @@ test.it("falls back to home when the saved album is gone", function()
 	App:go({ kind = "album", id = assert(library.albums[2]).id })
 	App.services.library.current = fixture("/gone-fixtures", { 1 })
 	App.services.library:save()
+	App.services.library:flush()
+	files.drain()
 	App:init()
 	App.services.library:load()
 

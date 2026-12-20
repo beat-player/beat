@@ -5,6 +5,7 @@
 local test = require("lde-test")
 local fs = require("fs")
 local json = require("json")
+local files = require("beat.files")
 local paths = require("beat.paths")
 
 ---@class CollectionsTest.TagsDoc
@@ -32,6 +33,7 @@ end
 
 ---@return CollectionsTest.TagsDoc
 local function readTags()
+	files.drain()
 	return asTagsDoc(json.decode(assert(fs.read(paths.file("tags.json")))):unpack())
 end
 local Library = require("beat.music.library")
@@ -49,7 +51,7 @@ local realDirectory = paths.directory
 paths.directory = function() return configDirectory end
 
 test.afterAll(function()
-	TagStore.flush()
+	files.drain()
 	paths.directory = realDirectory
 	fs.rmdir(configDirectory)
 end)
@@ -57,7 +59,7 @@ end)
 local function clean()
 	-- A threaded write from the previous case may still be landing: wait for it before removing
 	-- the files it writes, or it puts one back after this test has begun.
-	TagStore.flush()
+	files.drain()
 	fs.delete(paths.file("tags.json"))
 	fs.delete(paths.file("tags.v1.json"))
 end
@@ -135,7 +137,7 @@ test.it("adopts a version-1 file against the library the app loaded", function()
 	test.equal(next(service.taxonomy.legacy.ratings), nil, "nothing is left waiting")
 
 	-- The adoption is written on a thread; wait for the disk before reading what it says.
-	TagStore.flush()
+	files.drain()
 	local written = readTags()
 	test.equal(written.version, 2, "the adoption was written")
 	test.equal(assert(written.assignments[1]).key, key)
@@ -184,7 +186,7 @@ test.it("waits to write play counts and ratings, and writes them on the ticker o
 
 	local due = assert(service.dirtyAt)
 	service:step(due)
-	TagStore.flush()
+	files.drain()
 	local written = readTags()
 	test.equal(assert(written.metrics.tracks[1]).count, 1, "the play count reaches disk once it settles")
 
@@ -211,13 +213,13 @@ test.it("deletes a playlist, its hidden tag, and writes the change", function()
 	local playlist = assert(taxonomy:addPlaylist("Temporary", false))
 	taxonomy:setPlaylistAlbum(playlist, assert(current.albums[1]))
 	service:save()
-	TagStore.flush()
+	files.drain()
 	test.truthy(TagStore.load():playlist(playlist.id), "the playlist is on disk before deletion")
 
 	local deletedId
 	service.playlistDeleted:connect(function(id) deletedId = id end)
 	service:deletePlaylist(playlist.id)
-	TagStore.flush()
+	files.drain()
 
 	test.equal(taxonomy:playlist(playlist.id), nil, "the playlist is gone from the taxonomy")
 	test.equal(taxonomy.tagById[assert(playlist.hiddenTagId)], nil, "and so is its hidden tag")

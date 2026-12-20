@@ -10,7 +10,6 @@ local path = require("path")
 local time = require("wonderland.time")
 local Log = require("beat.log")
 local platform = require("beat.platform")
-local LibraryCache = require("beat.app.services.library.cache")
 
 -- How much of a scan's output one tick takes into the library. A fast local scan can produce a
 -- whole library in a fraction of a second: taking it a fixed handful of tracks a tick makes the
@@ -22,15 +21,6 @@ local INGEST_BUDGET = 0.002
 -- how far a single poll can run past it: a message is a track with its tags, and a hundred is
 -- several milliseconds before the clock is asked again.
 local INGEST_BATCH = 32
-
--- Seconds of cache writing one tick takes after a scan finishes. The library's whole cache is
--- encoded and written then; doing it in the tick that finishes the scan holds a frame for as long
--- as the library is large, so it is spread over the ticks that follow.
-local SAVE_BUDGET = 0.002
-
--- A save has nothing on screen depending on it: it takes a slice every thirtieth of a second
--- rather than making the ticker run at the display's rate for as long as it lasts.
-local SAVE_TICK = 0.03
 
 -- While a scan runs, the page behind it is rebuilt at most this often. A scan adds tracks every
 -- tick, and a scan of a fast local folder produces thousands a second: rebuilding the view sixty
@@ -66,8 +56,9 @@ local PICK_INTERVAL = 0.25
 ---@field errors { path: string, message: string }[]
 ---@field awaitingAccess boolean? # Asked the system for access to the music folder; the scan starts once it is granted
 ---@field accessCheckedAt number? # When `canReadMusic` was last asked while waiting for access
----@field saving beat.LibraryCacheWriter? # The cache being written after a scan, a slice a tick
+---@field saving table? # The library save a finished job asked for, until it answers; a newer one replaces it
 ---@field savingFor "scan"|"add"? # Which finished job the write belongs to
+---@field saveAnswered boolean? # The save answered since the last tick, which the view is told
 ---@field pendingAdd { tracks: number, skipped: number }? # What the folder add says once its cache is written
 ---@field reportedAt number? # When the running scan last asked for a rebuilt view
 ---@field settings beat.SettingsService
@@ -344,33 +335,33 @@ function Scan:addTrack(event, errors)
 	end
 end
 
---- A cache write still settling is dropped: a newer save replaces it, and two writers on one temp
---- file would interleave. The library's next save writes whatever the scan has made by then. A
---- pending folder add's result is left alone: the save about to start is the one that reports it.
+--- A cache write of a library this scan replaces is dropped: it has no reader left, and must not
+--- rename its temp file over the cache the new scan will write.
 function Scan:abortSave()
-	local writer = self.saving
-	if writer ~= nil then writer:abort() end
+	self.library:abortSave()
 	self.saving = nil
 	self.savingFor = nil
 end
 
---- Starts writing the library's cache, a slice a tick. `kind` says what to do once the disk has
---- it: a full scan only logs a failure, while a folder add reports to the page and the listener.
+--- Has the library write its cache over the ticks that follow. `kind` says what to do once the
+--- disk has it: a full scan only logs a failure, while a folder add reports to the page and the
+--- listener. A save asked for again before the last answered replaces it, and only the newest
+--- answer is acted on: a pending folder add is reported by the save that is running when it lands.
 ---@param kind "scan"|"add"
 function Scan:startSave(kind)
-	self:abortSave()
-	local library = self.library.current
-	if library == nil then return end
-
-	local writer, err = LibraryCache.openSave(library)
-	if writer == nil then
-		self.savingFor = kind
-		self:saveFailed(err)
-		return
-	end
-
-	self.saving = writer
+	if self.library.current == nil then return end
+	local token = {}
+	self.saving = token
 	self.savingFor = kind
+	self.library:save(function(ok, err)
+		if self.saving ~= token then return end
+		self.saveAnswered = true
+		if ok then
+			self:saveFinished()
+		else
+			self:saveFailed(err)
+		end
+	end)
 end
 
 --- The page shows the folder add's result once the cache agrees: the listener is told once, after
@@ -638,18 +629,11 @@ function Scan:step(now)
 		end
 	end
 
-	-- The cache write after a finished job, a slice a tick. Nothing on screen moves while it runs;
-	-- its completion is what a folder add's page waits for.
-	local saving = self.saving
-	if saving ~= nil then
-		local status, err = saving:step(SAVE_BUDGET)
-		if status == "done" then
-			self:saveFinished()
-			urgent = true
-		elseif status == "failed" then
-			self:saveFailed(err)
-			urgent = true
-		end
+	-- The cache write after a finished job answered: its completion is what a folder add's page
+	-- waits for.
+	if self.saveAnswered then
+		self.saveAnswered = nil
+		urgent = true
 	end
 
 	-- The summary is a glance, not a report: it goes by itself after a moment.
@@ -658,15 +642,15 @@ function Scan:step(now)
 		changed = true
 	end
 
-	if self.job == nil and self.addJob == nil and self.pick == nil and self.saving == nil then
+	if self.job == nil and self.addJob == nil and self.pick == nil then
 		self.reportedAt = nil
 		if self.awaitingAccess == true then return urgent or changed, ACCESS_INTERVAL end
 		return urgent or changed, false
 	end
 
 	-- A scan wants the display's rate to take what its threads have made; the page behind it is
-	-- rebuilt eight times a second instead of sixty. A folder dialog waits for a person and a
-	-- cache write waits for the disk, so both leave the tick idle between looks and slices.
+	-- rebuilt eight times a second instead of sixty. A folder dialog waits for a person, so it leaves
+	-- the tick idle between looks.
 	local report = urgent
 	if not report and changed then
 		local at = self.reportedAt
@@ -675,26 +659,7 @@ function Scan:step(now)
 	if report then self.reportedAt = now end
 
 	if self.job ~= nil or self.addJob ~= nil then return report, true end
-	if self.saving ~= nil then return report, SAVE_TICK end
 	return report, PICK_INTERVAL
-end
-
---- The window is going: a cache write still in progress is finished now rather than dropped.
---- The app does not come back to a launch that has to scan the whole folder again for nothing.
-function Scan:flush()
-	local writer = self.saving
-	if writer == nil then return end
-
-	while true do
-		local status, err = writer:step(math.huge)
-		if status == "done" then
-			self:saveFinished()
-			return
-		elseif status == "failed" then
-			self:saveFailed(err)
-			return
-		end
-	end
 end
 
 --- The app is being set up again, so nothing will read this job's events any more: tell the
@@ -710,7 +675,9 @@ function Scan:close()
 		self.addJob:cancel()
 		self.addJob = nil
 	end
-	self:abortSave()
+	-- The library's own close finishes a save still running; this scan only stops waiting for it.
+	self.saving = nil
+	self.savingFor = nil
 	self.pendingAdd = nil
 	Picker.cancel(self.pick)
 	self.pick = nil

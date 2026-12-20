@@ -41,6 +41,12 @@ local settingsModel = require("beat.app.services.settings.model")
 local ServiceCollection = require("beat.app.service_collection")
 local Signal = require("beat.app.signal")
 local platform = require("beat.platform")
+local files = require("beat.files")
+
+-- How long a closing app waits for the file worker to write what was queued. Long enough for a
+-- settings, tags and session write and a library cache on a slow mount; short enough that a mount
+-- that stopped answering does not keep a closed window's process alive.
+local FILES_SHUTDOWN_MS = 3000
 
 -- The PNG decoded once: the window, its title bar and the tray all take the same bytes.
 local iconCache
@@ -100,6 +106,7 @@ local TRAY_MESSAGES = {
 ---@field debug beat.DebugService? # The performance overlay, when its plugin is on
 ---@field delete beat.DeleteService
 ---@field equalizer beat.EqualizerService
+---@field files beat.FilesService
 ---@field haptics beat.HapticsService
 ---@field http beat.HttpService
 ---@field lastfm beat.LastfmService
@@ -487,6 +494,11 @@ function App:releaseThreads()
 	local metadata = self.services.metadata
 	if metadata ~= nil and metadata.release ~= nil then metadata:release() end
 
+	-- What the services queued for the disk as they flushed -- settings, tags, the session, the
+	-- library cache, a deletion still in the trash -- gets a bounded moment to land. A job stuck on
+	-- a mount that stopped answering is left to the process ending, as a tag write is.
+	files.release(FILES_SHUTDOWN_MS)
+
 	-- The scan's inspectors can be in the middle of a file read; `close` cancels them and joins
 	-- them on the next scan, which never comes because the process is leaving.
 	local scan = self.services.scan
@@ -734,6 +746,7 @@ function App:init(opts)
 		debug = collection:get("debug"),
 		delete = collection:get("delete"),
 		equalizer = collection:get("equalizer"),
+		files = collection:get("files"),
 		haptics = collection:get("haptics"),
 		http = collection:get("http"),
 		lastfm = collection:get("lastfm"),

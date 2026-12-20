@@ -1,13 +1,12 @@
 -- The few things a launch remembers. This is not a library cache: no track, tag, picture or
 -- play history is written. It is the folder a person chose, how they like the screen, and the
 -- volume they left it at.
-local fs = require("fs")
-local path = require("path")
 local json = require("json")
 local paths = require("beat.paths")
 local autoeq = require("beat.app.services.equalizer.autoeq")
 local bands = require("beat.app.services.equalizer.bands")
 local battery = require("beat.app.battery")
+local files = require("beat.files")
 
 local settings = {}
 
@@ -208,7 +207,8 @@ function settings.load(dir)
 	local file = paths.file("settings.json", dir)
 	local data = {}
 
-	local bytes = fs.read(file)
+	-- Through the file worker's queue: a save that has not reached the disk yet is what is read.
+	local bytes = files.read(file)
 	if bytes ~= nil then
 		local ok, parsed = pcall(|| -> json.decode(bytes):unpack())
 		if ok and type(parsed) == "table" then data = parsed end
@@ -275,32 +275,24 @@ function settings.load(dir)
 	return loaded, file
 end
 
+--- Encodes the settings here and has the file worker write them: a home directory can be a
+--- network mount, and the change that asked for the save is drawn before the disk answers. A
+--- write the worker has not started yet takes these bytes instead, so a run of changes is one
+--- write. The answer only says whether the settings could be encoded; a write that fails is logged.
 ---@param value beat.Settings
 ---@param dir string?
 ---@return boolean
 ---@return string?
 function settings.save(value, dir)
 	local file = paths.file("settings.json", dir)
-	local folder = path.dirname(file)
-
-	if not fs.isdir(folder) then
-		fs.mkdirAll(folder)
-		if not fs.isdir(folder) then
-			return false, "cannot create " .. folder
-		end
-	end
 
 	local ok, encoded = pcall(json.encode, value)
 	if not ok then return false, tostring(encoded) end
 
-	if not fs.write(file, encoded) then
-		return false, "cannot write " .. file
-	end
-
 	-- The file can hold a Last.fm session key, which can act on that account. Keep it private to
 	-- the account that runs beat; Windows uses the user profile's own ACLs instead.
-	if jit == nil or jit.os ~= "Windows" then fs.chmod(file, 384) end
-
+	local private = (jit == nil or jit.os ~= "Windows") and 384 or nil
+	files.write(file, encoded, nil, private)
 	return true
 end
 

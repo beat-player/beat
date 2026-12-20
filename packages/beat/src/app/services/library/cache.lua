@@ -12,6 +12,7 @@ local time = require("wonderland.time")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")
 local Log = require("beat.log")
+local files = require("beat.files")
 
 local LibraryCache = {}
 
@@ -94,46 +95,40 @@ local CHUNK = 64 * 1024
 ---@field library beat.Library
 ---@field file string
 ---@field tmp string
----@field out file*?
 ---@field batch string.buffer
 ---@field record json.Object
 ---@field index number # The next track to pack
 ---@field first boolean # Whether the next record is the first in the array
+---@field committed boolean # Whether the last chunk and the rename have been handed to the file worker
 ---@field finished boolean
 ---@field failed string?
 local Writer = {}
 Writer.__index = Writer
 
---- Gives up on a save in progress: closes the temp file and removes it, so a cancelled write
---- leaves the previous cache exactly as it was.
+--- Drops a save that will never be read: its temp file is removed, and the cache the last
+--- completed save wrote stays exactly where it was. The file worker does the jobs in order, so a
+--- save started after this one opens its temp file only once this one's is gone.
+function Writer:abort()
+	if self.finished or self.committed then return end
+	self.finished = true
+	self.failed = "cancelled"
+	files.discard(self.tmp)
+end
+
+---@param self beat.LibraryCacheWriter
 ---@param message string
-function Writer:fail(message)
-	if self.finished then return end
+local function fail(self, message)
 	self.finished = true
 	self.failed = message
-	local out = self.out
-	self.out = nil
-	if out ~= nil then pcall(out.close, out) end
-	fs.delete(self.tmp)
+	files.discard(self.tmp)
 	Log.write("error", "library cache could not be written to " .. self.file)
 end
 
---- Drops a save that will never be read: closes the temp file, removes it, and leaves the cache
---- the last completed save wrote exactly where it was.
-function Writer:abort()
-	if self.finished then return end
-	self.finished = true
-	self.failed = "cancelled"
-	local out = self.out
-	self.out = nil
-	if out ~= nil then pcall(out.close, out) end
-	fs.delete(self.tmp)
-end
-
---- Packs and writes tracks until the budget is spent. Answers "more" when there are tracks left,
---- "done" once the temp file is closed and renamed over the cache, and "failed" when a write or
---- an encode did not work. `budget` is in seconds: a save on the tick that finishes a scan takes
---- a few milliseconds rather than the whole library in one.
+--- Packs tracks until the budget is spent, handing each 64 KiB of them to the file worker.
+--- Answers "more" while there are tracks left or the worker has not yet said the temp file was
+--- renamed over the cache, "done" once it has, and "failed" when an encode or a write did not
+--- work. `budget` is in seconds: a save takes a few milliseconds a tick rather than the whole
+--- library in one, and the disk is never written from this thread.
 ---@param budget number?
 ---@return "more"|"done"|"failed"
 ---@return string? err
@@ -142,6 +137,11 @@ function Writer:step(budget)
 		if self.failed ~= nil then return "failed", self.failed end
 		return "done"
 	end
+	if self.committed then
+		files.poll()
+		if self.finished then return self:step(0) end
+		return "more"
+	end
 
 	local clock = time.now
 	local deadline = clock() + (budget or math.huge)
@@ -149,8 +149,6 @@ function Writer:step(budget)
 	local tracks = library.tracks
 	local count = #tracks
 	local batch, record = self.batch, self.record
-	local out = self.out
-	if out == nil then return "failed", self.failed or "the cache file is closed" end
 	local at = self.index
 
 	while at <= count do
@@ -160,7 +158,7 @@ function Writer:step(budget)
 		packInto(record, track, album?.key)
 		local ok, encoded = pcall(json.encode, record)
 		if not ok then
-			self:fail(tostring(encoded))
+			fail(self, tostring(encoded))
 			return "failed", self.failed
 		end
 		---@cast encoded string
@@ -170,13 +168,7 @@ function Writer:step(budget)
 			batch:put(",")
 		end
 		batch:put(encoded)
-		if #batch >= CHUNK then
-			local chunk = batch:get()
-			if not out:write(chunk) then
-				self:fail("library cache write failed")
-				return "failed", self.failed
-			end
-		end
+		if #batch >= CHUNK then files.append(self.tmp, batch:get()) end
 		at += 1
 		if clock() >= deadline then break end
 	end
@@ -185,80 +177,44 @@ function Writer:step(budget)
 	if at <= count then return "more" end
 
 	-- The last partial batch and the closing bracket, then the rename that makes it the cache.
-	local tail = batch:get()
-	if #tail > 0 and not out:write(tail) then
-		self:fail("library cache write failed")
-		return "failed", self.failed
-	end
-	if not out:write("]}") then
-		self:fail("library cache write failed")
-		return "failed", self.failed
-	end
-	self.out = nil
-	if not out:close() then
-		self:fail("library cache write failed")
-		return "failed", self.failed
-	end
-
-	local moved, moveErr = fs.move(self.tmp, self.file)
-	if not moved then
-		fs.delete(self.tmp)
+	batch:put("]}")
+	files.append(self.tmp, batch:get())
+	self.committed = true
+	files.commit(self.tmp, self.file, function(result)
 		self.finished = true
-		self.failed = tostring(moveErr)
-		Log.write("error", "library cache could not be written to " .. self.file)
-		return "failed", self.failed
-	end
-
-	self.finished = true
-	return "done"
+		if not result.ok then
+			self.failed = result.err or "library cache write failed"
+			Log.write("error", "library cache could not be written to " .. self.file)
+		end
+	end)
+	return "more"
 end
 
---- The cache a scan is about to replace, opened for writing a slice at a time: the temp file is
---- created and the header written here, and `step` fills it. A nil answer is a save that could
---- not even start, such as a cache directory that cannot be made or a disk that refuses the file.
+--- The cache a scan is about to replace, opened for writing a slice at a time: the file worker
+--- makes the folder, creates the temp file and writes the header, and `step` fills it. A nil
+--- answer is a save that could not even start, such as a root that cannot be encoded.
 ---@param library beat.Library
 ---@return beat.LibraryCacheWriter? writer
 ---@return string? err
 function LibraryCache.openSave(library)
-	local folder = paths.directory()
-	if not fs.isdir(folder) then
-		fs.mkdirAll(folder)
-		if not fs.isdir(folder) then return nil, "cannot create " .. folder end
-	end
-
 	local file = cacheFile()
 	local tmp = file .. ".tmp"
-	local out, openErr = io.open(tmp, "wb")
-	if not out then
-		Log.write("error", "library cache could not be written to " .. file)
-		return nil, openErr
-	end
-
 	local rootOk, encodedRoot = pcall(json.encode, library.root)
 	if not rootOk then
-		out:close()
-		fs.delete(tmp)
 		Log.write("error", "library cache could not be written to " .. file)
 		return nil, tostring(encodedRoot)
 	end
 
-	local header = '{"version":' .. tostring(VERSION) .. ',"root":' .. encodedRoot .. ',"tracks":['
-	if not out:write(header) then
-		out:close()
-		fs.delete(tmp)
-		Log.write("error", "library cache could not be written to " .. file)
-		return nil, "library cache write failed"
-	end
-
+	files.open(tmp, '{"version":' .. tostring(VERSION) .. ',"root":' .. encodedRoot .. ',"tracks":[')
 	return setmetatable({
 		library = library,
 		file = file,
 		tmp = tmp,
-		out = out,
 		batch = buffer.new(CHUNK),
 		record = {},
 		index = 1,
 		first = true,
+		committed = false,
 		finished = false,
 		failed = nil
 	}, Writer)
@@ -267,7 +223,8 @@ end
 --- Writes the cache a track at a time, into a temp file renamed over the old one once it is
 --- complete, so a crash or a full disk leaves the previous cache readable. Nothing holds the whole
 --- library twice: one scratch record is encoded at a time and a bounded batch is written out.
---- The blocking form of `openSave`/`step`, for a caller that cannot wait across ticks.
+--- The blocking form of `openSave`/`step`, which waits for the file worker: for tests and tools,
+--- never a frame.
 ---@param library beat.Library
 ---@return boolean
 ---@return string? err
@@ -279,6 +236,7 @@ function LibraryCache.save(library)
 		local status, stepErr = writer:step(math.huge)
 		if status == "done" then return true end
 		if status == "failed" then return false, stepErr end
+		files.drain()
 	end
 end
 

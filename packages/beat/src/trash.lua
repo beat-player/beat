@@ -66,17 +66,12 @@ local function deviceOf(target)
 end
 
 ---@param file string
+---@param root string
 ---@return boolean
-local function sameFilesystem(file)
+local function canTrashLinux(file, root)
 	local left = deviceOf(file)
-	local right = deviceOf(path.join(trashRoot(), "files"))
+	local right = deviceOf(path.join(root, "files"))
 	return left ~= nil and right ~= nil and left == right
-end
-
----@param file string
----@return boolean
-local function canTrashLinux(file)
-	return sameFilesystem(file)
 end
 
 -- Windows' recycle bin goes through the shell; the file is given to it as a UTF-16 path with the
@@ -161,7 +156,7 @@ end
 ---@return boolean
 function trash.recoverable(file)
 	if android then return false end
-	if osName == "Linux" then return canTrashLinux(file) end
+	if osName == "Linux" then return canTrashLinux(file, trashRoot()) end
 	if osName == "Windows" then return shell32 ~= nil end
 	return false
 end
@@ -175,8 +170,19 @@ end
 ---@return beat.TrashPlan
 function trash.plan(files)
 	local plan = { trash = 0, permanent = 0 }
+	-- The dialog asks this on the UI thread before it can say anything, and a folder on a network
+	-- mount answers each stat slowly: the files of one folder share its filesystem, so the folder
+	-- is asked once rather than once per file.
+	---@type table<string, boolean>
+	local byFolder = {}
 	for _, file in ipairs(files) do
-		if trash.recoverable(file) then
+		local folder = path.dirname(file)
+		local recoverable = byFolder[folder]
+		if recoverable == nil then
+			recoverable = trash.recoverable(file)
+			byFolder[folder] = recoverable
+		end
+		if recoverable then
 			plan.trash = plan.trash + 1
 		else
 			plan.permanent = plan.permanent + 1
@@ -207,15 +213,15 @@ end
 --- The info file is written first and removed if the rename does not happen, so the trash never
 --- holds an entry that names a file it did not take.
 ---@param file string
+---@param root string
 ---@return string? outcome
 ---@return string? err
-local function trashOnLinux(file)
-	if not canTrashLinux(file) then
+local function trashOnLinux(file, root)
+	if not canTrashLinux(file, root) then
 		if fs.delete(file) then return "deleted" end
 		return nil, "could not delete the file"
 	end
 
-	local root = trashRoot()
 	local filesDir = path.join(root, "files")
 	local infoDir = path.join(root, "info")
 	if not ensureDirectory(filesDir) or not ensureDirectory(infoDir) then
@@ -258,16 +264,24 @@ end
 
 --- Deletes a file the way the platform's plan said it would. A file that is already gone counts as
 --- deleted: the library has nothing left to point at.
+--- The trash `delete` moves files into on Linux. A worker thread is handed this rather than
+--- reading the environment itself, so it uses the trash the app's own thread would.
+---@return string
+function trash.root()
+	return trashRoot()
+end
+
 ---@param file string
+---@param root string? # The trash to use; the one `trash.root` names when nil
 ---@return "trashed"|"deleted"|nil outcome
 ---@return string? err
-function trash.delete(file)
+function trash.delete(file, root)
 	if not fs.exists(file) then return "deleted" end
 	if android then
 		if fs.delete(file) then return "deleted" end
 		return nil, "could not delete the file"
 	end
-	if osName == "Linux" then return trashOnLinux(file) end
+	if osName == "Linux" then return trashOnLinux(file, root or trashRoot()) end
 	if osName == "Windows" then
 		local moved, err = recycleOnWindows(file)
 		if moved then return "trashed" end

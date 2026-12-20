@@ -1,10 +1,10 @@
 -- Where listening stopped: the queue as it stood and how far into its track it had got, so a launch
 -- carries on from there. It sits beside the tags rather than in the library cache, because a rescan
 -- does not end a session; the queue names its tracks by path for the same reason.
-local fs = require("fs")
 local json = require("json")
 local paths = require("beat.paths")
 local Log = require("beat.log")
+local files = require("beat.files")
 
 ---@class beat.Session
 ---@field queue table<string, unknown>? # A packed `beat.Queue`; nothing when nothing was queued
@@ -40,7 +40,7 @@ end
 ---@param dir string?
 ---@return beat.Session?
 function Session.load(dir)
-	local bytes = fs.read(sessionFile(dir))
+	local bytes = files.read(sessionFile(dir))
 	if bytes == nil then return nil end
 
 	local ok, decoded = pcall(|| -> json.decode(bytes):unpack())
@@ -65,14 +65,6 @@ end
 ---@return boolean
 function Session.save(session, dir, queueJson)
 	local folder = dir or paths.directory()
-	if not fs.isdir(folder) then
-		fs.mkdirAll(folder)
-		if not fs.isdir(folder) then
-			Log.write("error", "the session could not be saved: cannot create " .. folder)
-			return false
-		end
-	end
-
 	local ok, encoded
 	if queueJson ~= nil then
 		-- The queue's part was encoded by `encodeQueue` and is still valid; only the number beside
@@ -86,10 +78,9 @@ function Session.save(session, dir, queueJson)
 			return false
 		end
 	end
-	if not fs.write(sessionFile(folder), encoded) then
-		Log.write("error", "the session could not be written to " .. sessionFile(folder))
-		return false
-	end
+	-- Written by the file worker, which also makes the folder: a play-head save comes every few
+	-- seconds while a track plays, and a home on a network mount must not hold those frames.
+	files.write(sessionFile(folder), encoded)
 	return true
 end
 

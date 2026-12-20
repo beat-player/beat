@@ -114,13 +114,12 @@ function Collections:adopt(library)
 	if self.taxonomy:adopt(library) then self:save() end
 end
 
---- Writes the taxonomy. A read-only config directory must not take the screen, so the failure is
---- a toast. The document is encoded here, where it is small, and written on a thread of its own,
---- so the toggle that asked for it does not hold the frame drawing its check; listeners are told
---- as the write starts, and `TagStore.load` or a flush waits for the file to agree.
+--- Writes the taxonomy. The document is encoded here, where it is small, and written by the file
+--- worker, so the toggle that asked for it does not hold the frame drawing its check; listeners are
+--- told as the write is queued, and `TagStore.load` reads what the queue will leave.
 function Collections:save()
 	self.dirtyAt = nil
-	local ok = TagStore.saveAsync(self.taxonomy)
+	local ok = TagStore.save(self.taxonomy)
 	if not ok then
 		self.toasts:show("Could not save tags", "error")
 		return
@@ -147,20 +146,10 @@ function Collections:step(now)
 	return false, dirtyAt - now
 end
 
---- The window is closing: a write still settling happens now rather than being lost. A deferred
---- change is written synchronously; a threaded write already in flight is joined.
+--- The window is closing: a change still settling is queued now rather than lost. The app gives
+--- the file worker a moment to write it before the process ends.
 function Collections:flush()
-	if self.dirtyAt ~= nil then
-		self.dirtyAt = nil
-		local ok = TagStore.save(self.taxonomy)
-		if not ok then
-			self.toasts:show("Could not save tags", "error")
-			return
-		end
-		self.changed:fire()
-		return
-	end
-	TagStore.flush()
+	if self.dirtyAt ~= nil then self:save() end
 end
 
 -- The app is being set up again: the taxonomy in memory may be the only thing that has the last

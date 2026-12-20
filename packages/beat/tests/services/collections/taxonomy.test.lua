@@ -5,6 +5,7 @@ local paths = require("beat.paths")
 local Library = require("beat.music.library")
 local Taxonomy = require("beat.app.services.collections.taxonomy")
 local TagStore = require("beat.app.services.collections.store")
+local files = require("beat.files")
 local names = require("beat.music.names")
 
 -- The tags.json these tests read and write must be their own and not the user's.
@@ -94,6 +95,7 @@ end
 ---@param file string
 ---@return TaxonomyTest.TagsDoc
 local function readDoc(file)
+	files.drain()
 	return asTagsDoc(json.decode(assert(fs.read(file))):unpack())
 end
 
@@ -107,6 +109,7 @@ end
 ---@param dir string
 ---@param data table<string, unknown>
 local function writeStore(dir, data)
+	files.drain()
 	local file = paths.file("tags.json", dir)
 	assert(fs.write(file, json.encode(data)))
 	return file
@@ -432,6 +435,7 @@ test.it("reads a version-1 file into legacy, adopts it and writes version 2 with
 	fs.write(paths.file("tags.v1.json", dir), "the original")
 	writeStore(dir, data)
 	test.equal(TagStore.save(taxonomy, dir), true, "the second write still succeeds")
+	files.drain()
 	test.equal(fs.read(paths.file("tags.v1.json", dir)), "the original", "the first backup is never overwritten")
 end)
 

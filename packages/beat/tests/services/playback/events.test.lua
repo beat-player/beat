@@ -3,6 +3,7 @@
 -- puts on `emit` for the moment each transition happens.
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
 local json = require("json")
 local paths = require("beat.paths")
 local Playback = require("beat.app.services.playback")
@@ -25,6 +26,7 @@ local realDirectory = paths.directory
 paths.directory = function() return configDirectory end
 
 test.afterAll(function()
+	files.drain()
 	paths.directory = realDirectory
 	fs.rmdir(configDirectory)
 end)
@@ -469,6 +471,7 @@ test.it("writes the session every thirty seconds while visible", function()
 	service:step(4)
 	test.equal(service.sessionDueAt, nil, "and writes it a second later")
 
+	files.drain()
 	local saved = assert(json.decode(assert(fs.read(paths.file("session.json"))))):unpack()
 	---@cast saved { seconds: number }
 	test.equal(math.floor(saved.seconds), 30, "the file holds the place the stride reached")
@@ -710,6 +713,7 @@ test.it("writes the shuffle mode and a reordered queue into the session", functi
 	service:step(3)
 	test.equal(service.sessionDueAt, nil)
 
+	files.drain()
 	local saved = assert(json.decode(assert(fs.read(paths.file("session.json"))))):unpack()
 	---@cast saved { queue: { shuffleMode: string, shuffle: boolean } }
 	test.equal(saved.queue.shuffleMode, "albums")

@@ -3,7 +3,7 @@
 -- A plugin is only part of the app from its first frame, so a change is applied by building the app
 -- again -- the same restart the switch and the restart button use -- and the result is reported as
 -- a toast once the bundle has actually been read.
-local fs = require("fs")
+local files = require("beat.files")
 local path = require("path")
 local paths = require("beat.paths")
 local Picker = require("beat.app.services.scan.picker")
@@ -161,17 +161,14 @@ end
 
 --- Copies a `.lua` plugin bundle from anywhere on disk into the plugins folder and loads it
 --- the way an installed URL does. The original file is left where it is; picking a file that is
---- already in the plugins folder reloads it in place.
+--- already in the plugins folder reloads it in place. The copy is the file worker's: the bundle
+--- can be on a network share, and the app is rebuilt once it has landed.
 ---@param source string
----@return boolean imported
+---@return boolean started
 function PluginInstall:importFile(source)
 	local name = path.basename(source or "")
 	if name == "" or name == "." or name == ".." or name == ".lua" or name:sub(-4) ~= ".lua" then
 		self.toasts:show("Choose a .lua plugin bundle", "error")
-		return false
-	end
-	if not fs.isfile(source) then
-		self.toasts:show("That plugin file could not be read", "error")
 		return false
 	end
 	local clash = builtinClash(self.app, name)
@@ -179,16 +176,18 @@ function PluginInstall:importFile(source)
 		self.toasts:show("Cannot install over the built-in plugin " .. clash, "error")
 		return false
 	end
-	local folder = paths.file("plugins")
-	local target = path.join(folder, name)
-	if path.normalize(source) ~= path.normalize(target) then
-		fs.mkdirAll(folder)
-		if not fs.copyAtomic(source, target) then
-			self.toasts:show("Could not copy " .. name .. " into the plugins folder", "error")
-			return false
-		end
+	local target = path.join(paths.file("plugins"), name)
+	if path.normalize(source) == path.normalize(target) then
+		self:reload(target, name, true)
+		return true
 	end
-	self:reload(target, name, true)
+	files.copy(source, target, function(result)
+		if not result.ok then
+			self.toasts:show("Could not copy " .. name .. " into the plugins folder", "error")
+			return
+		end
+		self:reload(target, name, true)
+	end)
 	return true
 end
 
@@ -212,8 +211,9 @@ function PluginInstall:cancelPick()
 end
 
 --- Deletes a plugin bundle from the plugins folder and reloads the app without it.
+--- The file worker deletes it; the app is rebuilt once it is gone.
 ---@param file string
----@return boolean removed
+---@return boolean started
 function PluginInstall:remove(file)
 	local name = path.basename(file or "")
 	if name == "" or name == "." or name == ".." or name:sub(-4) ~= ".lua" then
@@ -221,11 +221,13 @@ function PluginInstall:remove(file)
 		return false
 	end
 	local target = path.join(paths.file("plugins"), name)
-	if not fs.delete(target) then
-		self.toasts:show("Could not remove " .. name, "error")
-		return false
-	end
-	self:reload(target, name, false)
+	files.delete(target, function(result)
+		if not result.ok then
+			self.toasts:show("Could not remove " .. name, "error")
+			return
+		end
+		self:reload(target, name, false)
+	end)
 	return true
 end
 

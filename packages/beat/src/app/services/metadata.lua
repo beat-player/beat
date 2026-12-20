@@ -4,7 +4,6 @@
 -- track takes its new place in the library straight away: a rescan of the folder would read every
 -- other file in it too, and a library kept in one folder would be read whole for one title.
 local path = require("path")
-local fs = require("fs")
 local threading = require("threading")
 local Picker = require("beat.app.services.scan.picker")
 local platform = require("beat.platform")
@@ -41,13 +40,23 @@ local Metadata = {}
 Metadata.__index = Metadata
 Metadata.needs = { "app", "library", "playback", "tasks", "covers", "toasts", "emit", "window" }
 
---- Runs on the worker: writes the tags, then reads the file back the way a scan does.
+---@class beat.StaleCovers
+---@field files string[] # Cached covers the old picture was kept in
+---@field directory string # Where the new picture's cache file will be named
+---@field size number
+
+--- Runs on the worker: writes the tags, then reads the file back the way a scan does. A new
+--- cover also removes the cached pictures of the old one, and the cache file the new one will be
+--- named -- a write in the same second can land on the old name -- so the cover worker builds the
+--- new picture instead of handing back the old. That happens here, before the track takes its
+--- new place, so no cover request can read a file this was about to remove.
 ---@param file string
 ---@param changes treble.TagChanges
+---@param stale beat.StaleCovers?
 ---@return boolean ok
 ---@return table|string infoOrErr
 ---@return number? modified
-local function writeFile(file, changes)
+local function writeFile(file, changes, stale)
 	local audio = require("treble.audio")
 	local fs = require("fs")
 	local ok, err = audio.writeTags(file, changes)
@@ -55,6 +64,12 @@ local function writeFile(file, changes)
 	local info, inspectErr = audio.inspect(file)
 	if info == nil then return false, tostring(inspectErr) end
 	local stat = fs.stat(file)
+	if stale ~= nil then
+		for _, cache in ipairs(stale.files) do fs.delete(cache) end
+		if info.hasPicture then
+			fs.delete(require("beat.music.artwork_cache").fileIn(stale.directory, file, stat?.modifyTime or 0, stale.size))
+		end
+	end
 	return true, info, stat?.modifyTime
 end
 
@@ -106,6 +121,15 @@ local function trackOf(self, id)
 	return current:track(id)
 end
 
+--- The root a track's cached cover is named under.
+---@param self beat.MetadataService
+---@param file string
+---@return string
+local function rootOf(self, file)
+	local current = self.library.current
+	return current ~= nil and current.root or path.dirname(file)
+end
+
 ---@param self beat.MetadataService
 ---@param job beat.MetadataJob
 ---@param info treble.audio.Inspect
@@ -116,26 +140,12 @@ local function apply(self, job, info, modified)
 	if old == nil then return end
 	local file = old.path
 	local oldAlbumId = old.albumId
-	local oldAlbum = library.current ~= nil and library.current:album(oldAlbumId) or nil
-	local oldAlbumCache = oldAlbum ~= nil and oldAlbum.coverCache or nil
-	local oldCoverCache = old.coverCache
 	local coverChanged = job.changes.cover ~= nil
-	local coverCache = oldCoverCache
+	local coverCache = old.coverCache
 	if coverChanged then
+		-- The worker has already removed the old pictures and whatever was at this name.
 		coverCache = nil
-		if info.hasPicture then
-			local root = library.current ~= nil and library.current.root or path.dirname(file)
-			coverCache = artworkCache.file(root, file, modified or 0, artwork.CACHE_SIZE)
-		end
-		-- A write in the same second can land on the old cache name; removing both files makes the
-		-- cover worker build the new picture instead of handing back the old one.
-		if oldCoverCache ~= nil then fs.delete(oldCoverCache) end
-		if coverCache ~= nil and coverCache ~= oldCoverCache then fs.delete(coverCache) end
-		if oldAlbum ~= nil and oldAlbum.coverTrack == old and oldAlbumCache ~= nil
-			and oldAlbumCache ~= oldCoverCache and oldAlbumCache ~= coverCache
-		then
-			fs.delete(oldAlbumCache)
-		end
+		if info.hasPicture then coverCache = artworkCache.file(rootOf(self, file), file, modified or 0, artwork.CACHE_SIZE) end
 	end
 
 	local name = path.basename(file)
@@ -216,8 +226,24 @@ local function startNext(self)
 		pool = threading.pool(1, writeFile)
 		self.pool = pool
 	end
+	---@type beat.StaleCovers?
+	local stale = nil
+	if job.changes.cover ~= nil then
+		local current = self.library.current
+		local album = current ~= nil and current:album(track.albumId) or nil
+		local staleFiles = {}
+		if track.coverCache ~= nil then staleFiles[1] = track.coverCache end
+		if album ~= nil and album.coverTrack == track and album.coverCache ~= nil and album.coverCache ~= track.coverCache then
+			staleFiles[#staleFiles + 1] = album.coverCache
+		end
+		stale = {
+			files = staleFiles,
+			directory = artworkCache.directory(rootOf(self, track.path)),
+			size = artwork.CACHE_SIZE
+		}
+	end
 	self.running = job
-	self.handle = pool:run(track.path, job.changes)
+	self.handle = pool:run(track.path, job.changes, stale)
 	local total = #self.jobs
 	assert(self.task):update({ detail = track.title, progress = (self.nextJob - 1) / total })
 end

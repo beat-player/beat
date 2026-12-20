@@ -4,6 +4,7 @@
 -- driven through the http service's curl stand-in, so no network is touched.
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
 local path = require("path")
 local paths = require("beat.paths")
 local App = require("beat.app")
@@ -50,6 +51,7 @@ local function removeTree(dir)
 end
 
 test.afterEach(function()
+	files.drain()
 	Picker.startFile = realStartFile
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	App.layoutPlugin = nil
@@ -59,6 +61,7 @@ test.afterEach(function()
 end)
 
 test.afterAll(function()
+	files.drain()
 	paths.directory = realDirectory
 	removeTree(configDirectory)
 end)
@@ -233,6 +236,7 @@ test.it("removes a plugin file from the plugins folder and reloads", function()
 	test.equal(assert(entryAt(file)).state, "loaded")
 
 	App:act({ type = "pluginRemove", file = "removable.lua" })
+	files.drain()
 
 	test.falsy(fs.isfile(file), "the Remove message deleted the bundle")
 	test.truthy(reported("Removed removable.lua"), "the removal was shown as a toast")
@@ -351,6 +355,7 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 	screen:draw()
 	local remove = assert(clickCentre(screen, "pluginRemove"), "the installed plugin has a Remove button")
 	screen:click(remove.x, remove.y)
+	files.drain()
 	test.falsy(fs.isfile(target), "the clicked Remove button deleted the bundle")
 	test.equal(entryAt(target), nil, "and the rebuilt app no longer lists it")
 
@@ -515,6 +520,7 @@ test.skipIf(not canRender)("imports a plugin bundle from the file picker", funct
 	end
 
 	App:tick(1, screen.window)
+	files.drain()
 	local target = path.join(paths.file("plugins"), "picked.lua")
 	test.truthy(fs.isfile(target), "the chosen bundle was copied into the plugins folder")
 	test.equal(fs.read(target), bundle("picked"))
@@ -535,6 +541,7 @@ test.it("installs a dropped .lua bundle while the Plugins page is open", functio
 	App.page = App:pageFor({ kind = "plugins" })
 
 	App:event({ name = "fileDrop", paths = { source } })
+	files.drain()
 
 	local target = path.join(paths.file("plugins"), "dropped.lua")
 	test.truthy(fs.isfile(target), "the dropped bundle was copied into the plugins folder")

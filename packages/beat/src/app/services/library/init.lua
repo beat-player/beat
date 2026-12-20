@@ -41,6 +41,15 @@ local LOAD_CHANGE_INTERVAL = 1 / LOAD_CHANGES_PER_SECOND
 -- batch was the difference between an ingest tick and a frame.
 local LOAD_SORT_INTERVAL = 1
 
+-- Seconds of cache encoding one tick takes while the library is being saved. The whole library is
+-- encoded for a save; doing it in the tick that asked would hold a frame for as long as the
+-- library is large, so it is spread over the ticks that follow, and the file worker writes it.
+local SAVE_BUDGET = 0.002
+
+-- A save has nothing on screen depending on it: it takes a slice every thirtieth of a second
+-- rather than making the ticker run at the display's rate for as long as it lasts.
+local SAVE_TICK = 0.03
+
 --- A load whose service went away while its thread was still reading. The handle is kept because a
 --- `threading.Handle` that is dropped is never joined, and the channel is kept because the thread
 --- may not have attached to it yet: letting the last reference go first would leave it with an
@@ -76,6 +85,8 @@ end
 ---@field finishing boolean # Whether the sort that closes the load or scan is still running
 ---@field changeAt number? # When the loading library last asked the app for a frame
 ---@field sortedAt number? # When the album order `sortedAlbums` was computed
+---@field saving beat.LibraryCacheWriter? # The cache being written, a slice a tick
+---@field saveWaiters (fun(ok: boolean, err: string?))[]? # Told when the cache on disk has the library
 ---@field settings beat.SettingsService
 ---@field emit fun(message: beat.Message) # Sends an event to whoever is listening
 ---@field replaced beat.Signal<beat.Library> # Fired with the new library, after the old one is gone
@@ -113,6 +124,8 @@ function LibraryService.new(deps)
 		changeAt = nil,
 		loadHandle = nil,
 		loadEvents = nil,
+		saving = nil,
+		saveWaiters = nil,
 		settings = deps.settings,
 		emit = deps.emit,
 		replaced = Signal.new(),
@@ -293,6 +306,21 @@ end
 ---@return boolean? changed
 ---@return boolean? busy
 function LibraryService:step(now)
+	local saving = false
+	if self.saving ~= nil then
+		self:saveStep(SAVE_BUDGET)
+		saving = self.saving ~= nil
+	end
+	local changed, busy = self:libraryStep(now)
+	if saving and not busy then busy = SAVE_TICK end
+	return changed, busy
+end
+
+--- The load and the sort, a share of a frame a tick.
+---@param now number
+---@return boolean? changed
+---@return boolean|number? busy
+function LibraryService:libraryStep(now)
 	if self.finishing then
 		local done = self:finishStep(now + FINISH_BUDGET)
 		if done then return true end
@@ -412,6 +440,9 @@ function LibraryService:close()
 	-- `cancelLoad` drops the finish state with everything else the load owned, so what was running
 	-- is read before it: the sort belongs to the library, which outlives this service.
 	local finishing = self.finishing
+	self:flush()
+	self.saving = nil
+	self.saveWaiters = nil
 	self:cancelLoad()
 	if finishing then
 		if self.current ~= nil then self.current:finish() end
@@ -550,11 +581,71 @@ function LibraryService:finish()
 	dropSorted(self)
 end
 
---- Writes the library to its cache. Called when a scan finishes, not on every track.
----@return boolean
----@return string? err
-function LibraryService:save()
-	return LibraryCache.save(assert(self.current))
+--- Writes the library to its cache over the ticks that follow, the file worker doing the disk's
+--- part. A save still running is dropped for this one, which writes what the library is now; whoever
+--- waited on the dropped one is told when this one lands. Called when a scan finishes or tracks
+--- are deleted or rewritten, not on every track.
+---@param onDone fun(ok: boolean, err: string?)?
+function LibraryService:save(onDone)
+	if onDone ~= nil then
+		local waiters = self.saveWaiters or {}
+		waiters[#waiters + 1] = onDone
+		self.saveWaiters = waiters
+	end
+	local writer = self.saving
+	if writer ~= nil then writer:abort() end
+	self.saving = nil
+	local library = self.current
+	if library == nil then
+		self:saveAnswered(false, "there is no library to save")
+		return
+	end
+	local opened, err = LibraryCache.openSave(library)
+	if opened == nil then
+		self:saveAnswered(false, err)
+		return
+	end
+	self.saving = opened
+end
+
+---@param ok boolean
+---@param err string?
+function LibraryService:saveAnswered(ok, err)
+	local waiters = self.saveWaiters
+	self.saveWaiters = nil
+	if waiters == nil then return end
+	for _, waiter in ipairs(waiters) do waiter(ok, err) end
+end
+
+--- One slice of the save in progress.
+---@param budget number
+function LibraryService:saveStep(budget)
+	local writer = self.saving
+	if writer == nil then return end
+	local status, err = writer:step(budget)
+	if status == "more" then return end
+	self.saving = nil
+	if status == "failed" then Log.write("error", "library cache could not be written: " .. tostring(err)) end
+	self:saveAnswered(status == "done", err)
+end
+
+--- Drops a save nobody will read, and who was waiting for it: a scan of another folder is about
+--- to write its own.
+function LibraryService:abortSave()
+	local writer = self.saving
+	if writer ~= nil then writer:abort() end
+	self.saving = nil
+	self.saveWaiters = nil
+end
+
+--- The window is going: what is left of a save is encoded now and handed to the file worker,
+--- which the app gives a moment to finish before the process ends. The app does not come back to
+--- a launch that has to scan the whole folder again for nothing.
+function LibraryService:flush()
+	local writer = self.saving
+	if writer == nil then return end
+	local status = "more"
+	while status == "more" and not writer.committed do status = writer:step(math.huge) end
 end
 
 --- The folded titles and artists of a list of albums, made once for a sort to read instead of

@@ -7,7 +7,7 @@
 -- The phone's system bars are here too, because they belong to the platform rather than to a
 -- screen: modules/system/bars.lua follows the theme's background so the clock and battery stay
 -- readable over it.
-local fs = require("fs")
+local files = require("beat.files")
 local paths = require("beat.paths")
 local links = require("beat.app.services.system.links")
 local Bars = require("beat.app.services.system.bars")
@@ -62,11 +62,13 @@ System.on = {
 	openPluginsFolder = function(self, _message)
 		-- The folder is made first: the page's control is also how a person finds out where
 		-- plugins go, and an empty folder is the useful answer when there are none yet.
+		-- The file worker makes it, since the config folder can be on a network home.
 		local folder = paths.file("plugins")
-		fs.mkdirAll(folder)
-		if not self:openFolder(folder) then
-			self.toasts:show("Could not open the plugins folder", "error")
-		end
+		files.mkdir(folder, function()
+			if not self:openFolder(folder) then
+				self.toasts:show("Could not open the plugins folder", "error")
+			end
+		end)
 	end
 }
 

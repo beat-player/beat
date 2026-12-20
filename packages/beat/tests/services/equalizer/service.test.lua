@@ -1,5 +1,6 @@
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
 local json = require("json")
 local paths = require("beat.paths")
 local settingsModel = require("beat.app.services.settings.model")
@@ -289,6 +290,7 @@ test.it("reads a picked profile file and names it after the file", function()
 
 	equalizer.pick = { file = result, platform = "test", kind = "file" }
 	test.truthy(equalizer:step(0), "the answer is a change")
+	files.drain()
 	local profile = assert(settings.values.equalizerProfile)
 	test.equal(profile.name, "Sennheiser HD 650", "the extension is not part of the name")
 	test.equal(#assert(applied[#assert(applied)]), 8)

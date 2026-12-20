@@ -3,6 +3,7 @@
 -- so nothing here reads the person's plugins folder.
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
 local json = require("json")
 local wonderland = require("wonderland")
 local paths = require("beat.paths")
@@ -19,12 +20,14 @@ local realDirectory = paths.directory
 paths.directory = function() return configDirectory end
 
 test.afterEach(function()
+	files.drain()
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	App.layoutPlugin = nil
 	fs.delete(paths.file("settings.json"))
 end)
 
 test.afterAll(function()
+	files.drain()
 	paths.directory = realDirectory
 	fs.rmdir(configDirectory)
 end)

@@ -3,6 +3,7 @@
 -- that must not take the app with it. The app is built headlessly, so nothing here needs a window.
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
 local wonderland = require("wonderland")
 local path = require("path")
 local json = require("json")
@@ -35,11 +36,13 @@ local realDirectory = paths.directory
 paths.directory = function() return configDirectory end
 
 test.afterAll(function()
+	files.drain()
 	paths.directory = realDirectory
 	fs.rmdir(configDirectory)
 end)
 
 test.afterEach(function()
+	files.drain()
 	Picker.start, Picker.poll = realPickStart, realPickPoll
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	-- The folder and the settings file are this test's fixtures, not the person's. A switch test
@@ -753,6 +756,7 @@ test.it("loads a bundle from the plugins folder and keeps the host's copy of a b
 
 	-- The answer for every module the bundle asked is kept beside the settings, under the file's
 	-- stamp, so the next launch does not look for each of them on disk again.
+	files.drain()
 	local kept = fs.read(paths.file("plugin_files.json"))
 	test.truthy(kept ~= nil, "the module answers are kept in the config directory")
 	test.truthy(kept:find("probe.lua", 1, true) ~= nil, "under the bundle file's stamp")
@@ -870,6 +874,7 @@ test.it("keeps starting when a plugin file raises, and lets a broken file be swi
 	-- A file that cannot load is the one most worth switching off, and the switch is its name.
 	App:act({ type = "pluginEnabled", file = "broken.lua", enabled = false })
 	App.services.settings:flush()
+	files.drain()
 	App:init({ scan = false })
 
 	local brokenOff = assert(entry("broken.lua"))
@@ -947,6 +952,7 @@ return package.preload["toggle"](...)
 
 	App:act({ type = "pluginEnabled", file = "toggle.lua", enabled = false })
 	App.services.settings:flush()
+	files.drain()
 
 	local bytes = assert(fs.read(paths.file("settings.json")))
 	local rawSaved = json.decode(bytes):unpack()
@@ -1006,6 +1012,7 @@ test.it("turns ratings back on and keeps that switch in a settings file", functi
 	App:init({ scan = false })
 	App:act({ type = "pluginEnabled", file = "ratings", enabled = true })
 	App.services.settings:flush()
+	files.drain()
 
 	local rawSaved = json.decode(assert(fs.read(paths.file("settings.json")))):unpack()
 	local saved = (rawSaved --[[@as Partial<beat.Settings>]])

@@ -70,8 +70,12 @@ in batches, and the app takes a few milliseconds a tick into the library. View r
 loads are held to eight a second, and the sort that closes the load runs a slice of a frame a
 tick, so the rebuild that shows the final order comes once. A scan's folder walk is a thread of
 its own sending entries back a batch at a time, and the cache a finished scan writes is encoded
-and written a slice a tick. Tags are written on a thread, so the check a toggle draws does not
-wait for the disk. On Linux the folder dialog is shown on a worker too: the portal call blocks
+a slice a tick. Tags are written into files on a thread, so the check a toggle draws does not
+wait for the disk. Every other write, delete, copy and rename the UI thread asks for -- a deletion's
+trash moves, settings, tags.json, the session, the library cache, a plugin import -- goes to the
+file worker (`beat.files`): one thread, in order, with a queued write of a file merged into the
+next one and a close that gives what is queued a bounded moment to land. A read that a frame
+does not need, such as a folder listing or a picked file, comes back from it too. On Linux the folder dialog is shown on a worker too: the portal call blocks
 until the person answers, which is not something a frame may do. Hover marks are built from the
 boxes the previous solve produced, so a frame where the pointer has not moved is solved once.
 Clocks are formatted once per whole second, not once per playhead position.

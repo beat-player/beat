@@ -3,6 +3,16 @@
 -- has duplicates, and the confirmation dialog lists the files that are about to go.
 local test = require("lde-test")
 local fs = require("fs")
+local files = require("beat.files")
+
+--- Lets the file worker finish what a confirmed deletion queued, then the library's sliced save
+--- the deletion asked for, so a test reads the disk the app has settled on.
+local function settle()
+	files.drain()
+	local App = require("beat.app")
+	if App.services ~= nil then App.services.library:flush() end
+	files.drain()
+end
 local path = require("path")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")
@@ -30,6 +40,7 @@ local function useXdgDataHome()
 end
 
 test.afterEach(function()
+	files.drain()
 	os.getenv = realGetenv
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	fs.rmdir(dataDirectory)
@@ -39,6 +50,7 @@ test.afterEach(function()
 end)
 
 test.afterAll(function()
+	files.drain()
 	os.getenv = realGetenv
 	paths.directory = realDirectory
 	fs.rmdir(dataDirectory)
@@ -263,6 +275,7 @@ test.it("groups titles by case and whitespace, and deletes the worse copies of a
 	test.truthy(App:overlay("track_delete") ~= nil, "scrolling the list keeps the dialog open")
 
 	App:act({ type = "confirmDeleteTracks" })
+	settle()
 	test.equal(App:overlay("track_delete"), nil)
 	test.equal(#library.tracks, 12, "the kept copies remain")
 	test.equal(#assert(library.albums[1]).tracks, 12)

@@ -3,6 +3,16 @@
 -- confirmation dialog is the only place that acts; cancelling leaves everything as it was.
 local test = require("lde-test")
 local fs = require("fs")
+local fileWorker = require("beat.files")
+
+--- Lets the file worker finish what a confirmed deletion queued, then the library's sliced save
+--- the deletion asked for, so a test reads the disk the app has settled on.
+local function settle()
+	fileWorker.drain()
+	local App = require("beat.app")
+	if App.services ~= nil then App.services.library:flush() end
+	fileWorker.drain()
+end
 local path = require("path")
 local audio = require("treble.audio")
 local paths = require("beat.paths")
@@ -34,6 +44,7 @@ local function useXdgDataHome()
 end
 
 test.afterEach(function()
+	fileWorker.drain()
 	os.getenv = realGetenv
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	fs.rmdir(dataDirectory)
@@ -43,6 +54,7 @@ test.afterEach(function()
 end)
 
 test.afterAll(function()
+	fileWorker.drain()
 	os.getenv = realGetenv
 	paths.directory = realDirectory
 	fs.rmdir(dataDirectory)
@@ -161,6 +173,7 @@ test.it("deletes a track's file to the trash and drops it from the library, queu
 
 	App:act({ type = "deleteTrack", id = first.id })
 	App:act({ type = "confirmDeleteTracks" })
+	settle()
 	test.equal(App:overlay("track_delete"), nil, "confirming closes the dialog")
 	test.falsy(fs.exists(firstFile), "the file left its folder")
 	test.truthy(fs.isfile(secondFile), "the other track's file is untouched")
@@ -233,6 +246,7 @@ test.it("moves playback on when the playing track is deleted, and stops when not
 
 	App:act({ type = "deleteTrack", id = playing.id })
 	App:act({ type = "confirmDeleteTracks" })
+	settle()
 	local queue = assert(player.queue)
 	local nextTrack = assert(tracks[2])
 	test.truthy(audioState.playing, "playback went on to the next track")
@@ -243,6 +257,7 @@ test.it("moves playback on when the playing track is deleted, and stops when not
 	-- Deleting the album removes both remaining tracks; there is nothing left to advance to.
 	App:act({ type = "deleteAlbum", id = assert(library:album(nextTrack.albumId)).id })
 	App:act({ type = "confirmDeleteTracks" })
+	settle()
 	test.falsy(audioState.playing, "playback stopped when the queue was emptied")
 	test.equal(player:current(), nil)
 	test.equal(#queue.order, 0)
@@ -291,6 +306,7 @@ test.it("deletes every track of an album from its menu", function()
 	test.equal(#overlay.state.trackIds, 2)
 	test.truthy(assert(overlay.state.lines[1]):find("2 files", 1, true), "the dialog names both files")
 	App:act({ type = "confirmDeleteTracks" })
+	settle()
 
 	test.falsy(fs.exists(firstFile))
 	test.falsy(fs.exists(secondFile))
@@ -306,5 +322,100 @@ test.it("deletes every track of an album from its menu", function()
 	test.equal(count, 2, "both files are in the trash")
 	local cached = LibraryCache.load(folder)
 	test.truthy(cached ~= nil and #cached.tracks == 0, "the empty library was saved")
+	fs.rmdir(folder)
+end)
+
+--- The toasts showing now, by their text.
+---@return string[]
+local function toastTexts()
+	local texts = {}
+	for at, toast in ipairs(App.services.toasts.list) do texts[at] = toast.text end
+	return texts
+end
+
+---@param texts string[]
+---@param needle string
+---@return string?
+local function findText(texts, needle)
+	for _, value in ipairs(texts) do
+		if value:find(needle, 1, true) ~= nil then return value end
+	end
+	return nil
+end
+
+test.it("takes an album out of the app at once while the file worker is still deleting it", function()
+	useXdgDataHome()
+	App:init({ scan = false })
+	local folder, files, library = taggedLibrary(2)
+	useLibrary(App, library)
+	local album = assert(library.albums[1])
+	App.page = App:pageFor({ kind = "album", id = album.id })
+
+	-- A filesystem that has not got round to anything: the worker is handed no job until it is let go.
+	fileWorker.hold(true)
+	local ok, err = pcall(function()
+		App:act({ type = "deleteAlbum", id = album.id })
+		App:act({ type = "confirmDeleteTracks" })
+
+		test.equal(#library.tracks, 0, "the library dropped the album's tracks before the disk answered")
+		test.equal(#library.albums, 0)
+		test.equal(App.page.kind, "library", "the album page left at once")
+		test.truthy(fs.isfile(assert(files[1])) and fs.isfile(assert(files[2])), "the files are still being deleted")
+		test.equal(findText(toastTexts(), "Deleted"), nil, "nothing claims the files are gone yet")
+		App:tick(1, { width = 1200, height = 720, shouldRedraw = false })
+		test.truthy(fs.isfile(assert(files[1])), "a tick does not wait for the worker")
+	end)
+	fileWorker.hold(false)
+	if not ok then error(err, 0) end
+
+	settle()
+	test.falsy(fs.exists(assert(files[1])))
+	test.falsy(fs.exists(assert(files[2])))
+	test.truthy(findText(toastTexts(), "Deleted 2 tracks") ~= nil, "the worker's answer is reported")
+	local cached = LibraryCache.load(folder)
+	test.truthy(cached ~= nil and #cached.tracks == 0, "the library was saved without the album")
+	fs.rmdir(folder)
+end)
+
+test.it("puts a track back and names its file when the file could not be deleted", function()
+	useXdgDataHome()
+	App:init({ scan = false })
+	local folder, files, library = taggedLibrary(2)
+	useLibrary(App, library)
+	local stuckFile = assert(files[1])
+	local stuck = assert(library.tracks[1])
+	local stuckKey = names.trackKey(stuck)
+	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Mix", false))
+	App.services.collections.taxonomy:setPlaylistTrack(playlist, stuckKey, true)
+
+	-- A folder the account cannot change: the file can neither be renamed into the trash nor removed.
+	local stuckFolder = path.join(folder, "locked")
+	fs.mkdirAll(stuckFolder)
+	local lockedFile = path.join(stuckFolder, "song-1.opus")
+	assert(os.rename(stuckFile, lockedFile))
+	stuck.path = lockedFile
+	assert(fs.chmod(stuckFolder, 365))
+
+	local ok, err = pcall(function()
+		App:act({ type = "deleteAlbum", id = assert(library.albums[1]).id })
+		App:act({ type = "confirmDeleteTracks" })
+		test.equal(#library.tracks, 0, "both tracks left the library at once")
+		settle()
+
+		test.truthy(fs.isfile(lockedFile), "the locked file is still there")
+		test.falsy(fs.exists(assert(files[2])), "the other file was deleted")
+		test.equal(#library.tracks, 1, "the track whose file stayed came back")
+		local back = assert(library.tracks[1])
+		test.equal(back.path, lockedFile)
+		test.equal(names.trackKey(back), stuckKey, "under the same key, so its tags still find it")
+		test.truthy(App.services.collections.taxonomy:isTagged(stuckKey, assert(playlist.hiddenTagId)), "it stays in its playlist")
+		local failure = findText(toastTexts(), "Could not delete")
+		test.truthy(failure ~= nil and failure:find("song-1.opus", 1, true) ~= nil, "the error toast names the file")
+		test.truthy(findText(toastTexts(), "Deleted · ") ~= nil, "and the file that went is reported as deleted")
+		local cached = LibraryCache.load(folder)
+		test.truthy(cached ~= nil and #cached.tracks == 1, "the library saved again with the track back")
+	end)
+	fs.chmod(stuckFolder, 493)
+	if not ok then error(err, 0) end
 	fs.rmdir(folder)
 end)

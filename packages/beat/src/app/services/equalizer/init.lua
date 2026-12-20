@@ -3,7 +3,7 @@
 -- a part of playback because shaping the sound is a deliberate act -- the transport never asks --
 -- and because what it remembers is settings that outlive every track. The band and preset numbers
 -- are in `bands.lua` beside this file: the service owns the rules, the panel only draws them.
-local fs = require("fs")
+local files = require("beat.files")
 local path = require("path")
 local bands = require("beat.app.services.equalizer.bands")
 local autoeq = require("beat.app.services.equalizer.autoeq")
@@ -285,9 +285,17 @@ function Equalizer:store(profile)
 	self.settings:changed()
 end
 
+--- Reads a profile the person chose, which can be on any disk, on the file worker; it is applied
+--- when the bytes arrive.
 ---@param file string
 function Equalizer:importFile(file)
-	local text = fs.read(file)
+	files.readAsync(file, function(result) self:importRead(file, result.data) end)
+end
+
+--- The bytes of a picked profile file, once the file worker has read them.
+---@param file string
+---@param text string?
+function Equalizer:importRead(file, text)
 	if text == nil then
 		self.toasts:show("Could not read that profile", "error")
 		return

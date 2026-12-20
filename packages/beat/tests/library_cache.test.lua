@@ -9,6 +9,7 @@ local LibraryCache = require("beat.app.services.library.cache")
 local LibraryService = require("beat.app.services.library.init")
 local fs = require("fs")
 local json = require("json")
+local files = require("beat.files")
 
 local configDirectory = os.tmpname() .. "-beat-cache-config"
 os.remove(configDirectory)
@@ -273,9 +274,11 @@ test.it("writes a library a slice at a time and an aborted save leaves the old c
 	-- A zero budget still packs and writes one record before it asks the clock: a save spread over
 	-- frames moves forward even when the frame has nothing left to give.
 	test.equal(writer:step(0), "more")
+	files.drain()
 	test.truthy(fs.isfile(cache .. ".tmp"), "the partial cache is a temp file, not the cache")
 
 	writer:abort()
+	files.drain()
 	test.falsy(fs.isfile(cache .. ".tmp"), "an aborted save takes its temp file with it")
 	test.equal(fs.read(cache), before, "and leaves the previous cache exactly as it was")
 

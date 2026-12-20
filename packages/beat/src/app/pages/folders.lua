@@ -2,7 +2,7 @@
 -- dialog is not the way in, and where a typed or pasted path is opened. The first launch draws it in
 -- the welcome card (components/onboarding.lua); the page it also is stays usable on its own.
 local wonderland = require("wonderland")
-local fs = require("fs")
+local files = require("beat.files")
 local path = require("path")
 local ui = require("beat-ui")
 local cache = require("beat-ui.cache")
@@ -26,6 +26,7 @@ local WELCOME = { type = "onboardingWelcome" }
 ---@field select beat.Message # Use this folder, with the path read here rather than built each frame
 ---@field step "welcome"|"folders"
 ---@field error string?
+---@field reading boolean? # The folder is still being listed
 
 ---@type beat.PageSurface
 local folders = {}
@@ -90,24 +91,32 @@ local function read(app, state, pathname)
 	state.error = nil
 	state.select = { type = "folderSelect", path = state.path }
 	app.services.scroll:reset("folders")
+	state.reading = true
 
-	local iterator = fs.readdir(state.path)
-	if iterator == nil then
-		state.error = "Cannot read this folder"
-		return
-	end
-
-	local entries = state.entries
-	for entry in iterator do
-		if entry.type == "dir" and entry.name:sub(1, 1) ~= "." then
-			entries[#entries + 1] = {
-				name = entry.name,
-				path = path.join(state.path, entry.name),
-				open = { type = "folderOpen", path = path.join(state.path, entry.name) }
-			}
+	-- Listed by the file worker: a typed path can be a network share that takes seconds to answer,
+	-- and the page keeps drawing meanwhile. An answer for a folder the page has since left is dropped.
+	local listed = state.path
+	files.list(listed, function(result)
+		if state.path ~= listed then return end
+		state.reading = false
+		if not result.ok then
+			state.error = "Cannot read this folder"
+			app:refresh()
+			return
 		end
-	end
-	table.sort(entries, |a, b| -> a.name:lower() < b.name:lower())
+		local entries = state.entries
+		for _, entry in ipairs(result.entries or {}) do
+			if entry.type == "dir" and entry.name:sub(1, 1) ~= "." then
+				entries[#entries + 1] = {
+					name = entry.name,
+					path = path.join(listed, entry.name),
+					open = { type = "folderOpen", path = path.join(listed, entry.name) }
+				}
+			end
+		end
+		table.sort(entries, |a, b| -> a.name:lower() < b.name:lower())
+		app:refresh()
+	end)
 end
 
 ---@param app beat.App
@@ -303,7 +312,7 @@ function folders.view(app, page, window, width, height)
 	local list = div():style(styles.list):scroll(scroll):onScroll(scrollHandler(app))
 	if #state.entries == 0 then
 		list:children({
-			div():style(styles.empty):children(text(state.error or "No folders here"):style(state.error ~= nil and styles.emptyError or styles.emptyText))
+			div():style(styles.empty):children(text(state.error or (state.reading and "Reading…" or "No folders here")):style(state.error ~= nil and styles.emptyError or styles.emptyText))
 		})
 	else
 		for _, entry in ipairs(state.entries) do

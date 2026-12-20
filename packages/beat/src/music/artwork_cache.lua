@@ -38,9 +38,20 @@ end
 ---@param maxSide number
 ---@return string
 function artworkCache.file(root, source, modified, maxSide)
+	return artworkCache.fileIn(artworkCache.directory(root), source, modified, maxSide)
+end
+
+--- The same name in a cache directory already found, for a thread that cannot read the
+--- environment the directory is found from the way the app's thread does.
+---@param directory string
+---@param source string
+---@param modified number?
+---@param maxSide number
+---@return string
+function artworkCache.fileIn(directory, source, modified, maxSide)
 	local key = source .. "\0" .. tostring(modified or 0) .. "\0" .. tostring(maxSide)
 
-	return path.join(artworkCache.directory(root), md5.sumhexa(key) .. ".jpg")
+	return path.join(directory, md5.sumhexa(key) .. ".jpg")
 end
 
 --- Remove cached covers this scan did not use. Called only after a complete, successful scan:

@@ -23,6 +23,7 @@ local fs = require("fs")
 local json = require("json")
 local path = require("path")
 local paths = require("beat.paths")
+local files = require("beat.files")
 
 local PluginFiles = {}
 
@@ -168,7 +169,7 @@ local function loadCache()
 	if cacheLoaded then return assert(cache) end
 	cacheLoaded = true
 	local host = hostSignature()
-	local bytes = fs.read(cacheFile())
+	local bytes = files.read(cacheFile())
 	cacheBytes = bytes
 	if bytes ~= nil then
 		local ok, decoded = pcall(function() return json.decode(bytes):unpack() end)
@@ -230,7 +231,9 @@ local function saveCache(seen)
 	local ok, encoded = pcall(json.encode, { version = CACHE_VERSION, host = cache.host, bundles = bundles })
 	if not ok or encoded == cacheBytes then return end
 	cacheBytes = encoded
-	fs.write(cacheFile(), encoded)
+	-- Through the file worker: the app is being built while this is written, and a config folder
+	-- on a network home must not hold its first frame.
+	files.write(cacheFile(), encoded)
 end
 
 --- Drops the modules a bundle added to `package.preload` and the ones it already loaded into

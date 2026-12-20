@@ -13,6 +13,7 @@ local haptics = require("beat.app.services.system.haptics")
 local textInput = require("beat.app.services.system.text_input")
 local http = require("beat.app.services.http")
 local update = require("beat.app.services.update")
+local filesService = require("beat.app.services.files")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local settingsPage = "beat.app.pages.settings"
@@ -34,6 +35,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("textInput", textInput)
 	handle.service("http", http)
 	handle.service("update", update)
+	handle.service("files", filesService)
 
 	handle.page("settings", settingsPage)
 	handle.overlay("accent_picker", accentPicker)
