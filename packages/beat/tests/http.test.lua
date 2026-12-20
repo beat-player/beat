@@ -30,6 +30,7 @@ local ffi = require("ffi")
 ---@field url string
 ---@field opts TestCurlOpts
 ---@field httpStatus number
+---@field headers table<string, string>?
 ---@field result TestCurlResult?
 
 ---@class TestBatch
@@ -135,6 +136,26 @@ test.it("answers a request on the tick, not when it is made", function()
 	test.equal(assert(responses[1]).body, "results")
 	test.equal(assert(responses[1]).error, nil)
 	test.truthy(assert(batches[1]).closed, "the multi handle is released when the work is done")
+	service:close()
+end)
+
+test.it("hands a request its response headers in lower-case names", function()
+	local curl, batches = fakeCurl()
+	local service = Http.new({ curl = curl })
+	---@type beat.HttpResponse?
+	local response
+
+	service:request({ url = "https://example.test/retry", onDone = function(value) response = value end })
+	service:step(0)
+	local state = assert(assert(batches[1]).order[1])
+	state.headers = { ["Retry-After"] = "17", ["Content-Type"] = "application/json" }
+	state.result = { ok = true, status = 429, body = "slow down" }
+	service:step(0)
+
+	if response == nil then error("the request never called back") end
+	test.equal(response.status, 429)
+	test.equal(response.headers and response.headers["retry-after"], "17", "the header is found by its lower-case name")
+	test.equal(response.headers and response.headers["content-type"], "application/json")
 	service:close()
 end)
 

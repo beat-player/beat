@@ -37,6 +37,7 @@ local USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 ---@field status number # The HTTP status, or 0 when the transfer failed before one arrived
 ---@field body string?
 ---@field error string?
+---@field headers table<string, string>? # The last response's headers, keyed in lower case
 
 ---@class beat.HttpHandle
 ---@field cancel fun(self: beat.HttpHandle)
@@ -75,7 +76,7 @@ local USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 ---@field add fun(self: beat.HttpBatch, url: string, opts: table): number?
 ---@field pump fun(self: beat.HttpBatch)
 ---@field close fun(self: beat.HttpBatch)
----@field order { result: beat.HttpResult? }[]?
+---@field order { result: beat.HttpResult?, headers: table<string, string>? }[]?
 
 ---@param value unknown
 ---@return value is beat.CurlModule
@@ -97,6 +98,8 @@ end
 ---@field url string
 ---@field opts table # What curl is given: method, headers, body, timeout, useragent
 ---@field onDone fun(response: beat.HttpResponse)
+---@field headers table<string, string> # Response headers, keyed in lower case, as they arrive
+---@field headerCallback ffi.cb? # Freed once libcurl can no longer call it; see `releaseCallback`
 ---@field index number? # The transfer's slot in the current batch
 ---@field cancelled boolean
 ---@field tls12 boolean? # Retried as TLS 1.2 after TLS 1.3 could not connect
@@ -172,6 +175,65 @@ local function libcurl()
 	end
 
 	return nil
+end
+
+---@param raw table<string, string>
+---@return table<string, string>
+local function lowerHeaders(raw)
+	local headers = {}
+	for name, value in pairs(raw) do
+		if type(name) == "string" and type(value) == "string" then headers[name:lower()] = value end
+	end
+	return headers
+end
+
+--- Adds one response header line to `headers`, clearing what a redirect left behind when a new
+--- status line arrives. Continuation lines and anything without a name are ignored.
+---@param headers table<string, string>
+---@param line string
+local function collectHeader(headers, line)
+	local trimmed = line:gsub("[\r\n]+$", "")
+	if trimmed:match("^HTTP/[%d%.]+%s+%d+") ~= nil then
+		for name in pairs(headers) do headers[name] = nil end
+		return
+	end
+	local name, value = trimmed:match("^([^:%s]+):%s*(.*)$")
+	if name ~= nil then headers[name:lower()] = value end
+end
+
+--- Watches a request's response headers as libcurl hands them over. A batch from a test has no
+--- easy handle; it can hand over `headers` in its order entry instead, read when the transfer
+--- finishes.
+---@param transfer beat.HttpRequestTransfer
+---@param state table<string, unknown>
+---@return boolean watched
+local function attachResponseHeaders(transfer, state)
+	if state.easy ~= nil and type(state.easy) == "cdata" then
+		local lib = libcurl()
+		if lib ~= nil then
+			local headers = transfer.headers
+			---@param ptr ffi.cdata*
+			---@param size number
+			---@param nmemb number
+			---@return number
+			local onHeader = function(ptr, size, nmemb)
+				collectHeader(headers, ffi.string(ptr, size * nmemb))
+				return size * nmemb
+			end
+			local callback = ffi.cast("curl_write_callback", onHeader)
+			local ok = pcall(lib.curl_easy_setopt, state.easy, CURLOPT_HEADERFUNCTION, callback)
+			if ok then
+				transfer.headerCallback = callback
+				return true
+			end
+			callback:free()
+		end
+	end
+	if type(state.headers) == "table" then
+		transfer.headers = lowerHeaders(state.headers --[[@as table<string, string>]])
+		return true
+	end
+	return false
 end
 
 --- Sets a download's easy handle to fail on an HTTP error and records the last status line it
@@ -387,9 +449,12 @@ function Http:finish(transfer, result)
 
 	if not isDownload(transfer) then
 		if result.ok == true then
-			call(transfer.onDone, { status = tonumber(result.status) or 0, body = result.body })
+			call(transfer.onDone, { status = tonumber(result.status) or 0, body = result.body, headers = transfer.headers })
 		else
-			call(transfer.onDone, { status = 0, error = type(result.err) == "string" and result.err or "network error" })
+			call(
+				transfer.onDone,
+				{ status = 0, error = type(result.err) == "string" and result.err or "network error", headers = transfer.headers }
+			)
 		end
 		return
 	end
@@ -447,10 +512,13 @@ function Http:add(transfer)
 	end
 
 	transfer.index = index
-	pinTls(transfer, batch.order and batch.order[index] or {})
-	if isDownload(transfer) then
-		local state = batch.order and batch.order[index]
-		local ok, watched = pcall(attachStatus, transfer, state or {})
+	local state = batch.order and batch.order[index] or {}
+	pinTls(transfer, state)
+	if not isDownload(transfer) then
+		local ok, watched = pcall(attachResponseHeaders, transfer, state)
+		if not ok then Log.write("error", "a request's headers could not be watched: " .. tostring(watched)) end
+	else
+		local ok, watched = pcall(attachStatus, transfer, state)
 		if not ok then
 			Log.write("error", "a download's status could not be watched: " .. tostring(watched))
 			watched = false
@@ -517,6 +585,7 @@ function Http:request(request)
 			useragent = USER_AGENT
 		},
 		onDone = request.onDone,
+		headers = {},
 		cancelled = false
 	}
 
@@ -617,8 +686,9 @@ function Http:step(_now)
 				local index = transfer.index
 				if index ~= nil then
 					local state = batch.order and batch.order[index]
-					local result = state and state.result
-					if result ~= nil then done[#done + 1] = { transfer = transfer, result = result } end
+					if state ~= nil and state.result ~= nil then
+						done[#done + 1] = { transfer = transfer, result = state.result, headers = state.headers }
+					end
 				end
 			end
 			-- The batch has cleaned up a finished transfer's handle, so its callback is done with.
@@ -626,7 +696,12 @@ function Http:step(_now)
 				self:forgetActive(entry.transfer)
 				releaseCallback(entry.transfer)
 			end
-			for _, entry in ipairs(done) do self:finish(entry.transfer, entry.result) end
+			for _, entry in ipairs(done) do
+				if type(entry.headers) == "table" and entry.transfer.kind == "request" then
+					entry.transfer.headers = lowerHeaders(entry.headers)
+				end
+				self:finish(entry.transfer, entry.result)
+			end
 			if #done > 0 then changed = true end
 		end
 	end
