@@ -71,9 +71,11 @@ local function sizesFor(app, width)
 			mobile = mobile,
 			pad = pad,
 			sidebar = sidebar,
-			-- The scroll bar is drawn at the body's far edge, which is the padding the page already
-			-- leaves: it does not take a strip out of the content beside it.
-			content = width ~= nil and (width - sidebar - pad * 2) or 0,
+			-- Wonderland takes a scrolling box's bar out of its content, adding the bar's width to
+			-- the right padding, so the page body (`shell.lua`, a bar of px(8)) leaves a page that
+			-- much less than its two paddings do. A column as wide as this ends at the edge text may
+			-- be drawn to; one 8 px wider had its right-aligned labels cut on a phone.
+			content = width ~= nil and (width - sidebar - pad * 2 - theme:px(8)) or 0,
 			-- A phone has no top bar: its page begins under the status bar. A desktop keeps the
 			-- bar that holds the search field and settings.
 			topbar = mobile and (metrics.insets()) or (theme:px(64) + (metrics.insets())),
@@ -108,8 +110,7 @@ function metrics.sidebarWidth(app, width)
 	return sizesFor(app, width).sidebar
 end
 
---- The room a page has inside the body: the shell and both paddings. The scroll bar sits in that
---- padding rather than taking a strip of the content.
+--- The room a page has inside the body: the shell, both paddings and the body's scroll bar.
 ---@param app beat.App
 ---@param width number
 ---@return number

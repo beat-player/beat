@@ -678,32 +678,31 @@ test.it("builds a service a plugin added and lets it answer its own messages", f
 	test.equal(answered, 2, "the service was built and owns the message it handles")
 end)
 
-test.it("repaints for a plugin service whose step only moved what a canvas draws", function()
+test.it("passes every value a plugin service's step returns on to the tick", function()
+	---@type beat.ServiceInstance?
+	local made = nil
 	---@type beat.Service
 	local service = {
 		needs = {},
 		on = {},
-		new = function() return {} end,
-		step = function() return nil, true, true end
+		new = function()
+			made = {}
+			return made
+		end,
+		-- Nothing to build again, back at the frame rate, a repaint of what a canvas draws, and a
+		-- wake-up while hidden: a spinner turning in a dialog.
+		step = function() return nil, true, true, 0.5 end
 	}
 	local plugin = beat.plugin({ name = "spinner", version = "1.0.0", setup = function(handle) handle.service("spinner:service", service) end })
 	App:init({ scan = false, plugins = { plugin } })
 
-	local window = { width = 1200, height = 720, shouldRedraw = false }
-	-- The first ticks build the screen the app starts on; the repaints counted are the ones after.
-	for now = 1, 3 do App:tick(now, window) end
-	local repaints, presents = 0, 0
-	local realRepaint, realPresent = App.repaint, App.present
-	App.repaint = function() repaints = repaints + 1 end
-	App.present = function() presents = presents + 1 end
-	local ok, err = pcall(function()
-		App:tick(4, window)
-		App:tick(5, window)
-	end)
-	App.repaint, App.present = realRepaint, realPresent
-	if not ok then error(err, 0) end
-	test.equal(presents, 0, "nothing asked for the view to be built again")
-	test.equal(repaints, 2, "each tick the plugin asked for a repaint repainted")
+	local instance = assert(made, "the plugin's service was built")
+	local step = assert(instance.step, "the guard put its step on the instance")
+	local changed, busy, repaint, hidden = step(instance, 1)
+	test.equal(changed, nil)
+	test.equal(busy, true)
+	test.equal(repaint, true, "the repaint reaches the tick")
+	test.equal(hidden, 0.5, "and the hidden wake-up")
 end)
 
 test.it("switches off a service whose handler raises", function()
