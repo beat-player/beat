@@ -317,6 +317,16 @@
 ---@field const type "createPlaylist"
 ---@class beat.CreateTagMessage: beat.MessageFields
 ---@field const type "createTag"
+---@class beat.DeleteTrackMessage: beat.MessageFields
+---@field const type "deleteTrack"
+---@field id number
+---@class beat.DeleteAlbumMessage: beat.MessageFields
+---@field const type "deleteAlbum"
+---@field id number
+---@class beat.ConfirmDeleteTracksMessage: beat.MessageFields
+---@field const type "confirmDeleteTracks"
+---@class beat.CancelDeleteTracksMessage: beat.MessageFields
+---@field const type "cancelDeleteTracks"
 ---@class beat.DeletePlaylistMessage: beat.MessageFields
 ---@field const type "deletePlaylist"
 ---@field id number
@@ -635,6 +645,10 @@
 --- | beat.OpenCoverPickerMessage
 --- | beat.CreatePlaylistMessage
 --- | beat.CreateTagMessage
+--- | beat.DeleteTrackMessage
+--- | beat.DeleteAlbumMessage
+--- | beat.ConfirmDeleteTracksMessage
+--- | beat.CancelDeleteTracksMessage
 --- | beat.DeletePlaylistMessage
 --- | beat.ConfirmDeletePlaylistMessage
 --- | beat.CancelDeletePlaylistMessage

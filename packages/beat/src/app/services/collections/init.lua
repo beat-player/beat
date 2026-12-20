@@ -458,6 +458,23 @@ function Collections:restorePlaylistTrack(playlistId, trackId)
 	return track
 end
 
+--- Drops the tag assignments, playlists' hidden membership, ratings and play counts of tracks
+--- whose files are gone. The library has already dropped the tracks, so what is left here is the
+--- saved side of them; the write is immediate because the playlist rows change with it.
+---@param keys string[]
+function Collections:forgetTracks(keys)
+	if #keys == 0 then return end
+	local changed = false
+	for _, key in ipairs(keys) do
+		if self.taxonomy:forgetTrack(key) then changed = true end
+	end
+	if not changed then return end
+	self.playlistTracksCache = {}
+	self.itemTagsCache = setmetatable({}, { __mode = "k" })
+	self.playlistKeysCache = setmetatable({}, { __mode = "k" })
+	self:save()
+end
+
 --- Whether a service instance is this service: the fields its handlers read.
 ---@param value unknown
 ---@return value is beat.CollectionsService

@@ -817,6 +817,97 @@ function Library:removeUnder(folder)
 	return true
 end
 
+--- Removes specific tracks from the library, keeping the albums and artists that still have
+--- tracks. A deleted track is gone from its album's track list, its artist's list and the indexes;
+--- an album or artist left with nothing goes with it. The ids are not reused, so a queue or a page
+--- that still holds an old track keeps a stable number.
+---@param trackIds number[]
+---@return boolean removed # False when none of the ids was in the library
+function Library:removeTracks(trackIds)
+	abandonSort(self)
+	local doomed = {}
+	for _, id in ipairs(trackIds) do doomed[id] = true end
+
+	local tracks = {}
+	local removed = false
+	local columns = self.columns
+	for _, track in ipairs(self.tracks) do
+		if doomed[track.id] then
+			self.trackById[track.id] = nil
+			dropColumns(columns, track.id)
+			removed = true
+		else
+			tracks[#tracks + 1] = track
+		end
+	end
+	if not removed then return false end
+	self.tracks = tracks
+
+	local albums = {}
+	local albumColumns = self.albumColumns
+	for _, album in ipairs(self.albums) do
+		local kept = {}
+		for _, track in ipairs(album.tracks) do
+			if not doomed[track.id] then kept[#kept + 1] = track end
+		end
+
+		if #kept > 0 then
+			album.tracks = kept
+			local coverTrack, coverPath, coverCache, modified = nil, nil, nil, 0
+			for _, track in ipairs(kept) do
+				if coverTrack == nil and track.hasPicture then coverTrack = track end
+				if coverPath == nil then coverPath = track.coverPath end
+				if coverCache == nil then coverCache = track.coverCache end
+				if track.modified > modified then modified = track.modified end
+			end
+			if coverTrack ~= nil and coverTrack.coverCache ~= nil then coverCache = coverTrack.coverCache end
+			album.coverTrack = coverTrack
+			album.coverPath = coverPath
+			album.coverCache = coverCache
+			album.modified = modified
+			albums[#albums + 1] = album
+		else
+			self.albumById[album.id] = nil
+			self.albumByKey[album.key] = nil
+			dropColumns(albumColumns, album.id)
+		end
+	end
+	self.albums = albums
+
+	local recent = {}
+	for _, album in ipairs(self.recent) do
+		if self.albumById[album.id] ~= nil then recent[#recent + 1] = album end
+	end
+	self.recent = recent
+
+	local artists = {}
+	for _, artist in ipairs(self.artists) do
+		local kept = {}
+		for _, track in ipairs(artist.tracks) do
+			if not doomed[track.id] then kept[#kept + 1] = track end
+		end
+
+		if #kept > 0 then
+			artist.tracks = kept
+			local albumsOf = {}
+			for at = 1, #self.albums do
+				local album = self.albums[at]
+				if album.artistId == artist.id then albumsOf[#albumsOf + 1] = album end
+			end
+			artist.albums = albumsOf
+			artists[#artists + 1] = artist
+		else
+			self.artistById[artist.id] = nil
+			self.artistByName[artist.name] = nil
+		end
+	end
+	self.artists = artists
+
+	self.sweep = nil
+	self.version = self.version + 1
+	return true
+end
+
 ---@param a beat.Track
 ---@param b beat.Track
 local function trackOrder(a, b)

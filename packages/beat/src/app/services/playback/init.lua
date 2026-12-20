@@ -324,6 +324,14 @@ function Playback:flush()
 	self.sessionDueAt = nil
 end
 
+--- Removes deleted tracks from the queue, stopping or advancing playback when the current file
+--- went with them. The session writer sees the changed queue and saves it on its next tick.
+---@param ids table<number, boolean>
+---@return boolean changed
+function Playback:forgetTracks(ids)
+	return self.player:forgetTracks(ids)
+end
+
 --- The track playing, for the bar and every page that marks the current row.
 ---@return beat.Track?
 function Playback:current()

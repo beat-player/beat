@@ -3,6 +3,7 @@
 local test = require("lde-test")
 
 local fs = require("fs")
+local path = require("path")
 local audio = require("treble.audio")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")
@@ -391,6 +392,71 @@ test.it("opens the cover picker, previews a dropped image, and saves it", functi
 	local tags = assert(audio.tags(file))
 	test.equal(tags.picture and tags.picture.data, png)
 	os.remove(coverPath)
+	fs.rmdir(folder)
+end)
+
+test.it("follows an album's page and history to the album its metadata moved it to", function()
+	App:init({ scan = false })
+	local folder, file = copyFixture()
+	local second = folder .. "/song-two.opus"
+	assert(fs.write(second, assert(fs.read(file))))
+	local library = Library.new(folder)
+	for _, target in ipairs({ file, second }) do
+		local stat = assert(fs.stat(target))
+		library:add(
+			assert(audio.inspect(target)),
+			{ path = target, dir = folder, name = path.basename(target), ext = "opus", modifyTime = stat.modifyTime },
+			nil
+		)
+	end
+	library:finish()
+	App.services.library.current = library
+	local oldAlbum = assert(library.albums[1])
+	local oldId = oldAlbum.id
+	test.equal(#oldAlbum.tracks, 2, "both tracks start on one album")
+
+	App.page = App:pageFor({ kind = "home" })
+	App:go({ kind = "album", id = oldId })
+	App:go({ kind = "home" })
+	App:go({ kind = "album", id = oldId })
+
+	App:act({ type = "open", overlay = "metadata_editor", kind = "album", id = oldId })
+	App:act({ type = "metadataDraft", field = "album", value = "Renamed Album" })
+	App:act({ type = "metadataDraft", field = "albumArtist", value = "New Artist" })
+	App:act({ type = "metadataSave" })
+
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	local deadline = os.clock() + 10
+	while App.services.metadata.task ~= nil and os.clock() < deadline do App:tick(10, window) end
+	test.equal(App.services.metadata.task, nil, "the write finished")
+
+	local moved = nil
+	for _, album in ipairs(library.albums) do
+		if album.title == "Renamed Album" then moved = album end
+	end
+	test.truthy(moved ~= nil, "the tracks made an album with the new metadata")
+	local newAlbum = assert(moved)
+	test.equal(library:album(oldId), nil, "the old album is gone")
+	test.equal(App.page.kind, "album", "the page is still the album")
+	local newId = newAlbum.id
+	test.equal(App.page.id, newId, "and names the album its tracks moved to")
+	test.equal(assert(library:album(newId)).title, "Renamed Album")
+	test.equal(assert(library:album(newId)).artist, "New Artist")
+
+	for _, page in ipairs(App.history) do
+		if page.kind == "album" then
+			test.equal(page.id, newAlbum.id, "the history entry follows the album too")
+		end
+	end
+
+	-- Back visits the same pages as before; the album page in the history resolves to the new one.
+	App:act({ type = "back" })
+	test.equal(App.page.kind, "home")
+	App:act({ type = "back" })
+	test.equal(App.page.kind, "album")
+	test.equal(App.page.id, newId)
+	test.truthy(library:album(newId) ~= nil, "the revisited album page resolves")
+
 	fs.rmdir(folder)
 end)
 

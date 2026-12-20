@@ -98,6 +98,7 @@ local TRAY_MESSAGES = {
 ---@field collections beat.CollectionsService
 ---@field covers beat.CoversService
 ---@field debug beat.DebugService? # The performance overlay, when its plugin is on
+---@field delete beat.DeleteService
 ---@field equalizer beat.EqualizerService
 ---@field haptics beat.HapticsService
 ---@field http beat.HttpService
@@ -731,6 +732,7 @@ function App:init(opts)
 		collections = collection:get("collections"),
 		covers = collection:get("covers"),
 		debug = collection:get("debug"),
+		delete = collection:get("delete"),
 		equalizer = collection:get("equalizer"),
 		haptics = collection:get("haptics"),
 		http = collection:get("http"),
@@ -977,6 +979,59 @@ function App:travel(from, to, direction)
 	self.services.motion:slide(direction)
 	self:wake()
 	self:refresh()
+end
+
+--- A metadata write can move every track of an album to a new album id, because albums are
+--- grouped by their name and album artist. A page showing the old album, and every history entry
+--- that named it, follows the tracks to the album they made rather than being left on an id the
+--- library no longer has.
+---@param fromId number
+---@param toId number
+function App:followAlbum(fromId, toId)
+	if fromId == toId then return end
+	local changed = false
+	local page = self.page
+	if page ~= nil and page.kind == "album" and page.id == fromId then
+		page.id = toId
+		changed = true
+	end
+	---@param list beat.PageInstance[]
+	local function follow(list)
+		for _, kept in ipairs(list) do
+			if kept.kind == "album" and kept.id == fromId then
+				kept.id = toId
+				changed = true
+			end
+		end
+	end
+	follow(self.history)
+	follow(self.future)
+	if changed then
+		self:persistPage()
+		self:refresh()
+	end
+end
+
+--- Takes pages that named deleted albums out of the history. A listener deleting the album they
+--- are looking at lands on the library, the way deleting an open playlist lands on playlists.
+---@param ids table<number, boolean>
+function App:leaveDeletedAlbums(ids)
+	local function drop(list)
+		for at = #list, 1, -1 do
+			local page = list[at]
+			if page ~= nil and page.kind == "album" and page.id ~= nil and ids[page.id] then
+				table.remove(list, at)
+			end
+		end
+	end
+	drop(self.history)
+	drop(self.future)
+	local page = self.page
+	if page ~= nil and page.kind == "album" and page.id ~= nil and ids[page.id] then
+		self:go({ kind = "library" })
+		drop(self.history)
+		drop(self.future)
+	end
 end
 
 function App:back()

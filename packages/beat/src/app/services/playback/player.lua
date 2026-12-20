@@ -557,6 +557,45 @@ function Player:removeQueued(index)
 	end
 end
 
+--- Drops tracks whose files are being deleted from the queue. Removing the current track moves
+--- playback on to the next one that is left, or stops it when nothing follows; removing only
+--- upcoming tracks leaves the current audio playing and marks the staged order stale.
+---@param ids table<number, boolean>
+---@return boolean changed
+function Player:forgetTracks(ids)
+	local queue = self.queue
+	if queue == nil then return false end
+
+	local removedAny, removedCurrent = false, false
+	for index = #queue.order, 1, -1 do
+		local trackIndex = queue.order[index]
+		local track = trackIndex ~= nil and queue.tracks[trackIndex] or nil
+		if track ~= nil and ids[track.id] then
+			local removed = queue:removeAt(index)
+			if removed ~= nil then
+				removedAny = true
+				if removed.wasCurrent then removedCurrent = true end
+			end
+		end
+	end
+	if not removedAny then return false end
+
+	if removedCurrent then
+		self.pendingNextAt = nil
+		local wasPlaying = self:isPlaying()
+		queueChanged(self)
+		if queue:current() == nil then
+			self:stop()
+		else
+			self:reload(wasPlaying)
+		end
+	else
+		queueChanged(self)
+		self.orderDirty = true
+	end
+	return true
+end
+
 --- Moves one row of the queue overlay to another, both 1-based among the upcoming tracks. The
 --- current track keeps playing; the new order is what treble is handed at the next boundary.
 ---@param from number

@@ -78,6 +78,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field tag_dialog beat.TagDialogState
 ---@field tag_picker beat.TagPickerState
 ---@field tasks beat.TasksPanelState
+---@field track_delete beat.TrackDeleteState
 ---@field update beat.UpdateOverlayState
 ---@field volume beat.VolumeState
 

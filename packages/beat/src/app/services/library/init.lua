@@ -456,6 +456,21 @@ function LibraryService:forgetFolder(folder)
 	return removed
 end
 
+--- Drops specific tracks from the library. The caller has already removed their files and keeps
+--- the albums and artists that still have tracks.
+---@param trackIds number[]
+---@return boolean removed
+function LibraryService:removeTracks(trackIds)
+	local library = self.current
+	if library == nil then return false end
+	local removed = library:removeTracks(trackIds)
+	if removed then
+		dropSorted(self)
+		self.changed:fire()
+	end
+	return removed
+end
+
 --- Updates a track in place from a fresh read of its file when its album grouping did not change.
 ---@param id number
 ---@param info treble.audio.Inspect

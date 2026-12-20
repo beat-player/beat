@@ -19,6 +19,7 @@ local PICK_INTERVAL = 0.25
 ---@field changes treble.TagChanges
 
 ---@class beat.MetadataService: beat.Service
+---@field app beat.App?
 ---@field library beat.LibraryService
 ---@field playback beat.PlaybackService
 ---@field tasks beat.TasksService
@@ -35,9 +36,10 @@ local PICK_INTERVAL = 0.25
 ---@field pick beat.FolderPick? # The cover image dialog, while it is open
 ---@field written number
 ---@field failures string[]
+---@field movedAlbums table<number, number> # Old album id to the album its tracks moved to
 local Metadata = {}
 Metadata.__index = Metadata
-Metadata.needs = { "library", "playback", "tasks", "covers", "toasts", "emit", "window" }
+Metadata.needs = { "app", "library", "playback", "tasks", "covers", "toasts", "emit", "window" }
 
 --- Runs on the worker: writes the tags, then reads the file back the way a scan does.
 ---@param file string
@@ -56,10 +58,11 @@ local function writeFile(file, changes)
 	return true, info, stat?.modifyTime
 end
 
----@param deps { library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, emit: fun(message: beat.Message), window: fun(): winit.Window? }
+---@param deps { app: beat.App?, library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, emit: fun(message: beat.Message), window: fun(): winit.Window? }
 ---@return beat.MetadataService
 function Metadata.new(deps)
 	return setmetatable({
+		app = deps.app,
 		library = deps.library,
 		playback = deps.playback,
 		tasks = deps.tasks,
@@ -75,7 +78,8 @@ function Metadata.new(deps)
 		task = nil,
 		pick = nil,
 		written = 0,
-		failures = {}
+		failures = {},
+		movedAlbums = {}
 	}, Metadata)
 end
 
@@ -148,6 +152,7 @@ local function apply(self, job, info, modified)
 		track = library:add(info --[[@as treble.audio.Inspect]], entry, old.coverPath, coverCache)
 	end
 	if track == nil then return end
+	if track.albumId ~= oldAlbumId then self.movedAlbums[oldAlbumId] = track.albumId end
 	if coverChanged and info.hasPicture and track.coverCache ~= nil then
 		local current = library.current
 		local album = current ~= nil and current:album(track.albumId) or nil
@@ -169,6 +174,15 @@ local function finishAll(self)
 		library:finish()
 		current:forgetSearch()
 		library:save()
+	end
+	local moved = self.movedAlbums
+	self.movedAlbums = {}
+	if current ~= nil and self.app ~= nil then
+		for oldId, newId in pairs(moved) do
+			if current:album(oldId) == nil and current:album(newId) ~= nil then
+				self.app:followAlbum(oldId, newId)
+			end
+		end
 	end
 	local task = assert(self.task)
 	local failed = #self.failures
@@ -311,6 +325,7 @@ function Metadata:release()
 	self.jobs = {}
 	self.nextJob = 1
 	self.task = nil
+	self.movedAlbums = {}
 end
 
 Metadata.on = {

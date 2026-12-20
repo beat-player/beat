@@ -52,13 +52,14 @@ end
 ---@param ctx beat.ui.Context
 ---@param theme beat.Theme
 ---@param name string?
+---@param colour string?
 ---@return wonderland.Element
-local function iconColumn(ctx, theme, name)
+local function iconColumn(ctx, theme, name, colour)
 	if name == nil then return div():style(iconBox(theme)) end
 	return div():style(iconBox(theme)):children(ui.icon(ctx, {
 		name = name,
 		size = theme:px(ICON_SIZE),
-		colour = theme:color("muted")
+		colour = colour or theme:color("muted")
 	}))
 end
 
@@ -203,6 +204,8 @@ end
 ---@field check wonderland.StyleBuilder
 ---@field ratingRow wonderland.StyleBuilder
 ---@field ratingLabel wonderland.StyleBuilder
+---@field dangerRow wonderland.StyleBuilder
+---@field dangerHover wonderland.StyleBuilder
 ---@field panel wonderland.StyleBuilder
 ---@field frame wonderland.StyleBuilder
 
@@ -236,6 +239,12 @@ local function menuStyles(theme, width, height)
 			:row():w(width - theme:px(16)):h(rowHeight):pad(0, rowPad, 0, rowPad)
 			:gap(theme:px(ICON_GAP)):align("center"),
 		ratingLabel = theme:s():w("auto"):text(theme:type("sm")):fg(theme:color("muted")),
+		dangerRow = sty()
+			:row():wrel(1.0):h(rowHeight):pad(0, rowPad, 0, rowPad):radius(theme:radius("sm"))
+			:gap(theme:px(ICON_GAP)):align("center"),
+		dangerHover = sty()
+			:row():wrel(1.0):h(rowHeight):pad(0, rowPad, 0, rowPad):radius(theme:radius("sm"))
+			:gap(theme:px(ICON_GAP)):align("center"):bg(theme:color("danger", 0.18)),
 		panel = sty()
 			:w(width):h(height):column():pad(pad):gap(gap):radius(theme:radius("md"))
 			:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
@@ -478,16 +487,23 @@ function menu.view(app, overlay, window)
 	end
 	for at = 1, #entries do
 		local entry = entries[at]
-		rows[#rows + 1] = ui.listRow(
-			uiCtx,
-			{
-				height = rowHeight,
-				padding = styles.rowPad,
-				gap = theme:px(ICON_GAP),
-				onClick = entry.message,
-				children = { iconColumn(uiCtx, theme, entry.icon), text(entry.title):style(toneLabel(styles, theme, entry.tone)) }
-			}
-		)
+		local label = text(entry.title):style(toneLabel(styles, theme, entry.tone))
+		if entry.tone == "danger" then
+			local row = div():style(styles.dangerRow):hover(styles.dangerHover):onClick(entry.message)
+			ui.ripple(row, nil, theme:color("danger"))
+			rows[#rows + 1] = row:children(iconColumn(uiCtx, theme, entry.icon, theme:color("danger")), label)
+		else
+			rows[#rows + 1] = ui.listRow(
+				uiCtx,
+				{
+					height = rowHeight,
+					padding = styles.rowPad,
+					gap = theme:px(ICON_GAP),
+					onClick = entry.message,
+					children = { iconColumn(uiCtx, theme, entry.icon), label }
+				}
+			)
+		end
 	end
 
 	local panel = div():style(styles.panel):onClick({ type = "keep" }):children(rows)

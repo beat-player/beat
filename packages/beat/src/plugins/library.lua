@@ -5,6 +5,7 @@ local library = require("beat.app.services.library")
 local covers = require("beat.app.services.covers")
 local scan = require("beat.app.services.scan")
 local search = require("beat.app.services.search")
+local delete = require("beat.app.services.delete")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local homePage = "beat.app.pages.home"
@@ -17,12 +18,14 @@ local albumPage = "beat.app.pages.album"
 
 local sortMenu = "beat.app.overlays.sort_menu"
 local coverView = "beat.app.overlays.cover_view"
+local trackDelete = "beat.app.overlays.track_delete"
 
 return beat.plugin({ name = "library", version = "1.0.0", author = "beat", description = "Browsing, covers, search and album pages", requires = { core = "^1.0.0" }, setup = function(handle)
 	handle.service("library", library)
 	handle.service("covers", covers)
 	handle.service("scan", scan)
 	handle.service("search", search)
+	handle.service("delete", delete)
 
 	handle.page("home", homePage)
 	handle.page("library", libraryPage)
@@ -34,12 +37,15 @@ return beat.plugin({ name = "library", version = "1.0.0", author = "beat", descr
 
 	handle.overlay("sort_menu", sortMenu)
 	handle.overlay("cover_view", coverView)
+	handle.overlay("track_delete", trackDelete)
 
 	handle.action({ menu = "album", title = "Play album", icon = "play", order = 10, message = |ctx| -> { type = "playAlbum", id = assert(ctx.album).id, restart = true } })
 	handle.action({ menu = "album", title = "Add to playlist", icon = "playlists", order = 20, message = |ctx| -> { type = "open", overlay = "playlist_picker", kind = "album", id = assert(ctx.album).id } })
 	handle.action({ menu = "album", title = "Play next", icon = "next", order = 30, message = |ctx| -> { type = "queueAlbum", id = assert(ctx.album).id, next = true } })
 	handle.action({ menu = "album", title = "Add to queue", icon = "queue", order = 40, message = |ctx| -> { type = "queueAlbum", id = assert(ctx.album).id } })
+	handle.action({ menu = "album", title = "Delete album", icon = "close", order = 90, tone = "danger", message = |ctx| -> { type = "deleteAlbum", id = assert(ctx.album).id } })
 
 	handle.action({ menu = "track", title = "Play now", icon = "play", order = 10, message = |ctx| -> { type = "playTrack", trackId = assert(ctx.track).id, restart = true } })
 	handle.action({ menu = "track", title = "Add to playlist", icon = "playlists", order = 20, message = |ctx| -> { type = "open", overlay = "playlist_picker", kind = "track", id = assert(ctx.track).id } })
+	handle.action({ menu = "track", title = "Delete track", icon = "close", order = 90, tone = "danger", message = |ctx| -> { type = "deleteTrack", id = assert(ctx.track).id } })
 end })

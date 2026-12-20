@@ -212,6 +212,27 @@ end
 ---@param s number?
 local clampRating = |s| -> math.max(0, math.min(5, math.floor(s or 0)))
 
+--- Forgets everything filed under one track's key: its tags (including the hidden tags that make
+--- manual playlists), its rating and its play metric. A deleted file has no library track left to
+--- claim them, and leaving them in tags.json would leave rows in playlists that no longer exist.
+---@param key string # `names.trackKey(track)`
+---@return boolean forgotten
+function Taxonomy:forgetTrack(key)
+	local set = self.byKey[key]
+	if set == nil and self.ratings[key] == nil and self.metrics.tracks[key] == nil then return false end
+	touched(self)
+	if set ~= nil then
+		for tagId in pairs(set) do
+			local tag = self.tagById[tagId]
+			if tag ~= nil then tag.count = math.max(0, tag.count - 1) end
+		end
+		self.byKey[key] = nil
+	end
+	self.ratings[key] = nil
+	self.metrics.tracks[key] = nil
+	return true
+end
+
 ---@param key string # `names.trackKey(track)`
 ---@return number # 0 when unrated
 function Taxonomy:rating(key)
