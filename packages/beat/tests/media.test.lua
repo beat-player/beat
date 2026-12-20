@@ -21,15 +21,16 @@ end)
 ---@field commands number[]
 ---@field at number
 ---@field polls number
+---@field reports table[]
 local function fakeBridge()
-	local bridge = { shutdowns = 0, commands = { 10, -1 }, at = 1, polls = 0 } -- CLOSE, then nothing
+	local bridge = { shutdowns = 0, commands = { 10, -1 }, at = 1, polls = 0, reports = {} } -- CLOSE, then nothing
 	return bridge
 end
 
 ---@param bridge TestBridge
 ---@param order string[]
 local function fakeApi(bridge, order)
-	local function call(_object, _className, name)
+	local function call(object, _className, name, _descriptor, _returnType, key, value)
 		if name == "newInstance" then return bridge end
 		if name == "getAsInt" then
 			bridge.polls += 1
@@ -41,6 +42,17 @@ local function fakeApi(bridge, order)
 			-- The bridge's Runnable: the notification, service and session go now.
 			bridge.shutdowns += 1
 			order[#order + 1] = "release"
+		elseif name == "putString" or name == "putLong" or name == "putBoolean" then
+			object[key] = value
+		elseif name == "accept" then
+			-- The Bundle is what the bridge was told about playback and focus.
+			local bundle = key
+			bridge.reports[#bridge.reports + 1] = {
+				active = bundle.active,
+				wantsPlay = bundle.wantsPlay,
+				audible = bundle.audible,
+				pausedByFocus = bundle.pausedByFocus
+			}
 		end
 		return nil
 	end
@@ -59,6 +71,59 @@ local function fakeApi(bridge, order)
 			global = function(value) return value end
 		}
 	}
+end
+
+--- A media service with a bridge whose commands the test can queue and whose reports it can
+--- inspect, and a player whose play intent and audible sound move independently.
+---@return beat.MediaService media
+---@return TestBridge bridge
+---@return { wants: boolean, audible: boolean, pauseCount: number, playCount: number } state
+local function focusFixture()
+	local bridge = fakeBridge()
+	bridge.commands = { -1 }
+	package.loaded["androidapi"] = fakeApi(bridge, {})
+	platform.android = true
+	local state = { wants = true, audible = true, pauseCount = 0, playCount = 0 }
+	local track = { id = 1, title = "Track", artist = "Artist", album = "Album", albumId = 1 }
+	local player = {}
+	function player:isPlaying() return state.wants end
+	function player:isAudible() return state.audible end
+	function player:position() return 0 end
+	function player:duration() return 0 end
+	function player:current() return track end
+	---@type table
+	local playback = { player = player }
+	function playback:pause()
+		state.pauseCount += 1
+		state.wants = false
+		state.audible = false
+	end
+	function playback:play()
+		state.playCount += 1
+		state.wants = true
+		state.audible = true
+	end
+	---@type table
+	local library = {}
+	---@type table
+	local settings = { values = { pauseForOtherAudio = true } }
+	local media = Media.new({
+		playback = playback,
+		library = library,
+		settings = settings,
+		emit = function() end
+	})
+	return media, bridge, state
+end
+
+---@param bridge TestBridge
+---@param commands number[]
+local function queueCommands(bridge, commands)
+	local list = {}
+	for at = 1, #commands do list[at] = commands[at] end
+	list[#list + 1] = -1
+	bridge.commands = list
+	bridge.at = 1
 end
 
 test.it("the player's X pauses, drops the media session and asks the app to leave", function()
@@ -177,4 +242,93 @@ test.it("polls a paused player four times a second and a playing one ten", funct
 
 	media:step(0.4)
 	test.equal(bridge.polls, 3)
+end)
+
+test.it("reports wanting playback while buffering so focus is kept", function()
+	local media, bridge, state = focusFixture()
+	state.audible = false
+
+	media:step(0)
+
+	local first = assert(bridge.reports[#bridge.reports])
+	test.equal(first.wantsPlay, true, "buffering still wants playback")
+	test.equal(first.audible, false, "but nothing is heard yet")
+
+	state.audible = true
+	media:step(0.1)
+	local second = assert(bridge.reports[#bridge.reports])
+	test.equal(second.wantsPlay, true)
+	test.equal(second.audible, true, "and becomes audible without dropping intent")
+end)
+
+test.it("a transient focus loss pauses and the gain resumes", function()
+	local media, bridge, state = focusFixture()
+	media:step(0)
+
+	queueCommands(bridge, { 6 }) -- FOCUS_PAUSE
+	media:step(0.1)
+	test.equal(state.pauseCount, 1, "the transient loss paused playback")
+	test.equal(state.wants, false)
+	test.equal(media.pausedByFocus, true, "the pause is remembered for the gain")
+	local paused = assert(bridge.reports[#bridge.reports])
+	test.equal(paused.wantsPlay, false)
+	test.equal(paused.pausedByFocus, true)
+
+	queueCommands(bridge, { 7 }) -- FOCUS_RESUME
+	media:step(0.4)
+	test.equal(state.playCount, 1, "the gain resumed playback")
+	test.equal(state.wants, true)
+	test.equal(media.pausedByFocus, false)
+	local resumed = assert(bridge.reports[#bridge.reports])
+	test.equal(resumed.wantsPlay, true)
+	test.equal(resumed.pausedByFocus, false)
+end)
+
+test.it("a duplicate transient pause keeps pausedByFocus", function()
+	local media, bridge, state = focusFixture()
+	media:step(0)
+
+	queueCommands(bridge, { 6 })
+	media:step(0.1)
+	test.equal(media.pausedByFocus, true)
+
+	queueCommands(bridge, { 6 })
+	media:step(0.4)
+	test.equal(state.pauseCount, 1, "an already paused track is not paused again")
+	test.equal(media.pausedByFocus, true, "and the flag the gain resumes from is not cleared")
+
+	queueCommands(bridge, { 7 })
+	media:step(0.7)
+	test.equal(state.playCount, 1, "the gain still resumes it")
+	test.equal(media.pausedByFocus, false)
+end)
+
+test.it("a pause and resume in one poll do not cycle playback", function()
+	local media, bridge, state = focusFixture()
+
+	queueCommands(bridge, { 6, 7 })
+	media:step(0)
+
+	test.equal(state.pauseCount, 0, "the track was not paused")
+	test.equal(state.playCount, 0, "nor started again")
+	test.equal(state.wants, true, "playback kept going")
+	test.equal(media.pausedByFocus, false)
+end)
+
+test.it("a permanent focus loss stops wanting playback", function()
+	local media, bridge, state = focusFixture()
+	media:step(0)
+
+	queueCommands(bridge, { 8 }) -- FOCUS_LOSS
+	media:step(0.1)
+	test.equal(state.pauseCount, 1)
+	test.equal(state.wants, false)
+	test.equal(media.pausedByFocus, false)
+	local lost = assert(bridge.reports[#bridge.reports])
+	test.equal(lost.wantsPlay, false)
+	test.equal(lost.pausedByFocus, false)
+
+	queueCommands(bridge, { 7 }) -- a stray gain must not restart it
+	media:step(0.4)
+	test.equal(state.playCount, 0)
 end)

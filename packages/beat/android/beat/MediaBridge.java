@@ -66,6 +66,10 @@ public final class MediaBridge extends MediaSession.Callback
 	private static final String CHANNEL = "playback";
 	private static final int NOTIFICATION = 1;
 	private static final String ACTION = "beat.MEDIA_CONTROL";
+	/** How soon to look again while the foreground service is being started. */
+	private static final long RETRY_START_MS = 100;
+	/** How long to wait before retrying a refused service start or focus request. */
+	private static final long RETRY_MS = 1000;
 	/** The PlaybackState custom action whose button is the player's X, on Android 13 and later. */
 	private static final String ACTION_CLOSE = "beat.MEDIA_CLOSE";
 	private static final long ACTIONS = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
@@ -87,12 +91,18 @@ public final class MediaBridge extends MediaSession.Callback
 	private AudioFocusRequest focusRequest;
 	/** Whether the session currently holds audio focus, or believes it does. */
 	private boolean focusHeld;
-	/** Whether this bridge is the one that paused playback, so the next gain may resume it. */
+	/** Whether a delayed focus request is waiting for AUDIOFOCUS_GAIN. */
+	private boolean focusDelayed;
+	/** Whether playback is paused for a transient focus loss, so the gain may resume it. */
 	private boolean pausedByFocus;
+	/** Whether a transient loss is outstanding, so its gain still has a pause to undo. */
+	private boolean transientPause;
 	/** Whether losing focus and a silent media stream should pause, from "Pause for other audio". */
 	private boolean pauseForOtherAudio = true;
-	/** Whether playback is playing, as of the last report; the focus callback reads it. */
-	private boolean playing;
+	/** Whether the user wants playback, as of the last report; focus and the FGS follow this. */
+	private boolean wantsPlay;
+	/** Whether sound is heard, as of the last report; the notification shows this. */
+	private boolean audible;
 	/** Whether the session has been made active, so a repeat report need not tell it again. */
 	private boolean active;
 	/** What the last report showed, so one that only moved the playhead need not rebuild it. */
@@ -102,6 +112,10 @@ public final class MediaBridge extends MediaSession.Callback
 	private long reportedDuration;
 	private boolean watchingVolume;
 	private int lastVolume;
+	private Notification shownNotification;
+	private boolean retryScheduled;
+
+	private final Runnable retryTask = this::retry;
 
 	private final AudioManager.OnAudioFocusChangeListener focusListener = this::onFocusChange;
 
@@ -111,7 +125,7 @@ public final class MediaBridge extends MediaSession.Callback
 		public void onReceive(Context ignored, Intent intent) {
 			if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_MUSIC) return;
 			int volume = audio == null ? -1 : audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-			if (pauseForOtherAudio && playing && volume == 0 && lastVolume > 0) {
+			if (pauseForOtherAudio && audible && volume == 0 && lastVolume > 0) {
 				commands.add(VOLUME_ZERO);
 			}
 			if (volume >= 0) lastVolume = volume;
@@ -149,6 +163,7 @@ public final class MediaBridge extends MediaSession.Callback
 				.setOnAudioFocusChangeListener(focusListener, main)
 				// Ducking is the system's job: it lowers this stream itself on API 26 and later.
 				.setWillPauseWhenDucked(false)
+				.setAcceptsDelayedFocusGain(true)
 				.build();
 		}
 		if (Build.VERSION.SDK_INT >= 26) {
@@ -334,7 +349,8 @@ public final class MediaBridge extends MediaSession.Callback
 	/**
 	 * Keys: "active" (boolean; false drops the notification and the session's controls), "title",
 	 * "artist", "album", "art" (a picture file), "duration" and "position" (milliseconds),
-	 * "playing" (boolean) and "pauseForOtherAudio" (boolean).
+	 * "wantsPlay" (boolean; the user wants playback), "audible" (boolean; sound is heard right
+	 * now), "pausedByFocus" (boolean) and "pauseForOtherAudio" (boolean).
 	 */
 	private void update(Bundle state) {
 		if (session == null) return;
@@ -343,9 +359,13 @@ public final class MediaBridge extends MediaSession.Callback
 		pauseForOtherAudio = state.getBoolean("pauseForOtherAudio", true);
 		if (!pauseForOtherAudio) pausedByFocus = false;
 		if (!state.getBoolean("active")) {
-			playing = false;
+			wantsPlay = false;
+			audible = false;
 			active = false;
 			pausedByFocus = false;
+			transientPause = false;
+			shownNotification = null;
+			cancelRetry();
 			stopVolumeWatch();
 			abandonFocus();
 			PlaybackService.release();
@@ -369,11 +389,12 @@ public final class MediaBridge extends MediaSession.Callback
 		if (cover != null && cover.isEmpty()) cover = null;
 		long duration = state.getLong("duration");
 		long position = state.getLong("position");
-		boolean plays = state.getBoolean("playing");
-		boolean wasPlaying = playing;
-		// Playback starting from a stop means the listener asked for it, even if it was a focus
-		// pause; a repeat report while it already plays must not drop a pause a loss just made.
-		if (plays && !wasPlaying) pausedByFocus = false;
+		boolean wants = state.getBoolean("wantsPlay", state.getBoolean("playing"));
+		boolean heard = state.getBoolean("audible", state.getBoolean("playing"));
+		boolean wasWants = wantsPlay;
+		boolean wasAudible = audible;
+		if (state.containsKey("pausedByFocus")) pausedByFocus = state.getBoolean("pausedByFocus");
+		if (wants && !wasWants) pausedByFocus = false;
 
 		boolean sameTrack = active
 			&& title.equals(reportedTitle)
@@ -381,16 +402,16 @@ public final class MediaBridge extends MediaSession.Callback
 			&& album.equals(reportedAlbum)
 			&& duration == reportedDuration
 			&& (cover == null ? artPath == null : cover.equals(artPath));
-		if (sameTrack && plays == wasPlaying && pauseBefore == pauseForOtherAudio) {
+		if (sameTrack && wants == wasWants && heard == wasAudible && pauseBefore == pauseForOtherAudio) {
 			// Only the playhead moved: the session's own copy advances while it plays, so the
 			// state alone needs the new position. No metadata, no notification, no new bitmap.
-			session.setPlaybackState(playbackState(plays, position));
+			session.setPlaybackState(playbackState(heard, position));
 			return;
 		}
 
-		playing = plays;
-		applyFocus(plays);
-		if (plays && pauseForOtherAudio) {
+		wantsPlay = wants;
+		audible = heard;
+		if (heard && pauseForOtherAudio) {
 			startVolumeWatch();
 		} else {
 			stopVolumeWatch();
@@ -409,7 +430,7 @@ public final class MediaBridge extends MediaSession.Callback
 		if (art != null) metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
 		session.setMetadata(metadata.build());
 
-		session.setPlaybackState(playbackState(plays, position));
+		session.setPlaybackState(playbackState(heard, position));
 		if (!active) {
 			session.setActive(true);
 			active = true;
@@ -430,9 +451,9 @@ public final class MediaBridge extends MediaSession.Callback
 			// Swiping a paused player away is the same thing the X says: nothing is listening any
 			// more, so beat goes. A playing one is not dismissible on Android 13 and later, and the
 			// pause it sent before that only stops the sound.
-			.setDeleteIntent(plays ? control(STOP) : control(CLOSE))
+			.setDeleteIntent(heard ? control(STOP) : control(CLOSE))
 			.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous, "Previous", control(PREVIOUS)).build())
-			.addAction(plays
+			.addAction(heard
 				? new Notification.Action.Builder(android.R.drawable.ic_media_pause, "Pause", control(PAUSE)).build()
 				: new Notification.Action.Builder(android.R.drawable.ic_media_play, "Play", control(PLAY)).build())
 			.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", control(NEXT)).build())
@@ -445,13 +466,30 @@ public final class MediaBridge extends MediaSession.Callback
 				.setShowActionsInCompactView(0, 1, 2));
 		if (open != null) builder.setContentIntent(open);
 		Notification shown = builder.build();
+		shownNotification = shown;
 		notifications.notify(NOTIFICATION, shown);
-		// While it plays the app has to keep running off screen, which only a foreground service
-		// earns it; paused, it gives that up and keeps the notification. Promoting it again on
-		// every report is a second startForeground, so only the start of playback does it.
-		if (plays) {
-			if (!wasPlaying) PlaybackService.hold(context, shown);
+		// The foreground service and focus follow play intent, not the audible snapshot: loading,
+		// buffering, seeking and a transient focus pause keep them. The service comes up first,
+		// since Android 15 refuses a focus request from a background app without it.
+		boolean keep = wantsPlay || pausedByFocus || transientPause;
+		if (keep) {
+			boolean accepted = PlaybackService.hold(context, shown);
+			if (!pauseForOtherAudio) {
+				cancelRetry();
+				abandonFocus();
+			} else if (wantsPlay) {
+				if (accepted && PlaybackService.isRunning()) {
+					if (!focusHeld && !focusDelayed) requestFocus();
+					if (!focusHeld && !focusDelayed) scheduleRetry(RETRY_MS);
+				} else {
+					scheduleRetry(accepted ? RETRY_START_MS : RETRY_MS);
+				}
+			} else {
+				cancelRetry();
+			}
 		} else {
+			cancelRetry();
+			abandonFocus();
 			PlaybackService.release();
 		}
 	}
@@ -506,9 +544,13 @@ public final class MediaBridge extends MediaSession.Callback
 	/** The end of this bridge's time as the phone's player. Runs on the main thread. */
 	private void shutDown() {
 		if (session == null) return;
-		playing = false;
+		wantsPlay = false;
+		audible = false;
 		active = false;
 		pausedByFocus = false;
+		transientPause = false;
+		shownNotification = null;
+		cancelRetry();
 		stopVolumeWatch();
 		abandonFocus();
 		PlaybackService.stop();
@@ -527,42 +569,70 @@ public final class MediaBridge extends MediaSession.Callback
 		reportedDuration = 0;
 	}
 
-	/**
-	 * Takes or gives back audio focus as playback starts and stops. A pause this bridge made itself
-	 * because of a transient loss keeps the focus request, so the gain that follows still arrives;
-	 * any other pause lets it go.
-	 */
-	private void applyFocus(boolean plays) {
-		if (plays) {
-			if (pauseForOtherAudio) {
-				requestFocus();
-			} else {
-				abandonFocus();
-			}
-		} else if (!pausedByFocus) {
-			abandonFocus();
+	/** Retries bringing up the foreground service and then acquiring focus while it is wanted. */
+	private void scheduleRetry(long delay) {
+		if (retryScheduled) main.removeCallbacks(retryTask);
+		retryScheduled = true;
+		main.postDelayed(retryTask, delay);
+	}
+
+	private void cancelRetry() {
+		if (!retryScheduled) return;
+		retryScheduled = false;
+		main.removeCallbacks(retryTask);
+	}
+
+	private void retry() {
+		retryScheduled = false;
+		if (session == null || context == null) return;
+		if (!pauseForOtherAudio || !wantsPlay || pausedByFocus) return;
+		if (!PlaybackService.isRunning()) {
+			if (shownNotification == null) return;
+			boolean accepted = PlaybackService.hold(context, shownNotification);
+			scheduleRetry(accepted ? RETRY_START_MS : RETRY_MS);
+			return;
+		}
+		if (!focusHeld && !focusDelayed) {
+			requestFocus();
+			if (!focusHeld && !focusDelayed) scheduleRetry(RETRY_MS);
 		}
 	}
 
 	private void requestFocus() {
-		if (audio == null || focusHeld || !pauseForOtherAudio) return;
+		if (audio == null || focusHeld || focusDelayed || !pauseForOtherAudio) return;
 		int result;
 		if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
 			result = audio.requestAudioFocus(focusRequest);
 		} else {
 			result = audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
 		}
-		focusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+		if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+			focusHeld = true;
+			focusDelayed = false;
+		} else if (result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+			focusHeld = false;
+			focusDelayed = true;
+			// A delayed request is not focus yet: hold playback until the gain callback arrives.
+			if (wantsPlay && !pausedByFocus) {
+				pausedByFocus = true;
+				commands.add(FOCUS_PAUSE);
+			}
+		} else {
+			focusHeld = false;
+			focusDelayed = false;
+		}
 	}
 
 	private void abandonFocus() {
-		if (audio == null || !focusHeld) return;
+		boolean held = focusHeld || focusDelayed;
+		focusHeld = false;
+		focusDelayed = false;
+		if (audio == null || !held) return;
 		if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
 			audio.abandonAudioFocusRequest(focusRequest);
 		} else {
 			audio.abandonAudioFocus(focusListener);
 		}
-		focusHeld = false;
 	}
 
 	/** What the system says about focus. The queue carries it to Lua, which owns playback. */
@@ -572,21 +642,31 @@ public final class MediaBridge extends MediaSession.Callback
 			case AudioManager.AUDIOFOCUS_LOSS:
 				// Gone for good: pause and do not ask again until the listener starts playback.
 				focusHeld = false;
+				focusDelayed = false;
 				pausedByFocus = false;
-				if (playing) commands.add(FOCUS_LOSS);
+				transientPause = false;
+				commands.add(FOCUS_LOSS);
 				break;
 			case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
 				// A call, navigation or a notification: pause, but hold the focus request so the
-				// gain that follows can resume it.
-				if (playing) {
+				// gain that follows can resume it. A duplicate loss keeps the same pause.
+				if (!pausedByFocus && !transientPause) {
 					pausedByFocus = true;
 					commands.add(FOCUS_PAUSE);
 				}
+				transientPause = true;
 				break;
 			case AudioManager.AUDIOFOCUS_GAIN:
-				if (pausedByFocus) {
-					pausedByFocus = false;
-					commands.add(FOCUS_RESUME);
+				boolean delayed = focusDelayed;
+				focusDelayed = false;
+				if (delayed) focusHeld = true;
+				boolean resume = (delayed || pausedByFocus || transientPause) && focusHeld;
+				transientPause = false;
+				if (resume) commands.add(FOCUS_RESUME);
+				if (!wantsPlay && !pausedByFocus) {
+					cancelRetry();
+					abandonFocus();
+					if (PlaybackService.isRunning()) PlaybackService.release();
 				}
 				break;
 			default:

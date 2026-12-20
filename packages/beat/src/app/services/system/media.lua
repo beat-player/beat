@@ -56,7 +56,9 @@ local shared = nil
 ---@field sentDuration number # The whole seconds the last report's duration was compared by
 ---@field sentPosition number
 ---@field sentAt number
----@field sentPlaying boolean
+---@field sentWantsPlay boolean
+---@field sentAudible boolean
+---@field sentPausedByFocus boolean
 ---@field sentPause boolean? # Whether the last report said other audio may pause playback
 ---@field lastCommandAt number # When the Java control queue was last polled
 ---@field pausedByFocus boolean # This service paused playback for a transient loss, so the gain resumes it
@@ -78,7 +80,9 @@ function Media.new(deps)
 		sentDuration = 0,
 		sentPosition = 0,
 		sentAt = 0,
-		sentPlaying = false,
+		sentWantsPlay = false,
+		sentAudible = false,
+		sentPausedByFocus = false,
 		sentPause = nil,
 		lastCommandAt = -1,
 		pausedByFocus = false
@@ -103,7 +107,7 @@ local function loadBridge()
 end
 
 ---@param self beat.MediaService
----@param state { active: boolean, title: string?, artist: string?, album: string?, art: string?, duration: number?, position: number?, playing: boolean? }
+---@param state { active: boolean, title: string?, artist: string?, album: string?, art: string?, duration: number?, position: number?, wantsPlay: boolean?, audible: boolean?, pausedByFocus: boolean? }
 local function report(self, state)
 	local android = AndroidApi.load()
 	if android == nil then
@@ -133,11 +137,23 @@ local function report(self, state)
 			if state.art ~= nil then putString("art", state.art) end
 			putLong("duration", (state.duration or 0) * 1000)
 			putLong("position", (state.position or 0) * 1000)
-			putBoolean("playing", state.playing == true)
+			putBoolean("wantsPlay", state.wantsPlay == true)
+			putBoolean("audible", state.audible == true)
+			putBoolean("pausedByFocus", state.pausedByFocus == true)
 		end
 		jni.call(bridge, "java/util/function/Consumer", "accept", "(Ljava/lang/Object;)V", "void", bundle)
 	end, 24)
 	if err ~= nil then require("beat.log").write("warn", "media session update failed: " .. tostring(err)) end
+end
+
+--- Pauses for a transient focus loss if playback was wanted, keeping the flag that lets the gain
+--- resume it. A duplicate loss while already paused keeps that flag instead of clearing it.
+---@param self beat.MediaService
+local function pauseForFocus(self)
+	if self.settings.values.pauseForOtherAudio == false or self.pausedByFocus then return end
+	local playing = self.playback.player:isPlaying()
+	self.pausedByFocus = playing
+	if playing then self.playback:pause() end
 end
 
 --- Carries out what the lock screen, the shade or a headset asked for since the last tick.
@@ -149,61 +165,74 @@ local function takeCommands(self)
 	local bridge = assert(self.bridge)
 	local playback = self.playback
 	local pauseForOtherAudio = self.settings.values.pauseForOtherAudio ~= false
+	-- A pause and the gain that cancels it can be waiting in the same poll: hold the pause until
+	-- the next command says whether it is followed by a resume, so the track is not stopped and
+	-- started again for no audible reason.
+	local pendingFocusPause = false
 	for _ = 1, 16 do
 		local command = jni.call(bridge, "java/util/function/IntSupplier", "getAsInt", "()I", "int") --[[@as number]]
-		if command == NONE then return end
+		if command == NONE then break end
 
-		local playing = playback.player:isPlaying()
-		if command == PLAY then
-			if not playing then playback:toggle() end
-		elseif command == PAUSE or command == STOP then
-			-- Paused from a control, not by a focus loss: a later gain must not undo it.
-			self.pausedByFocus = false
-			if playing then playback:toggle() end
-		elseif command == NEXT then
-			playback.player:next()
-		elseif command == PREVIOUS then
-			playback.player:previous()
-		elseif command == FOCUS_PAUSE then
-			-- Another app took focus for a while: pause, and let its gain start this again.
-			if pauseForOtherAudio then
-				self.pausedByFocus = playing
-				if playing then playback:pause() end
+		if pendingFocusPause and command == FOCUS_RESUME then
+			-- The loss and its gain arrived together: neither happened.
+			pendingFocusPause = false
+		else
+			if pendingFocusPause then
+				pauseForFocus(self)
+				pendingFocusPause = false
 			end
-		elseif command == FOCUS_RESUME then
-			if pauseForOtherAudio and self.pausedByFocus then
+			local playing = playback.player:isPlaying()
+			if command == PLAY then
+				if not playing then playback:toggle() end
+			elseif command == PAUSE or command == STOP then
+				-- Paused from a control, not by a focus loss: a later gain must not undo it.
 				self.pausedByFocus = false
-				if not playback.player:isPlaying() then playback:play() end
-			end
-		elseif command == FOCUS_LOSS then
-			-- Another app took focus for good: pause, and only the listener starts it again.
-			if pauseForOtherAudio then
+				if playing then playback:toggle() end
+			elseif command == NEXT then
+				playback.player:next()
+			elseif command == PREVIOUS then
+				playback.player:previous()
+			elseif command == FOCUS_PAUSE then
+				-- Another app took focus for a while: pause, and let its gain start this again.
+				if pauseForOtherAudio and not self.pausedByFocus then pendingFocusPause = true end
+			elseif command == FOCUS_RESUME then
+				if pauseForOtherAudio and self.pausedByFocus then
+					self.pausedByFocus = false
+					if not playback.player:isPlaying() then playback:play() end
+				end
+			elseif command == FOCUS_LOSS then
+				-- Another app took focus for good: pause, and only the listener starts it again.
+				if pauseForOtherAudio then
+					self.pausedByFocus = false
+					if playing then playback:pause() end
+				end
+			elseif command == VOLUME_ZERO then
+				-- The media volume fell to nothing: pause, and turning it back up does not resume.
+				if pauseForOtherAudio and playing then playback:pause() end
+			elseif command == CLOSE then
+				-- The X on the player, or a paused notification swiped away: stop the sound, take the
+				-- notification and the session down now, and leave. The loop ending is what ends the
+				-- activity; `leave` is the app's own way out, the one the confirm dialog uses.
 				self.pausedByFocus = false
 				if playing then playback:pause() end
+				self:release()
+				self.emit({ type = "leave" })
+				return
+			elseif command <= -2 then
+				playback.player:seek((-2 - command) / 1000)
 			end
-		elseif command == VOLUME_ZERO then
-			-- The media volume fell to nothing: pause, and turning it back up does not resume.
-			if pauseForOtherAudio and playing then playback:pause() end
-		elseif command == CLOSE then
-			-- The X on the player, or a paused notification swiped away: stop the sound, take the
-			-- notification and the session down now, and leave. The loop ending is what ends the
-			-- activity; `leave` is the app's own way out, the one the confirm dialog uses.
-			self.pausedByFocus = false
-			if playing then playback:pause() end
-			self:release()
-			self.emit({ type = "leave" })
-			return
-		elseif command <= -2 then
-			playback.player:seek((-2 - command) / 1000)
 		end
 	end
+	if pendingFocusPause then pauseForFocus(self) end
 end
 
 ---@param now number
 ---@return boolean changed
 ---@return number|false interval
+---@return false repaint
+---@return number? hiddenInterval # How soon the hidden-window ticker should wake for controls
 function Media:step(now)
-	if not platform.android or self.failed then return false, false end
+	if not platform.android or self.failed then return false, false, false, nil end
 
 	if self.bridge == nil then
 		if shared == nil then
@@ -211,7 +240,7 @@ function Media:step(now)
 			if not ok then
 				self.failed = true
 				require("beat.log").write("warn", "no media session: " .. tostring(bridge))
-				return false, false
+				return false, false, false, nil
 			end
 			shared = bridge
 		end
@@ -236,26 +265,30 @@ function Media:step(now)
 			self.sentTrackId = nil
 			report(self, { active = false })
 		end
-		return false, false
+		return false, false, false, nil
 	end
 
-	-- What the status reports is what is heard: a loading or buffering track is shown as paused
-	-- until its first frames reach the device.
-	local playing = player:isAudible()
+	-- Play intent and audible sound are separate: a loading, buffering or seeking track still
+	-- wants focus and the foreground service, while the session shows what is heard right now.
+	local wantsPlay = player:isPlaying()
+	local audible = player:isAudible()
 	local position = player:position()
 	local duration = player:duration()
 	local seconds = math.floor(duration)
-	local expected = self.sentPosition + (self.sentPlaying and (now - self.sentAt) or 0)
+	local expected = self.sentPosition + (self.sentAudible and (now - self.sentAt) or 0)
 	if track.id ~= self.sentTrackId
-		or playing ~= self.sentPlaying
+		or wantsPlay ~= self.sentWantsPlay
+		or audible ~= self.sentAudible
+		or self.pausedByFocus ~= self.sentPausedByFocus
 		or seconds ~= self.sentDuration
 		or math.abs(position - expected) > DRIFT
 		or pauseForOtherAudio ~= self.sentPause
 	then
 		local library = self.library.current
 		local album = library ~= nil and library:album(track.albumId) or nil
-		self.sentTrackId, self.sentDuration, self.sentPosition, self.sentAt, self.sentPlaying, self.sentPause =
-			track.id, seconds, position, now, playing, pauseForOtherAudio
+		self.sentTrackId, self.sentDuration, self.sentPosition, self.sentAt = track.id, seconds, position, now
+		self.sentWantsPlay, self.sentAudible, self.sentPausedByFocus, self.sentPause =
+			wantsPlay, audible, self.pausedByFocus, pauseForOtherAudio
 		report(self, {
 			active = true,
 			title = track.title,
@@ -264,10 +297,15 @@ function Media:step(now)
 			art = album ~= nil and album.coverCache or nil,
 			duration = duration,
 			position = position,
-			playing = playing
+			wantsPlay = wantsPlay,
+			audible = audible,
+			pausedByFocus = self.pausedByFocus
 		})
 	end
-	return false, player:isPlaying() and COMMAND_INTERVAL or PAUSED_COMMAND_INTERVAL
+	local interval = wantsPlay and COMMAND_INTERVAL or PAUSED_COMMAND_INTERVAL
+	-- While playback is wanted the hidden window still wakes often enough to deliver a focus
+	-- change or transport command promptly, rather than leaving it behind the one-second tick.
+	return false, interval, false, wantsPlay and COMMAND_INTERVAL or nil
 end
 
 --- The app is going: the lock screen should not keep a player for a process that has gone.
