@@ -14,6 +14,7 @@ local textInput = require("beat.app.services.system.text_input")
 local http = require("beat.app.services.http")
 local update = require("beat.app.services.update")
 local filesService = require("beat.app.services.files")
+local backup = require("beat.app.services.backup")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local settingsPage = "beat.app.pages.settings"
@@ -22,6 +23,7 @@ local menu = "beat.app.overlays.menu"
 local mobileMenu = "beat.app.overlays.mobile_menu"
 local confirmLeave = "beat.app.overlays.confirm_leave"
 local updateDialog = "beat.app.overlays.update"
+local backupRestore = "beat.app.overlays.backup_restore"
 
 return beat.plugin({ name = "core", version = "1.0.0", author = "beat", description = "Settings, appearance and the app's own screens", setup = function(handle)
 	handle.service("settings", settings)
@@ -36,6 +38,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("http", http)
 	handle.service("update", update)
 	handle.service("files", filesService)
+	handle.service("backup", backup)
 
 	handle.page("settings", settingsPage)
 	handle.overlay("accent_picker", accentPicker)
@@ -43,4 +46,5 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.overlay("mobile_menu", mobileMenu)
 	handle.overlay("confirm_leave", confirmLeave)
 	handle.overlay("update", updateDialog)
+	handle.overlay("backup_restore", backupRestore)
 end })

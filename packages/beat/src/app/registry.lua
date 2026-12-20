@@ -58,6 +58,7 @@ local ServiceCollection = require("beat.app.service_collection")
 --- `App:overlay`).
 ---@class beat.OverlayStates
 ---@field accent_picker beat.AccentPickerState
+---@field backup_restore beat.BackupRestoreState
 ---@field confirm_leave beat.OverlayState
 ---@field cover_view beat.CoverViewState
 ---@field debug beat.OverlayState

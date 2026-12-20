@@ -101,6 +101,7 @@ local TRAY_MESSAGES = {
 --- The app's services by name, each one made before everything that needs it.
 ---@class beat.Services
 ---@field appearance beat.AppearanceService
+---@field backup beat.BackupService
 ---@field collections beat.CollectionsService
 ---@field covers beat.CoversService
 ---@field debug beat.DebugService? # The performance overlay, when its plugin is on
@@ -643,9 +644,23 @@ end
 --- read back from disk. The ticker is kept when it is the one for this window: its callback reads
 --- `self.tick`, so it follows the new app, and replacing it while it is the ticker wonderland is
 --- running would make wonderland's ticker walk drop the replacement along with the cancelled one.
-function App:restart()
-	self:flush()
+---
+--- A restored backup has replaced the files those services were read from: `fresh` builds the app
+--- from the files alone, as a launch would, and what the old services still hold in memory is
+--- discarded rather than written over what was restored.
+---@param fresh boolean?
+function App:restart(fresh)
 	local window = self.window
+	if fresh then
+		for _, service in ipairs(self.serviceOrder) do
+			if service.discard ~= nil then service:discard() end
+		end
+		self:init({})
+		self.window = window
+		self:refresh()
+		return
+	end
+	self:flush()
 	local library = self.services.library
 	local current = library.current
 	local scan = self.services.scan
@@ -741,6 +756,7 @@ function App:init(opts)
 	---@type beat.Services
 	local services = {
 		appearance = collection:get("appearance"),
+		backup = collection:get("backup"),
 		collections = collection:get("collections"),
 		covers = collection:get("covers"),
 		debug = collection:get("debug"),
@@ -1315,6 +1331,14 @@ function App:event(event, handler)
 		for _, drop in ipairs(event.paths or {}) do
 			if fs.isdir(drop) then
 				self:act({ type = "startScan", root = drop })
+				return nil
+			end
+		end
+		-- A backup is a zip, and nothing else beat takes is: wherever it is dropped, it is offered
+		-- for restoring, and the backup service says so when the zip is not one of its own.
+		for _, drop in ipairs(event.paths or {}) do
+			if drop:sub(-4):lower() == ".zip" and fs.isfile(drop) then
+				self:act({ type = "backupOpen", path = drop })
 				return nil
 			end
 		end

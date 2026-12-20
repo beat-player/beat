@@ -1,6 +1,8 @@
 -- The settings screen: theme, accent, scale, motion, the window, sidebar, the folder the library is
--- read from, volume, Last.fm, the plugins page and the About section, as rows in grouped lists.
+-- read from, volume, Last.fm, the plugins page, backups and the About section, as rows in grouped
+-- lists.
 local wonderland = require("wonderland")
+local fs = require("fs")
 local path = require("path")
 local platform = require("beat.platform")
 local ui = require("beat-ui")
@@ -66,6 +68,27 @@ local BATTERY_OPTIONS = {
 	{ label = "Balanced", message = { type = "batteryProfile", value = "balanced" } },
 	{ label = "Battery saver", message = { type = "batteryProfile", value = "saver" } }
 } --[[@as beat.pages.SettingsChoices]]
+
+---@type beat.BackupExportMessage
+local BACKUP_EXPORT = { type = "backupExport" }
+---@type beat.BackupImportMessage
+local BACKUP_IMPORT = { type = "backupImport" }
+---@type beat.KeepMessage
+local KEEP = { type = "keep" }
+---@type beat.BackupIncludePluginsMessage
+local INCLUDE_PLUGINS_ON = { type = "backupIncludePlugins", value = true }
+---@type beat.BackupIncludePluginsMessage
+local INCLUDE_PLUGINS_OFF = { type = "backupIncludePlugins", value = false }
+local EXPORT_DESCRIPTION = platform.android
+	and "Saved to your Download folder"
+	or "Settings, playlists, ratings and EQ"
+
+-- Whether the music folder is on this device, checked once per folder rather than per frame: a
+-- restored backup can name one from another device, and the row says so until it is chosen again.
+---@type string?
+local checkedRoot = nil
+local rootMissing = false
+local missingDescription = ""
 
 local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
@@ -329,13 +352,19 @@ function settings.view(app, page, window)
 			),
 			ui.button(ctx, { label = "Rescan", onClick = RESCAN, height = theme:px(32), width = rescanWidth })
 		)
+	local root = values.root
+	if root ~= checkedRoot then
+		checkedRoot = root
+		rootMissing = root ~= nil and not fs.isdir(root)
+		missingDescription = rootMissing and ("Not on this device: " .. tostring(root)) or ""
+	end
 	local libraryRows = {
 		settingsList.rowAt(
 			app,
 			rowSlot(7),
 			column,
 			"Music folder",
-			values.root or "No folder chosen",
+			rootMissing and missingDescription or (root or "No folder chosen"),
 			libraryButtons,
 			libraryControlWidth,
 			theme:px(32)
@@ -512,6 +541,65 @@ function settings.view(app, page, window)
 		width = column
 	})
 
+	local backupService = app.services.backup
+	local backupStatus = backupService:statusText()
+	local backupBusy = backupStatus ~= nil
+	local backupButtonWidth = theme:px(narrow ? 96 : 104)
+	local exportButton = ui.button(ctx, {
+		label = "Export…",
+		onClick = backupBusy and KEEP or BACKUP_EXPORT,
+		variant = backupBusy and "quiet" or "primary",
+		height = theme:px(28),
+		width = backupButtonWidth
+	})
+	local importButton = ui.button(ctx, {
+		label = "Import…",
+		onClick = backupBusy and KEEP or BACKUP_IMPORT,
+		variant = backupBusy and "quiet" or "secondary",
+		height = theme:px(28),
+		width = backupButtonWidth
+	})
+	local includePlugins, includePluginsWidth = settingsList.toggle(app, {
+		on = backupService.includePlugins,
+		onClick = backupService.includePlugins and INCLUDE_PLUGINS_OFF or INCLUDE_PLUGINS_ON
+	})
+	local backupGroup, backupHeight = settingsList.group(app, {
+		title = "Backup",
+		rows = {
+			settingsList.rowAt(
+				app,
+				rowSlot(23),
+				column,
+				"Export backup",
+				backupStatus or EXPORT_DESCRIPTION,
+				exportButton,
+				backupButtonWidth,
+				theme:px(28)
+			),
+			settingsList.rowAt(
+				app,
+				rowSlot(24),
+				column,
+				"Include plugins",
+				"Installed plugin bundles go in the backup too",
+				includePlugins,
+				includePluginsWidth,
+				theme:px(26)
+			),
+			settingsList.rowAt(
+				app,
+				rowSlot(25),
+				column,
+				"Restore backup",
+				"Replaces this device's settings",
+				importButton,
+				backupButtonWidth,
+				theme:px(28)
+			)
+		},
+		width = column
+	})
+
 	local updateService = app.services.update
 	local channel = updateService:channel()
 	for at = 1, #CHANNEL_OPTIONS do
@@ -681,6 +769,8 @@ function settings.view(app, page, window)
 	groupHeights[#groupHeights + 1] = lastfmHeight
 	groupElements[#groupElements + 1] = pluginsGroup
 	groupHeights[#groupHeights + 1] = pluginsHeight
+	groupElements[#groupElements + 1] = backupGroup
+	groupHeights[#groupHeights + 1] = backupHeight
 	groupElements[#groupElements + 1] = about
 	groupHeights[#groupHeights + 1] = aboutHeight
 

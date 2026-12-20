@@ -180,4 +180,9 @@ function Settings:flush()
 	if self.dirtyAt ~= nil then self:save() end
 end
 
+--- A restored backup replaced settings.json: a change still settling is of the settings it replaced.
+function Settings:discard()
+	self.dirtyAt = nil
+end
+
 return Settings

@@ -24,6 +24,9 @@
 --   SHOT_MOUSE                 a pointer position as "x,y" in window pixels; the last frame is
 --                              drawn with the pointer there, so hover states show in the shot
 --   SHOT_FRAMES                frames drawn before saving, so decodes finish (default 30)
+--   SHOT_SCROLL                scrolls the page this far down, in physical pixels, before the shot
+--   SHOT_BACKUP                a backup zip read and checked as an import would, with its restore
+--                              panel open over the page
 local fs = require("fs")
 local path = require("path")
 local json = require("json")
@@ -56,6 +59,8 @@ local configSource = os.getenv("SHOT_CONFIG")
 local root = os.getenv("SHOT_ROOT")
 local themeName = os.getenv("SHOT_THEME")
 local mouseText = os.getenv("SHOT_MOUSE")
+local scrollBy = numberEnv("SHOT_SCROLL", 0)
+local backupFile = os.getenv("SHOT_BACKUP")
 local mouseX, mouseY
 if mouseText ~= nil and mouseText ~= "" then
 	local xText, yText = mouseText:match("^%s*([^,]+),([^,]+)%s*$")
@@ -151,6 +156,16 @@ if albumTitle ~= nil and albumTitle ~= "" then
 	App.page = App:pageFor({ kind = "album", id = found.id })
 end
 
+if backupFile ~= nil and backupFile ~= "" then
+	local backupArchive = require("beat.app.services.backup.archive")
+	local raw, readErr = backupArchive.read(backupFile, config)
+	if raw == nil then error("shot: " .. tostring(readErr)) end
+	local contents, checkErr = backupArchive.check(raw)
+	if contents == nil then error("shot: " .. tostring(checkErr)) end
+	App.services.backup.pending = contents
+	if App:open("backup_restore") == nil then error("shot: the restore panel refused to open") end
+end
+
 if overlayName ~= nil and overlayName ~= "" then
 	local params = {}
 	if overlayParamsText ~= nil and overlayParamsText ~= "" then
@@ -182,9 +197,11 @@ local function settleCovers()
 	end
 end
 
-for _ = 1, frames do
+for at = 1, frames do
 	screen:draw()
 	settleCovers()
+	-- The page states how far it can scroll while it builds, so the scroll waits for one frame.
+	if at == 1 and scrollBy > 0 then App:act({ type = "scroll", key = App:pageKey(), to = scrollBy }) end
 end
 
 -- A pointer where the caller asked for it: moving with no frame after it would leave the shot

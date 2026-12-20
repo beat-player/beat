@@ -152,6 +152,12 @@ function Collections:flush()
 	if self.dirtyAt ~= nil then self:save() end
 end
 
+--- A restored backup replaced tags.json: a play count still settling belongs to the tags it
+--- replaced, and must not be written over the restored ones when the service is closed.
+function Collections:discard()
+	self.dirtyAt = nil
+end
+
 -- The app is being set up again: the taxonomy in memory may be the only thing that has the last
 -- play counts, so it is written before the service is dropped.
 function Collections:close()

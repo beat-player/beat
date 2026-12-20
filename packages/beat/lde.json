@@ -46,6 +46,9 @@
 		},
 		"threading": {
 			"version": "^0.2.4"
+		},
+		"archive": {
+			"git": "https://github.com/lde-org/archive.git"
 		}
 	},
 	"features": {

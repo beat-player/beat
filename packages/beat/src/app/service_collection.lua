@@ -23,6 +23,7 @@
 ---@class beat.ServiceInstance
 ---@field step (fun(self: beat.ServiceInstance, now: number): boolean?, boolean|number?, boolean?)? # Called every tick, after everything it needs: whether the screen must be built again, whether to come back at the frame rate (true) or after a delay in seconds, and whether only what canvases draw moved (a repaint, no rebuild)
 ---@field flush (fun(self: beat.ServiceInstance))? # Writes anything deferred before the app goes
+---@field discard (fun(self: beat.ServiceInstance))? # Forgets anything deferred: the files it would be written to were just replaced
 ---@field close (fun(self: beat.ServiceInstance))? # The app is being set up again
 ---@field release (fun(self: beat.ServiceInstance))? # Gives back what only the process ending would have: threads, a phone session
 

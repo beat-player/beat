@@ -51,6 +51,20 @@
 ---@field page beat.Route
 ---@class beat.RestartAppMessage: beat.MessageFields
 ---@field const type "restartApp"
+---@class beat.BackupExportMessage: beat.MessageFields
+---@field const type "backupExport"
+---@class beat.BackupImportMessage: beat.MessageFields
+---@field const type "backupImport"
+---@class beat.BackupOpenMessage: beat.MessageFields
+---@field const type "backupOpen"
+---@field path string
+---@class beat.BackupIncludePluginsMessage: beat.MessageFields
+---@field const type "backupIncludePlugins"
+---@field value boolean
+---@class beat.BackupRestoreConfirmMessage: beat.MessageFields
+---@field const type "backupRestoreConfirm"
+---@class beat.BackupRestoreCancelMessage: beat.MessageFields
+---@field const type "backupRestoreCancel"
 ---@class beat.FocusMessage: beat.MessageFields
 ---@field const type "focus"
 ---@field field string
@@ -717,6 +731,12 @@
 --- | beat.PluginPickMessage
 --- | beat.PluginImportMessage
 --- | beat.PluginRemoveMessage
+--- | beat.BackupExportMessage
+--- | beat.BackupImportMessage
+--- | beat.BackupOpenMessage
+--- | beat.BackupIncludePluginsMessage
+--- | beat.BackupRestoreConfirmMessage
+--- | beat.BackupRestoreCancelMessage
 --- | beat.TaskCancelMessage
 --- | beat.TaskDismissMessage
 --- | beat.HoverQueueMessage
