@@ -805,7 +805,8 @@ end
 
 function App:refresh()
 	local window = self.window
-	if window ~= nil then self:present(window) end
+	-- A hidden window draws nothing; the show edge presents the view from the current state.
+	if window ~= nil and window.visible ~= false then self:present(window) end
 end
 
 --- Asks for a frame of the screen the app already built, without building it again: wonderland
@@ -1348,10 +1349,15 @@ function App:tick(now, window)
 		local layout = self.layoutPlugin
 		if layout ~= nil then layout:refreshView(window) end
 	end
-	if changed or becameVisible then
-		self:present(window)
-	elseif repaint then
-		self:repaint(window)
+	-- A hidden window draws nothing: no view rebuild and no repaint while it is away. Real state
+	-- changes still set `changed`, and the show edge presents the frame from the current state, so
+	-- the first visible frame is right without working on frames nobody sees.
+	if not hidden then
+		if changed or becameVisible then
+			self:present(window)
+		elseif repaint then
+			self:repaint(window)
+		end
 	end
 	if becameHidden then
 		self.services.playback:flush()

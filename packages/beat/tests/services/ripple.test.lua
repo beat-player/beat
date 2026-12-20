@@ -24,6 +24,7 @@ local function settingsValues(reduceMotion)
 		volume = 1,
 		isMuted = false,
 		pauseForOtherAudio = true,
+		batteryProfile = "balanced",
 		sort = "title",
 		view = "grid",
 		sidebarWidth = 264,

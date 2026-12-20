@@ -211,6 +211,9 @@
 ---@class beat.PauseForOtherAudioMessage: beat.MessageFields
 ---@field const type "pauseForOtherAudio"
 ---@field value boolean
+---@class beat.BatteryProfileMessage: beat.MessageFields
+---@field const type "batteryProfile"
+---@field value beat.BatteryProfile
 ---@class beat.MinimizeToTrayMessage: beat.MessageFields
 ---@field const type "minimizeToTray"
 ---@field value boolean

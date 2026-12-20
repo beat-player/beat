@@ -83,6 +83,7 @@ local STRENGTH = {
 	accent = "tick",
 	uiScale = "tick",
 	reduceMotion = "tick",
+	batteryProfile = "tick",
 	minimizeToTray = "tick",
 	updateChannel = "tick",
 	checkForUpdates = "tick",

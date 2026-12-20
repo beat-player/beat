@@ -61,6 +61,24 @@ test.it("asks for one frame when the screen goes idle and then leaves it alone",
 	service:close()
 end)
 
+test.it("stops sampling while the window is hidden", function()
+	local Service = require("beat.app.services.debug")
+	local window = { visible = true }
+	local app = { window = window } --[[@as beat.App]]
+	local service = Service.new({ app = app })
+	service:step(10)
+	test.truthy(service.profiling, "a shown window starts the overlay sampler")
+
+	window.visible = false
+	test.equal(service:step(11), nil)
+	test.falsy(service.profiling, "a hidden window stops sampling and asks for no frame")
+
+	window.visible = true
+	service:step(12)
+	test.truthy(service.profiling, "showing again starts it back")
+	service:close()
+end)
+
 test.it("formats the rate, the frame times and the memory", function()
 	test.equal(
 		Debug.format({ frames = 60, average = 8.34, max = 21.0 }, 44 * 1024, 180 * 1024),

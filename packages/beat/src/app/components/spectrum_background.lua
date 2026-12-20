@@ -2,6 +2,7 @@
 -- content sits over it, so this is texture rather than a second meter.
 local wonderland = require("wonderland")
 local metrics = require("beat.app.components.helpers.metrics")
+local battery = require("beat.app.battery")
 
 local div, sty = wonderland.div, wonderland.sty
 
@@ -317,6 +318,29 @@ local function meterOf(app, theme, levels, intensity, reach, bold)
 	return draw
 end
 
+local function visualiserEnabled(app)
+	local settings = app.services.settings
+	local profile = settings ~= nil and settings.values.batteryProfile or nil
+	return battery.policy(profile).visualiser
+end
+
+--- Whether the current battery profile draws the visualiser at all.
+---@param app beat.App
+---@return boolean
+function spectrumBackground.enabled(app)
+	return visualiserEnabled(app)
+end
+
+--- Marks the visualiser as drawn in the view being built. The player bar memoizes its tree, so it
+--- calls this even when the view that built the strip was not run again; a repaint keeps the last
+--- view's mark until the next build resets it.
+---@param app beat.App
+function spectrumBackground.claim(app)
+	if not visualiserEnabled(app) then return end
+	local playback = app.services.playback
+	if playback ~= nil then playback:markSpectrum() end
+end
+
 ---@class beat.components.SpectrumBackgroundProps
 ---@field intensity number? # Scales the wash's opacity; default 1
 ---@field reach number? # How much of the bar's height the tallest bar takes; default 0.82
@@ -331,6 +355,8 @@ local DEFAULTS = {}
 ---@param props beat.components.SpectrumBackgroundProps?
 ---@return wonderland.Element
 function spectrumBackground.view(app, props)
+	if not visualiserEnabled(app) then return div() end
+	spectrumBackground.claim(app)
 	props = props or DEFAULTS
 	local intensity = props.intensity or 1
 	local reach = props.reach or 0.82

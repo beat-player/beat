@@ -8,6 +8,7 @@ local Player = require("beat.app.services.playback.player")
 local Queue = require("beat.app.services.playback.queue")
 local Session = require("beat.app.services.playback.session")
 local Spectrum = require("beat.app.services.playback.spectrum")
+local battery = require("beat.app.battery")
 
 -- A change to the queue comes in bursts -- a shuffle, then a skip -- so it is written once they
 -- settle. While a track plays, its place is written this often, so a crash loses little of it: once
@@ -109,6 +110,8 @@ end
 ---@field on beat.PlaybackHandlers?
 ---@field player beat.Player
 ---@field spectrum beat.Spectrum
+---@field spectrumDrawn boolean? # Whether the last view built drew a visualiser; set by spectrum_background
+---@field clockDrawn boolean? # Whether the last view built drew a clock; set by progress
 ---@field lastListenedTrackId number? # The track a listen has already been counted for
 ---@field settings beat.SettingsService
 ---@field library beat.LibraryService
@@ -181,6 +184,7 @@ function Playback.new(deps)
 	local values = self.settings.values
 	self.player:setVolume(values.volume)
 	self.player.isMuted = values.isMuted
+	self.player:setBackgroundWake(battery.policy(values.batteryProfile).backgroundWake)
 
 	-- A restart hands the queue its last player had, so the switch that rebuilt the app does not
 	-- go back to the session file to learn what was playing. Otherwise the session names its
@@ -320,6 +324,23 @@ end
 ---@param now number
 function Playback:resume(now)
 	self.spectrum:resume(now)
+end
+
+--- The start of a view build: what the last frame drew is no longer known until a view that draws
+--- it says so. Repaints keep the last view's tree, so the marks stay true until the next build.
+function Playback:beginView()
+	self.spectrumDrawn = false
+	self.clockDrawn = false
+end
+
+--- The view being built includes a visualiser.
+function Playback:markSpectrum()
+	self.spectrumDrawn = true
+end
+
+--- The view being built includes a clock.
+function Playback:markClock()
+	self.clockDrawn = true
 end
 
 --- A new library invalidates what is playing: its ids and paths are gone, so the queue, the
@@ -715,16 +736,22 @@ Playback.on = {
 function Playback:step(now)
 	local changed = false
 	local repaint = false
+	local hidden = self.player.background == true
+	local policy = battery.policy(self.settings.values.batteryProfile)
+	self.player:setBackgroundWake(policy.backgroundWake)
 
 	local moved, structural = self.player:update(now)
 	if structural then changed = true end
 
 	-- The spinner is a canvas: while a track is still being opened or buffered, every frame draws
 	-- it a little further round, so the app must keep asking for frames even when nothing else
-	-- moves. A place that moved while nothing is heard is no reason to draw the playhead.
+	-- moves. A place that moved while nothing is heard is no reason to draw the playhead. A hidden
+	-- window draws nothing, so neither is worth a repaint there.
 	local loading = self.player:isLoading()
-	if moved and not loading then repaint = true end
-	if loading then repaint = true end
+	if not hidden then
+		if moved and not loading then repaint = true end
+		if loading then repaint = true end
+	end
 	local wasLoading = self.shownLoading == true
 	if self.shownLoading == nil then
 		self.shownLoading = loading
@@ -757,23 +784,28 @@ function Playback:step(now)
 	-- it plays. The elapsed clock only reads differently once the second it shows is another --
 	-- `format.clock` rounds to the nearest second, so this is the same rounding, advanced from the
 	-- same position the view reads. A track and a play button are what the rest of the bar is.
+	-- A second is only worth a rebuild when a view that shows a clock is on screen: the desktop
+	-- bar's seek strip has no clocks, and a hidden window shows nothing at all.
 	local second = math.floor(self.player:position() + 0.5)
 	local trackId = current?.id
 	if self.shownSecond == nil then
 		-- The first step records what the frame just drawn is from rather than asking for the same
 		-- frame again: nothing has changed since it was drawn.
 		self.shownSecond, self.shownTrackId, self.shownPlaying = second, trackId, playing
-	elseif second ~= self.shownSecond or trackId ~= self.shownTrackId or playing ~= self.shownPlaying then
+	else
+		local clockMoved = second ~= self.shownSecond
+		local stateMoved = trackId ~= self.shownTrackId or playing ~= self.shownPlaying
 		self.shownSecond, self.shownTrackId, self.shownPlaying = second, trackId, playing
-		changed = true
+		if stateMoved or (clockMoved and not hidden and self.clockDrawn == true) then changed = true end
 	end
 
 	-- This brings the spectrum's frame count up to what the last snapshot reported. Before a
 	-- player exists there is nothing to ask, and the meter holds at rest. A track still loading or
 	-- buffering has nothing heard to analyse, and the ring still holds the previous track's audio:
-	-- the bars stay at rest until frames of the new one are on the device.
+	-- the bars stay at rest until frames of the new one are on the device. A visualiser nobody
+	-- drew, a hidden window and a profile that leaves it off need no FFT either.
 	local meterEasing = false
-	if not loading then
+	if not loading and not hidden and policy.visualiser and self.spectrumDrawn == true then
 		local written, floor = self.player:pcmState()
 		if written ~= nil then self.spectrum:sync(written, floor) end
 

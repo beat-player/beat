@@ -9,6 +9,7 @@
 local threading = require("threading")
 local artwork = require("beat.music.artwork")
 local coverPixels = require("beat.music.cover_pixels")
+local battery = require("beat.app.battery")
 
 -- Covers stay across page changes: going home again, or back to an album, must not decode and
 -- upload the same picture again. What is kept is what the last frame asked for plus a small
@@ -82,6 +83,7 @@ local olderFirst = |a, b| -> a.seen < b.seen
 
 ---@class beat.CoversService: beat.Service
 ---@field scroll beat.CoverScroll
+---@field settings beat.SettingsService?
 ---@field assets wonderland.Assets?
 ---@field entries table<number, table<number, beat.CoverEntry>> # album id, then tier
 ---@field count number # entries, kept as they are added and evicted
@@ -98,7 +100,7 @@ local olderFirst = |a, b| -> a.seen < b.seen
 ---@field releasedWhileHidden boolean? # Whether the last hidden stretch gave the textures back
 local Covers = {}
 Covers.__index = Covers
-Covers.needs = { "scroll" }
+Covers.needs = { "scroll", "settings" }
 Covers.tierFor = tierFor
 
 --- What a worker decodes: the cached cover of one album, fitted for one size, handed back as the
@@ -119,11 +121,12 @@ local function decodeCover(coverCache, size, source)
 	return pixels.decode(coverCache, size, source)
 end
 
----@param deps { scroll: beat.CoverScroll }
+---@param deps { scroll: beat.CoverScroll, settings: beat.SettingsService? }
 ---@return beat.CoversService
 function Covers.new(deps)
 	return setmetatable({
 		scroll = deps.scroll,
+		settings = deps.settings,
 		assets = nil,
 		entries = {},
 		count = 0,
@@ -388,6 +391,16 @@ function Covers:colourOf(album)
 	return nil
 end
 
+-- How soon the next tick comes while covers wait or decode: the battery profile's pace, since an
+-- upload and its rebuild can wait a frame without anything the user is reading depending on it.
+---@param self beat.CoversService
+---@return number
+local function busyInterval(self)
+	local settings = self.settings
+	local profile = settings ~= nil and settings.values.batteryProfile or nil
+	return battery.policy(profile).coverBusy
+end
+
 --- Starts what the view asked for, as workers come free, and uploads what they decoded. The job
 --- list holds only covers the last view asked for, so what is on screen starts first. Busy while
 --- covers are waiting or decoding, so the ticker comes back for them rather than at the idle
@@ -399,7 +412,7 @@ end
 --- ones the view has scrolled past -- and the visible covers decode on the workers that are left.
 ---@param now number
 ---@return boolean changed
----@return boolean busy
+---@return boolean|number busy
 function Covers:step(now)
 	-- A hidden window keeps its pictures for a while: a quick minimize or app switch comes back
 	-- to the art it was showing instead of a page of placeholders while the decodes run. Only a
@@ -417,8 +430,14 @@ function Covers:step(now)
 	if self.notShowing then return false, false end
 
 	local assets = self.assets
-	if assets == nil then return false, #self.jobs > 0 end
-	if self.scroll:isMoving(now) then return false, #self.jobs > 0 or #self.decoding > 0 end
+	if assets == nil then
+		if #self.jobs == 0 then return false, false end
+		return false, busyInterval(self)
+	end
+	if self.scroll:isMoving(now) then
+		if #self.jobs == 0 and #self.decoding == 0 then return false, false end
+		return false, busyInterval(self)
+	end
 
 	-- One cover is taken in a tick: what it costs the window is a texture upload and a rebuild of
 	-- the view that shows it, and two of those in one frame are a frame that comes late. Another
@@ -483,7 +502,8 @@ function Covers:step(now)
 		for index = left - started + 1, left do jobs[index] = nil end
 	end
 
-	return changed, #jobs > 0 or #decoding > 0
+	if #jobs > 0 or #decoding > 0 then return changed, busyInterval(self) end
+	return changed, false
 end
 
 --- What a worker came back with, into the cache: a texture, or a failure that is not tried again.

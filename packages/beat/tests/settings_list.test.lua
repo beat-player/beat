@@ -118,6 +118,7 @@ test.it("marks exactly the sidebar width option in force as chosen", function()
 	local page = require("beat.app.pages.settings")
 	App:init({ scan = false })
 	local values = App.services.settings.values
+	values.batteryProfile = "performance" -- the battery profile's Balanced option shares a label
 	local window = { width = 1200, height = 720 }
 	---@type table<string, boolean>
 	local labels = { ["Narrow"] = true, ["Balanced"] = true, ["Wide"] = true, ["Collapse"] = true }

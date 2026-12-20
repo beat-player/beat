@@ -22,6 +22,7 @@ local threading = require("threading")
 ---@field seconds number?
 ---@field value number?
 ---@field enabled boolean?
+---@field wake number?
 ---@field device string?
 ---@field commandId number?
 ---@field bands treble.Equalizer.Bands?
@@ -55,7 +56,7 @@ local threading = require("threading")
 ---@field setStartAt (fun(self: beat.AudioBackend, seconds: number))?
 ---@field setEqualizer (fun(self: beat.AudioBackend, bands: treble.Equalizer.Bands))?
 ---@field setDevice (fun(self: beat.AudioBackend, device: string?))?
----@field setBackground (fun(self: beat.AudioBackend, background: boolean))?
+---@field setBackground (fun(self: beat.AudioBackend, background: boolean, wake: number?))?
 ---@field isPlaying fun(self: beat.AudioBackend): boolean
 ---@field isLoading (fun(self: beat.AudioBackend): boolean)?
 ---@field isAudible (fun(self: beat.AudioBackend): boolean)?
@@ -443,8 +444,9 @@ function AudioClient:setDevice(device)
 end
 
 ---@param background boolean
-function AudioClient:setBackground(background)
-	self:send({ kind = "background", enabled = background }, false)
+---@param wake number? # Milliseconds between audio-thread wakes while hidden; nil keeps its own default
+function AudioClient:setBackground(background, wake)
+	self:send({ kind = "background", enabled = background, wake = wake }, false)
 end
 
 ---@param snapshot beat.AudioMessage

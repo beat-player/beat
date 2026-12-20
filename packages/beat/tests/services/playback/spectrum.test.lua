@@ -93,8 +93,13 @@ test.it("holds the last bands until a whole fresh window arrives after showing a
 	spectrum:resume(2)
 	test.falsy(spectrum:step(2.001, N), "the frozen timeline is not analysed before the feed moves")
 
+	-- A different tone fills the fresh window, so its bands differ from the held ones.
+	local fresh = ffi.new("int16_t[?]", N)
+	for at = 0, N - 1 do
+		fresh[at] = math.floor(math.sin(2 * math.pi * 96 * at / N) * 20000)
+	end
 	local half = ffi.new("int16_t[?]", N / 2)
-	for at = 0, N / 2 - 1 do half[at] = samples[at] end
+	for at = 0, N / 2 - 1 do half[at] = fresh[at] end
 	spectrum:feed(half, N / 2, 1, N)
 	spectrum:sync(N + N / 2, N)
 
@@ -106,9 +111,20 @@ test.it("holds the last bands until a whole fresh window arrives after showing a
 
 	-- The rest of the window: now the newest whole window is all fresh audio.
 	local rest = ffi.new("int16_t[?]", N / 2)
-	for at = 0, N / 2 - 1 do rest[at] = samples[N / 2 + at] end
+	for at = 0, N / 2 - 1 do rest[at] = fresh[N / 2 + at] end
 	spectrum:feed(rest, N / 2, 1, N + N / 2)
 
 	local moved = spectrum:step(2.02, N + N)
 	test.truthy(moved, "the first whole fresh window moves the meter")
+end)
+
+test.it("asks for no repaint when the shown bars are at rest", function()
+	local samples = ffi.new("int16_t[?]", 1024)
+	local spectrum = Spectrum.new()
+	spectrum:feed(samples, 1024, 1)
+
+	local changed, easing = spectrum:step(1)
+	test.falsy(changed, "silence leaves the shown bars where they were")
+	test.falsy(easing, "and nothing needs easing")
+	for _, value in ipairs(spectrum:values()) do test.equal(value, 0) end
 end)

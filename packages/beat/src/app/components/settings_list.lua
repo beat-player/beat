@@ -443,9 +443,12 @@ function settingsList.segmented(app, props)
 			local chosen = option.selected
 			local width = fixedWidth
 			if width == nil then
+				-- A build before the font manager has a run to read falls back to the estimate the
+				-- rest of the app uses; the option's own label keeps the pill wide enough for it.
 				width = math.max(
 					theme:px(56),
-					math.ceil(measure.width(app, option.label, labelStyle) or theme:px(40)) + theme:px(24)
+					math.ceil(measure.width(app, option.label, labelStyle) or measure.estimate(option.label, types.sm, 0.55))
+						+ theme:px(24)
 				)
 				total += width
 			end

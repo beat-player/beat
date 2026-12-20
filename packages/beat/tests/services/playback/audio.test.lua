@@ -146,6 +146,19 @@ test.it("applies pause, stop, seek, volume and equalizer without reloading", fun
 	test.equal(player:position(), 0, "stop rewinds")
 end)
 
+test.it("keeps the background wake sent with the background command", function()
+	local player = fakePlayer()
+	---@type beat.AudioThread.State
+	local state = { index = 1, tracks = nil, sources = nil, repeatOne = false, commandId = 0, sampleRate = nil, device = nil, background = false, wantsPlay = false, buffering = false, starting = false }
+
+	AudioThread.apply(state, player, { kind = "background", enabled = true, wake = 125 }, function() end)
+	test.truthy(state.background)
+	test.equal(state.backgroundWake, 125)
+	AudioThread.apply(state, player, { kind = "background", enabled = false }, function() end)
+	test.falsy(state.background)
+	test.equal(state.backgroundWake, 125, "leaving the background keeps the interval for the next hide")
+end)
+
 test.it("reports a seek's place while the ring refills there", function()
 	local player, calls = fakePlayer()
 	-- treble has adopted the track, so the seek lands on the playing source at once.
@@ -942,6 +955,20 @@ test.it("sends the load the client collected, with its start place", function()
 	test.equal(command.index, 1)
 	test.equal(command.autoplay, true)
 	test.truthy(client:isPlaying())
+
+	client:shutdown()
+end)
+
+test.it("sends the background wake with the background flag", function()
+	local commands = threading.channel()
+	local events = threading.channel()
+	local client = AudioClient.attach(commands, events, nil)
+
+	client:setBackground(true, 125)
+	local command = commands:pop() --[[@as beat.AudioMessage]]
+	test.equal(command.kind, "background")
+	test.equal(command.enabled, true)
+	test.equal(command.wake, 125)
 
 	client:shutdown()
 end)

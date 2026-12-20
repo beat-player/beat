@@ -21,6 +21,7 @@ test.it("loads defaults when there is no file", function()
 	test.equal(loaded.accent, "lime")
 	test.equal(loaded.volume, 0.8)
 	test.equal(loaded.uiScale, 1)
+	test.equal(loaded.batteryProfile, "balanced")
 	test.falsy(loaded.root)
 	test.falsy(loaded.minimizeToTray)
 	test.equal(loaded.lastfmSessionKey, "")
@@ -43,6 +44,7 @@ test.it("round-trips the settings a launch remembers", function()
 	value.uiScale = 1.25
 	value.reduceMotion = true
 	value.minimizeToTray = true
+	value.batteryProfile = "saver"
 	value.lastfmSessionKey = "session"
 	value.lastfmUsername = "scrobbler"
 	value.lastfmEnabled = false
@@ -65,6 +67,7 @@ test.it("round-trips the settings a launch remembers", function()
 	test.equal(again.uiScale, 1.25)
 	test.truthy(again.reduceMotion)
 	test.truthy(again.minimizeToTray)
+	test.equal(again.batteryProfile, "saver")
 	test.equal(again.lastfmSessionKey, "session")
 	test.equal(again.lastfmUsername, "scrobbler")
 	test.equal(again.lastfmEnabled, false)
@@ -80,6 +83,34 @@ test.it("round-trips the settings a launch remembers", function()
 	test.equal(again.disabledPlugins[1], "rym.lua")
 
 	fs.delete(paths.file("settings.json", dir))
+	fs.rmdir(dir)
+end)
+
+test.it("holds a hand-edited battery profile to the three names", function()
+	local dir = tempDir()
+	fs.write(path.join(dir, "settings.json"), '{ "batteryProfile": "turbo" }')
+	test.equal(settingsModel.load(dir).batteryProfile, "balanced", "an unknown profile falls back to balanced")
+
+	fs.write(path.join(dir, "settings.json"), '{ "batteryProfile": "performance" }')
+	test.equal(settingsModel.load(dir).batteryProfile, "performance")
+	fs.delete(paths.file("settings.json", dir))
+	fs.rmdir(dir)
+end)
+
+test.it("answers a battery profile message only for a real profile", function()
+	local dir = tempDir()
+	local settings = SettingsService.new({ settingsValues = settingsModel.load(dir) })
+	local on = assert(SettingsService.on)
+	local message = { type = "batteryProfile", value = "saver" }
+	on.batteryProfile(settings, message)
+	test.equal(settings.values.batteryProfile, "saver")
+	test.equal(settings.revision, 1, "a real profile counts as a change")
+
+	---@type beat.BatteryProfile
+	local invalid = "turbo" --[[@as beat.BatteryProfile]]
+	on.batteryProfile(settings, { type = "batteryProfile", value = invalid })
+	test.equal(settings.values.batteryProfile, "saver", "an unknown value is ignored")
+	test.equal(settings.revision, 1)
 	fs.rmdir(dir)
 end)
 

@@ -379,8 +379,9 @@ function Spectrum:step(now, heard)
 
 			fft(real, imag)
 			bandsInto(self, sinceAnalysis)
-			changed = true
-			easing = true
+			-- The FFT changes the targets, not what is on screen yet: the easing loop below is
+			-- what says whether the shown bars moved, so a silent window does not ask for a
+			-- repaint just because it was analysed.
 		end
 	elseif self.heardAt ~= nil and now - self.heardAt > STALE then
 		-- Nothing new is being heard: the meter comes down rather than freezing on the last window.

@@ -62,6 +62,7 @@ local function testSettings()
 		volume = 0.8,
 		isMuted = false,
 		pauseForOtherAudio = true,
+		batteryProfile = "balanced",
 		sort = "title",
 		view = "grid",
 		sidebarWidth = 264,

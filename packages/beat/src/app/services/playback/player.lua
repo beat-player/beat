@@ -18,6 +18,7 @@ local AudioClient = require("beat.app.services.playback.audio_client")
 ---@field pcm beat.PcmRing? # The spectrum's ring the audio thread writes
 ---@field device string? # The output device the next player opens
 ---@field background boolean? # The app shows nothing; the audio thread wakes less
+---@field backgroundWake number? # Milliseconds between audio-thread wakes while background, from the battery profile
 ---@field volume number
 ---@field lastVolume number
 ---@field isMuted boolean
@@ -128,7 +129,7 @@ local function ensurePlayer(self)
 	player.onError = function(err) self.error = tostring(err); self.pending = "error" end
 	if self.device ~= nil then player:setDevice(self.device) end
 	if self.equalizerBands ~= nil then player:setEqualizer(self.equalizerBands) end
-	if self.background then player:setBackground(true) end
+	if self.background then player:setBackground(true, self.backgroundWake) end
 	applyVolume(self)
 	return player
 end
@@ -487,7 +488,20 @@ function Player:setBackground(background)
 	local backgroundPlayer = self.player
 	if backgroundPlayer ~= nil then
 		local setBackground = backgroundPlayer.setBackground
-		if setBackground ~= nil then setBackground(backgroundPlayer, background) end
+		if setBackground ~= nil then setBackground(backgroundPlayer, background, self.backgroundWake) end
+	end
+end
+
+--- The background wake interval the audio thread should use, in milliseconds. A hidden app sends
+--- a changed value at once so switching profile does not wait for another hide edge.
+---@param wake number
+function Player:setBackgroundWake(wake)
+	if self.backgroundWake == wake then return end
+	self.backgroundWake = wake
+	local backgroundPlayer = self.player
+	if backgroundPlayer ~= nil and self.background then
+		local setBackground = backgroundPlayer.setBackground
+		if setBackground ~= nil then setBackground(backgroundPlayer, true, wake) end
 	end
 end
 

@@ -5,6 +5,7 @@
 local wonderland = require("wonderland")
 local Log = require("beat.log")
 local settingsModel = require("beat.app.services.settings.model")
+local battery = require("beat.app.battery")
 
 local time = wonderland.time
 
@@ -16,6 +17,7 @@ local SAVE_DELAY = 0.6
 ---@field sidebarWidth fun(self: beat.SettingsService, message: beat.SidebarWidthMessage)
 ---@field toggleSidebar fun(self: beat.SettingsService, message: beat.ToggleSidebarMessage)
 ---@field minimizeToTray fun(self: beat.SettingsService, message: beat.MinimizeToTrayMessage)
+---@field batteryProfile fun(self: beat.SettingsService, message: beat.BatteryProfileMessage)
 ---@field pluginEnabled fun(self: beat.SettingsService, message: beat.PluginEnabledMessage)
 ---@field pluginSetting fun(self: beat.SettingsService, message: beat.PluginSettingMessage)
 
@@ -109,6 +111,14 @@ Settings.on = {
 	---@param message beat.MinimizeToTrayMessage
 	minimizeToTray = function(self, message)
 		self.values.minimizeToTray = message.value == true
+		self:changed()
+	end,
+
+	---@param self beat.SettingsService
+	---@param message beat.BatteryProfileMessage
+	batteryProfile = function(self, message)
+		if not battery.isProfile(message.value) then return end
+		self.values.batteryProfile = message.value
 		self:changed()
 	end,
 

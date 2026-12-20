@@ -437,6 +437,57 @@ test.it("ticks at the smallest rate a service asks for", function()
 	App.services.playback.player:close()
 end)
 
+test.it("does not rebuild or repaint a hidden window, and presents the current screen when shown", function()
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	local library = fixture()
+	App.services.library.current = library
+	App.services.scan.job = nil
+	local audioState = { playing = true, at = 0, duration = 180 }
+	local player = App.services.playback.player
+	player.player = fakeAudio(audioState)
+	player:playTracks(assert(library.albums[1]).tracks, 1)
+	-- Mark a clock and a visualiser as drawn in the last view, so hidden gating is tested for
+	-- everything that can otherwise ask for a repaint.
+	App.services.playback:beginView()
+	App.services.playback:markSpectrum()
+	App.services.playback:markClock()
+
+	local window = { width = 1200, height = 720, visible = true, shouldRedraw = false }
+	App:tick(10, window)
+	local realPresent, realRepaint = App.present, App.repaint
+	local presents, repaints = 0, 0
+	App.present = function(self, win)
+		presents += 1
+		return realPresent(self, win)
+	end
+	App.repaint = function(self, win)
+		repaints += 1
+		return realRepaint(self, win)
+	end
+	window.visible = false
+	window.shouldRedraw = false
+	local ok, err = pcall(function()
+		for second = 1, 5 do
+			audioState.at = second
+			App:tick(10 + second, window)
+		end
+	end)
+	App.present, App.repaint = realPresent, realRepaint
+	if not ok then error(err) end
+
+	test.equal(presents, 0, "a hidden window is not rebuilt")
+	test.equal(repaints, 0, "and asks for no repaint")
+	test.falsy(window.shouldRedraw, "nothing asks the hidden window to draw")
+
+	window.visible = true
+	window.shouldRedraw = false
+	App:tick(16, window)
+	test.truthy(window.shouldRedraw, "showing the window presents the screen from the current state")
+	App.wasHidden = nil
+	App.services.playback.player:close()
+end)
+
 test.it("keeps the covers through a short hide and gives them back after thirty seconds", function()
 	App:init({ scan = false })
 	local window = { width = 1200, height = 720, visible = true, shouldRedraw = false }

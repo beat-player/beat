@@ -283,6 +283,7 @@ function shell.view(app, window)
 	local assets = app.assets
 	if assets ~= nil then app.services.covers:use(assets) end
 	app.services.covers:beginFrame()
+	app.services.playback:beginView()
 
 	local width = window.width
 	local height = window.height

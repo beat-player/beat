@@ -71,6 +71,12 @@ function progress.view(app, props)
 	local track, player, width = props.track, props.player, props.width
 	local mobile = props.mobile == true
 	local bare = props.bare == true
+	-- A bar with clocks is the only place a clock is shown, so the playback service only asks for
+	-- a second's rebuild while one of these is on screen.
+	if not bare then
+		local playback = app.services.playback
+		if playback ~= nil then playback:markClock() end
+	end
 	-- A track still being opened has no place and no length to show: the last snapshot's numbers
 	-- describe where it will start, and the one before it describes another track. Both clocks stay
 	-- at the placeholder until the first frames of this track are heard, and the slider holds at 0.

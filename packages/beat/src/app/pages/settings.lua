@@ -61,6 +61,11 @@ local CHANNEL_OPTIONS = {
 	{ label = "Release", message = { type = "updateChannel", value = "release" }, channel = "release" },
 	{ label = "Nightly", message = { type = "updateChannel", value = "nightly" }, channel = "nightly" }
 } --[[@as beat.pages.SettingsChoices]]
+local BATTERY_OPTIONS = {
+	{ label = "Performance", message = { type = "batteryProfile", value = "performance" } },
+	{ label = "Balanced", message = { type = "batteryProfile", value = "balanced" } },
+	{ label = "Battery saver", message = { type = "batteryProfile", value = "saver" } }
+} --[[@as beat.pages.SettingsChoices]]
 
 local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
@@ -396,6 +401,28 @@ function settings.view(app, page, window)
 		width = column
 	})
 
+	for at = 1, #BATTERY_OPTIONS do
+		local choice = BATTERY_OPTIONS[at]
+		choice.selected = values.batteryProfile == choice.message.value
+	end
+	local batteryControl, batteryWidth = segmentedControl(app, BATTERY_OPTIONS, stacked, inner)
+	local battery, batteryHeight = settingsList.group(app, {
+		title = "Battery",
+		rows = {
+			settingsList.rowAt(
+				app,
+				rowSlot(22),
+				column,
+				"Battery profile",
+				"Background work only; playback stays smooth",
+				batteryControl,
+				batteryWidth,
+				theme:px(32)
+			)
+		},
+		width = column
+	})
+
 	local lastfm = app.services.lastfm.client
 	local lastfmButton
 	local lastfmControlWidth
@@ -648,6 +675,8 @@ function settings.view(app, page, window)
 	groupHeights[#groupHeights + 1] = libraryHeight
 	groupElements[#groupElements + 1] = audio
 	groupHeights[#groupHeights + 1] = audioHeight
+	groupElements[#groupElements + 1] = battery
+	groupHeights[#groupHeights + 1] = batteryHeight
 	groupElements[#groupElements + 1] = lastfmGroup
 	groupHeights[#groupHeights + 1] = lastfmHeight
 	groupElements[#groupElements + 1] = pluginsGroup

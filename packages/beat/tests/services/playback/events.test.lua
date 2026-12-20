@@ -158,6 +158,7 @@ local function start(albums)
 		volume = 0.5,
 		isMuted = false,
 		pauseForOtherAudio = true,
+		batteryProfile = "balanced",
 		sort = "title",
 		view = "grid",
 		sidebarWidth = 264,
@@ -525,6 +526,8 @@ test.it("leaves the meter at rest while a track is still loading", function()
 		cleared = cleared + 1
 	end
 	service.spectrum = spectrum
+	service:beginView()
+	service:markSpectrum()
 
 	local _, busy, repaint = service:step(0)
 	test.equal(stepped, 0, "no window is analysed while nothing of the track is heard")
@@ -536,6 +539,96 @@ test.it("leaves the meter at rest while a track is still loading", function()
 	service:step(1)
 	test.equal(stepped, 1, "the meter runs once the track is heard")
 	test.equal(cleared, 1, "and is not cleared again")
+end)
+
+test.it("runs the meter only when the last view drew one and the profile keeps it", function()
+	local service = start()
+	service:playAlbum(albumA.id, false)
+	local backend = assert(service.player.player)
+	backend.isLoading = function() return false end
+
+	local stepped = 0
+	local spectrum = Spectrum.new()
+	spectrum.sync = function() end
+	spectrum.clear = function() end
+	spectrum.step = function()
+		stepped += 1
+		return false, false
+	end
+	service.spectrum = spectrum
+
+	service:step(0)
+	test.equal(stepped, 0, "a view that drew no visualiser asks for no FFT")
+	service:beginView()
+	service:markSpectrum()
+	service:step(0.1)
+	test.equal(stepped, 1, "a drawn visualiser steps the meter")
+
+	service.settings.values.batteryProfile = "saver"
+	service:beginView()
+	service:markSpectrum()
+	service:step(0.2)
+	test.equal(stepped, 1, "the saver profile keeps no visualiser, so no FFT runs")
+
+	service.settings.values.batteryProfile = "balanced"
+	service:beginView()
+	service:markSpectrum()
+	service.player:setBackground(true)
+	service:step(0.3)
+	test.equal(stepped, 1, "a hidden window draws nothing, so no FFT runs")
+end)
+
+test.it("rebuilds for the elapsed clock only while a clock is on screen", function()
+	local service = start()
+	service:playAlbum(albumA.id, false)
+	local position = 0
+	local backend = assert(service.player.player)
+	backend.position = function() return position end
+
+	-- The first step records what the frame is from and counts the listen; use it as the baseline.
+	service:step(0)
+
+	position = 1
+	test.falsy(service:step(0.1), "a second passing with no clock on screen does not rebuild")
+
+	service:beginView()
+	service:markClock()
+	position = 2
+	test.truthy(service:step(0.2), "the same second rebuilds while a clock is shown")
+
+	position = 2.1
+	test.falsy(service:step(0.3), "and staying on the same second does not")
+
+	service:beginView()
+	position = 3
+	test.falsy(service:step(0.4), "a view with no clock needs no clock rebuild")
+
+	service:beginView()
+	service:markClock()
+	service.player:setBackground(true)
+	position = 4
+	test.falsy(service:step(0.5), "a hidden window needs no clock rebuild either")
+end)
+
+test.it("sends the battery profile's background wake through the audio command", function()
+	local service = start()
+	local calls = {}
+	local backend = assert(service.player.player)
+	backend.setBackground = function(_, enabled, wake)
+		calls[#calls + 1] = { enabled = enabled, wake = wake }
+	end
+	service:playAlbum(albumA.id, false)
+	service.player:setBackground(true)
+	service.settings.values.batteryProfile = "performance"
+	service:step(0)
+	service.settings.values.batteryProfile = "saver"
+	service:step(0.1)
+
+	test.equal(#calls, 3)
+	test.equal(assert(calls[1]).enabled, true)
+	test.equal(calls[1].wake, 100, "balanced is the default wake")
+	test.equal(calls[2].wake, 75, "performance wakes sooner")
+	test.equal(calls[3].wake, 125, "saver wakes later")
 end)
 
 test.it("writes the session once a minute while hidden", function()

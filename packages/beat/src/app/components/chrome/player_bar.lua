@@ -694,6 +694,7 @@ function playerBar.view(app, props)
 		rightVersion = right
 	end
 
+	local visualiser = spectrumBackground.enabled(app)
 	local spectrumDraw = spectrumVersion
 	if
 		spectrumDraw == nil
@@ -701,12 +702,14 @@ function playerBar.view(app, props)
 		or spectrumDraw.theme ~= theme
 		or spectrumDraw.mix ~= mix
 		or spectrumDraw.spectrum ~= spectrum
+		or spectrumDraw.visualiser ~= visualiser
 	then
 		spectrumDraw = {
 			app = app,
 			theme = theme,
 			mix = mix,
-			spectrum = spectrum
+			spectrum = spectrum,
+			visualiser = visualiser
 		}
 		spectrumVersion = spectrumDraw
 	end
@@ -721,6 +724,9 @@ function playerBar.view(app, props)
 	local trackElement = memo("playerBar.track", trackDraw, buildTrackBlock)
 	local rightElement = memo("playerBar.right", right, buildRightBlock)
 	local spectrumElement = memo("playerBar.spectrum", spectrumDraw, buildSpectrum)
+	-- The memo may have restored the strip without running its builder; the mark still has to say
+	-- the frame draws the meter.
+	spectrumBackground.claim(app)
 
 	local currentProgress = progressProps
 	if currentProgress == nil then
@@ -954,6 +960,7 @@ function playerBar.mobile(app, props)
 	local version = mobileVersion
 	local mix = theme.mix
 	local spectrum = playback.spectrum
+	local visualiser = spectrumBackground.enabled(app)
 	local rippleGeneration = ripple.generation
 	if
 		version == nil
@@ -964,6 +971,7 @@ function playerBar.mobile(app, props)
 		or version.assets ~= app.assets
 		or version.width ~= width
 		or version.spectrum ~= spectrum
+		or version.visualiser ~= visualiser
 		or version.track ~= track
 		or version.trackId ~= track.id
 		or version.title ~= track.title
@@ -986,6 +994,7 @@ function playerBar.mobile(app, props)
 			assets = app.assets,
 			width = width,
 			spectrum = spectrum,
+			visualiser = visualiser,
 			track = track,
 			trackId = track.id,
 			title = track.title,
@@ -1007,7 +1016,9 @@ function playerBar.mobile(app, props)
 	mobileBuild.track, mobileBuild.album = track, album
 	mobileBuild.playing, mobileBuild.loading = playing, loading
 
-	return memo("playerBar.mobile", version, buildMobileBar)
+	local element = memo("playerBar.mobile", version, buildMobileBar)
+	spectrumBackground.claim(app)
+	return element
 end
 
 return playerBar

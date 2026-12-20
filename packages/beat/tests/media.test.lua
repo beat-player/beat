@@ -244,6 +244,43 @@ test.it("polls a paused player four times a second and a playing one ten", funct
 	test.equal(bridge.polls, 3)
 end)
 
+test.it("polls a hidden player at the battery profile's pace", function()
+	local media, bridge = focusFixture()
+	local player = media.playback.player
+	local settings = media.settings
+	player.background = true
+	settings.values.batteryProfile = "performance"
+
+	---@type { [1]: beat.BatteryProfile, [2]: number }[]
+	local cases = {
+		{ "performance", 0.1 },
+		{ "balanced", 0.25 },
+		{ "saver", 0.5 }
+	}
+	for _, case in ipairs(cases) do
+		settings.values.batteryProfile = case[1]
+		media.lastCommandAt = -1
+		bridge.commands = {}
+		bridge.at = 1
+		local polls = bridge.polls
+		local _, busy, _, hidden = media:step(0)
+		test.equal(busy, case[2], case[1] .. " asks for its hidden poll interval")
+		test.equal(hidden, case[2], case[1] .. " gives the ticker its hidden wake")
+		local after = bridge.polls
+		media:step(case[2] - 0.01)
+		test.equal(bridge.polls, after, case[1] .. " does not poll early")
+		media:step(case[2])
+		test.equal(bridge.polls, after + 1, case[1] .. " polls at the interval")
+		test.equal(polls + 1, after, "the first tick polled once")
+	end
+
+	player.background = false
+	settings.values.batteryProfile = "saver"
+	local _, busy, _, hidden = media:step(0)
+	test.equal(busy, 0.1, "a visible playing player keeps the tenth-second poll")
+	test.equal(hidden, 0.1)
+end)
+
 test.it("reports wanting playback while buffering so focus is kept", function()
 	local media, bridge, state = focusFixture()
 	state.audible = false

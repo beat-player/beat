@@ -76,6 +76,23 @@ local track = {
 	hash = "hash1"
 }
 
+test.it("marks a view with clocks and not a bare strip", function()
+	local marked = 0
+	local appWithPlayback = {
+		services = {
+			appearance = { theme = theme },
+			playback = {
+				markClock = function() marked += 1 end
+			}
+		}
+	}
+	local p = player({ loading = false, heard = true, duration = 180, position = 12 })
+	progress.view(appWithPlayback --[[@as beat.App]], { track = track, player = p, width = theme:px(360) })
+	test.equal(marked, 1, "a bar with clocks marks the clock as on screen")
+	progress.view(appWithPlayback --[[@as beat.App]], { track = track, player = p, width = theme:px(360), bare = true })
+	test.equal(marked, 1, "a bare seek strip has no clocks")
+end)
+
 test.it("shows placeholders while a new track has had no audio", function()
 	local bar = view(player({ loading = true, heard = false, duration = 0, position = 0 }), track)
 	local text = lines(bar)

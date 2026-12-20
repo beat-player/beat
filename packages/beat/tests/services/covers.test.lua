@@ -300,6 +300,23 @@ test.it("frees a buffer whose upload was dropped after joining", function()
 	covers:close()
 end)
 
+test.it("asks for cover ticks at the battery profile's pace", function()
+	---@type { [1]: beat.BatteryProfile, [2]: number }[]
+	local cases = {
+		{ "performance", 1 / 60 },
+		{ "balanced", 1 / 30 },
+		{ "saver", 1 / 30 }
+	}
+	for _, case in ipairs(cases) do
+		local settings = { values = { batteryProfile = case[1] } } --[[@as beat.SettingsService]]
+		local covers = Covers.new({ scroll = idleScroll(), settings = settings })
+		covers.jobs[1] = { album = album(1, "unused"), size = 16, epoch = 0, seen = 1 }
+		local _, busy = covers:step(0)
+		test.equal(busy, case[2], case[1] .. " sets the cover decode cadence")
+		covers:close()
+	end
+end)
+
 test.it("does not upload or start covers while the window is hidden", function()
 	watchFrees()
 	local file = coverFile("hidden")

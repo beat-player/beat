@@ -7,6 +7,7 @@ local json = require("json")
 local paths = require("beat.paths")
 local autoeq = require("beat.app.services.equalizer.autoeq")
 local bands = require("beat.app.services.equalizer.bands")
+local battery = require("beat.app.battery")
 
 local settings = {}
 
@@ -17,6 +18,7 @@ local settings = {}
 ---@field volume number
 ---@field isMuted boolean
 ---@field pauseForOtherAudio boolean # Pausing for another app's audio and for a silent media stream
+---@field batteryProfile beat.BatteryProfile # How much background work beat does; playback and animations keep the display's rate
 ---@field sort string
 ---@field view "grid"|"list"
 ---@field sidebarWidth number
@@ -55,6 +57,7 @@ local DEFAULTS = {
 	volume = 0.8,
 	isMuted = false,
 	pauseForOtherAudio = true,
+	batteryProfile = battery.DEFAULT,
 	sort = "title",
 	view = "grid",
 	sidebarWidth = 264,
@@ -229,6 +232,8 @@ function settings.load(dir)
 		isMuted = data.isMuted == true,
 		-- A file written before the key existed, or by hand with anything but false, keeps pausing.
 		pauseForOtherAudio = data.pauseForOtherAudio ~= false,
+		-- Only the three profile names mean anything; a file holding something else follows the default.
+		batteryProfile = battery.isProfile(data.batteryProfile) and data.batteryProfile or DEFAULTS.batteryProfile,
 		sort = type(data.sort) == "string" and data.sort or DEFAULTS.sort,
 		view = data.view == "list" ? "list" : "grid",
 		sidebarWidth = math.max(200, math.min(360, number(data.sidebarWidth, DEFAULTS.sidebarWidth))),

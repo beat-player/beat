@@ -13,6 +13,7 @@
 local platform = require("beat.platform")
 local dex = require("beat.app.services.system.dex")
 local AndroidApi = require("beat.app.services.system.android_api")
+local battery = require("beat.app.battery")
 
 -- What `MediaBridge.getAsInt` answers with; a seek is -2 - the position in milliseconds.
 local NONE = -1
@@ -252,7 +253,10 @@ function Media:step(now)
 	-- a button or a focus change to be felt as a press while paused; ten while it plays.
 	local player = self.playback.player
 	local track = player:current()
-	local commandInterval = player:isPlaying() and COMMAND_INTERVAL or PAUSED_COMMAND_INTERVAL
+	local hidden = player.background == true
+	local policy = battery.policy(self.settings.values.batteryProfile)
+	local hiddenInterval = hidden and policy.hiddenMediaCommand or COMMAND_INTERVAL
+	local commandInterval = player:isPlaying() and hiddenInterval or PAUSED_COMMAND_INTERVAL
 	if track ~= nil and now - self.lastCommandAt >= commandInterval then
 		self.lastCommandAt = now
 		takeCommands(self)
@@ -302,10 +306,11 @@ function Media:step(now)
 			pausedByFocus = self.pausedByFocus
 		})
 	end
-	local interval = wantsPlay and COMMAND_INTERVAL or PAUSED_COMMAND_INTERVAL
+	local interval = wantsPlay and hiddenInterval or PAUSED_COMMAND_INTERVAL
 	-- While playback is wanted the hidden window still wakes often enough to deliver a focus
-	-- change or transport command promptly, rather than leaving it behind the one-second tick.
-	return false, interval, false, wantsPlay and COMMAND_INTERVAL or nil
+	-- change or transport command promptly, at the battery profile's pace rather than leaving
+	-- it behind the one-second tick.
+	return false, interval, false, wantsPlay and hiddenInterval or nil
 end
 
 --- The app is going: the lock screen should not keep a player for a process that has gone.

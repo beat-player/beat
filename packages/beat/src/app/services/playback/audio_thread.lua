@@ -83,6 +83,8 @@ local LOW_SECONDS = STAGING_SECONDS + DEVICE_BUFFER_MS / 1000
 -- Each wake costs battery, so the slack a busy phone needs comes from AAudio's longer buffer
 -- rather than from waking more often.
 local WAIT_PLAYING = 20
+-- A hidden app sends its battery profile's wake in the `background` command; this is the fallback
+-- for a thread told nothing.
 local WAIT_BACKGROUND = math.min(100, math.max(40, math.floor(DEVICE_BUFFER_MS / 2)))
 -- A device that stopped advancing may start again at any moment, so a stalled player is polled.
 local WAIT_STALLED = 250
@@ -120,6 +122,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field seconds number?
 ---@field value number?
 ---@field enabled boolean?
+---@field wake number?
 ---@field bands treble.Equalizer.Bands?
 ---@field device string?
 ---@field position number?
@@ -145,6 +148,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field sampleRate number? # The last stream's rate, for counting heard frames between snapshots
 ---@field device string? # The output device the next player opens
 ---@field background boolean # The app shows nothing, so the loop wakes less
+---@field backgroundWake number? # Milliseconds between wakes while background, sent by the battery profile
 ---@field wantsPlay boolean # The user asked for playback; a load of a stopped queue is false
 ---@field buffering boolean # The device is held paused until enough is decoded ahead
 ---@field starting boolean # The next start of the current track needs the full start buffer
@@ -473,6 +477,7 @@ function AudioThread.apply(state, player, command, send, producer)
 		player:setEqualizer(command.bands)
 	elseif kind == "background" then
 		state.background = command.enabled == true
+		if command.wake ~= nil and command.wake > 0 then state.backgroundWake = command.wake end
 	elseif kind == "device" then
 		-- treble takes a device when its player is made, so this is a new player with the queue and
 		-- place it had: the app sees the same track continue on the other output.
@@ -864,6 +869,7 @@ function AudioThread.run(commandAddress, eventAddress, pcmAddress)
 		sampleRate = nil,
 		device = nil,
 		background = false,
+		backgroundWake = nil,
 		wantsPlay = false,
 		buffering = false,
 		starting = false,
@@ -991,7 +997,7 @@ function AudioThread.run(commandAddress, eventAddress, pcmAddress)
 		if playing then
 			pausedAt = now
 			suspended = false
-			waitMs = state.background and WAIT_BACKGROUND or WAIT_PLAYING
+			waitMs = state.background and (state.backgroundWake or WAIT_BACKGROUND) or WAIT_PLAYING
 		elseif stalled then
 			waitMs = WAIT_STALLED
 		elseif state.buffering or state.wantsPlay then

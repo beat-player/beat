@@ -187,6 +187,14 @@ end
 
 ---@param now number
 function Debug:step(now)
+	local window = self.app.window
+	if window ~= nil and window.visible == false then
+		-- Nothing draws while the window is hidden, so the overlay has nothing to measure and its
+		-- profiler timer should not keep waking through the background.
+		self:stopProfile()
+		self.selfRefreshAt = nil
+		return nil
+	end
 	self:resolve()
 
 	-- A refresh whose frame never came -- a minimized window has no target to draw into -- is
