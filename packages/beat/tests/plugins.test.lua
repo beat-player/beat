@@ -429,7 +429,8 @@ local function hasText(screen, value)
 		if found then return end
 		local node = tree:node(index)
 		local element = elements.pointers[node.element]
-		if element ~= nil and elements.textOf(element) == value then
+		local label = element ~= nil and elements.textOf(element) or nil
+		if label ~= nil and label:find(value, 1, true) ~= nil then
 			found = true
 			return
 		end
@@ -535,6 +536,83 @@ test.skipIf(not canRender)("keeps plugin destinations in the desktop sidebar and
 	test.truthy(navigatesTo(phone, "bandcamp:search"), "its More row opens the plugin page")
 
 	phone:close()
+	App.layoutPlugin = previousLayout
+end)
+
+--- Whether the frame has a box sending this click message, optionally for this file.
+---@param screen wonderland.Headless
+---@param kind string
+---@param file string?
+---@return boolean
+local function hasClick(screen, kind, file)
+	local layout = screen:getPlugin("layout")
+	if type(layout) ~= "table" or type(layout.contexts) ~= "table" then return false end
+	---@type wonderland.plugin.Layout.Context?
+	local ctx
+	for _, context in pairs(layout.contexts) do ctx = context end
+	if ctx == nil then return false end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return false end
+	local found = false
+	local function walk(index)
+		if found then return end
+		local node = tree:node(index)
+		local element = elements.pointers[node.element]
+		if element ~= nil and element.onclick ~= 0 then
+			local message = elements.messages[element.onclick]
+			if type(message) == "table" and message.type == kind and (file == nil or message.file == file) then
+				found = true
+				return
+			end
+		end
+		for child = 0, node.childCount - 1 do
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
+			if nextIndex ~= nil then walk(nextIndex) end
+		end
+	end
+	walk(root)
+	return found
+end
+
+test.skipIf(not canRender)("lists only installed folder plugins with name, version, status and Remove", function()
+	writePlugin("installed.lua", [[
+return {
+	name = "installed",
+	version = "2.1.0",
+	author = "Riley",
+	description = "An installed test plugin",
+	setup = function() end,
+}
+]])
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.settings:save()
+	App.page = App:pageFor({ kind = "plugins" })
+	local previousLayout = App.layoutPlugin
+
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, { width = 1200, height = 1800 })
+	App.layoutPlugin = screen.plugins.layout
+	App.window = screen.window
+	App.assets = screen.assets
+	screen:draw()
+
+	test.truthy(hasText(screen, "installed"), "the installed plugin is listed by name")
+	test.truthy(hasText(screen, "v2.1.0"), "with its version")
+	test.truthy(hasText(screen, "Loaded"), "and its status")
+	test.truthy(hasClick(screen, "pluginRemove", "installed.lua"), "with a Remove control")
+	test.falsy(hasClick(screen, "pluginEnabled", "installed.lua"), "the installed row has no switch")
+	test.falsy(hasClick(screen, "pluginRemove", "ratings"), "built-ins are not in the installed list")
+	test.truthy(hasClick(screen, "pluginsInstall"), "the Add a plugin card has the URL Install button")
+	test.truthy(hasClick(screen, "pluginPick"), "and Import file")
+	test.truthy(hasClick(screen, "openPluginsFolder"), "and the plugins folder icon button")
+
+	screen:close()
 	App.layoutPlugin = previousLayout
 end)
 

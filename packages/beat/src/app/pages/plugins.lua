@@ -1,12 +1,13 @@
--- The plugins page: beat's own plugins and the ones in the plugins folder, in one list each, with a
--- switch for the plugins that can be off, a link to install a bundle, and a Remove button for a
--- bundle in the folder. A switch records what the next start should load -- plugins are part of the
--- app from its first frame, so changing them means starting it again -- and the row says so until
--- then. Installing and removing are messages a service answers by downloading or deleting the file
--- and rebuilding the app.
+-- The plugins page: beat's own plugins, the installed user plugins, and the ways to add another
+-- one. A switch records what the next start should load -- plugins are part of the app from its
+-- first frame, so changing them means starting it again -- and the row says so until then.
+-- Installing, importing, dropping and removing are messages a service answers by downloading or
+-- copying the bundle, deleting it, and rebuilding the app.
 local wonderland = require("wonderland")
 local path = require("path")
 local ui = require("beat-ui")
+local cache = require("beat-ui.cache")
+local styles = require("beat.app.components.helpers.styles")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local settingsList = require("beat.app.components.settings_list")
@@ -31,6 +32,10 @@ local STATE = {
 -- than a field a constant message could carry.
 ---@type beat.CustomMessage
 local INSTALL = { type = "pluginsInstall", custom = true }
+---@type beat.PluginPickMessage
+local IMPORT = { type = "pluginPick" }
+---@type beat.OpenPluginsFolderMessage
+local OPEN_FOLDER = { type = "openPluginsFolder" }
 
 ---@type beat.PageSurface
 local plugins = {}
@@ -172,21 +177,21 @@ local function pluginBadge(app, entry)
 	if #parts == 0 then return nil, nil end
 	local theme = app.services.appearance.theme
 	local label = table.concat(parts, " · ")
-	local element = text(label):style(theme:s():text(theme:type("xs")):fg(theme:color("faint")))
-	local measured = measure.width(app, label, theme:s():text(theme:type("xs")):fg(theme:color("faint")))
+	local style = theme:s():text(theme:type("xs")):fg(theme:color("faint"))
+	local element = text(label):style(style)
+	local measured = measure.width(app, label, style)
 	return element, (measured ~= nil and (measured + 1)) or theme:px(40)
 end
 
---- A plugin's row: its name with its version and maker after it, what it is and does underneath,
---- and on the right either the switch that turns it off or a badge saying it cannot be switched.
---- A bundle in the plugins folder also has a Remove button beside its switch.
+--- A built-in plugin's row: its name with version and maker after it, what it is and does
+--- underneath, and on the right either the switch that turns an optional one off or a badge saying
+--- it cannot be switched.
 ---@param app beat.App
----@param ctx beat.ui.Context
 ---@param entry beat.PluginStatus
 ---@param width number # The settings column's width
 ---@param core boolean? # Drawn quieter, with the badge that says why it has no switch
 ---@return beat.components.SettingsItem
-local function entryRow(app, ctx, entry, width, core)
+local function entryRow(app, entry, width, core)
 	local theme = app.services.appearance.theme
 	local values = app.services.settings.values
 	local key = keyOf(entry)
@@ -212,52 +217,65 @@ local function entryRow(app, ctx, entry, width, core)
 			on = not isOff(values, entry),
 			onClick = { type = "pluginEnabled", file = key, enabled = isOff(values, entry) }
 		})
-		local main
-		local mainWidth
 		if pending(entry, values) ~= nil then
 			-- The switch has already been recorded, but this app was built before it: say so where
 			-- the switch is, since that is what someone looking at it just pressed.
 			local label = "Needs restart"
 			local gap = theme:px(10)
 			local noteWidth = math.ceil(measure.width(app, label, theme:s():text(theme:type("xs")):weight("semibold")) or theme:px(72)) + 1
-			mainWidth = noteWidth + gap + toggleWidth
-			main = div()
-				:style(sty():row():w(mainWidth):h(theme:px(32)):gap(gap):align("center"))
+			local controlWidth = noteWidth + gap + toggleWidth
+			props.control = div()
+				:style(sty():row():w(controlWidth):h(theme:px(32)):gap(gap):align("center"))
 				:children({
 					text(label):style(
 						theme:s():w(noteWidth):text(theme:type("xs")):weight("semibold"):fg(theme:color("warning"))
 					),
 					toggle
 				})
+			props.controlWidth = controlWidth
 		else
-			main = toggle
-			mainWidth = toggleWidth
+			props.control = toggle
+			props.controlWidth = toggleWidth
 		end
-		if not entry.builtin and entry.file ~= nil then
-			local gap = theme:px(8)
-			local removeWidth = theme:px(84)
-			local total = mainWidth + gap + removeWidth
-			props.control = div()
-				:style(sty():row():w(total):h(theme:px(32)):gap(gap):align("center"))
-				:children({
-					main,
-					ui.button(
-						ctx,
-						{
-							label = "Remove",
-							variant = "quiet",
-							onClick = { type = "pluginRemove", file = key },
-							height = theme:px(32),
-							width = removeWidth
-						}
-					)
-				})
-			props.controlWidth = total
-			props.controlHeight = theme:px(32)
-		else
-			props.control = main
-			props.controlWidth = mainWidth
-		end
+	end
+	return settingsList.row(app, props)
+end
+
+--- A user plugin's row: its name and version, its state and description, and Remove. These are
+--- only the plugins in the plugins folder; built-ins live in the lists above.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param entry beat.PluginStatus
+---@param width number
+---@return beat.components.SettingsItem
+local function installedRow(app, ctx, entry, width)
+	local theme = app.services.appearance.theme
+	local file = entry.file ~= nil and path.basename(entry.file) or nil
+	---@type beat.components.SettingsRowProps
+	local props = {
+		label = entry.name,
+		description = describe(entry),
+		width = width
+	}
+	local badge, badgeWidth = pluginBadge(app, entry)
+	if badge ~= nil then
+		props.badge = badge
+		props.badgeWidth = badgeWidth
+	end
+	if file ~= nil then
+		local buttonWidth = theme:px(84)
+		props.control = ui.button(
+			ctx,
+			{
+				label = "Remove",
+				variant = "quiet",
+				onClick = { type = "pluginRemove", file = file },
+				height = theme:px(32),
+				width = buttonWidth
+			}
+		)
+		props.controlWidth = buttonWidth
+		props.controlHeight = theme:px(32)
 	end
 	return settingsList.row(app, props)
 end
@@ -269,26 +287,153 @@ end
 local function noPluginsRow(app, width)
 	return settingsList.row(app, {
 		label = "No plugins installed",
-		description = "Install a bundle from a URL below, or put a file in the plugins folder.",
+		description = "Use Add a plugin above, or put a .lua file in the plugins folder.",
 		width = width
 	})
 end
 
---- The row that installs a plugin bundle from a URL: a field for the link and an Install button.
+--- The heading over one section of the page, such as the cards a plugin asked to show.
+---@param app beat.App
+---@param title string
+---@param width number
+---@return wonderland.Element
+---@return number
+local function sectionHeading(app, title, width)
+	local theme = app.services.appearance.theme
+	local headingHeight = math.floor(theme:type("sm") * 1.4)
+	local kept = styles.of(theme, "pluginsSectionHeading", width) --[[@as { style: wonderland.StyleBuilder? }]]
+	if kept.style == nil then
+		kept.style = theme:s():w(width):h(headingHeight):text(theme:type("sm")):weight("semibold"):fg(theme:color("muted")):ellipsis()
+	end
+	return text(title):style(assert(kept.style)), headingHeight
+end
+
+---@class beat.pages.PluginsAddRowStyles
+---@field row wonderland.StyleBuilder
+---@field words wonderland.StyleBuilder
+---@field label wonderland.StyleBuilder
+---@field description wonderland.StyleBuilder?
+---@field height number
+
+--- One row inside the Add a plugin card: words on the left and a control on the right, or under
+--- them on a narrow card.
+---@param ctx beat.ui.Context
+---@param width number
+---@param controlWidth number
+---@param controlHeight number
+---@param stacked boolean
+---@param hasDescription boolean
+---@return beat.pages.PluginsAddRowStyles
+local function addRowStyles(ctx, width, controlWidth, controlHeight, stacked, hasDescription)
+	local gap = ctx:px(16)
+	local stackGap = ctx:px(10)
+	local textWidth = stacked and width or math.max(ctx:px(80), width - controlWidth - gap)
+	local labelHeight = math.floor(ctx:type("base") * 1.35)
+	local descriptionHeight = hasDescription and math.floor(ctx:type("sm") * 1.4) or 0
+	local textHeight = labelHeight + (hasDescription and (ctx:px(2) + descriptionHeight) or 0)
+	local height = stacked and (textHeight + stackGap + controlHeight) or math.max(textHeight, controlHeight)
+	local row = stacked and sty():column():w(width):h(height):gap(stackGap)
+		or sty():row():w(width):h(height):gap(gap):align("center"):justify("space-between")
+	local words = sty():column():w(textWidth):h(textHeight):gap(ctx:px(2))
+	local label = ctx:s():w(textWidth):h(labelHeight):text(ctx:type("base")):weight("medium"):fg(ctx:color("text")):ellipsis()
+	local description = hasDescription
+			and ctx:s():w(textWidth):h(descriptionHeight):text(ctx:type("sm")):fg(ctx:color("muted")):ellipsis()
+		or nil
+	return { row = row, words = words, label = label, description = description, height = height }
+end
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param stacked boolean
+---@param title string
+---@param description string?
+---@param control wonderland.Element
+---@param controlWidth number
+---@param controlHeight number
+---@return wonderland.Element
+---@return number
+local function addRow(ctx, width, stacked, title, description, control, controlWidth, controlHeight)
+	local kept = cache.of(ctx, addRowStyles, "pluginsAddRow", width, controlWidth, controlHeight, stacked, description ~= nil) --[[@as beat.pages.PluginsAddRowStyles]]
+	local words = div():style(kept.words):children({ text(title):style(kept.label) })
+	if description ~= nil and kept.description ~= nil then
+		words:children(text(description):style(kept.description))
+	end
+	return div():style(kept.row):children({ words, control }), kept.height
+end
+
+---@class beat.pages.PluginsDropStyles
+---@field box wonderland.StyleBuilder
+---@field words wonderland.StyleBuilder
+---@field title wonderland.StyleBuilder
+---@field copy wonderland.StyleBuilder
+---@field height number
+
+--- The drop target on the Add a plugin card. winit reports a drop but no drag enter/move/leave,
+--- so the target is shown on the page itself rather than only while a file hovers the window.
+---@param ctx beat.ui.Context
+---@param width number
+---@return beat.pages.PluginsDropStyles
+local function dropStyles(ctx, width)
+	local pad = ctx:px(14)
+	local icon = ctx:px(22)
+	local gap = ctx:px(12)
+	local titleHeight = math.floor(ctx:type("sm") * 1.4)
+	local copyHeight = math.floor(ctx:type("xs") * 1.4)
+	local wordsHeight = titleHeight + ctx:px(2) + copyHeight
+	local height = pad * 2 + math.max(icon, wordsHeight)
+	local wordsWidth = math.max(ctx:px(80), width - pad * 2 - icon - gap)
+	return {
+		box = sty()
+			:w(width):h(height):row():pad(pad):gap(gap):align("center"):radius(ctx:radius("md"))
+			:bg(ctx:color("accent", 0.08)):border(ctx:px(1), ctx:color("accent", 0.35)),
+		words = sty():column():w(wordsWidth):h(wordsHeight):gap(ctx:px(2)),
+		title = ctx:s():w(wordsWidth):h(titleHeight):text(ctx:type("sm")):weight("semibold"):fg(ctx:color("text")):ellipsis(),
+		copy = ctx:s():w(wordsWidth):h(copyHeight):text(ctx:type("xs")):fg(ctx:color("muted")):ellipsis(),
+		height = height
+	}
+end
+
+---@class beat.pages.PluginsUrlControlStyles
+---@field style wonderland.StyleBuilder
+---@field gap number
+
+---@class beat.pages.PluginsFolderControlStyles
+---@field style wonderland.StyleBuilder
+---@field label wonderland.StyleBuilder
+---@field gap number
+
+--- The "Add a plugin" card: a URL to download, a local bundle to import or drop, and the plugins
+--- folder. It sits apart from the installed list, which only lists plugins that are already in
+--- the folder.
 ---@param app beat.App
 ---@param ctx beat.ui.Context
 ---@param width number
 ---@param state beat.PageState
----@return beat.components.SettingsItem
-local function installRow(app, ctx, width, state)
+---@return wonderland.Element
+---@return number
+local function addCard(app, ctx, width, state)
 	local theme = app.services.appearance.theme
+	local inner = width - theme:px(PAD) * 2
+	local stacked = settingsList.stacked(app, inner)
 	local handlers = handlersFor(app)
+
 	local gap = theme:px(8)
-	local buttonWidth = theme:px(88)
-	local fieldWidth = math.max(theme:px(160), math.min(theme:px(360), width - theme:px(34) - buttonWidth - gap))
-	local controlWidth = fieldWidth + gap + buttonWidth
-	local control = div()
-		:style(sty():row():w(controlWidth):h(theme:px(34)):gap(gap):align("center"))
+	local installWidth = theme:px(88)
+	-- Beside the words the field keeps a bounded width so the description still has room; when
+	-- stacked under them it fills the card.
+	local fieldWidth = math.max(theme:px(120), inner - gap - installWidth)
+	if not stacked then
+		fieldWidth = math.min(theme:px(360), math.max(theme:px(120), inner - gap - installWidth - theme:px(180)))
+	end
+	local urlControlWidth = fieldWidth + gap + installWidth
+	local urlControlHeight = theme:px(34)
+	local urlKeeper = styles.of(theme, "pluginsUrlControl", urlControlWidth) --[[@as beat.pages.PluginsUrlControlStyles]]
+	if urlKeeper.style == nil or urlKeeper.gap ~= gap then
+		urlKeeper.gap = gap
+		urlKeeper.style = sty():row():w(urlControlWidth):h(urlControlHeight):gap(gap):align("center")
+	end
+	local urlControl = div()
+		:style(assert(urlKeeper.style))
 		:children({
 			ui.field(
 				ctx,
@@ -308,47 +453,104 @@ local function installRow(app, ctx, width, state)
 					variant = "primary",
 					onClick = INSTALL,
 					height = theme:px(32),
-					width = buttonWidth
+					width = installWidth
 				}
 			)
 		})
-	return settingsList.row(
-		app,
-		{
-			label = "Install from URL",
-			description = "A link to a .lua plugin bundle",
-			control = control,
-			controlWidth = controlWidth,
-			controlHeight = theme:px(34),
-			width = width
-		}
+	local urlRow, urlHeight = addRow(
+		ctx,
+		inner,
+		stacked,
+		"Install from URL",
+		"A link to a .lua plugin bundle",
+		urlControl,
+		urlControlWidth,
+		urlControlHeight
 	)
-end
 
---- The row that opens the plugins folder.
----@param app beat.App
----@param ctx beat.ui.Context
----@param width number
----@return beat.components.SettingsItem
-local function folderRow(app, ctx, width)
-	local theme = app.services.appearance.theme
-	local button = ui.button(
+	local importWidth = theme:px(134)
+	local importRow, importHeight = addRow(
+		ctx,
+		inner,
+		stacked,
+		"Import from a file",
+		"Choose a .lua plugin bundle from this device",
+		ui.button(
+			ctx,
+			{
+				label = "Import file…",
+				icon = "folder",
+				onClick = IMPORT,
+				height = theme:px(32),
+				width = importWidth
+			}
+		),
+		importWidth,
+		theme:px(32)
+	)
+
+	local folderLabelWidth = theme:px(80)
+	local folderSize = theme:px(32)
+	local folderGap = theme:px(6)
+	local folderWidth = folderLabelWidth + folderGap + folderSize
+	local folderKeeper = styles.of(theme, "pluginsFolderControl", folderWidth) --[[@as beat.pages.PluginsFolderControlStyles]]
+	if folderKeeper.style == nil or folderKeeper.gap ~= folderGap then
+		folderKeeper.gap = folderGap
+		folderKeeper.style = sty():row():w(folderWidth):h(folderSize):gap(folderGap):align("center")
+		folderKeeper.label = theme:s():w(folderLabelWidth):h(folderSize):text(theme:type("xs")):fg(theme:color("muted")):ellipsis()
+	end
+	local folderControl = div()
+		:style(assert(folderKeeper.style))
+		:children({
+			text("Open folder"):style(assert(folderKeeper.label)),
+			ui.iconButton(
+				ctx,
+				{
+					name = "folder",
+					size = folderSize,
+					onClick = OPEN_FOLDER,
+					key = "pluginsFolder"
+				}
+			)
+		})
+	local folderRow, folderHeight = addRow(
+		ctx,
+		inner,
+		stacked,
+		"Plugins folder",
+		"Where beat keeps installed plugin files",
+		folderControl,
+		folderWidth,
+		folderSize
+	)
+
+	local dropKept = cache.of(ctx, dropStyles, "pluginsDrop", inner) --[[@as beat.pages.PluginsDropStyles]]
+	local drop = div()
+		:style(dropKept.box)
+		:children({
+			ui.icon(ctx, { name = "add", size = theme:px(22), colour = theme:color("accent") }),
+			div()
+				:style(dropKept.words)
+				:children({
+					text("Drop to install plugin"):style(dropKept.title),
+					text("Drop a .lua file anywhere on this page"):style(dropKept.copy)
+				})
+		})
+
+	local cardGap = theme:space(12)
+	local cardPad = theme:px(PAD)
+	local cardHeight = cardPad * 2 + theme:px(24) + cardGap * 4 + urlHeight + importHeight + folderHeight + dropKept.height
+	local card = ui.card(
 		ctx,
 		{
-			label = "Open folder",
-			onClick = { type = "openPluginsFolder" },
-			height = theme:px(32),
-			width = theme:px(120)
+			title = "Add a plugin",
+			children = { urlRow, importRow, folderRow, drop },
+			height = cardHeight,
+			padding = cardPad,
+			gap = cardGap
 		}
 	)
-	return settingsList.row(app, {
-		label = "Plugins folder",
-		description = "Where beat looks for plugin files",
-		control = button,
-		controlWidth = theme:px(120),
-		controlHeight = theme:px(32),
-		width = width
-	})
+	return card, cardHeight
 end
 
 ---@param app beat.App
@@ -361,12 +563,13 @@ local function builtinPlugins(app)
 	return found
 end
 
+--- The user plugins installed in the plugins folder, in the order the loader lists them.
 ---@param app beat.App
 ---@return beat.PluginStatus[]
-local function outsidePlugins(app)
+local function installedPlugins(app)
 	local found = {}
 	for _, entry in ipairs(app.pluginStates) do
-		if not entry.builtin then found[#found + 1] = entry end
+		if not entry.builtin and entry.file ~= nil then found[#found + 1] = entry end
 	end
 	return found
 end
@@ -484,8 +687,7 @@ function plugins.view(app, page, window)
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	local gap = theme:px(28)
 
-	-- The three lists: the built-ins that cannot be off, the built-ins that can, and the plugins in
-	-- the folder.
+	-- The built-ins that cannot be off, then the built-ins that can, and then the user plugins.
 	local core, optional = {}, {}
 	for _, entry in ipairs(builtinPlugins(app)) do
 		if entry.required or keyOf(entry) == nil then
@@ -494,7 +696,7 @@ function plugins.view(app, page, window)
 			optional[#optional + 1] = entry
 		end
 	end
-	local installed = outsidePlugins(app)
+	local installed = installedPlugins(app)
 
 	-- A switch is only real on the next start, so the page says when one is waiting for it.
 	local restarting = false
@@ -543,37 +745,53 @@ function plugins.view(app, page, window)
 		totalHeight += gap + height
 	end
 
-	local state = page.state
 	local coreRows = {}
 	for _, entry in ipairs(core) do
-		coreRows[#coreRows + 1] = entryRow(app, ctx, entry, column, true)
+		coreRows[#coreRows + 1] = entryRow(app, entry, column, true)
 	end
 	addGroup("Core plugins", coreRows)
 
 	local optionalRows = {}
 	for _, entry in ipairs(optional) do
-		optionalRows[#optionalRows + 1] = entryRow(app, ctx, entry, column)
+		optionalRows[#optionalRows + 1] = entryRow(app, entry, column)
 	end
 	addGroup("Built-in", optionalRows)
 
+	local state = page.state
+	local add, addHeight = addCard(app, ctx, column, state)
+	children[#children + 1] = add
+	totalHeight += gap + addHeight
+
 	local installedRows = {}
 	for _, entry in ipairs(installed) do
-		installedRows[#installedRows + 1] = entryRow(app, ctx, entry, column)
+		installedRows[#installedRows + 1] = installedRow(app, ctx, entry, column)
 	end
 	if #installed == 0 then installedRows[1] = noPluginsRow(app, column) end
-	installedRows[#installedRows + 1] = installRow(app, ctx, column, state)
-	installedRows[#installedRows + 1] = folderRow(app, ctx, column)
-	addGroup("Installed", installedRows)
+	addGroup("Installed plugins", installedRows)
 
-	-- Below the lists, one card for each loaded plugin that asked for settings. The card fills the
-	-- column, and its view gets the room inside the card's padding.
+	-- A section of its own for the cards plugins asked the page to show.
 	local inner = column - theme:px(PAD) * 2
+	local cards = {}
+	local cardsHeight = 0
+	local cardGap = theme:px(16)
 	for _, entry in ipairs(app.registry:settings()) do
 		local card, height = settingsCard(app, ctx, entry, inner)
 		if card ~= nil then
-			children[#children + 1] = card
-			totalHeight += gap + height
+			if #cards > 0 then cardsHeight += cardGap end
+			cards[#cards + 1] = card
+			cardsHeight += height
 		end
+	end
+	if #cards > 0 then
+		local heading, headingHeight = sectionHeading(app, "Plugin Settings", column)
+		local headingGap = theme:px(8)
+		local sectionHeight = headingHeight + headingGap + cardsHeight
+		local cardsColumn = div():style(sty():column():w(column):h(cardsHeight):gap(cardGap)):children(cards)
+		local section = div()
+			:style(sty():column():w(column):h(sectionHeight):gap(headingGap))
+			:children({ heading, cardsColumn })
+		children[#children + 1] = section
+		totalHeight += gap + sectionHeight
 	end
 
 	local body = div():style(sty():column():w(column):h(totalHeight):gap(gap)):children(children)

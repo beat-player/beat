@@ -13,6 +13,9 @@ local threading = require("threading")
 local image = require("image")
 local Library = require("beat.music.library")
 local time = require("wonderland.time")
+local Picker = require("beat.app.services.scan.picker")
+
+local realStartFile = Picker.startFile
 
 local canRender = true
 do
@@ -47,6 +50,7 @@ local function removeTree(dir)
 end
 
 test.afterEach(function()
+	Picker.startFile = realStartFile
 	if App.services ~= nil and App.services.playback ~= nil then App.services.playback.player:close() end
 	App.layoutPlugin = nil
 	App.uiPlugin = nil
@@ -327,7 +331,7 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 		return require("beat.app.shell").view(App, window)
 	end, {
 		width = 1200,
-		height = 1400,
+		height = 1800,
 		onMessage = function(message) App:act(message) end
 	})
 	App.layoutPlugin = screen.plugins.layout
@@ -468,4 +472,85 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 
 	if App.ticker ~= nil then App.ticker.cancel() end
 	screen:close()
+end)
+
+test.skipIf(not canRender)("imports a plugin bundle from the file picker", function()
+	App.uiPlugin = nil
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.settings:save()
+	local source = path.join(configDirectory, "picked.lua")
+	test.truthy(fs.write(source, bundle("picked")))
+	local requested = nil
+	Picker.startFile = function(_window, opts)
+		requested = opts
+		local answer = os.tmpname() .. "-beat-plugin-pick"
+		test.truthy(fs.write(answer, source .. "\n"))
+		return { file = answer, platform = "test", kind = "file" }
+	end
+
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, {
+		width = 1200,
+		height = 1800,
+		onMessage = function(message) App:act(message) end
+	})
+	App.layoutPlugin = screen.plugins.layout
+	App.window = screen.window
+	App.assets = screen.assets
+	App.page = App:pageFor({ kind = "plugins" })
+	screen:draw()
+
+	local importButton = assert(clickCentre(screen, "pluginPick"), "the Import file button is drawn")
+	screen:click(importButton.x, importButton.y)
+	test.truthy(requested ~= nil, "the file picker opened")
+	if requested ~= nil then
+		test.equal(requested.title, "Choose a plugin bundle")
+		local filter = requested.filters and requested.filters[1]
+		test.truthy(filter ~= nil and filter.extensions ~= nil and filter.extensions[1] == "lua", "the picker asks for .lua bundles")
+	end
+
+	App:tick(1, screen.window)
+	local target = path.join(paths.file("plugins"), "picked.lua")
+	test.truthy(fs.isfile(target), "the chosen bundle was copied into the plugins folder")
+	test.equal(fs.read(target), bundle("picked"))
+	test.truthy(fs.isfile(source), "the original file is left where it was")
+	test.equal(assert(entryAt(target)).state, "loaded")
+	test.truthy(reported("Installed picked"), "the import was reported")
+
+	screen:close()
+end)
+
+test.it("installs a dropped .lua bundle while the Plugins page is open", function()
+	App.uiPlugin = nil
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.settings:save()
+	local source = path.join(configDirectory, "dropped.lua")
+	test.truthy(fs.write(source, bundle("dropped")))
+	App.page = App:pageFor({ kind = "plugins" })
+
+	App:event({ name = "fileDrop", paths = { source } })
+
+	local target = path.join(paths.file("plugins"), "dropped.lua")
+	test.truthy(fs.isfile(target), "the dropped bundle was copied into the plugins folder")
+	test.equal(fs.read(target), bundle("dropped"))
+	test.truthy(fs.isfile(source), "the original file is left where it was")
+	test.equal(assert(entryAt(target)).state, "loaded")
+	test.truthy(reported("Installed dropped"), "the drop was reported")
+end)
+
+test.it("refuses a non-.lua file dropped on the Plugins page", function()
+	App.uiPlugin = nil
+	App:init({ scan = false })
+	App.page = App:pageFor({ kind = "plugins" })
+	local source = path.join(configDirectory, "notes.txt")
+	test.truthy(fs.write(source, "not a plugin"))
+	App:event({ name = "fileDrop", paths = { source } })
+	test.truthy(reported("Drop a .lua plugin bundle"), "the refusal was shown as a toast")
+	test.falsy(fs.isdir(paths.file("plugins")), "nothing was copied")
 end)

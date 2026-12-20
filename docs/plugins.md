@@ -5,9 +5,11 @@ entry module returns a plugin table. It is built into one file with `lde bundle`
 beat's config directory at startup; nothing in beat has to change for a plugin to add a service,
 a page, an overlay, menu entries, a sidebar destination or a settings card.
 
-Settings → Plugins lists built-ins and installed plugins, switches optional ones on or off, opens
-the plugins folder, and can install a bundle from a URL or remove one. A running app only changes
-plugins by being rebuilt, so applying a switch, installing or removing restarts the app in place.
+Settings → Plugins lists built-ins and installed user plugins, switches optional built-ins on or
+off, and has an **Add a plugin** card for installing a bundle from a URL, importing a `.lua` file,
+dropping one onto the page, or opening the plugins folder. Installed plugins have a **Remove**
+button. A running app only changes plugins by being rebuilt, so applying a switch, installing,
+importing or removing restarts the app in place.
 
 ## Package layout
 
@@ -215,8 +217,8 @@ handle.nav({
 
 ### `handle.settings(definition)`
 
-Asks the Plugins page to draw a card under the installed list. `defaults` are merged into the
-plugin's saved values under `settings.json`'s `plugins[name]`. `view(app, ctx)` returns a
+Asks the Plugins page to draw a card under the **Plugin Settings** section heading. `defaults`
+are merged into the plugin's saved values under `settings.json`'s `plugins[name]`. `view(app, ctx)` returns a
 wonderland element and `height(app, ctx)` its height; `ctx` is
 `{ plugin, values, width, set(key, value) }`. `ctx.set` returns a `pluginSetting` message that saves
 the JSON value and redraws the page.
@@ -525,13 +527,24 @@ field.
   are loaded in file-name order. A file that raises or does not return a plugin is listed as
   Failed with its error and can be switched off by file name.
 - **From a URL:** on Settings → Plugins, paste a link ending in `.lua` into **Install from URL**
-  and press **Install**. beat downloads it with the shared HTTP service (atomically through a
-  `.part` file) into the plugins folder under the URL's file name, refuses names that do not end
-  in `.lua` and names that would replace a built-in plugin, then rebuilds the app the same way a
-  restart does. A toast says whether the plugin loaded or shows the load error. **Remove** on an
-  installed plugin deletes its file from the plugins folder and rebuilds the app without it.
+  in the **Add a plugin** card and press **Install**. beat downloads it with the shared HTTP
+  service (atomically through a `.part` file) into the plugins folder under the URL's file name,
+  refuses names that do not end in `.lua` and names that would replace a built-in plugin, then
+  rebuilds the app the same way a restart does. A toast says whether the plugin loaded or shows
+  the load error.
+- **Import or drop a file:** press **Import file…** in **Add a plugin** to choose a `.lua` bundle
+  with the platform's file picker, or drop a `.lua` file anywhere on the window while the Plugins
+  page is open. beat copies the bundle into the plugins folder (leaving the original where it
+  was) and rebuilds the app as an install from a URL does. Winit reports a file drop but no drag
+  enter/move/leave events, so the page shows the "Drop to install plugin" target while the page
+  is open rather than only while a file hovers the window.
+- **Removing:** **Remove** on an installed plugin deletes its file from the plugins folder and
+  rebuilds the app without it.
 
-The Plugins page shows each plugin's state, version, author and description, a switch for
-optional built-ins and outside plugins, and any plugin settings cards. A switch, like installing
-or removing, is applied when the app is rebuilt: the page offers a Restart button and marks the
-row "Needs restart" until then.
+The Plugins page lists installed user plugins from the plugins folder with their name, version,
+state, description and **Remove**, and lists beat's own plugins above them with a switch for the
+optional built-ins. The **Add a plugin** card is separate from both lists; the folder's icon
+button with its **Open folder** label opens the plugins directory. Cards a plugin asks to show
+sit under the **Plugin Settings** section heading. A switch, like installing or removing, is
+applied when the app is rebuilt: the page offers a Restart button and marks the row "Needs
+restart" until then.

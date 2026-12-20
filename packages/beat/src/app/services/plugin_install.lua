@@ -6,9 +6,15 @@
 local fs = require("fs")
 local path = require("path")
 local paths = require("beat.paths")
+local Picker = require("beat.app.services.scan.picker")
+
+-- How often an open file dialog is checked for an answer.
+local PICK_INTERVAL = 0.25
 
 ---@class beat.PluginInstallHandlers
 ---@field pluginInstall fun(self: beat.PluginInstallService, message: beat.PluginInstallMessage)
+---@field pluginPick fun(self: beat.PluginInstallService, message: beat.PluginPickMessage)
+---@field pluginImport fun(self: beat.PluginInstallService, message: beat.PluginImportMessage)
 ---@field pluginRemove fun(self: beat.PluginInstallService, message: beat.PluginRemoveMessage)
 
 ---@class beat.PluginInstallService: beat.Service
@@ -16,18 +22,21 @@ local paths = require("beat.paths")
 ---@field app beat.App
 ---@field http beat.HttpService
 ---@field toasts beat.ToastsService
+---@field window fun(): winit.Window?
+---@field pick beat.FolderPick? # The file dialog for a bundle, while it is open
 ---@field restarting boolean? # True while this instance has already rebuilt the app and is stale
 local PluginInstall = {}
 PluginInstall.__index = PluginInstall
-PluginInstall.needs = { "app", "http", "toasts" }
+PluginInstall.needs = { "app", "http", "toasts", "window" }
 
----@param deps { app: beat.App, http: beat.HttpService, toasts: beat.ToastsService }
+---@param deps { app: beat.App, http: beat.HttpService, toasts: beat.ToastsService, window: fun(): winit.Window? }
 ---@return beat.PluginInstallService
 function PluginInstall.new(deps)
 	return setmetatable({
 		app = deps.app,
 		http = deps.http,
-		toasts = deps.toasts
+		toasts = deps.toasts,
+		window = deps.window
 	}, PluginInstall)
 end
 
@@ -150,6 +159,58 @@ function PluginInstall:install(url)
 	return true
 end
 
+--- Copies a `.lua` plugin bundle from anywhere on disk into the plugins folder and loads it
+--- the way an installed URL does. The original file is left where it is; picking a file that is
+--- already in the plugins folder reloads it in place.
+---@param source string
+---@return boolean imported
+function PluginInstall:importFile(source)
+	local name = path.basename(source or "")
+	if name == "" or name == "." or name == ".." or name == ".lua" or name:sub(-4) ~= ".lua" then
+		self.toasts:show("Choose a .lua plugin bundle", "error")
+		return false
+	end
+	if not fs.isfile(source) then
+		self.toasts:show("That plugin file could not be read", "error")
+		return false
+	end
+	local clash = builtinClash(self.app, name)
+	if clash ~= nil then
+		self.toasts:show("Cannot install over the built-in plugin " .. clash, "error")
+		return false
+	end
+	local folder = paths.file("plugins")
+	local target = path.join(folder, name)
+	if path.normalize(source) ~= path.normalize(target) then
+		fs.mkdirAll(folder)
+		if not fs.copyAtomic(source, target) then
+			self.toasts:show("Could not copy " .. name .. " into the plugins folder", "error")
+			return false
+		end
+	end
+	self:reload(target, name, true)
+	return true
+end
+
+--- Opens the system file dialog for a `.lua` plugin bundle. Its answer is read in `step`, the
+--- way the cover picker and the equalizer's profile import read theirs.
+function PluginInstall:pickPlugin()
+	if self.pick ~= nil then return end
+	self.pick = Picker.startFile(self.window(), {
+		title = "Choose a plugin bundle",
+		filters = { { name = "Lua plugins", extensions = { "lua" } } }
+	})
+end
+
+--- Drops an open file dialog's result file so a rebuild leaves nothing behind.
+function PluginInstall:cancelPick()
+	local pick = self.pick
+	if pick ~= nil then
+		self.pick = nil
+		Picker.cancel(pick)
+	end
+end
+
 --- Deletes a plugin bundle from the plugins folder and reloads the app without it.
 ---@param file string
 ---@return boolean removed
@@ -168,10 +229,48 @@ function PluginInstall:remove(file)
 	return true
 end
 
+--- Reads the open file dialog's answer. Importing a chosen bundle rebuilds the app, which
+--- abandons the rest of this tick through `App:tick`'s generation check.
+---@return boolean changed
+---@return boolean|number busy
+function PluginInstall:step()
+	local pick = self.pick
+	if pick == nil then return false, false end
+	local chosen, status = Picker.poll(pick)
+	if chosen ~= nil then
+		self.pick = nil
+		self:importFile(chosen)
+		return true, false
+	elseif status ~= nil then
+		self.pick = nil
+		if status == "no-picker" then
+			self.toasts:show("No file picker is available on this device", "error")
+		end
+		return true, false
+	end
+	return false, PICK_INTERVAL
+end
+
+function PluginInstall:close()
+	self:cancelPick()
+end
+
+function PluginInstall:release()
+	self:cancelPick()
+end
+
 PluginInstall.on = {
 	---@param self beat.PluginInstallService
 	---@param message beat.PluginInstallMessage
 	pluginInstall = function(self, message) self:install(message.url) end,
+	---@param self beat.PluginInstallService
+	---@param _message beat.PluginPickMessage
+	pluginPick = function(self, _message) self:pickPlugin() end,
+	---@param self beat.PluginInstallService
+	---@param message beat.PluginImportMessage
+	pluginImport = function(self, message)
+		if type(message.path) == "string" then self:importFile(message.path) end
+	end,
 	---@param self beat.PluginInstallService
 	---@param message beat.PluginRemoveMessage
 	pluginRemove = function(self, message) self:remove(message.file) end

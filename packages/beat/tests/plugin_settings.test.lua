@@ -9,6 +9,7 @@ local paths = require("beat.paths")
 local App = require("beat.app")
 local beat = require("beat")
 local settingsModel = require("beat.app.services.settings.model")
+local elements = require("wonderland.element")
 
 local configDirectory = os.tmpname() .. "-beat-plugin-settings"
 os.remove(configDirectory)
@@ -140,7 +141,6 @@ end
 ---@param screen wonderland.Headless
 ---@param value string
 local function hasText(screen, value)
-	local elements = require("wonderland.element")
 	local layout = screen:getPlugin("layout")
 	if not isLayout(layout) then return false end
 	local ctx
@@ -168,6 +168,39 @@ local function hasText(screen, value)
 		end
 	end
 	walk(root)
+	return found
+end
+
+--- Where the first line with this text starts in the frame, for checking section order.
+---@param screen wonderland.Headless
+---@param value string
+---@return number?
+local function textTop(screen, value)
+	local layout = screen:getPlugin("layout")
+	if not isLayout(layout) then return nil end
+	local ctx
+	for _, context in pairs(layout.contexts) do ctx = context end
+	if ctx == nil then return nil end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return nil end
+	local found
+	local function walk(index, parentY)
+		if found ~= nil then return end
+		local node = tree:node(index)
+		local y = parentY + node.y
+		local element = elements.pointers[node.element]
+		local label = element ~= nil and elements.textOf(element) or nil
+		if label ~= nil and label == value then
+			found = y
+			return
+		end
+		for child = 0, node.childCount - 1 do
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
+			if nextIndex ~= nil then walk(nextIndex, y) end
+		end
+	end
+	walk(root, 0)
 	return found
 end
 
@@ -204,10 +237,22 @@ test.skipIf(not canRender)("draws a plugin's settings card and its set message c
 
 	test.truthy(hasText(rendered, "Tester settings"), "the card's title is on the page")
 	test.truthy(hasText(rendered, "Built-in"), "the built-in section is on the page")
-	test.truthy(hasText(rendered, "Installed"), "the installed section is on the page")
+	test.truthy(hasText(rendered, "Installed plugins"), "the installed section is on the page")
+	test.truthy(hasText(rendered, "Add a plugin"), "the Add a plugin card is on the page")
+	test.truthy(hasText(rendered, "Install from URL"), "the URL install control is in the card")
+	test.truthy(hasText(rendered, "Import file…"), "the import control is in the card")
+	test.truthy(hasText(rendered, "Drop to install plugin"), "the drop target is in the card")
+	test.truthy(hasText(rendered, "Plugins folder"), "the plugins folder control is in the card")
+	test.truthy(hasText(rendered, "Plugin Settings"), "the settings section has its own heading")
 	test.truthy(hasText(rendered, "ratings"), "the built-in ratings plugin is listed")
 	test.truthy(hasText(rendered, "Stars on tracks and albums"), "with its one-line description")
 	test.truthy(hasText(rendered, "Volume 1"), "the plugin's view is on the card")
+	local addTop = textTop(rendered, "Add a plugin")
+	local installedTop = textTop(rendered, "Installed plugins")
+	test.truthy(addTop ~= nil and installedTop ~= nil and addTop < installedTop, "Add a plugin sits above the installed list")
+	local settingsTop = textTop(rendered, "Plugin Settings")
+	local cardTop = textTop(rendered, "Tester settings")
+	test.truthy(settingsTop ~= nil and cardTop ~= nil and settingsTop < cardTop, "the card starts under the Plugin Settings heading")
 	local ctx = seen --[[@as beat.PluginSettingsContext]]
 	if ctx == nil then error("the card was not drawn") end
 	test.equal(ctx.plugin, "tester")

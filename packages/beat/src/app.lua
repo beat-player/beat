@@ -1222,6 +1222,16 @@ function App:event(event, handler)
 			end
 		end
 		local page = self.page
+		if page ~= nil and page.kind == "plugins" then
+			for _, drop in ipairs(event.paths or {}) do
+				if fs.isfile(drop) and drop:sub(-4) == ".lua" then
+					self:act({ type = "pluginImport", path = drop })
+					return nil
+				end
+			end
+			self:act({ type = "toast", text = "Drop a .lua plugin bundle to install it", tone = "error" })
+			return nil
+		end
 		if page ~= nil and page.kind == "album" and type(page.id) == "number" then
 			local library = self.services.library.current
 			local album = library ~= nil and library:album(page.id) or nil

@@ -495,6 +495,11 @@
 ---@class beat.PluginInstallMessage: beat.MessageFields
 ---@field const type "pluginInstall"
 ---@field url string
+---@class beat.PluginPickMessage: beat.MessageFields
+---@field const type "pluginPick"
+---@class beat.PluginImportMessage: beat.MessageFields
+---@field const type "pluginImport"
+---@field path string
 ---@class beat.PluginRemoveMessage: beat.MessageFields
 ---@field const type "pluginRemove"
 ---@field file string
@@ -691,6 +696,8 @@
 --- | beat.PluginSettingMessage
 --- | beat.PluginEnabledMessage
 --- | beat.PluginInstallMessage
+--- | beat.PluginPickMessage
+--- | beat.PluginImportMessage
 --- | beat.PluginRemoveMessage
 --- | beat.TaskCancelMessage
 --- | beat.TaskDismissMessage
