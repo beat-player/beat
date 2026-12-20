@@ -313,33 +313,38 @@ end
 ---@field words wonderland.StyleBuilder
 ---@field label wonderland.StyleBuilder
 ---@field description wonderland.StyleBuilder?
+---@field slot wonderland.StyleBuilder
 ---@field height number
 
 --- One row inside the Add a plugin card: words on the left and a control on the right, or under
---- them on a narrow card.
+--- them on a narrow card. The control sits in a slot of its own height so every row is the same
+--- height and the controls share a right edge.
 ---@param ctx beat.ui.Context
 ---@param width number
 ---@param controlWidth number
----@param controlHeight number
+---@param slotHeight number
 ---@param stacked boolean
 ---@param hasDescription boolean
 ---@return beat.pages.PluginsAddRowStyles
-local function addRowStyles(ctx, width, controlWidth, controlHeight, stacked, hasDescription)
+local function addRowStyles(ctx, width, controlWidth, slotHeight, stacked, hasDescription)
 	local gap = ctx:px(16)
 	local stackGap = ctx:px(10)
 	local textWidth = stacked and width or math.max(ctx:px(80), width - controlWidth - gap)
 	local labelHeight = math.floor(ctx:type("base") * 1.35)
 	local descriptionHeight = hasDescription and math.floor(ctx:type("sm") * 1.4) or 0
 	local textHeight = labelHeight + (hasDescription and (ctx:px(2) + descriptionHeight) or 0)
-	local height = stacked and (textHeight + stackGap + controlHeight) or math.max(textHeight, controlHeight)
+	local height = stacked and (textHeight + stackGap + slotHeight) or math.max(textHeight, slotHeight)
 	local row = stacked and sty():column():w(width):h(height):gap(stackGap)
 		or sty():row():w(width):h(height):gap(gap):align("center"):justify("space-between")
+	local slot = stacked
+			and sty():row():w(width):h(slotHeight):align("center"):justify("end")
+		or sty():row():w(controlWidth):h(slotHeight):align("center"):justify("end")
 	local words = sty():column():w(textWidth):h(textHeight):gap(ctx:px(2))
 	local label = ctx:s():w(textWidth):h(labelHeight):text(ctx:type("base")):weight("medium"):fg(ctx:color("text")):ellipsis()
 	local description = hasDescription
 			and ctx:s():w(textWidth):h(descriptionHeight):text(ctx:type("sm")):fg(ctx:color("muted")):ellipsis()
 		or nil
-	return { row = row, words = words, label = label, description = description, height = height }
+	return { row = row, words = words, label = label, description = description, slot = slot, height = height }
 end
 
 ---@param ctx beat.ui.Context
@@ -349,62 +354,26 @@ end
 ---@param description string?
 ---@param control wonderland.Element
 ---@param controlWidth number
----@param controlHeight number
+---@param slotHeight number
 ---@return wonderland.Element
 ---@return number
-local function addRow(ctx, width, stacked, title, description, control, controlWidth, controlHeight)
-	local kept = cache.of(ctx, addRowStyles, "pluginsAddRow", width, controlWidth, controlHeight, stacked, description ~= nil) --[[@as beat.pages.PluginsAddRowStyles]]
+local function addRow(ctx, width, stacked, title, description, control, controlWidth, slotHeight)
+	local kept = cache.of(ctx, addRowStyles, "pluginsAddRow", width, controlWidth, slotHeight, stacked, description ~= nil) --[[@as beat.pages.PluginsAddRowStyles]]
 	local words = div():style(kept.words):children({ text(title):style(kept.label) })
 	if description ~= nil and kept.description ~= nil then
 		words:children(text(description):style(kept.description))
 	end
-	return div():style(kept.row):children({ words, control }), kept.height
-end
-
----@class beat.pages.PluginsDropStyles
----@field box wonderland.StyleBuilder
----@field words wonderland.StyleBuilder
----@field title wonderland.StyleBuilder
----@field copy wonderland.StyleBuilder
----@field height number
-
---- The drop target on the Add a plugin card. winit reports a drop but no drag enter/move/leave,
---- so the target is shown on the page itself rather than only while a file hovers the window.
----@param ctx beat.ui.Context
----@param width number
----@return beat.pages.PluginsDropStyles
-local function dropStyles(ctx, width)
-	local pad = ctx:px(14)
-	local icon = ctx:px(22)
-	local gap = ctx:px(12)
-	local titleHeight = math.floor(ctx:type("sm") * 1.4)
-	local copyHeight = math.floor(ctx:type("xs") * 1.4)
-	local wordsHeight = titleHeight + ctx:px(2) + copyHeight
-	local height = pad * 2 + math.max(icon, wordsHeight)
-	local wordsWidth = math.max(ctx:px(80), width - pad * 2 - icon - gap)
-	return {
-		box = sty()
-			:w(width):h(height):row():pad(pad):gap(gap):align("center"):radius(ctx:radius("md"))
-			:bg(ctx:color("accent", 0.08)):border(ctx:px(1), ctx:color("accent", 0.35)),
-		words = sty():column():w(wordsWidth):h(wordsHeight):gap(ctx:px(2)),
-		title = ctx:s():w(wordsWidth):h(titleHeight):text(ctx:type("sm")):weight("semibold"):fg(ctx:color("text")):ellipsis(),
-		copy = ctx:s():w(wordsWidth):h(copyHeight):text(ctx:type("xs")):fg(ctx:color("muted")):ellipsis(),
-		height = height
-	}
+	local slot = div():style(kept.slot):children({ control })
+	return div():style(kept.row):children({ words, slot }), kept.height
 end
 
 ---@class beat.pages.PluginsUrlControlStyles
 ---@field style wonderland.StyleBuilder
 ---@field gap number
 
----@class beat.pages.PluginsFolderControlStyles
----@field style wonderland.StyleBuilder
----@field label wonderland.StyleBuilder
----@field gap number
-
---- The "Add a plugin" card: a URL to download, a local bundle to import or drop, and the plugins
---- folder. It sits apart from the installed list, which only lists plugins that are already in
---- the folder.
+--- The "Add a plugin" card: a URL to download, a local bundle to import, and the plugins folder.
+--- Dropping a .lua bundle anywhere on the page is handled by the shell's full-page drag overlay.
+--- It sits apart from the installed list, which only lists plugins that are already in the folder.
 ---@param app beat.App
 ---@param ctx beat.ui.Context
 ---@param width number
@@ -426,11 +395,11 @@ local function addCard(app, ctx, width, state)
 		fieldWidth = math.min(theme:px(360), math.max(theme:px(120), inner - gap - installWidth - theme:px(180)))
 	end
 	local urlControlWidth = fieldWidth + gap + installWidth
-	local urlControlHeight = theme:px(34)
+	local slotHeight = theme:px(34)
 	local urlKeeper = styles.of(theme, "pluginsUrlControl", urlControlWidth) --[[@as beat.pages.PluginsUrlControlStyles]]
 	if urlKeeper.style == nil or urlKeeper.gap ~= gap then
 		urlKeeper.gap = gap
-		urlKeeper.style = sty():row():w(urlControlWidth):h(urlControlHeight):gap(gap):align("center")
+		urlKeeper.style = sty():row():w(urlControlWidth):h(slotHeight):gap(gap):align("center")
 	end
 	local urlControl = div()
 		:style(assert(urlKeeper.style))
@@ -465,7 +434,7 @@ local function addCard(app, ctx, width, state)
 		"A link to a .lua plugin bundle",
 		urlControl,
 		urlControlWidth,
-		urlControlHeight
+		slotHeight
 	)
 
 	local importWidth = theme:px(134)
@@ -486,65 +455,37 @@ local function addCard(app, ctx, width, state)
 			}
 		),
 		importWidth,
-		theme:px(32)
+		slotHeight
 	)
 
-	local folderLabelWidth = theme:px(80)
-	local folderSize = theme:px(32)
-	local folderGap = theme:px(6)
-	local folderWidth = folderLabelWidth + folderGap + folderSize
-	local folderKeeper = styles.of(theme, "pluginsFolderControl", folderWidth) --[[@as beat.pages.PluginsFolderControlStyles]]
-	if folderKeeper.style == nil or folderKeeper.gap ~= folderGap then
-		folderKeeper.gap = folderGap
-		folderKeeper.style = sty():row():w(folderWidth):h(folderSize):gap(folderGap):align("center")
-		folderKeeper.label = theme:s():w(folderLabelWidth):h(folderSize):text(theme:type("xs")):fg(theme:color("muted")):ellipsis()
-	end
-	local folderControl = div()
-		:style(assert(folderKeeper.style))
-		:children({
-			text("Open folder"):style(assert(folderKeeper.label)),
-			ui.iconButton(
-				ctx,
-				{
-					name = "folder",
-					size = folderSize,
-					onClick = OPEN_FOLDER,
-					key = "pluginsFolder"
-				}
-			)
-		})
 	local folderRow, folderHeight = addRow(
 		ctx,
 		inner,
 		stacked,
 		"Plugins folder",
 		"Where beat keeps installed plugin files",
-		folderControl,
-		folderWidth,
-		folderSize
+		ui.button(
+			ctx,
+			{
+				label = "Open folder",
+				icon = "folder",
+				onClick = OPEN_FOLDER,
+				height = theme:px(32),
+				width = importWidth
+			}
+		),
+		importWidth,
+		slotHeight
 	)
-
-	local dropKept = cache.of(ctx, dropStyles, "pluginsDrop", inner) --[[@as beat.pages.PluginsDropStyles]]
-	local drop = div()
-		:style(dropKept.box)
-		:children({
-			ui.icon(ctx, { name = "add", size = theme:px(22), colour = theme:color("accent") }),
-			div()
-				:style(dropKept.words)
-				:children({
-					text("Drop to install plugin"):style(dropKept.title),
-					text("Drop a .lua file anywhere on this page"):style(dropKept.copy)
-				})
-		})
 
 	local cardGap = theme:space(12)
 	local cardPad = theme:px(PAD)
-	local cardHeight = cardPad * 2 + theme:px(24) + cardGap * 4 + urlHeight + importHeight + folderHeight + dropKept.height
+	local cardHeight = cardPad * 2 + theme:px(24) + cardGap * 3 + urlHeight + importHeight + folderHeight
 	local card = ui.card(
 		ctx,
 		{
 			title = "Add a plugin",
-			children = { urlRow, importRow, folderRow, drop },
+			children = { urlRow, importRow, folderRow },
 			height = cardHeight,
 			padding = cardPad,
 			gap = cardGap

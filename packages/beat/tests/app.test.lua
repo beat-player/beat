@@ -286,30 +286,30 @@ test.skipIf(not canRender)("shows a full-page drop overlay on the pages that tak
 	end
 
 	screen:draw()
-	test.equal(countText("Drop to install plugin"), 1, "the plugins page has its own drop target before a drag")
+	test.equal(countText("Drop to install plugin"), 0, "the plugins page has no static drop target before a drag")
 	test.equal(App.fileDrag, nil)
 
 	App:event({ name = "fileDragEnter", x = 20, y = 30 })
 	test.equal(App.fileDrag, true, "entering a file drag reaches the app")
 	screen:draw()
-	test.equal(countText("Drop to install plugin"), 2, "the drag adds the full-page overlay")
+	test.equal(countText("Drop to install plugin"), 1, "the drag adds the full-page overlay")
 
 	App:event({ name = "fileDragMove", x = 40, y = 50 })
 	screen:draw()
-	test.equal(countText("Drop to install plugin"), 2, "moving keeps the overlay")
+	test.equal(countText("Drop to install plugin"), 1, "moving keeps the overlay")
 
 	App:event({ name = "fileDragLeave" })
 	test.equal(App.fileDrag, nil, "leaving ends the drag state")
 	screen:draw()
-	test.equal(countText("Drop to install plugin"), 1, "leaving removes the overlay")
+	test.equal(countText("Drop to install plugin"), 0, "leaving removes the overlay")
 
 	App:event({ name = "fileDragEnter", x = 20, y = 30 })
 	screen:draw()
-	test.equal(countText("Drop to install plugin"), 2)
+	test.equal(countText("Drop to install plugin"), 1)
 	App:event({ name = "fileDrop", paths = {} })
 	test.equal(App.fileDrag, nil, "a drop ends the drag state")
 	screen:draw()
-	test.equal(countText("Drop to install plugin"), 1, "a drop removes the overlay")
+	test.equal(countText("Drop to install plugin"), 0, "a drop removes the overlay")
 
 	App.page = App:pageFor({ kind = "album", id = album.id })
 	screen:draw()

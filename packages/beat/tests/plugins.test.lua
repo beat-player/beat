@@ -610,7 +610,7 @@ return {
 	test.falsy(hasClick(screen, "pluginRemove", "ratings"), "built-ins are not in the installed list")
 	test.truthy(hasClick(screen, "pluginsInstall"), "the Add a plugin card has the URL Install button")
 	test.truthy(hasClick(screen, "pluginPick"), "and Import file")
-	test.truthy(hasClick(screen, "openPluginsFolder"), "and the plugins folder icon button")
+	test.truthy(hasClick(screen, "openPluginsFolder"), "and the plugins folder button")
 
 	screen:close()
 	App.layoutPlugin = previousLayout
