@@ -1,6 +1,7 @@
 /target/
 **/target/
 .lye/
+.lde-native/
 /beat
 /packages/beat/beat
 /packages/beat/docs/

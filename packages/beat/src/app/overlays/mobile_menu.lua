@@ -1,5 +1,6 @@
--- The phone's own menu: the places the top bar no longer has room for in its corner. It pops up
--- out of the More tab, pointing at it, over the mini player rather than above it.
+-- The phone's own menu: the places the top bar no longer has room for in its corner, and the
+-- plugin destinations the bottom bar does not hold. It pops up out of the More tab, pointing at
+-- it, over the mini player rather than above it.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -64,9 +65,25 @@ local mobileMenu = { light = true }
 
 -- The tab bar's own height, which the menu sits on; see `beat.components.chrome.mobileNav`.
 local NAV_HEIGHT = 58
--- The More tab is the fifth of the app's tabs; plugins' tabs come after it.
+-- The More tab is the fifth of the app's own five tabs; plugins do not add tabs to the bar.
 local MORE_TAB = 5
 local APP_TABS = 5
+
+-- What a tap on a plugin's destination says, by the registration that made it: the menu is built
+-- again on every frame while it is open, and the registration is the same record throughout.
+---@type table<beat.NavEntry, beat.NavigateMessage>
+local navMessages = setmetatable({}, { __mode = "k" })
+
+---@param entry beat.NavEntry
+---@return beat.NavigateMessage
+local function navMessage(entry)
+	local message = navMessages[entry]
+	if message == nil then
+		message = { type = "navigate", page = entry.page }
+		navMessages[entry] = message
+	end
+	return message
+end
 
 ---@param app beat.App
 function mobileMenu.new(app)
@@ -131,13 +148,16 @@ function mobileMenu.view(app, _overlay, window)
 	if #app.services.tasks:tasks() > 0 then
 		rows[#rows + 1] = entry(app, ctx, rowWidth, "queue", "Tasks", { type = "open", overlay = "tasks" })
 	end
+	for _, destination in ipairs(app.registry:nav()) do
+		rows[#rows + 1] = entry(app, ctx, rowWidth, destination.icon, destination.title, navMessage(destination))
+	end
 	local height = padding * 2 + theme:px(44) * #rows + theme:px(2) * (#rows - 1)
 
 	-- The menu stands on the tab bar, its point over the middle of the More tab, and as far right
 	-- as the window lets it go while still covering that tab.
 	local _, inset = metrics.insets()
 	local navTop = window.height - theme:px(NAV_HEIGHT) - inset
-	local tabWidth = math.floor(window.width / (APP_TABS + #app.registry:nav()))
+	local tabWidth = math.floor(window.width / APP_TABS)
 	local tabCentre = (MORE_TAB - 0.5) * tabWidth
 	local edge = theme:px(8)
 	local x = math.max(edge, math.min(window.width - width - edge, tabCentre - width + theme:px(40)))

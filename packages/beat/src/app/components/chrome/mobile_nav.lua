@@ -1,5 +1,6 @@
 -- The phone's bottom tabs. Search lives here as a destination as well as in the top bar, so a
--- thumb can reach every primary page without the desktop rail.
+-- thumb can reach every primary page without the desktop rail. Plugins do not add tabs here: their
+-- destinations are listed in the More menu, which keeps the bar at the app's own five tabs.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local ripple = require("beat-ui.ripple")
@@ -23,30 +24,13 @@ local GO_PLAYLISTS = { type = "navigate", page = PLAYLISTS }
 local OPEN_MORE = { type = "open", overlay = "mobile_menu" }
 local FOCUS_SEARCH = { type = "focusPageSearch" }
 
---- A destination as the bar walks it: the app's own five name their kind, and a plugin's one
---- names the page it opens.
+--- A destination as the bar walks it: the app's own five, by their kind.
 ---@class beat.components.chrome.MobileNavItem
----@field kind string? # The app's own tab; a plugin's destination has none
----@field page beat.PageKey? # The page a plugin's destination opens
+---@field kind string
 ---@field icon string
 ---@field label string
 ---@field message beat.Message
 ---@field key string
-
--- What a tap on a plugin's destination says, by the registration that made it.
----@type table<beat.NavEntry, beat.Message>
-local navMessages = setmetatable({}, { __mode = "k" })
-
----@param entry beat.NavEntry
----@return beat.Message
-local function navMessage(entry)
-	local message = navMessages[entry]
-	if message == nil then
-		message = { type = "navigate", page = entry.page }
-		navMessages[entry] = message
-	end
-	return message
-end
 
 -- What the three dots are drawn from, written when the bar is built and read when the mark is
 -- drawn: there is one More tab, and a closure made in the view is one the trace compiler gives up
@@ -104,28 +88,6 @@ local OWN_ITEMS = {
 	{ kind = "more", icon = "more", label = "More", message = OPEN_MORE, key = "mobileNav.more" }
 }
 
--- A plugin's destination as the bar sees it, made once per registration: only the page it opens
--- changes with the route the plugin asked for.
----@type table<beat.NavEntry, beat.components.chrome.MobileNavItem>
-local pluginItems = setmetatable({}, { __mode = "k" })
-
----@param entry beat.NavEntry
----@return beat.components.chrome.MobileNavItem
-local function pluginItem(entry)
-	local item = pluginItems[entry]
-	if item == nil then
-		item = {
-			page = entry.page,
-			icon = entry.icon,
-			label = entry.title,
-			message = navMessage(entry),
-			key = "mobileNav.page." .. tostring(entry.page.kind) .. "." .. tostring(entry.page.id or "")
-		}
-		pluginItems[entry] = item
-	end
-	return item
-end
-
 ---@class beat.components.chrome.MobileTabStyles
 ---@field tab wonderland.StyleBuilder
 ---@field hover wonderland.StyleBuilder
@@ -165,13 +127,10 @@ end
 ---@param theme beat.Theme
 ---@param set beat.components.chrome.MobileTabStyles
 ---@param item beat.components.chrome.MobileNavItem
----@param page beat.PageKey?
 ---@return wonderland.Element
-local function tabElement(app, ctx, theme, set, item, page)
+local function tabElement(app, ctx, theme, set, item)
 	local active
-	if page ~= nil then
-		active = app.page.kind == page.kind and (page.id == nil or app.page.id == page.id)
-	elseif item.kind == "more" then
+	if item.kind == "more" then
 		active = app:overlay("mobile_menu") ~= nil
 	else
 		active = app.page.kind == item.kind
@@ -211,14 +170,9 @@ end
 ---@param theme beat.Theme
 ---@param set beat.components.chrome.MobileTabStyles
 ---@param bar wonderland.Element
----@param destinations beat.NavEntry[]
-local function addTabs(app, ctx, theme, set, bar, destinations)
+local function addTabs(app, ctx, theme, set, bar)
 	for at = 1, #OWN_ITEMS do
 		bar:children(tabElement(app, ctx, theme, set, OWN_ITEMS[at]))
-	end
-	for at = 1, #destinations do
-		local item = pluginItem(destinations[at])
-		bar:children(tabElement(app, ctx, theme, set, item, item.page))
 	end
 end
 
@@ -227,7 +181,6 @@ end
 ---@field ctx beat.ui.Context
 ---@field theme beat.Theme
 ---@field width number
----@field destinations beat.NavEntry[]
 local viewBuild = {} --[[@as beat.components.chrome.MobileNavBuild]]
 
 ---@type table?
@@ -237,8 +190,7 @@ local navVersion
 local function buildMobileNav()
 	local app, ctx, theme = viewBuild.app, viewBuild.ctx, viewBuild.theme
 	local height = theme:px(58)
-	local destinations = viewBuild.destinations
-	local tabWidth = math.floor(viewBuild.width / (#OWN_ITEMS + #destinations))
+	local tabWidth = math.floor(viewBuild.width / #OWN_ITEMS)
 
 	-- Every tab is the same cell, so the cell and its hover are one record of builders for the whole
 	-- bar; only the glyph's colour and the label change with the destination.
@@ -247,7 +199,7 @@ local function buildMobileNav()
 	local barStyle = cache.of(ctx, tabBarStyle, "mobileNavBar", height, inset) --[[@as wonderland.StyleBuilder]]
 
 	local bar = div():style(barStyle)
-	addTabs(app, ctx, theme, set, bar, destinations)
+	addTabs(app, ctx, theme, set, bar)
 	return bar
 end
 
@@ -258,7 +210,6 @@ function mobileNav.view(app, props)
 	local width = props.width
 	local ctx = props.ui
 	local theme = app.services.appearance.theme
-	local destinations = app.registry:nav()
 	local _, inset = metrics.insets()
 	local page = app.page
 	local overlayMore = app:overlay("mobile_menu") ~= nil
@@ -273,7 +224,6 @@ function mobileNav.view(app, props)
 		or version.mix ~= mix
 		or version.assets ~= app.assets
 		or version.width ~= width
-		or version.destinations ~= destinations
 		or version.pageKind ~= page.kind
 		or version.pageId ~= page.id
 		or version.overlayMore ~= overlayMore
@@ -286,7 +236,6 @@ function mobileNav.view(app, props)
 			mix = mix,
 			assets = app.assets,
 			width = width,
-			destinations = destinations,
 			pageKind = page.kind,
 			pageId = page.id,
 			overlayMore = overlayMore,
@@ -296,7 +245,7 @@ function mobileNav.view(app, props)
 	end
 
 	viewBuild.app, viewBuild.ctx, viewBuild.theme = app, ctx, theme
-	viewBuild.width, viewBuild.destinations = width, destinations
+	viewBuild.width = width
 	return memo("mobileNav", version, buildMobileNav)
 end
 

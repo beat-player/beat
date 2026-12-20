@@ -13,6 +13,15 @@ local beat = require("beat")
 local pluginsPage = require("beat.app.pages.plugins")
 local Picker = require("beat.app.services.scan.picker")
 local settingsModel = require("beat.app.services.settings.model")
+local elements = require("wonderland.element")
+
+local canRender = true
+do
+	local ok = pcall(function()
+		wonderland.headless.new(function() return wonderland.div() end, { width = 8, height = 8 }):close()
+	end)
+	canRender = ok
+end
 
 local realPickStart, realPickPoll = Picker.start, Picker.poll
 
@@ -391,6 +400,142 @@ test.it("refuses a nav entry that is not named after its plugin, and rolls back 
 	test.equal(#App.registry:nav(), 0, "the un-namespaced entry is not in the sidebar")
 	test.equal(action(App.registry:actions("album", { album = albumStub(1) }), "Should be rolled back"), nil, "the registrations made before the bad nav entry were taken back")
 	test.truthy(reported("must be named"), "the reason was reported")
+end)
+
+--- Whether a value is the More tab's open message.
+---@param value unknown
+---@return value is beat.OpenMessage
+local function isMoreMenu(value)
+	if type(value) ~= "table" then return false end
+	return value.type == "open" and value.overlay == "mobile_menu"
+end
+
+--- Whether the frame drew a line of this text.
+---@param screen wonderland.Headless
+---@param value string
+---@return boolean
+local function hasText(screen, value)
+	local layout = screen:getPlugin("layout")
+	if type(layout) ~= "table" or type(layout.contexts) ~= "table" then return false end
+	---@type wonderland.plugin.Layout.Context?
+	local ctx
+	for _, context in pairs(layout.contexts) do ctx = context end
+	if ctx == nil then return false end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return false end
+	local found = false
+	local function walk(index)
+		if found then return end
+		local node = tree:node(index)
+		local element = elements.pointers[node.element]
+		if element ~= nil and elements.textOf(element) == value then
+			found = true
+			return
+		end
+		for child = 0, node.childCount - 1 do
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
+			if nextIndex ~= nil then walk(nextIndex) end
+		end
+	end
+	walk(root)
+	return found
+end
+
+--- Whether the frame has a box whose click message navigates to this page kind.
+---@param screen wonderland.Headless
+---@param kind string
+---@return boolean
+local function navigatesTo(screen, kind)
+	local layout = screen:getPlugin("layout")
+	if type(layout) ~= "table" or type(layout.contexts) ~= "table" then return false end
+	---@type wonderland.plugin.Layout.Context?
+	local ctx
+	for _, context in pairs(layout.contexts) do ctx = context end
+	if ctx == nil then return false end
+	local tree = ctx.screen
+	local root = ctx.root
+	if tree == nil or root == nil then return false end
+	local found = false
+	local function walk(index)
+		if found then return end
+		local node = tree:node(index)
+		local element = elements.pointers[node.element]
+		if element ~= nil and element.onclick ~= 0 then
+			local message = elements.messages[element.onclick]
+			if type(message) == "table" and message.type == "navigate" and type(message.page) == "table"
+				and message.page.kind == kind then
+				found = true
+				return
+			end
+		end
+		for child = 0, node.childCount - 1 do
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
+			if nextIndex ~= nil then walk(nextIndex) end
+		end
+	end
+	walk(root)
+	return found
+end
+
+test.skipIf(not canRender)("keeps plugin destinations in the desktop sidebar and the phone's More menu", function()
+	local plugin = beat.plugin({
+		name = "bandcamp",
+		version = "1.0.0",
+		setup = function(handle)
+			handle.page("bandcamp:search", { new = function() return {} end, view = function() return wonderland.div() end })
+			handle.nav({ id = "bandcamp:search", title = "Bandcamp", icon = "search", page = { kind = "bandcamp:search" }, order = 50 })
+		end
+	})
+	App:init({ scan = false, plugins = { plugin } })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.scan.job = nil
+	App.page = App:pageFor({ kind = "home" })
+	local previousLayout = App.layoutPlugin
+
+	local desktop = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, { width = 1200, height = 720 })
+	App.layoutPlugin = desktop.plugins.layout
+	desktop:draw()
+	test.truthy(hasText(desktop, "Home"), "the desktop sidebar keeps its built-in destinations")
+	test.truthy(hasText(desktop, "Bandcamp"), "the plugin destination is in the desktop sidebar")
+	test.truthy(navigatesTo(desktop, "bandcamp:search"), "its row opens the plugin page")
+	desktop:close()
+
+	local phone = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, { width = 390, height = 844 })
+	App.layoutPlugin = phone.plugins.layout
+	phone:draw()
+	test.truthy(hasText(phone, "Home"), "the phone bar keeps its own tabs")
+	test.truthy(hasText(phone, "Library"), "including Library")
+	test.truthy(hasText(phone, "Playlists"), "including Playlists")
+	test.truthy(hasText(phone, "Search"), "including Search")
+	test.truthy(hasText(phone, "More"), "including More")
+	test.falsy(hasText(phone, "Bandcamp"), "the plugin destination is not a bottom tab")
+	test.falsy(navigatesTo(phone, "bandcamp:search"), "and no bottom tab opens the plugin page")
+
+	-- The More tab is still the fifth of the five fixed tabs.
+	local more = phone:event({ name = "mousePress", window = phone.window, x = 351, y = 815, button = 1 })
+	test.truthy(isMoreMenu(more), "the More tab is a touch target")
+	if not isMoreMenu(more) then return end
+	test.equal(more.type, "open")
+	test.equal(more.overlay, "mobile_menu")
+	App:act(more)
+	phone:draw()
+	test.truthy(App:overlay("mobile_menu") ~= nil, "the More menu opens")
+	test.truthy(hasText(phone, "Bandcamp"), "the plugin destination is in the More menu")
+	test.truthy(navigatesTo(phone, "bandcamp:search"), "its More row opens the plugin page")
+
+	phone:close()
+	App.layoutPlugin = previousLayout
 end)
 
 test.it("asks the folder dialog for a plugin and answers with the path or nil", function()

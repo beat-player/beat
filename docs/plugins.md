@@ -196,9 +196,12 @@ styles destructive entries.
 
 ### `handle.nav(entry)`
 
-Adds a destination to the sidebar and the phone's tabs. `id` must be `name .. ":" .. suffix`,
-`icon` is a beat-ui glyph name (`search`, `library`, `star`, ...), and `page` is a route-like
-table whose `kind` is the plugin's page. `order` places it after the built-in destinations.
+Adds a destination to the desktop sidebar. On phones it is listed in the **More** tab's menu
+instead of adding a tab to the bottom bar, which stays the app's own five tabs (Home, Library,
+Playlists, Search, More); built-in destinations keep their places. `id` must be
+`name .. ":" .. suffix`, `icon` is a beat-ui glyph name (`search`, `library`, `star`, ...), and
+`page` is a route-like table whose `kind` is the plugin's page. `order` places it after the
+built-in destinations.
 
 ```lua
 handle.nav({
