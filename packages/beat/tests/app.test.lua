@@ -1,5 +1,6 @@
 -- The app builds and draws every page with no window. The music rules have their own tests; this is
 -- the smoke test that says the screens they feed still come out as elements.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local wonderland = require("wonderland")
 local paths = require("beat.paths")

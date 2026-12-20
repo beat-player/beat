@@ -1,5 +1,6 @@
 -- The seek bar's two clocks and the slider between them: what they show while a track is being
 -- opened, after it has been heard, and while a seek refills the ring at a new place.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local elements = require("wonderland.element")
 local themeModule = require("beat.app.services.appearance.theme")

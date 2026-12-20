@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Lastfm = require("beat.app.services.lastfm.client")
 

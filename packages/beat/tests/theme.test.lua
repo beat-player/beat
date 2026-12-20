@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local time = require("wonderland").time
 local paths = require("beat.paths")

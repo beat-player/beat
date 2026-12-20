@@ -2,6 +2,7 @@
 -- of the field's value and the text that replaced them; these drive that protocol through the
 -- service against a real wonderland field, so what a glide, a correction and a backspace leave
 -- on screen is what is read back.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local wonderland = require("wonderland")
 local App = require("beat.app")

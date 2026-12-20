@@ -1,6 +1,7 @@
 -- What an open overlay does to the pointer: it covers the window, so the page under it is not
 -- hovered, clicked or scrolled through the dim, and a press beside its panel closes it. These
 -- draw the shell headless, since it is the shell that puts the layer under an overlay.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local wonderland = require("wonderland")
 local paths = require("beat.paths")

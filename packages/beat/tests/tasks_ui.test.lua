@@ -2,6 +2,7 @@
 -- draws a running task with progress, one with none, and a failure, and what is pressed in the
 -- panel reaches the services without closing it. The app is headless here, so the pictures are
 -- the test.
+require("tests.support.sandbox")
 local test = require("lde-test")
 
 local fs = require("fs")

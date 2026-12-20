@@ -1,5 +1,6 @@
 -- The battery profiles: what each one does, the settings control that chooses one, and the
 -- visualiser the saver profile leaves out.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local element = require("wonderland.element")

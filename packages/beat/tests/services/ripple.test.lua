@@ -1,6 +1,7 @@
 -- The clock side of the press marks: the app is kept awake while one is growing and let back to
 -- sleep when it is gone, the reduced-motion setting is what the marks read, and a mark held by a
 -- place in the screen goes when the screen does.
+require("tests.support.sandbox")
 local test = require("lde-test")
 
 local wonderland = require("wonderland")

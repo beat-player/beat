@@ -2,6 +2,7 @@
 -- library's columns and read back as fields. These tests are about that promise: every documented
 -- field still reads, a value written back is kept, and a record dropped from the library takes its
 -- columns with it rather than leaving a string behind.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Library = require("beat.music.library")
 local names = require("beat.music.names")

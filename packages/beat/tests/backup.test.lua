@@ -1,6 +1,7 @@
 -- Backing up and restoring: an export from one config directory, restored into a fresh one, brings
 -- back the settings, playlists, ratings, equalizer presets and plugins and leaves the caches out;
 -- a file that is not a beat backup is refused and changes nothing.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local path = require("path")

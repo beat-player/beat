@@ -1,6 +1,7 @@
 -- Deleting a track removes its file through the trash and takes every reference to it with it:
 -- the library row, the library cache, the queue, playlists and tags, and the cached cover. The
 -- confirmation dialog is the only place that acts; cancelling leaves everything as it was.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local fileWorker = require("beat.files")

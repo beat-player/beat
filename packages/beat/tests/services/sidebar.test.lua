@@ -1,5 +1,6 @@
 -- The rail's width between its two forms: the toggle and the window's breakpoint ease it, the
 -- grip's own drag does not, and the motion service is what keeps frames coming until it settles.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Signal = require("beat.app.signal")
 local Taxonomy = require("beat.app.services.collections.taxonomy")

@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local artworkCache = require("beat.music.artwork_cache")

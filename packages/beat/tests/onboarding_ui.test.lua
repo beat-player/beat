@@ -1,5 +1,6 @@
 -- The first launch: the welcome card, what its buttons send, and the folder browser the second step
 -- draws. The app is headless here, so the click is the test.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local wonderland = require("wonderland")

@@ -1,6 +1,7 @@
 -- The cover worker gives the window pixels as an address in memory the window frees, not as a
 -- Lua string: these tests watch the buffers that cross, and read the pixels through the address
 -- where the upload would read them, before the free.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local ffi = require("ffi")
 local fs = require("fs")

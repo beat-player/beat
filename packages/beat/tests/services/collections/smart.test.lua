@@ -1,6 +1,7 @@
 -- The built-in lists: what they are called, how their ids resolve, and the order each one puts a
 -- library in. They are worked out from plays and the library's own order rather than saved, so
 -- the tests drive `recordListen` and read the result back through the taxonomy the app uses.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Library = require("beat.music.library")
 local Taxonomy = require("beat.app.services.collections.taxonomy")

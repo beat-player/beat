@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Queue = require("beat.app.services.playback.queue")
 

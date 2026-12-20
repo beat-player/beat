@@ -1,6 +1,7 @@
 -- A rating is a message like any click: whichever screen sends `rateTrack`, the collections
 -- service rates the track at once and tags.json holds it once the hand has been still, or on a
 -- flush when the app goes.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local paths = require("beat.paths")

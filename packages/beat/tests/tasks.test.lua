@@ -1,5 +1,6 @@
 -- The tasks service without a window: what a task's lifetime is, what cancelling delivers, and
 -- what a failure waits for. The panel and the top bar read the same list this exercises.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local wonderland = require("wonderland")
 local Tasks = require("beat.app.services.tasks")

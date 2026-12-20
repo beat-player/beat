@@ -1,5 +1,6 @@
 -- The player's own edges: a manual start ramps the device volume, while the queue and repeat
 -- rules stay in the player. The audio device is a stand-in; treble has tests for its own side.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local treble = require("treble")
 local Player = require("beat.app.services.playback.player")

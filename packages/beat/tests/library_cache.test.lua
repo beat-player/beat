@@ -2,6 +2,7 @@
 -- as the library the scan built: same albums, same artists. A file whose tags do not say which
 -- album it belongs to -- a track credited "Kanye West, Jay-Z" in a folder of one album -- is the
 -- case that only the scan's own answer can be right about.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")

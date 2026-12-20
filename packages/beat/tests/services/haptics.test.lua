@@ -1,6 +1,7 @@
 -- What a press feels like, away from a phone: the table that decides which messages are felt and
 -- how strongly, and the interval that keeps one press from being two clicks. The JNI itself is
 -- only exercised on the device; the service does nothing off Android, which is also checked here.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Haptics = require("beat.app.services.system.haptics")
 

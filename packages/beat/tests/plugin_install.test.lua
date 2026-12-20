@@ -2,6 +2,7 @@
 -- button reach a service that downloads a bundle with the shared http service, rebuilds the app
 -- (the same reload the restart button does), and reports what the bundle became. The download is
 -- driven through the http service's curl stand-in, so no network is touched.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local files = require("beat.files")

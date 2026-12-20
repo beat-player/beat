@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Bars = require("beat.app.services.system.bars")
 

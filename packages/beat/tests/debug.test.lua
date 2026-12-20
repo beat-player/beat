@@ -1,5 +1,6 @@
 -- The performance overlay's numbers, without a window: the ring the frames go into, the second it
 -- is read over, the mode and native stages it reports, and the lines the overlay shows.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Debug = require("beat.app.services.debug.stats")
 

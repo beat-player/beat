@@ -2,6 +2,7 @@
 -- it loads the file, it knows which library the app is showing, and it writes the file again. These
 -- tests drive that wiring directly rather than through a whole app, so what they read is the file
 -- on disk after an adoption.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local json = require("json")

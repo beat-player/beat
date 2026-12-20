@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local picker = require("beat.app.services.scan.picker")

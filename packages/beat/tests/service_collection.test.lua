@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local ServiceCollection = require("beat.app.service_collection")
 local Signal = require("beat.app.signal")

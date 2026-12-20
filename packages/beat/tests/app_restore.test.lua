@@ -1,6 +1,7 @@
 -- The page a launch opens again: the app writes the page it is on to the settings file, and a
 -- launch reads it once the library cache it names is there. A test runs a launch twice by calling
 -- `App:init` twice against one config directory, which is how the real thing starts.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local files = require("beat.files")

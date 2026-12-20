@@ -1,6 +1,7 @@
 -- The file worker the app's writes and deletes go through: one queue, in order, with a write of a
 -- file still waiting merged into the next one, and a close that gives what is queued a bounded
 -- moment to land.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local path = require("path")

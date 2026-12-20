@@ -1,6 +1,7 @@
 -- A toast is a line of text that sits still between its slide and its fade: the ticker should only
 -- come back for those two moments, and a pointer moving over one is what keeps it there. These
 -- tests drive the service's own clock and hold message without a window.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local time = require("wonderland.time")
 local Toasts = require("beat.app.services.toasts")

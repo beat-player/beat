@@ -1,6 +1,7 @@
 -- A library replacement is a message because what a scan starts from is not only the library
 -- service's business: the queue it invalidated and whatever a plugin keeps by track identity have
 -- to hear that every id from the old library is gone.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local LibraryService = require("beat.app.services.library")
 local SettingsService = require("beat.app.services.settings")

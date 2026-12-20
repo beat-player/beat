@@ -1,6 +1,7 @@
 -- Minimize to tray: the setting that offers it, the window calls it makes, and the menu that
 -- plays, shows and quits. The window is a table that records what it was asked to do, so no
 -- backend is needed to see what the app does when it is minimized.
+require("tests.support.sandbox")
 local test = require("lde-test")
 
 local fs = require("fs")

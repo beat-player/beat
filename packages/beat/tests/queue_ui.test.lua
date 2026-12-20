@@ -1,6 +1,7 @@
 -- The queue panel's editing gestures: the remove button a pointer reveals, a row dragged to another
 -- place, and a phone's swipe and hold. The panel is drawn on its own here, at a place the test can
 -- work out from the theme, so a press lands on the row it names rather than on a screen's furniture.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local wonderland = require("wonderland")

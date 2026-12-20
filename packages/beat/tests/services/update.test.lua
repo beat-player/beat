@@ -1,6 +1,7 @@
 -- The update service's decisions, without a window, a network or an installer: how a version
 -- string reads, how two versions order, which file a platform installs, and whether a release
 -- list has anything newer than the build that is running.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local json = require("json")
 local jit = require("jit")

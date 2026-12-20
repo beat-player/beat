@@ -1,6 +1,7 @@
 -- The words a clock becomes: the view beside a playhead asks for one on every frame, so the
 -- strings it keeps are keyed by the second they show rather than by the fraction the position
 -- happens to be at, and the table they are kept in has a bound.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local format = require("beat.app.components.helpers.format")
 

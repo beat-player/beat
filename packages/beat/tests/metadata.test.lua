@@ -1,5 +1,6 @@
 -- Editing tags from the dialog: only the fields changed are written, the file gets them, and the
 -- track takes its new place in the library and in the queue without a rescan.
+require("tests.support.sandbox")
 local test = require("lde-test")
 
 local fs = require("fs")

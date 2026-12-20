@@ -1,6 +1,7 @@
 -- The playlist adder: albums and tracks as two sections, a search over both, one hit per row, and
 -- a trailing mark that stays inside the row it ends. It is the panel a manual playlist's + opens,
 -- and the rows are drawn from the app's own list so a library too big to list is windowed.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local wonderland = require("wonderland")
 local elements = require("wonderland.element")

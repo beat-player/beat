@@ -1,6 +1,7 @@
 -- A plugin's own settings: the defaults its view starts from, the card the Plugins page draws,
 -- and the message that changes one value and saves it. The app is built with the plugin supplied,
 -- so nothing here reads the person's plugins folder.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local files = require("beat.files")

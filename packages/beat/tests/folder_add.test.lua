@@ -1,6 +1,7 @@
 -- Adding one folder to a library that already exists: the folder replaces what was there under
 -- it, the rest of the library and the queue stay put, and the cache is written. The scan worker
 -- is a stand-in, so no process is started and no music folder is read.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local paths = require("beat.paths")

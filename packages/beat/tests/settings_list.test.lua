@@ -1,6 +1,7 @@
 -- The grouped settings list: a row's inset belongs to the row, so a clickable row lights its
 -- padding as well as its words, and a plain row still places its words where a clickable one
 -- does. The styles are read back after they are interned, which is what the layout will see.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local element = require("wonderland.element")

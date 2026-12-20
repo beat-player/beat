@@ -1,6 +1,7 @@
 -- The update dialog's progress bar, without a window: what it reads from the service, how wide
 -- the fill is at the ends and the middle, and when it slides instead. The view itself is a canvas
 -- so these are the numbers that decide what it paints.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local overlay = require("beat.app.overlays.update")
 

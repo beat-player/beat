@@ -1,6 +1,7 @@
 -- Duplicate cleanup finds copies of the same title inside one album, keeps the best copy and
 -- deletes the rest through the ordinary deletion flow. The menu entry exists only while the album
 -- has duplicates, and the confirmation dialog lists the files that are about to go.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local files = require("beat.files")

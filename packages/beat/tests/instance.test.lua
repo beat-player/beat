@@ -1,6 +1,7 @@
 -- One beat per config directory: a second claim is refused while the first holds it, a launch
 -- that finds it held hands over and is heard exactly once, and a released claim is free again.
 -- The claims are the operating system's own objects, so each test names a directory of its own.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local instance = require("beat.instance")
 

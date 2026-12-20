@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local ffi = require("ffi")
 local fs = require("fs")

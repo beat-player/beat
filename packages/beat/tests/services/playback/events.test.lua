@@ -1,6 +1,7 @@
 -- What playback tells the rest of the app: a track starting or stopping, and the queue changing.
 -- The player's own edges are in `player.test.lua`; these tests are about the messages the service
 -- puts on `emit` for the moment each transition happens.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local files = require("beat.files")

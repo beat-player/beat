@@ -1,6 +1,7 @@
 -- What the installer builds before it runs anything: the commands that unpack a release zip and
 -- start the new executable again, and how it tells beat's own binary from the `lde` runtime a
 -- source run uses. The paths go through a shell, so quoting is the part worth pinning down.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local install = require("beat.app.services.update.install")
 

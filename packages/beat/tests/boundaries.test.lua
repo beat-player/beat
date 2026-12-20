@@ -7,6 +7,7 @@
 -- `beat.log`, and the log must not pull the app back in through a dependency of its own. While any
 -- module under this folder is loading, every require below it is judged by the same rule --
 -- so the check stays true however deep the chain goes.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 

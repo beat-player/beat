@@ -1,5 +1,6 @@
 -- The empty-library card both Home and Library draw: the same words, the folder a scan looked in,
 -- the two ways to fill it, and the scan's own progress while a folder is being read.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local elements = require("wonderland.element")
 local ui = require("beat-ui")

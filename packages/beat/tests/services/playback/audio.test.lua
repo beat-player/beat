@@ -2,6 +2,7 @@
 -- of it. The device is never opened here: the thread-level test loads a queue paused, which is
 -- treble enqueueing paths rather than decoding them, and the rest use a stand-in player or a
 -- scripted thread that only reports snapshots.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local threading = require("threading")
 local time = require("wonderland").time

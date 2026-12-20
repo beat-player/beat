@@ -1,3 +1,4 @@
+require("tests.support.sandbox")
 local test = require("lde-test")
 local autoeq = require("beat.app.services.equalizer.autoeq")
 

@@ -1,6 +1,7 @@
 -- What a plugin can add to beat from outside, and what happens when it cannot: menu entries,
 -- message hooks, overlays, versions that do not match, names that are not its own, and a mistake
 -- that must not take the app with it. The app is built headlessly, so nothing here needs a window.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local files = require("beat.files")

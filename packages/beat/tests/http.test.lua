@@ -2,6 +2,7 @@
 -- many transfers it runs at once, and what a download leaves behind when it fails. One test runs
 -- libcurl itself, on a local file, because what it checks is what C callbacks cost. Nothing here
 -- touches the network.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local path = require("path")

@@ -1,6 +1,7 @@
 -- The phone's player controls, away from a phone: the command the MediaBridge queue carries is
 -- turned into playback actions here, so the X the notification and the shade show ends the sound
 -- and takes the app out without a device to press it on. The JNI itself is only exercised there.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local platform = require("beat.platform")
 local App = require("beat.app")

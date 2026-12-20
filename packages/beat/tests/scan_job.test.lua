@@ -2,6 +2,7 @@
 -- inspected in four shards at once, and every track crosses back through a channel. These tests
 -- run real scans over the fixture tones, because what they check is the hand-off between the
 -- walk, the inspector threads and the job that the service polls -- not an output format.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
 local path = require("path")
