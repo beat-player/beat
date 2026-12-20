@@ -19,7 +19,7 @@ binary=$(realpath "$1")
 arch=$2
 output=$(realpath -m "$3")
 here=$(cd "$(dirname "$0")" && pwd)
-icons="$here/../../packages/beat/assets"
+beat="$here/../../packages/beat"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -28,9 +28,9 @@ appdir="$work/beat.AppDir"
 install -Dm755 "$binary" "$appdir/usr/bin/beat"
 install -Dm644 "$here/beat.desktop" "$appdir/beat.desktop"
 install -Dm644 "$here/beat.desktop" "$appdir/usr/share/applications/beat.desktop"
-install -Dm644 "$icons/icon-256.png" "$appdir/beat.png"
-install -Dm644 "$icons/icon-256.png" "$appdir/usr/share/icons/hicolor/256x256/apps/beat.png"
-install -Dm644 "$icons/icon.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/beat.svg"
+install -Dm644 "$beat/src/assets/beat-icon-256.png" "$appdir/beat.png"
+install -Dm644 "$beat/src/assets/beat-icon-256.png" "$appdir/usr/share/icons/hicolor/256x256/apps/beat.png"
+install -Dm644 "$beat/assets/beat-icon.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/beat.svg"
 ln -s beat.png "$appdir/.DirIcon"
 ln -s usr/bin/beat "$appdir/AppRun"
 

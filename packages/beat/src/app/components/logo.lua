@@ -1,5 +1,6 @@
--- The beat brand mark: its own five bars, not an Ionicons glyph. It is drawn rather than taken
--- from the icon face so the shell's logo stays the artwork the app was designed around.
+-- The beat brand mark: the B on its staff from the app icon, without the tile behind it. It is a
+-- picture rather than an Ionicons glyph so the shell's logo is the artwork itself; the picture is
+-- white on nothing, and the box's colour is what it is drawn in.
 local wonderland = require("wonderland")
 
 local div, sty = wonderland.div, wonderland.sty
@@ -8,69 +9,82 @@ local logo = {}
 
 ---@class beat.components.LogoProps
 ---@field size number # The square the mark is drawn in
----@field colour string # The bars' fill
+---@field colour string # The mark's colour
 
--- The five bars of the original beat mark, in the 512-unit space of the icon that was used before
--- the rest of the set moved to Ionicons: left, top and height each. Kept as numbers so the draw
--- reads them rather than building a closure per bar.
----@type { number, number, number, number, number, number, number, number, number, number, number, number, number, number, number }
-local BARS = { 64, 213, 86, 149, 128, 256, 235, 43, 426, 320, 128, 256, 405, 213, 86 }
-local BAR_WIDTH = 43
+--- The mark decoded once for the process: the same bytes every window uploads.
+---@type image.Image?
+local decoded = nil
 
----@param canvas wonderland.Canvas
----@param colour string
-local function drawMark(canvas, colour)
-	local unit = math.min(canvas.width, canvas.height) / 512
-	local width = BAR_WIDTH * unit
-	local radius = width / 2
-	-- The five bars are written out rather than walked: a loop around `canvas:rect` puts the
-	-- rounded-rect walk inside the logo's trace, which is an inner loop the compiler abandons.
-	canvas:rect(BARS[1] * unit, BARS[2] * unit, width, BARS[3] * unit, colour, radius)
-	canvas:rect(BARS[4] * unit, BARS[5] * unit, width, BARS[6] * unit, colour, radius)
-	canvas:rect(BARS[7] * unit, BARS[8] * unit, width, BARS[9] * unit, colour, radius)
-	canvas:rect(BARS[10] * unit, BARS[11] * unit, width, BARS[12] * unit, colour, radius)
-	canvas:rect(BARS[13] * unit, BARS[14] * unit, width, BARS[15] * unit, colour, radius)
+-- The mark's textures for each set of assets, the window's, by the size they are drawn at: a
+-- picture uploaded into one is no use to another, and a window that went away takes its entry
+-- with it. The mark is scaled to each size before it is uploaded, since a texture drawn at a
+-- fraction of its size is sampled without averaging and its thin staff lines break up.
+---@type table<wonderland.Assets, table<number, wonderland.Asset>>
+local marksByAssets = setmetatable({}, { __mode = "k" })
+
+-- The boxes the mark is drawn in, by texture, size and colour: a theme change asks for the mark in
+-- the new accent, and a frame that draws it again reuses the box it was drawn in.
+---@type table<wonderland.Asset, table<number, table<string, wonderland.StyleBuilder>>>
+local stylesByMark = setmetatable({}, { __mode = "k" })
+
+-- What the mark is drawn in before a window has its assets: a box of the same size, empty.
+---@type table<number, wonderland.StyleBuilder>
+local emptyBySize = {}
+
+---@param assets wonderland.Assets
+---@param size number
+---@return wonderland.Asset?
+local function markFor(assets, size)
+	local bySize = marksByAssets[assets]
+	if bySize == nil then
+		bySize = {}
+		marksByAssets[assets] = bySize
+	end
+	local asset = bySize[size]
+	if asset ~= nil then return asset end
+	local artwork = require("beat.music.artwork")
+	if decoded == nil then
+		decoded = artwork.decodePNG(require("beat.app.mark"))
+		if decoded == nil then return nil end
+	end
+	-- `fit` makes a new picture, which the upload takes; the decoded one stays for other sizes.
+	asset = assets:upload(artwork.fit(decoded, math.max(1, math.floor(size + 0.5))))
+	bySize[size] = asset
+	return asset
 end
-
---- The canvas draw for one colour. It is made here rather than in the view so the view itself
---- defines no function: a frame that leaves a closure behind at every return is a trace that
---- cannot be compiled.
----@param colour string
----@return fun(canvas: wonderland.Canvas)
-local function markDraw(colour)
-	return function(canvas) drawMark(canvas, colour) end
-end
-
--- The mark's box only depends on its size, and its draw on its colour, so the two are kept per app
--- rather than per theme: a theme change keeps the boxes and asks for a draw in the new accent.
----@type table<beat.App, table<number, wonderland.StyleBuilder>>
-local boxesByApp = setmetatable({}, { __mode = "k" })
----@type table<beat.App, table<string, fun(canvas: wonderland.Canvas)>>
-local drawsByApp = setmetatable({}, { __mode = "k" })
 
 ---@param app beat.App
 ---@param props beat.components.LogoProps
 ---@return wonderland.Element
 function logo.view(app, props)
 	local size, colour = props.size, props.colour
-
-	local boxes = boxesByApp[app]
-	if boxes == nil then
-		boxes = {}
-		boxesByApp[app] = boxes
+	local assets = app.assets
+	local asset = assets ~= nil and markFor(assets, size) or nil
+	if asset == nil then
+		local empty = emptyBySize[size]
+		if empty == nil then
+			empty = sty():size(size, size)
+			emptyBySize[size] = empty
+		end
+		return div():style(empty)
 	end
-	local box = boxes[size] or sty():size(size, size)
-	boxes[size] = box
 
-	local draws = drawsByApp[app]
-	if draws == nil then
-		draws = {}
-		drawsByApp[app] = draws
+	local bySize = stylesByMark[asset]
+	if bySize == nil then
+		bySize = {}
+		stylesByMark[asset] = bySize
 	end
-	local draw = draws[colour] or markDraw(colour)
-	draws[colour] = draw
-
-	return div():style(box):canvas(draw)
+	local byColour = bySize[size]
+	if byColour == nil then
+		byColour = {}
+		bySize[size] = byColour
+	end
+	local style = byColour[colour]
+	if style == nil then
+		style = sty():size(size, size):image(asset.texture, asset.uv):bg(colour)
+		byColour[colour] = style
+	end
+	return div():style(style)
 end
 
 return logo

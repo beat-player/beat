@@ -61,7 +61,7 @@
 	"android": {
 		"package": "dev.lde.beat",
 		"label": "beat",
-		"icon": "assets/icon-256.png",
+		"icon": "src/assets/beat-icon-256.png",
 		"permissions": [
 			"android.permission.INTERNET",
 			"android.permission.READ_MEDIA_AUDIO",

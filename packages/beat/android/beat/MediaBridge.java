@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -184,27 +185,149 @@ public final class MediaBridge extends MediaSession.Callback
 	}
 
 	/**
-	 * The status bar's icon: beat's three bars, white on nothing. Android draws a small icon from its
-	 * alpha alone, so the launcher icon -- a filled square -- shows as a blank tile. The bars are
-	 * icon.svg's, framed to fill the square the way system icons do.
+	 * The note head under the mark's B: where it starts in the icon's 512-unit space, then each curve
+	 * relative to where the one before it ended (control, control, end), as beat-icon.svg draws it.
+	 */
+	private static final float[] NOTE_HEAD = {
+		-1.3f, 0.4f, -2.6f, 0.7f, -3.9f, 1f,
+		-1.2f, 0.4f, -2.5f, 0.9f, -3.8f, 1.3f,
+		-1.2f, 0.5f, -2.4f, 1f, -3.7f, 1.6f,
+		-1.2f, 0.5f, -2.4f, 1.1f, -3.6f, 1.7f,
+		-1.1f, 0.6f, -2.3f, 1.3f, -3.4f, 2f,
+		-1.2f, 0.7f, -2.3f, 1.4f, -3.4f, 2.2f,
+		-1.1f, 0.8f, -2.1f, 1.6f, -3.2f, 2.4f,
+		-1f, 0.9f, -2f, 1.8f, -3f, 2.7f,
+		-0.9f, 0.9f, -1.8f, 1.9f, -2.7f, 2.9f,
+		-0.9f, 1f, -1.7f, 2f, -2.5f, 3.1f,
+		-0.8f, 1.1f, -1.5f, 2.2f, -2.2f, 3.4f,
+		-0.7f, 1.1f, -1.3f, 2.3f, -1.8f, 3.5f,
+		-0.5f, 1.3f, -1f, 2.5f, -1.3f, 3.8f,
+		-0.3f, 1.3f, -0.6f, 2.6f, -0.8f, 3.9f,
+		-0.1f, 1.4f, -0.1f, 2.7f, -0.1f, 4f,
+		0.1f, 1.4f, 0.3f, 2.7f, 0.7f, 4f,
+		0.3f, 1.3f, 0.8f, 2.5f, 1.4f, 3.7f,
+		0.5f, 1.2f, 1.2f, 2.4f, 2f, 3.5f,
+		0.8f, 1f, 1.7f, 2f, 2.7f, 3f,
+		0.9f, 0.9f, 2f, 1.7f, 3.1f, 2.5f,
+		1.1f, 0.7f, 2.3f, 1.4f, 3.4f, 2f,
+		1.2f, 0.6f, 2.5f, 1.1f, 3.7f, 1.6f,
+		1.3f, 0.4f, 2.6f, 0.8f, 3.9f, 1.1f,
+		1.2f, 0.4f, 2.6f, 0.6f, 3.9f, 0.8f,
+		1.3f, 0.2f, 2.6f, 0.4f, 4f, 0.4f,
+		1.3f, 0.1f, 2.6f, 0.2f, 4f, 0.2f,
+		1.3f, -0.1f, 2.6f, -0.1f, 4f, -0.2f,
+		1.3f, -0.1f, 2.6f, -0.3f, 3.9f, -0.5f,
+		1.4f, -0.2f, 2.7f, -0.4f, 4f, -0.7f,
+		1.3f, -0.3f, 2.6f, -0.6f, 3.9f, -1f,
+		1.2f, -0.4f, 2.5f, -0.8f, 3.8f, -1.2f,
+		1.2f, -0.5f, 2.5f, -1f, 3.7f, -1.5f,
+		1.2f, -0.5f, 2.4f, -1.1f, 3.6f, -1.7f,
+		1.2f, -0.6f, 2.4f, -1.2f, 3.5f, -1.9f,
+		1.2f, -0.7f, 2.3f, -1.4f, 3.4f, -2.1f,
+		1.1f, -0.8f, 2.2f, -1.6f, 3.3f, -2.4f,
+		1f, -0.8f, 2f, -1.7f, 3f, -2.6f,
+		1f, -0.9f, 1.9f, -1.8f, 2.8f, -2.8f,
+		0.9f, -1f, 1.8f, -2f, 2.6f, -3.1f,
+		0.8f, -1f, 1.6f, -2.1f, 2.3f, -3.3f,
+		0.7f, -1.1f, 1.3f, -2.3f, 1.9f, -3.5f,
+		0.6f, -1.2f, 1.1f, -2.4f, 1.5f, -3.7f,
+		0.4f, -1.3f, 0.7f, -2.6f, 0.9f, -3.9f,
+		0.2f, -1.3f, 0.2f, -2.7f, 0.3f, -4f,
+		0f, -1.3f, 0f, -2.7f, 0f, -4f,
+		0f, -1.3f, 0f, -2.7f, 0f, -4f,
+		0f, -1.3f, 0f, -2.7f, 0f, -4f,
+		0f, -1.3f, 0f, -2.7f, 0f, -4f,
+		0f, -1.3f, 0f, -2.7f, 0f, -4f,
+		0f, -1.3f, 0f, -2.7f, 0f, -4f,
+		0f, -1.4f, 0f, -2.7f, 0f, -4f,
+		0f, -1.4f, 0f, -2.7f, 0f, -4f,
+		0f, -1.4f, 0f, -2.7f, 0f, -4f,
+		0f, -1.4f, 0f, -2.7f, 0f, -4f,
+		0f, -1.4f, 0f, -2.7f, 0f, -4f,
+		0f, -1.4f, 0.4f, -3.1f, 0f, -4f,
+		-0.4f, -1f, -1.1f, -1.6f, -2.2f, -1.9f,
+		-1f, -0.3f, -2.6f, 0f, -4f, 0f,
+		-1.3f, 0f, -2.6f, 0f, -4f, 0f,
+		-1.3f, 0f, -2.6f, 0f, -4f, 0f,
+		-1.3f, 0f, -2.6f, 0f, -4f, 0f,
+		-1.3f, 0f, -2.6f, 0f, -4f, 0f,
+		-1.3f, 0f, -2.6f, 0f, -4f, 0f,
+		-1.3f, 0f, -3f, -0.4f, -4f, 0f,
+		-1f, 0.4f, -1.5f, 1.2f, -1.8f, 2.2f,
+		-0.3f, 1f, 0f, 2.7f, 0f, 4f,
+		0f, 1.3f, 0.1f, 2.7f, 0f, 4f,
+		-0.1f, 1.3f, -0.2f, 2.7f, -0.4f, 4f,
+		-0.3f, 1.3f, -0.8f, 2.5f, -1.4f, 3.7f,
+		-0.5f, 1.2f, -1.3f, 2.4f, -2.1f, 3.4f,
+		-0.8f, 1.1f, -1.7f, 2f, -2.8f, 2.9f,
+		-1f, 0.8f, -2.2f, 1.5f, -3.3f, 2.1f,
+		-1.2f, 0.6f, -2.5f, 1f, -3.8f, 1.4f
+	};
+
+	/**
+	 * The status bar's icon: beat's mark, the B on its staff, white on nothing. Android draws a small
+	 * icon from its alpha alone, so the launcher icon -- a filled tile -- shows as a blank square.
+	 * This is beat-icon.svg without its tile: the staff clipped to the tile's rounded square, the B
+	 * stroked and the note head filled, with the tile's square filling the bitmap.
 	 */
 	private static Icon drawMark() {
 		int side = 96;
 		Bitmap bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
 		Canvas canvas = new Canvas(bitmap);
-		Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-		paint.setColor(0xffffffff);
-		// icon.svg's bars span x 142-370 and y 140-372 of 512; that box is fitted into the square
-		// with an eighth of it left as margin on each side.
-		float scale = side * 0.75f / 232f;
-		float left = (side - 228f * scale) / 2f - 142f * scale;
-		float top = (side - 232f * scale) / 2f - 140f * scale;
-		float[][] bars = { { 142, 198, 314 }, { 228, 140, 372 }, { 314, 176, 336 } };
-		for (float[] bar : bars) {
-			float x = left + bar[0] * scale;
-			canvas.drawRoundRect(x, top + bar[1] * scale, x + 56 * scale, top + bar[2] * scale,
-				28 * scale, 28 * scale, paint);
+		// The tile spans 16 to 496 of the icon's 512 units on both axes.
+		canvas.scale(side / 480f, side / 480f);
+		canvas.translate(-16f, -16f);
+
+		Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+		stroke.setColor(0xffffffff);
+		stroke.setStyle(Paint.Style.STROKE);
+		stroke.setStrokeCap(Paint.Cap.ROUND);
+		stroke.setStrokeJoin(Paint.Join.ROUND);
+
+		// The staff: three lines tilted with the mark, cut off at the tile's edge.
+		canvas.save();
+		Path tile = new Path();
+		tile.addRoundRect(16f, 16f, 496f, 496f, 112f, 112f, Path.Direction.CW);
+		canvas.clipPath(tile);
+		canvas.translate(0f, 24.120934f);
+		canvas.rotate(-10f, 256f, 256f);
+		stroke.setStrokeWidth(10.4356f);
+		canvas.drawLine(-59.747669f, 92.823326f, 629.40387f, 103.34303f, stroke);
+		stroke.setStrokeWidth(10f);
+		canvas.drawLine(-60f, 201f, 572f, 201f, stroke);
+		canvas.drawLine(-60f, 309f, 572f, 309f, stroke);
+		canvas.restore();
+
+		// The B and its stem, and the note head at the stem's foot.
+		canvas.save();
+		canvas.rotate(-10f, 400.41614f, 268.63477f);
+		canvas.translate(3f, -3f);
+		Path letter = new Path();
+		letter.moveTo(206f, 96f);
+		letter.rLineTo(66f, 0f);
+		letter.rCubicTo(50f, 0f, 72f, 24f, 72f, 52f);
+		letter.rCubicTo(0f, 28f, -22f, 56f, -72f, 56f);
+		letter.rLineTo(-66f, 0f);
+		letter.rLineTo(82f, 0f);
+		letter.rCubicTo(56f, 0f, 84f, 26f, 84f, 56f);
+		letter.rCubicTo(0f, 32f, -28f, 52f, -84f, 52f);
+		letter.rLineTo(-82f, 0f);
+		letter.rMoveTo(0f, -216f);
+		letter.rLineTo(0f, 234f);
+		stroke.setStrokeWidth(32f);
+		canvas.drawPath(letter, stroke);
+
+		Path head = new Path();
+		head.moveTo(176.2f, 345.7f);
+		for (int at = 0; at < NOTE_HEAD.length; at += 6) {
+			head.rCubicTo(NOTE_HEAD[at], NOTE_HEAD[at + 1], NOTE_HEAD[at + 2], NOTE_HEAD[at + 3], NOTE_HEAD[at + 4],
+				NOTE_HEAD[at + 5]);
 		}
+		head.close();
+		Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+		fill.setColor(0xffffffff);
+		canvas.drawPath(head, fill);
+		canvas.restore();
 		return Icon.createWithBitmap(bitmap);
 	}
 

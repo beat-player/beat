@@ -32,8 +32,8 @@ modules:
       - install -Dm755 beat /app/bin/beat
       - install -Dm644 io.github.beat_player.Beat.desktop /app/share/applications/io.github.beat_player.Beat.desktop
       - install -Dm644 io.github.beat_player.Beat.metainfo.xml /app/share/metainfo/io.github.beat_player.Beat.metainfo.xml
-      - install -Dm644 icon.svg /app/share/icons/hicolor/scalable/apps/io.github.beat_player.Beat.svg
-      - install -Dm644 icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.beat_player.Beat.png
+      - install -Dm644 beat-icon.svg /app/share/icons/hicolor/scalable/apps/io.github.beat_player.Beat.svg
+      - install -Dm644 beat-icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.beat_player.Beat.png
     sources:
       - type: file
         path: beat
@@ -42,6 +42,6 @@ modules:
       - type: file
         path: io.github.beat_player.Beat.metainfo.xml
       - type: file
-        path: ../../packages/beat/assets/icon.svg
+        path: ../../packages/beat/assets/beat-icon.svg
       - type: file
-        path: ../../packages/beat/assets/icon-256.png
+        path: ../../packages/beat/src/assets/beat-icon-256.png

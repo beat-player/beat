@@ -49,8 +49,12 @@ local function toLuaLiteral(data)
 	return (data:gsub("[%z\1-\31\\\"]", char -> escapes[char:byte()] or string.format("\\%03d", char:byte())))
 end
 
-local icon = build:read("assets/icon-256.png")
+local icon = build:read("assets/beat-icon-256.png")
 build:write("app/icon.lua", "return \"" .. toLuaLiteral(icon) .. "\"\n")
+
+-- The mark on its own, white on nothing, for the sidebar to tint with the theme's accent.
+local mark = build:read("assets/beat-mark.png")
+build:write("app/mark.lua", "return \"" .. toLuaLiteral(mark) .. "\"\n")
 
 -- The Android media session's Java half (android/build-dex.sh), loaded at run time by
 -- `beat.app.services.system.media`: a NativeActivity APK carries no Java code of its own.
