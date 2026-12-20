@@ -201,6 +201,199 @@ test.it("each track field leads with a glyph in one fixed column", function()
 	fs.rmdir(folder)
 end)
 
+test.it("advertises cover writing to plugins", function()
+	test.equal(require("beat").features.coverWrite, true)
+end)
+
+---@param path string
+---@return string
+local function writePng(path, r, g, b)
+	local image = require("image")
+	local picture = image.new(4, 4, 4)
+	picture:fill(r, g, b, 255)
+	local bytes = assert(picture:encode("png"))
+	picture:close()
+	assert(fs.write(path, bytes))
+	return bytes
+end
+
+---@param covers beat.CoversService
+---@return boolean
+local function settleCovers(covers)
+	local threading = require("threading")
+	local time = require("wonderland.time")
+	local deadline = time.now() + 10
+	while time.now() < deadline do
+		local _, busy = covers:step(0)
+		if not busy then return true end
+		threading.sleep(1)
+	end
+	return false
+end
+
+test.it("writes a cover and refreshes the album's cover in the covers service", function()
+	local ffi = require("ffi")
+	local artwork = require("beat.music.artwork")
+	App:init({ scan = false })
+	local folder, file = copyFixture()
+	local library = Library.new(folder)
+	local info = assert(audio.inspect(file))
+	local stat = assert(fs.stat(file))
+	local oldCache = assert(artwork.cacheCover(
+		{ path = file, hasPicture = true, modified = stat.modifyTime },
+		artwork.CACHE_SIZE,
+		folder
+	))
+	library:add(
+		info,
+		{ path = file, dir = folder, name = "song.opus", ext = "opus", modifyTime = stat.modifyTime },
+		nil,
+		oldCache
+	)
+	library:finish()
+	App.services.library.current = library
+	local album = assert(library.albums[1])
+	local albumId = album.id
+	local track = assert(album.tracks[1])
+
+	local uploads = {}
+	local assets = {
+		upload = function(_, decoded)
+			local pixels = ffi.cast("uint8_t*", decoded.pixels)
+			uploads[#uploads + 1] = { pixels[0], pixels[1], pixels[2], pixels[3] }
+			return { width = decoded.width, height = decoded.height, texture = 0 }
+		end,
+		release = function() end
+	}
+	local covers = App.services.covers
+	covers:use(assets --[[@as wonderland.Assets]])
+	covers:beginFrame()
+	covers:request(album, 16)
+	test.truthy(settleCovers(covers), "the old cover decoded")
+	test.truthy(covers.entries[albumId] ~= nil, "the covers service holds the old texture")
+
+	local coverPath = folder .. "/new-cover.png"
+	local png = writePng(coverPath, 220, 40, 60)
+	App:act({ type = "writeMetadata", trackIds = { track.id }, changes = { cover = coverPath } })
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	local deadline = os.clock() + 10
+	while App.services.metadata.task ~= nil and os.clock() < deadline do App:tick(10, window) end
+	test.equal(App.services.metadata.task, nil, "the write finished")
+
+	local tags = assert(audio.tags(file))
+	test.equal(tags.picture and tags.picture.mime, "image/png")
+	test.equal(tags.picture and tags.picture.data, png)
+	test.equal(library:album(albumId), album, "the album keeps its id")
+	local updated = assert(library:track(track.id), "the track keeps its id")
+	test.truthy(updated.hasPicture)
+	test.equal(album.coverCache, updated.coverCache)
+	test.truthy(album.coverCache ~= nil, "the album names a cover cache")
+	test.falsy(fs.isfile(oldCache), "the old cached cover was invalidated")
+	test.equal(covers.entries[albumId], nil, "the covers service dropped its old texture")
+
+	covers:beginFrame()
+	covers:request(album, 16)
+	test.truthy(settleCovers(covers), "the new cover decoded")
+	local entry = assert(covers.entries[albumId] and covers.entries[albumId][16])
+	test.truthy(entry.asset, "the new cover was uploaded")
+	local uploaded = uploads[#uploads]
+	-- The cached cover is a JPEG, so a flat colour comes back within a few levels.
+	test.truthy(math.abs(uploaded[1] - 220) <= 4, "the new cover's red channel")
+	test.truthy(math.abs(uploaded[2] - 40) <= 4, "the new cover's green channel")
+	test.truthy(math.abs(uploaded[3] - 60) <= 4, "the new cover's blue channel")
+	test.equal(uploaded[4], 255)
+
+	if album.coverCache ~= nil then os.remove(album.coverCache) end
+	os.remove(coverPath)
+	covers:close()
+	fs.rmdir(folder)
+end)
+
+test.it("writes the same cover into every track of an album", function()
+	App:init({ scan = false })
+	local folder, file = copyFixture()
+	local second = folder .. "/song-two.opus"
+	local bytes = assert(fs.read(file))
+	assert(fs.write(second, bytes))
+	local library = Library.new(folder)
+	for _, name in ipairs({ "song.opus", "song-two.opus" }) do
+		local target = folder .. "/" .. name
+		local stat = assert(fs.stat(target))
+		library:add(
+			assert(audio.inspect(target)),
+			{ path = target, dir = folder, name = name, ext = "opus", modifyTime = stat.modifyTime },
+			nil
+		)
+	end
+	library:finish()
+	App.services.library.current = library
+	local album = assert(library.albums[1])
+	test.equal(#album.tracks, 2)
+	local ids = {}
+	for at, track in ipairs(album.tracks) do ids[at] = track.id end
+	local coverPath = folder .. "/cover.png"
+	local png = writePng(coverPath, 20, 200, 80)
+
+	App:act({ type = "writeMetadata", trackIds = ids, changes = { cover = coverPath } })
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	local deadline = os.clock() + 10
+	while App.services.metadata.task ~= nil and os.clock() < deadline do App:tick(10, window) end
+	test.equal(App.services.metadata.task, nil, "the write finished")
+
+	for _, name in ipairs({ "song.opus", "song-two.opus" }) do
+		local tags = assert(audio.tags(folder .. "/" .. name))
+		test.equal(tags.picture and tags.picture.data, png, name .. " carries the cover")
+	end
+	for _, id in ipairs(ids) do
+		local track = assert(library:track(id))
+		test.truthy(track.hasPicture)
+	end
+	if album.coverCache ~= nil then os.remove(album.coverCache) end
+	os.remove(coverPath)
+	fs.rmdir(folder)
+end)
+
+test.it("opens the cover picker, previews a dropped image, and saves it", function()
+	App:init({ scan = false })
+	local folder, file = copyFixture()
+	local library = Library.new(folder)
+	local stat = assert(fs.stat(file))
+	library:add(
+		assert(audio.inspect(file)),
+		{ path = file, dir = folder, name = "song.opus", ext = "opus", modifyTime = stat.modifyTime },
+		nil
+	)
+	library:finish()
+	App.services.library.current = library
+	local album = assert(library.albums[1])
+	App.page = App:pageFor({ kind = "album", id = album.id })
+	local coverPath = folder .. "/dropped.png"
+	local png = writePng(coverPath, 30, 90, 220)
+
+	App:event({ name = "fileDrop", paths = { coverPath } })
+	local overlay = assert(App:overlay("cover_picker"), "dropping an image on the album opens the cover picker")
+	---@cast overlay beat.OverlayInstance<beat.CoverPickerState>
+	test.equal(overlay.state.kind, "album")
+	test.equal(overlay.state.path, coverPath)
+	local picker = require("beat.app.overlays.cover_picker")
+	local element = require("wonderland.element")
+	element.beginFrame()
+	local view = picker.view(App, overlay, { width = 1200, height = 720 })
+	test.truthy(view ~= nil)
+	App:act({ type = "coverSave" })
+	test.equal(App:overlay("cover_picker"), nil, "confirming closes the picker")
+	test.truthy(App.services.metadata.task ~= nil, "the write started")
+
+	local window = { width = 1200, height = 720, shouldRedraw = false }
+	local deadline = os.clock() + 10
+	while App.services.metadata.task ~= nil and os.clock() < deadline do App:tick(10, window) end
+	test.equal(App.services.metadata.task, nil, "the write finished")
+	local tags = assert(audio.tags(file))
+	test.equal(tags.picture and tags.picture.data, png)
+	os.remove(coverPath)
+	fs.rmdir(folder)
+end)
+
 test.it("the album editor's fields lead with the same glyph column", function()
 	App:init({ scan = false })
 	local folder, file = copyFixture()

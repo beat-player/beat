@@ -4,7 +4,15 @@
 -- track takes its new place in the library straight away: a rescan of the folder would read every
 -- other file in it too, and a library kept in one folder would be read whole for one title.
 local path = require("path")
+local fs = require("fs")
 local threading = require("threading")
+local Picker = require("beat.app.services.scan.picker")
+local platform = require("beat.platform")
+local artwork = require("beat.music.artwork")
+local artworkCache = require("beat.music.artwork_cache")
+
+-- How often a dialog still waiting for an answer is checked.
+local PICK_INTERVAL = 0.25
 
 ---@class beat.MetadataJob
 ---@field trackId number
@@ -14,17 +22,22 @@ local threading = require("threading")
 ---@field library beat.LibraryService
 ---@field playback beat.PlaybackService
 ---@field tasks beat.TasksService
+---@field covers beat.CoversService
+---@field toasts beat.ToastsService
+---@field emit fun(message: beat.Message)
+---@field window fun(): winit.Window?
 ---@field jobs beat.MetadataJob[]
 ---@field nextJob number
 ---@field pool threading.Pool?
 ---@field handle threading.PoolHandle?
 ---@field running beat.MetadataJob?
 ---@field task beat.Task?
+---@field pick beat.FolderPick? # The cover image dialog, while it is open
 ---@field written number
 ---@field failures string[]
 local Metadata = {}
 Metadata.__index = Metadata
-Metadata.needs = { "library", "playback", "tasks" }
+Metadata.needs = { "library", "playback", "tasks", "covers", "toasts", "emit", "window" }
 
 --- Runs on the worker: writes the tags, then reads the file back the way a scan does.
 ---@param file string
@@ -43,19 +56,24 @@ local function writeFile(file, changes)
 	return true, info, stat?.modifyTime
 end
 
----@param deps { library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService }
+---@param deps { library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, emit: fun(message: beat.Message), window: fun(): winit.Window? }
 ---@return beat.MetadataService
 function Metadata.new(deps)
 	return setmetatable({
 		library = deps.library,
 		playback = deps.playback,
 		tasks = deps.tasks,
+		covers = deps.covers,
+		toasts = deps.toasts,
+		emit = deps.emit,
+		window = deps.window,
 		jobs = {},
 		nextJob = 1,
 		pool = nil,
 		handle = nil,
 		running = nil,
 		task = nil,
+		pick = nil,
 		written = 0,
 		failures = {}
 	}, Metadata)
@@ -93,7 +111,29 @@ local function apply(self, job, info, modified)
 	local old = trackOf(self, job.trackId)
 	if old == nil then return end
 	local file = old.path
-	library:forgetFolder(file)
+	local oldAlbumId = old.albumId
+	local oldAlbum = library.current ~= nil and library.current:album(oldAlbumId) or nil
+	local oldAlbumCache = oldAlbum ~= nil and oldAlbum.coverCache or nil
+	local oldCoverCache = old.coverCache
+	local coverChanged = job.changes.cover ~= nil
+	local coverCache = oldCoverCache
+	if coverChanged then
+		coverCache = nil
+		if info.hasPicture then
+			local root = library.current ~= nil and library.current.root or path.dirname(file)
+			coverCache = artworkCache.file(root, file, modified or 0, artwork.CACHE_SIZE)
+		end
+		-- A write in the same second can land on the old cache name; removing both files makes the
+		-- cover worker build the new picture instead of handing back the old one.
+		if oldCoverCache ~= nil then fs.delete(oldCoverCache) end
+		if coverCache ~= nil and coverCache ~= oldCoverCache then fs.delete(coverCache) end
+		if oldAlbum ~= nil and oldAlbum.coverTrack == old and oldAlbumCache ~= nil
+			and oldAlbumCache ~= oldCoverCache and oldAlbumCache ~= coverCache
+		then
+			fs.delete(oldAlbumCache)
+		end
+	end
+
 	local name = path.basename(file)
 	local entry = {
 		path = file,
@@ -102,8 +142,23 @@ local function apply(self, job, info, modified)
 		ext = (name:match("%.([^%.]+)$") or ""):lower(),
 		modifyTime = modified
 	}
-	local track = library:add(info --[[@as treble.audio.Inspect]], entry, old.coverPath, old.coverCache)
-	if track ~= nil then swapQueued(self, old, track) end
+	local track = library:updateTrack(job.trackId, info, entry, old.coverPath, coverCache)
+	if track == nil then
+		library:forgetFolder(file)
+		track = library:add(info --[[@as treble.audio.Inspect]], entry, old.coverPath, coverCache)
+	end
+	if track == nil then return end
+	if coverChanged and info.hasPicture and track.coverCache ~= nil then
+		local current = library.current
+		local album = current ~= nil and current:album(track.albumId) or nil
+		if album ~= nil then
+			album.coverTrack = track
+			album.coverCache = track.coverCache
+		end
+	end
+	swapQueued(self, old, track)
+	self.covers:forget(oldAlbumId)
+	if track.albumId ~= oldAlbumId then self.covers:forget(track.albumId) end
 end
 
 ---@param self beat.MetadataService
@@ -157,32 +212,81 @@ end
 ---@return boolean? changed
 ---@return boolean|number? busy
 function Metadata:step(now)
-	local handle = self.handle
-	if handle == nil then return nil end
-	if not handle:done() then return nil, 0.25 end
-
-	local job = assert(self.running)
-	self.handle = nil
-	self.running = nil
-	local joined, ok, infoOrErr, modified = pcall(handle.join, handle)
-	if not joined then
-		self.failures[#self.failures + 1] = tostring(ok)
-	elseif not ok then
-		self.failures[#self.failures + 1] = tostring(infoOrErr)
-	else
-		apply(self, job, infoOrErr --[[@as table]], modified --[[@as number?]])
-		self.written = self.written + 1
+	local changed = false
+	local busy = false
+	local pick = self.pick
+	if pick ~= nil then
+		local chosen, status = Picker.poll(pick)
+		if chosen ~= nil then
+			self.pick = nil
+			self.emit({ type = "coverPicked", path = chosen })
+			changed = true
+		elseif status ~= nil then
+			self.pick = nil
+			if status == "no-picker" then
+				self.toasts:show(
+					platform.android and "No document picker is available on this device"
+						or "No file picker is available on this device",
+					"error"
+				)
+			end
+			changed = true
+		else
+			busy = PICK_INTERVAL
+		end
 	end
-	self.nextJob = self.nextJob + 1
-	startNext(self)
-	return true, self.handle ~= nil and 0.25 or false
+
+	local handle = self.handle
+	if handle ~= nil then
+		if not handle:done() then
+			busy = busy or 0.25
+		else
+			local job = assert(self.running)
+			self.handle = nil
+			self.running = nil
+			local joined, ok, infoOrErr, modified = pcall(handle.join, handle)
+			if not joined then
+				self.failures[#self.failures + 1] = tostring(ok)
+			elseif not ok then
+				self.failures[#self.failures + 1] = tostring(infoOrErr)
+			else
+				apply(self, job, infoOrErr --[[@as table]], modified --[[@as number?]])
+				self.written = self.written + 1
+			end
+			self.nextJob = self.nextJob + 1
+			startNext(self)
+			if self.handle ~= nil then busy = busy or 0.25 end
+			changed = true
+		end
+	end
+	if not changed and busy == false then return nil end
+	return changed, busy
 end
 
 function Metadata:close()
+	self:closePick()
 	if self.handle ~= nil then pcall(self.handle.join, self.handle) end
 	self.handle = nil
 	if self.pool ~= nil then self.pool:close() end
 	self.pool = nil
+end
+
+--- Opens the system file dialog for a cover image. Its answer is read in `step`, the way the
+--- equalizer's profile import reads its own.
+function Metadata:pickCover()
+	if self.pick ~= nil then return end
+	self.pick = Picker.startFile(self.window(), {
+		title = "Choose cover image",
+		filters = { { name = "Images", extensions = { "png", "jpg", "jpeg" } } }
+	})
+end
+
+function Metadata:closePick()
+	local pick = self.pick
+	if pick ~= nil then
+		self.pick = nil
+		Picker.cancel(pick)
+	end
 end
 
 --- The app is leaving. A write that is nearly finished gets a moment: a file is rewritten whole,
@@ -192,6 +296,7 @@ end
 --- it joins the worker, which is the wait this exists to avoid. A file whose write did finish is
 --- read again by the next scan, which compares its modified time.
 function Metadata:release()
+	self:closePick()
 	local handle = self.handle
 	if handle ~= nil then
 		for _ = 1, 40 do
@@ -221,6 +326,12 @@ Metadata.on = {
 			self.task = self.tasks:start({ title = "Writing tags", progress = 0 })
 		end
 		if self.handle == nil then startNext(self) end
+	end,
+
+	---@param self beat.MetadataService
+	---@param _message beat.CoverPickMessage
+	coverPick = function(self, _message)
+		self:pickCover()
 	end
 }
 

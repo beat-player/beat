@@ -524,6 +524,82 @@ function Library:add(info, entry, cover, coverCache)
 	return place(self, track, albumKeyOf(tags, entry.dir, entry.path, entry.key))
 end
 
+--- Updates a track from a fresh read of its file when it stays in the same album. A tag edit that
+--- leaves the album grouping alone keeps the track and album ids, so a page open on the album and a
+--- queue holding the track keep pointing at something that is still in the library. A change that
+--- moves the track to another album answers nil and the caller removes and adds it as before.
+---@param self beat.Library
+---@param id number
+---@param info treble.audio.Inspect
+---@param entry { path: string, dir: string, name: string, ext: string, modifyTime: number?, key: string? }
+---@param cover string?
+---@param coverCache string?
+---@return beat.Track? track
+function Library:updateTrack(id, info, entry, cover, coverCache)
+	local track = self.trackById[id]
+	if track == nil then return nil end
+	local album = self.albumById[track.albumId]
+	if album == nil then return nil end
+
+	---@type treble.Tags
+	local tags = info.tags or {}
+	local base = names.stripExtension(entry.name)
+	local title = hasText(tags.title) and tags.title or names.stripTrackPrefix(base)
+	local single = not hasText(tags.album)
+	local artist = intern(self, hasText(tags.artist) and tags.artist or "Unknown Artist") or ""
+	local albumTitle = intern(self, hasText(tags.album) and tags.album or title) or ""
+	local albumArtist = intern(self, hasText(tags.albumArtist) and tags.albumArtist or artist) or ""
+	local number = tags.track
+	if number == nil then
+		number = tonumber(entry.name:match("^%s*(%d+)"))
+	end
+
+	local key = albumKeyOf(tags, entry.dir, entry.path, entry.key)
+	if key ~= album.key or albumArtist ~= track.albumArtist then return nil end
+
+	abandonSort(self)
+	local coverPath = nil
+	if not single then coverPath = intern(self, cover) end
+	local oldCoverCache = track.coverCache
+
+	track.path = entry.path
+	track.title = title
+	track.artist = artist
+	track.album = albumTitle
+	track.number = number
+	track.duration = info.duration or 0
+	track.albumArtist = albumArtist
+	track.disc = tags.disc or 1
+	track.year = names.yearOf(tags.date)
+	track.genre = intern(self, tags.genre)
+	track.format = intern(self, info.format) or ""
+	track.sampleRate = info.sampleRate
+	track.channels = info.channels
+	track.hasPicture = info.hasPicture
+	track.coverPath = coverPath
+	track.coverCache = intern(self, coverCache)
+	track.modified = entry.modifyTime or 0
+	track.fingerprint = info.fingerprint
+
+	if single then album.title = title end
+	album.artist = albumArtist
+	album.coverPath = coverPath
+	if track.modified > album.modified then album.modified = track.modified end
+	if info.hasPicture then
+		if album.coverTrack == nil then album.coverTrack = track end
+	else
+		if album.coverTrack == track then album.coverTrack = nil end
+		if album.coverCache == oldCoverCache then album.coverCache = nil end
+	end
+	if album.coverTrack == track and track.coverCache ~= nil then
+		album.coverCache = track.coverCache
+	end
+
+	self.sweep = nil
+	self.version += 1
+	return track
+end
+
 ---@param value unknown
 ---@return string?
 local function textOf(value)
@@ -825,6 +901,9 @@ function Library:finishStep(deadline)
 			end
 			album.coverTrack = coverTrack
 			album.coverPath = coverPath
+			if coverTrack ~= nil and coverTrack.coverCache ~= nil then
+				album.coverCache = coverTrack.coverCache
+			end
 			if time.now() >= deadline then
 				state.at = at + 1
 				return false

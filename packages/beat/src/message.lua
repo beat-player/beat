@@ -307,6 +307,12 @@
 ---@field const type "open"
 ---@field overlay "cover_view"
 ---@field id number
+---@class beat.OpenCoverPickerMessage: beat.MessageFields
+---@field const type "open"
+---@field overlay "cover_picker"
+---@field kind "album"|"track"
+---@field id number
+---@field path string? # An image already dropped on the page
 ---@class beat.CreatePlaylistMessage: beat.MessageFields
 ---@field const type "createPlaylist"
 ---@class beat.CreateTagMessage: beat.MessageFields
@@ -399,6 +405,13 @@
 ---@field const type "writeMetadata"
 ---@field trackIds number[]
 ---@field changes treble.TagChanges
+---@class beat.CoverPickMessage: beat.MessageFields
+---@field const type "coverPick"
+---@class beat.CoverPickedMessage: beat.MessageFields
+---@field const type "coverPicked"
+---@field path string?
+---@class beat.CoverSaveMessage: beat.MessageFields
+---@field const type "coverSave"
 ---@class beat.PickAccentMessage: beat.MessageFields
 ---@field const type "pickAccent"
 ---@field value string
@@ -614,6 +627,7 @@
 --- | beat.OpenTagPickerMessage
 --- | beat.OpenTagDialogMessage
 --- | beat.OpenCoverMessage
+--- | beat.OpenCoverPickerMessage
 --- | beat.CreatePlaylistMessage
 --- | beat.CreateTagMessage
 --- | beat.DeletePlaylistMessage
@@ -648,6 +662,9 @@
 --- | beat.MetadataSaveMessage
 --- | beat.MetadataCancelMessage
 --- | beat.WriteMetadataMessage
+--- | beat.CoverPickMessage
+--- | beat.CoverPickedMessage
+--- | beat.CoverSaveMessage
 --- | beat.PickAccentMessage
 --- | beat.ConfirmAccentMessage
 --- | beat.LastfmConnectMessage

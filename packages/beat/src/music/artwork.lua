@@ -409,4 +409,15 @@ function artwork.probeFile(path)
 	return probeImage(bytes, path)
 end
 
+--- Whether a file starts with a JPEG or PNG signature, the two pictures treble embeds as a cover.
+---@param path string
+---@return boolean
+function artwork.isCoverImage(path)
+	local file = io.open(path, "rb")
+	if file == nil then return false end
+	local head = file:read(8) or ""
+	file:close()
+	return string.sub(head, 1, 3) == "\255\216\255" or head == "\137PNG\r\n\26\n"
+end
+
 return artwork

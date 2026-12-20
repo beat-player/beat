@@ -456,6 +456,21 @@ function LibraryService:forgetFolder(folder)
 	return removed
 end
 
+--- Updates a track in place from a fresh read of its file when its album grouping did not change.
+---@param id number
+---@param info treble.audio.Inspect
+---@param entry { path: string, dir: string, name: string, ext: string, modifyTime: number?, key: string? }
+---@param cover string?
+---@param coverCache string?
+---@return beat.Track?
+function LibraryService:updateTrack(id, info, entry, cover, coverCache)
+	local library = self.current
+	if library == nil then return nil end
+	local track = library:updateTrack(id, info, entry, cover, coverCache)
+	if track ~= nil then self.changed:fire() end
+	return track
+end
+
 --- A track the scan read. The caller guards the call, because one unreadable file must not stop
 --- the scan; the change is announced only once `add` returned, so a listener never sees a
 --- half-built track.

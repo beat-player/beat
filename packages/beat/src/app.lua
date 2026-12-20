@@ -1212,6 +1212,28 @@ function App:event(event, handler)
 				return nil
 			end
 		end
+		local page = self.page
+		if page ~= nil and page.kind == "album" and type(page.id) == "number" then
+			local library = self.services.library.current
+			local album = library ~= nil and library:album(page.id) or nil
+			if album ~= nil then
+				local artwork = require("beat.music.artwork")
+				for _, drop in ipairs(event.paths or {}) do
+					if fs.isfile(drop) and artwork.isCoverImage(drop) then
+						self:act({
+							type = "open",
+							overlay = "cover_picker",
+							kind = "album",
+							id = album.id,
+							path = drop
+						})
+						return nil
+					end
+				end
+				self:act({ type = "toast", text = "Drop a JPEG or PNG image to change the cover", tone = "error" })
+				return nil
+			end
+		end
 		self:act({ type = "toast", text = "Drop a folder to build a library", tone = "error" })
 		return nil
 	end
