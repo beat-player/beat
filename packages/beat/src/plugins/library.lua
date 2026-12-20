@@ -6,6 +6,7 @@ local covers = require("beat.app.services.covers")
 local scan = require("beat.app.services.scan")
 local search = require("beat.app.services.search")
 local delete = require("beat.app.services.delete")
+local duplicates = require("beat.music.duplicates")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local homePage = "beat.app.pages.home"
@@ -43,6 +44,15 @@ return beat.plugin({ name = "library", version = "1.0.0", author = "beat", descr
 	handle.action({ menu = "album", title = "Add to playlist", icon = "playlists", order = 20, message = |ctx| -> { type = "open", overlay = "playlist_picker", kind = "album", id = assert(ctx.album).id } })
 	handle.action({ menu = "album", title = "Play next", icon = "next", order = 30, message = |ctx| -> { type = "queueAlbum", id = assert(ctx.album).id, next = true } })
 	handle.action({ menu = "album", title = "Add to queue", icon = "queue", order = 40, message = |ctx| -> { type = "queueAlbum", id = assert(ctx.album).id } })
+	handle.action({
+		menu = "album",
+		title = "Delete duplicates",
+		icon = "close",
+		order = 70,
+		tone = "danger",
+		when = |ctx| -> ctx.album ~= nil and #duplicates.find(ctx.album.tracks) > 0,
+		message = |ctx| -> { type = "deleteDuplicates", id = assert(ctx.album).id }
+	})
 	handle.action({ menu = "album", title = "Delete album", icon = "close", order = 90, tone = "danger", message = |ctx| -> { type = "deleteAlbum", id = assert(ctx.album).id } })
 
 	handle.action({ menu = "track", title = "Play now", icon = "play", order = 10, message = |ctx| -> { type = "playTrack", trackId = assert(ctx.track).id, restart = true } })

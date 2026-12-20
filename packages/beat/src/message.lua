@@ -323,6 +323,9 @@
 ---@class beat.DeleteAlbumMessage: beat.MessageFields
 ---@field const type "deleteAlbum"
 ---@field id number
+---@class beat.DeleteDuplicatesMessage: beat.MessageFields
+---@field const type "deleteDuplicates"
+---@field id number
 ---@class beat.ConfirmDeleteTracksMessage: beat.MessageFields
 ---@field const type "confirmDeleteTracks"
 ---@class beat.CancelDeleteTracksMessage: beat.MessageFields
@@ -647,6 +650,7 @@
 --- | beat.CreateTagMessage
 --- | beat.DeleteTrackMessage
 --- | beat.DeleteAlbumMessage
+--- | beat.DeleteDuplicatesMessage
 --- | beat.ConfirmDeleteTracksMessage
 --- | beat.CancelDeleteTracksMessage
 --- | beat.DeletePlaylistMessage

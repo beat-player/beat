@@ -4,6 +4,7 @@
 -- library cache. The menu's delete entries only ask; the confirmation overlay is what calls here.
 local fs = require("fs")
 local names = require("beat.music.names")
+local duplicates = require("beat.music.duplicates")
 local trash = require("beat.trash")
 local format = require("beat.app.components.helpers.format")
 
@@ -31,9 +32,9 @@ function Delete.new(deps)
 	}, Delete)
 end
 
---- The menu's confirmation ask: a track or an album whose files the overlay will name before
---- anything is removed.
----@param kind "track"|"album"
+--- The menu's confirmation ask: a track, an album or an album's duplicates whose files the
+--- overlay will name before anything is removed.
+---@param kind "track"|"album"|"duplicates"
 ---@param id number
 function Delete:request(kind, id)
 	local library = self.library.current
@@ -43,6 +44,9 @@ function Delete:request(kind, id)
 	elseif kind == "album" then
 		local album = library:album(id)
 		if album == nil or #album.tracks == 0 then return end
+	elseif kind == "duplicates" then
+		local album = library:album(id)
+		if album == nil or #duplicates.find(album.tracks) == 0 then return end
 	else
 		return
 	end
@@ -191,6 +195,13 @@ Delete.on = {
 		if not isDeleteService(self) then return end
 		if message.type ~= "deleteAlbum" then return end
 		self:request("album", message.id)
+	end,
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	deleteDuplicates = function(self, message)
+		if not isDeleteService(self) then return end
+		if message.type ~= "deleteDuplicates" then return end
+		self:request("duplicates", message.id)
 	end
 }
 

@@ -155,6 +155,7 @@ local STRENGTH = {
 	-- Removing something is the one press with a heavier answer.
 	deleteTrack = "heavy",
 	deleteAlbum = "heavy",
+	deleteDuplicates = "heavy",
 	confirmDeleteTracks = "heavy",
 	deletePlaylist = "heavy",
 	confirmDeletePlaylist = "heavy",
