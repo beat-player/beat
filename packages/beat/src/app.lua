@@ -1311,6 +1311,10 @@ function App:tick(now, window)
 
 	local changed, repaint = false, false
 	local want = math.huge
+	-- A service whose work is needed promptly while the window is hidden -- the media session's
+	-- focus and transport commands while a track plays -- asks with a fourth return value. That
+	-- wake-up is not clamped to the slow hidden tick; nothing else's is.
+	local hiddenWant = math.huge
 	-- Each service does what it does on its own -- a scan coming in, a toast fading -- in the
 	-- order they were made, so a service steps after everything it depends on. `changed` is what
 	-- the view has to be built again for, and `repaint` what only what a canvas draws moved: a
@@ -1320,7 +1324,7 @@ function App:tick(now, window)
 	for at = 1, #services do
 		local service = services[at]
 		if service.step ~= nil then
-			local stepChanged, stepBusy, stepRepaint = service:step(now)
+			local stepChanged, stepBusy, stepRepaint, stepHidden = service:step(now)
 			if stepChanged then
 				changed = true
 			elseif stepRepaint then
@@ -1330,6 +1334,9 @@ function App:tick(now, window)
 				want = math.min(want, FRAME_TICK)
 			elseif type(stepBusy) == "number" and stepBusy > 0 then
 				want = math.min(want, stepBusy)
+			end
+			if type(stepHidden) == "number" and stepHidden > 0 then
+				hiddenWant = math.min(hiddenWant, stepHidden)
 			end
 		end
 	end
@@ -1355,8 +1362,12 @@ function App:tick(now, window)
 	-- plays the queue through on its own, and what the services still do there (a track ending, a
 	-- scrobble, the session saved) is in no hurry. Stepping them sixty times a second is what made
 	-- music playing in the background cost a phone most of its battery.
+	if hidden then
+		if hiddenWant ~= math.huge then return math.max(hiddenWant, FRAME_TICK) end
+		if want == math.huge then return IDLE_TICK end
+		return math.max(want, HIDDEN_TICK)
+	end
 	if want == math.huge then return IDLE_TICK end
-	if hidden then return math.max(want, HIDDEN_TICK) end
 	return math.max(want, FRAME_TICK)
 end
 
