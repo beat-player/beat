@@ -422,14 +422,16 @@ function LibraryService:cancelLoad()
 	self.finishing = false
 	self.changeAt = nil
 	if events ~= nil then
-		events:close()
-		if handle ~= nil then
-			if handle:done() then
-				pcall(handle.join, handle)
-			else
-				abandoned[#abandoned + 1] = { handle = handle, events = events }
-			end
+		if handle ~= nil and not handle:done() then
+			-- The thread may not have attached to the channel yet: a spawned function starts after
+			-- anything this thread does next. A reference of this side's own keeps the channel
+			-- alive until the thread is done, while closing it tells the thread to stop pushing.
+			abandoned[#abandoned + 1] = { handle = handle, events = threading.channelFromAddress(events:address()) }
+			events:close()
+			return
 		end
+		events:close()
+		if handle ~= nil then pcall(handle.join, handle) end
 	end
 end
 

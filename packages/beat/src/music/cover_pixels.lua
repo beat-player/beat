@@ -3,22 +3,12 @@
 -- A cover is a million bytes or more. A string of that crosses from the worker's Lua state into
 -- the window's by being encoded, allocated and decoded again, so every cover scrolled into view
 -- leaves megabytes of garbage on the window's heap for the collector to walk. What crosses here
--- is only the address: the worker allocates the buffer with the allocator the threading library
--- uses, the window casts the address, uploads from it, and frees it. No pixel is ever part of a
+-- is only the address: the worker allocates the buffer from the C library (`beat.memory`), the
+-- window casts the address, uploads from it, and frees it. No pixel is ever part of a
 -- Lua value, and the window's heap does not see the picture at all.
 require("beat.interp") -- a cover worker's state honours BEAT_INTERP too
 local ffi = require("ffi")
-local native = require("threading.native")
-
---- The allocator the threading library exports, which is the C library's own: a buffer one state
---- makes is one another can give back. The type is named here because what `ffi.load` hands over
---- is a value lye cannot look inside of.
----@class beat.CoverPixelLib
----@field threading_alloc fun(size: number): ffi.cdata*
----@field threading_free fun(pointer: ffi.cdata*)
-
----@type beat.CoverPixelLib
-local lib = native.lib --[[@as beat.CoverPixelLib]]
+local memory = require("beat.memory")
 
 local coverPixels = {}
 
@@ -46,7 +36,7 @@ end
 ---@param bytes number
 ---@return string? address
 function coverPixels.alloc(bytes)
-	local pointer = ffi.cast("void*", lib.threading_alloc(bytes))
+	local pointer = ffi.cast("void*", memory.alloc(bytes))
 	if pointer == nil then return nil end
 	return coverPixels.address(pointer)
 end
@@ -56,7 +46,7 @@ end
 ---@param address string?
 function coverPixels.free(address)
 	if address == nil then return end
-	lib.threading_free(coverPixels.pointer(address))
+	memory.free(coverPixels.pointer(address))
 end
 
 --- The cached cover of one album, fitted for this screen, as pixels the window frees once it has
@@ -82,7 +72,7 @@ function coverPixels.decode(coverCache, size, source)
 	local artwork = require("beat.music.artwork")
 	-- A cache file that is unreadable can raise from the decoder rather than answer nil, and it is
 	-- just as worth making again as one that is gone, so the load is guarded.
-	local loaded, fitted, colour = pcall(artwork.forAlbum, { coverCache = coverCache } --[[@as beat.Album]], size)
+	local loaded, fitted, colour = pcall(artwork.forAlbum,  { coverCache = coverCache } --[[@as beat.Album]],  size )
 	if not loaded then fitted, colour = nil, nil end
 
 	if fitted == nil and source ~= nil then
@@ -92,7 +82,7 @@ function coverPixels.decode(coverCache, size, source)
 		local wrote, file = pcall(artwork.rewriteCache, source, coverCache, artwork.CACHE_SIZE)
 		if wrote and file ~= nil then
 			local remade
-			remade, fitted, colour = pcall(artwork.forAlbum, { coverCache = coverCache } --[[@as beat.Album]], size)
+			remade, fitted, colour = pcall(artwork.forAlbum,  { coverCache = coverCache } --[[@as beat.Album]],  size )
 			if not remade then fitted, colour = nil, nil end
 		end
 	end

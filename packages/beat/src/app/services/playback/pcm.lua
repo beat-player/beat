@@ -2,23 +2,14 @@
 --
 -- The tap hands over a chunk of int16 frames several times a second. Moving those through a
 -- channel would copy every chunk into a Lua string and back; instead both threads map the same
--- mono float ring, allocated once with the threading library's allocator, and the audio thread
+-- mono float ring, allocated once from the C library (`beat.memory`), and the audio thread
 -- says how far it has written. The window the spectrum analyses ends at the frame being heard, so
 -- nothing here waits for the audio thread beyond the last snapshot.
 --
 -- A pointer crosses as its eight raw bytes, never as a Lua number: Android tags heap pointers on
 -- arm64, so an address is above 2^53 there and a double would round it somewhere else.
 local ffi = require("ffi")
-local native = require("threading.native")
-
---- The allocator the threading library exports, which is the C library's own. The type is named
---- here because what `ffi.load` hands over is a value lye cannot look inside of.
----@class beat.PcmLib
----@field threading_alloc fun(size: number): ffi.cdata*
----@field threading_free fun(pointer: ffi.cdata*)
-
----@type beat.PcmLib
-local lib = native.lib --[[@as beat.PcmLib]]
+local memory = require("beat.memory")
 
 ---@class beat.PcmRing
 ---@field pointer ffi.cdata*? # float[CAPACITY], the same memory in both threads
@@ -58,7 +49,7 @@ end
 ---@return beat.PcmRing
 function PcmRing.shared()
 	local bytes = PcmRing.CAPACITY * ffi.sizeof("float")
-	local pointer = ffi.cast("float*", lib.threading_alloc(bytes))
+	local pointer = ffi.cast("float*", memory.alloc(bytes))
 	if pointer == nil then error("beat: out of memory for the spectrum") end
 	ffi.fill(pointer, bytes)
 	return wrap(pointer, encode(pointer), true)
@@ -76,7 +67,7 @@ end
 function PcmRing:free()
 	local pointer = self.pointer
 	if not self.owned or pointer == nil then return end
-	lib.threading_free(pointer)
+	memory.free(pointer)
 	self.pointer = nil
 	self.address = nil
 	self.owned = false

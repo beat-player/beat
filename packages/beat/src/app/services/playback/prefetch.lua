@@ -14,7 +14,7 @@ require("beat.interp") -- a reader thread's state honours BEAT_INTERP too
 local ffi = require("ffi")
 local threading = require("threading")
 local treble = require("treble")
-local native = require("threading.native")
+local memory = require("beat.memory")
 
 -- The decoded audio kept ahead of the device. More than a network mount's read should ever take;
 -- the reader stops filling here and waits for the audio side to drain.
@@ -28,13 +28,6 @@ local WAIT_MS = 50
 -- loop's worth: longer would be a device that cannot be fed, shorter would answer treble's end of
 -- track before the reader has had a chance to deliver.
 local READ_WAIT_MS = 20
-
----@class beat.PrefetchLib
----@field threading_alloc fun(size: number): ffi.cdata*
----@field threading_free fun(pointer: ffi.cdata*)
-
----@type beat.PrefetchLib
-local lib = native.lib --[[@as beat.PrefetchLib]]
 
 local Prefetch = {}
 
@@ -179,7 +172,7 @@ function Prefetch.run(path, commandAddress, eventAddress, startFrame)
 	local rate = source.sampleRate
 	local frameCount = source.frameCount
 	local capacity = math.max(1024, math.floor(rate * READ_AHEAD_SECONDS))
-	local ring = ffi.cast("int16_t*", lib.threading_alloc(capacity * channels * ffi.sizeof("int16_t")))
+	local ring = ffi.cast("int16_t*", memory.alloc(capacity * channels * ffi.sizeof("int16_t")))
 	if ring == nil then
 		source:close()
 		events:push({ kind = "error", message = "not enough memory to read ahead" })
@@ -274,7 +267,7 @@ function Prefetch.run(path, commandAddress, eventAddress, startFrame)
 	-- The app is done with the ring before it sends release or quit; freeing it here means the
 	-- memory belongs to the thread that filled it, and no Lua-side copy ever has to.
 	source:close()
-	lib.threading_free(ring)
+	memory.free(ring)
 	commands:close()
 	events:close()
 end
