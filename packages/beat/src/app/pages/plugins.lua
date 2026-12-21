@@ -11,6 +11,7 @@ local styles = require("beat.app.components.helpers.styles")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local settingsList = require("beat.app.components.settings_list")
+local edition = require("beat.edition")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -698,17 +699,19 @@ function plugins.view(app, page, window)
 	end
 	addGroup("Built-in", optionalRows)
 
-	local state = page.state
-	local add, addHeight = addCard(app, ctx, column, state)
-	children[#children + 1] = add
-	totalHeight += gap + addHeight
+	if edition.outsidePlugins then
+		local state = page.state
+		local add, addHeight = addCard(app, ctx, column, state)
+		children[#children + 1] = add
+		totalHeight += gap + addHeight
 
-	local installedRows = {}
-	for _, entry in ipairs(installed) do
-		installedRows[#installedRows + 1] = installedRow(app, ctx, entry, column)
+		local installedRows = {}
+		for _, entry in ipairs(installed) do
+			installedRows[#installedRows + 1] = installedRow(app, ctx, entry, column)
+		end
+		if #installed == 0 then installedRows[1] = noPluginsRow(app, column) end
+		addGroup("Installed plugins", installedRows)
 	end
-	if #installed == 0 then installedRows[1] = noPluginsRow(app, column) end
-	addGroup("Installed plugins", installedRows)
 
 	-- A section of its own for the cards plugins asked the page to show.
 	local inner = column - theme:px(PAD) * 2

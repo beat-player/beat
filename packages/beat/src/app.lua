@@ -36,6 +36,7 @@ local shell = require("beat.app.shell")
 local Registry = require("beat.app.registry")
 local Plugins = require("beat.app.plugins")
 local PluginFiles = require("beat.app.plugin_files")
+local edition = require("beat.edition")
 local metrics = require("beat.app.components.helpers.metrics")
 local settingsModel = require("beat.app.services.settings.model")
 local ServiceCollection = require("beat.app.service_collection")
@@ -720,7 +721,8 @@ function App:init(opts)
 			outside[#outside + 1] = { module = module, source = "given to the app" }
 		end
 	else
-		outside = PluginFiles.found(nil, settingsValues.disabledPlugins)
+		-- A store build runs only what came with it, whatever the folder holds.
+		outside = edition.outsidePlugins and PluginFiles.found(nil, settingsValues.disabledPlugins) or {}
 	end
 	local _, entries = Plugins.load(self.registry, BUILT_IN, outside)
 	self.pluginStates = entries

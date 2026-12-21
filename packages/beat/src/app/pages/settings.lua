@@ -12,6 +12,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local settingsList = require("beat.app.components.settings_list")
 local styles = require("beat.app.components.helpers.styles")
 local version = require("beat.version")
+local edition = require("beat.edition")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -536,7 +537,7 @@ function settings.view(app, page, window)
 		rowSlot(16),
 		column,
 		"Plugins",
-		"Manage built-in and installed plugins",
+		edition.outsidePlugins and "Manage built-in and installed plugins" or "Choose which parts of beat are on",
 		ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
 		theme:px(18),
 		theme:px(18),
@@ -570,42 +571,41 @@ function settings.view(app, page, window)
 		on = backupService.includePlugins,
 		onClick = backupService.includePlugins and INCLUDE_PLUGINS_OFF or INCLUDE_PLUGINS_ON
 	})
-	local backupGroup, backupHeight = settingsList.group(app, {
-		title = "Backup",
-		rows = {
-			settingsList.rowAt(
-				app,
-				rowSlot(23),
-				column,
-				"Export backup",
-				backupStatus or EXPORT_DESCRIPTION,
-				exportButton,
-				backupButtonWidth,
-				theme:px(28)
-			),
-			settingsList.rowAt(
-				app,
-				rowSlot(24),
-				column,
-				"Include plugins",
-				"Installed plugin bundles go in the backup too",
-				includePlugins,
-				includePluginsWidth,
-				theme:px(26)
-			),
-			settingsList.rowAt(
-				app,
-				rowSlot(25),
-				column,
-				"Restore backup",
-				"Replaces this device's settings",
-				importButton,
-				backupButtonWidth,
-				theme:px(28)
-			)
-		},
-		width = column
-	})
+	local backupRows = {
+		settingsList.rowAt(
+			app,
+			rowSlot(23),
+			column,
+			"Export backup",
+			backupStatus or EXPORT_DESCRIPTION,
+			exportButton,
+			backupButtonWidth,
+			theme:px(28)
+		)
+	}
+	if edition.outsidePlugins then
+		backupRows[#backupRows + 1] = settingsList.rowAt(
+			app,
+			rowSlot(24),
+			column,
+			"Include plugins",
+			"Installed plugin bundles go in the backup too",
+			includePlugins,
+			includePluginsWidth,
+			theme:px(26)
+		)
+	end
+	backupRows[#backupRows + 1] = settingsList.rowAt(
+		app,
+		rowSlot(25),
+		column,
+		"Restore backup",
+		"Replaces this device's settings",
+		importButton,
+		backupButtonWidth,
+		theme:px(28)
+	)
+	local backupGroup, backupHeight = settingsList.group(app, { title = "Backup", rows = backupRows, width = column })
 
 	local updateService = app.services.update
 	local channel = updateService:channel()
@@ -708,53 +708,51 @@ function settings.view(app, page, window)
 			),
 			ui.button(ctx, { label = "Issues", onClick = ISSUES_ACTION, height = theme:px(32), width = issuesWidth })
 		)
-	local about, aboutHeight = settingsList.group(app, {
-		title = "About",
-		rows = {
-			versionRow,
-			settingsList.rowAt(
-				app,
-				rowSlot(18),
-				column,
-				"Update channel",
-				"Release is stable; Nightly is every new build",
-				channelControl,
-				channelWidth,
-				theme:px(32)
-			),
-			settingsList.rowAt(
-				app,
-				rowSlot(19),
-				column,
-				"Updates",
-				updateDescription,
-				updateButton,
-				updateButtonWidth,
-				theme:px(28)
-			),
-			settingsList.rowAt(
-				app,
-				rowSlot(20),
-				column,
-				"Check automatically",
-				"Look for a new build once a launch",
-				autoUpdates,
-				autoUpdatesWidth,
-				theme:px(26)
-			),
-			settingsList.rowAt(
-				app,
-				rowSlot(21),
-				column,
-				"Project",
-				"Source code and issue tracker",
-				links,
-				linksWidth,
-				theme:px(32)
-			)
-		},
-		width = column
-	})
+	local aboutRows = { versionRow }
+	-- A store updates the app it installed, so there is no line to follow and nothing to check.
+	if edition.updatesItself then
+		aboutRows[#aboutRows + 1] = settingsList.rowAt(
+			app,
+			rowSlot(18),
+			column,
+			"Update channel",
+			"Release is stable; Nightly is every new build",
+			channelControl,
+			channelWidth,
+			theme:px(32)
+		)
+		aboutRows[#aboutRows + 1] = settingsList.rowAt(
+			app,
+			rowSlot(19),
+			column,
+			"Updates",
+			updateDescription,
+			updateButton,
+			updateButtonWidth,
+			theme:px(28)
+		)
+		aboutRows[#aboutRows + 1] = settingsList.rowAt(
+			app,
+			rowSlot(20),
+			column,
+			"Check automatically",
+			"Look for a new build once a launch",
+			autoUpdates,
+			autoUpdatesWidth,
+			theme:px(26)
+		)
+	end
+	aboutRows[#aboutRows + 1] = settingsList.rowAt(
+		app,
+		rowSlot(21),
+		column,
+		"Project",
+		"Source code and issue tracker",
+		links,
+		linksWidth,
+		theme:px(32)
+	)
+	local about, aboutHeight = settingsList.group(app, { title = "About", rows = aboutRows, width = column })
 
 	local groupElements = { appearance }
 	local groupHeights = { appearanceHeight }

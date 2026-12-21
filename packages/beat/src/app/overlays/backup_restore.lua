@@ -5,6 +5,7 @@
 local wonderland = require("wonderland")
 local fs = require("fs")
 local ui = require("beat-ui")
+local edition = require("beat.edition")
 local format = require("beat.app.components.helpers.format")
 local styles = require("beat.app.components.helpers.styles")
 
@@ -72,7 +73,9 @@ function backupRestore.new(app, _params)
 	end
 
 	local plugins
-	if manifest.plugins ~= true then
+	if not edition.outsidePlugins then
+		plugins = bundles > 0 and "Its plugins are left out: this version of beat does not install them" or "It has no plugins"
+	elseif manifest.plugins ~= true then
 		plugins = "Installed plugins stay as they are"
 	elseif #contents.replaced > 0 then
 		plugins = "Installs " .. format.count(bundles, "plugin") .. "; removes " .. table.concat(contents.replaced, ", ")

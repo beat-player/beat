@@ -8,6 +8,7 @@ local jit = require("jit")
 local wonderland = require("wonderland")
 local platform = require("beat.platform")
 local version = require("beat.version")
+local edition = require("beat.edition")
 
 local time = wonderland.time
 
@@ -266,7 +267,7 @@ function Update.new(deps)
 	-- A dev build has no line to follow; a source run is not an executable that can be replaced;
 	-- a Flatpak's executable is read-only and Flatpak itself updates it. All three still show the
 	-- Update row, so a manual check can say why it has nothing to do.
-	local unsupported = installed.dev or platform.ios or os.getenv("FLATPAK_ID") ~= nil
+	local unsupported = installed.dev or not edition.updatesItself or platform.ios or os.getenv("FLATPAK_ID") ~= nil
 	if not unsupported and not platform.android then
 		local path, known = executablePath()
 		if known and path == nil then unsupported = true end

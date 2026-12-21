@@ -7,6 +7,10 @@ local files = require("beat.files")
 local path = require("path")
 local paths = require("beat.paths")
 local Picker = require("beat.app.services.scan.picker")
+local edition = require("beat.edition")
+
+-- The page of a store build does not offer any of this; a dropped file or a message still asks.
+local NOT_ALLOWED = "This version of beat does not install plugins"
 
 -- How often an open file dialog is checked for an answer.
 local PICK_INTERVAL = 0.25
@@ -129,6 +133,10 @@ end
 ---@param url string
 ---@return boolean started
 function PluginInstall:install(url)
+	if not edition.outsidePlugins then
+		self.toasts:show(NOT_ALLOWED, "error")
+		return false
+	end
 	local name, problem = fileNameOf(url)
 	if name == nil then
 		self.toasts:show(problem or "The plugin URL is not valid", "error")
@@ -166,6 +174,10 @@ end
 ---@param source string
 ---@return boolean started
 function PluginInstall:importFile(source)
+	if not edition.outsidePlugins then
+		self.toasts:show(NOT_ALLOWED, "error")
+		return false
+	end
 	local name = path.basename(source or "")
 	if name == "" or name == "." or name == ".." or name == ".lua" or name:sub(-4) ~= ".lua" then
 		self.toasts:show("Choose a .lua plugin bundle", "error")
@@ -194,6 +206,10 @@ end
 --- Opens the system file dialog for a `.lua` plugin bundle. Its answer is read in `step`, the
 --- way the cover picker and the equalizer's profile import read theirs.
 function PluginInstall:pickPlugin()
+	if not edition.outsidePlugins then
+		self.toasts:show(NOT_ALLOWED, "error")
+		return
+	end
 	if self.pick ~= nil then return end
 	self.pick = Picker.startFile(self.window(), {
 		title = "Choose a plugin bundle",

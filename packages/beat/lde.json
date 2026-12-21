@@ -68,7 +68,7 @@
 		}
 	},
 	"ios": {
-		"bundleId": "dev.lde.beat",
+		"bundleId": "dev.bycruz.beat",
 		"displayName": "beat",
 		"icon": "src/assets/beat-icon-256.png",
 		"plist": {
@@ -78,7 +78,7 @@
 		}
 	},
 	"android": {
-		"package": "dev.lde.beat",
+		"package": "dev.bycruz.beat.github",
 		"label": "beat",
 		"icon": "src/assets/beat-icon-256.png",
 		"permissions": [

@@ -90,6 +90,8 @@ lde compile -C packages/beat  # build the executable
 lde test -C packages/beat     # run the tests
 ```
 
+`BEAT_STORE=play LDE_ANDROID_PACKAGE=dev.bycruz.beat` makes the Google Play version: Play updates it, and it does not install or load outside plugins.
+
 ## Status
 
 beat is early software and only nightly builds are available, so behavior can change between builds. Report bugs and ideas in [Issues](https://github.com/bycruz/beat/issues).

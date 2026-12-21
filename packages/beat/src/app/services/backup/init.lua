@@ -17,6 +17,7 @@ local platform = require("beat.platform")
 local Picker = require("beat.app.services.scan.picker")
 local documents = require("beat.app.services.system.documents")
 local archive = require("beat.app.services.backup.archive")
+local edition = require("beat.edition")
 
 -- How often an open dialog, a worker or the phone's picker is checked for an answer.
 local POLL_INTERVAL = 0.1
@@ -60,7 +61,7 @@ function Backup.new(deps)
 		app = deps.app,
 		toasts = deps.toasts,
 		window = deps.window,
-		includePlugins = true
+		includePlugins = edition.outsidePlugins
 	}, Backup)
 end
 
@@ -252,10 +253,13 @@ function Backup:restore()
 	local outstanding = 0
 	local failed = nil
 	local finished = false
+	-- A store build keeps the plugins folder as it is: it runs nothing from there, and what the backup
+	-- holds is still in the backup for a build that does.
+	local leftOut = 0
 	local function done()
 		if not finished and outstanding == 0 then
 			finished = true
-			self:restored(contents.manifest, failed)
+			self:restored(contents.manifest, failed, leftOut)
 		end
 	end
 	---@param result beat.FileResult
@@ -266,10 +270,15 @@ function Backup:restore()
 	end
 
 	for name, data in pairs(contents.files) do
+		if not edition.outsidePlugins and name:sub(1, 8) == "plugins/" then
+			leftOut += 1
+			goto continue
+		end
 		outstanding += 1
 		files.write(path.join(dir, name), data, answered, name == "settings.json" and PRIVATE or nil)
+		::continue::
 	end
-	for _, bundle in ipairs(contents.replaced) do
+	for _, bundle in ipairs(edition.outsidePlugins and contents.replaced or {}) do
 		outstanding += 1
 		files.delete(path.join(dir, "plugins", bundle), answered)
 	end
@@ -278,13 +287,16 @@ end
 
 ---@param manifest beat.BackupManifest
 ---@param failed string?
-function Backup:restored(manifest, failed)
+---@param leftOut number? # Plugins in the backup that this build does not install
+function Backup:restored(manifest, failed, leftOut)
 	self.status = nil
 	local app = self.app
 	app:restart(true)
 	local toasts = app.services.toasts
 	if failed ~= nil then
 		toasts:show("The backup was only partly restored: " .. failed, "error")
+	elseif leftOut ~= nil and leftOut > 0 then
+		toasts:show("Restored the backup without its plugins", "info")
 	else
 		toasts:show("Restored the backup from " .. (manifest.created or "an earlier date"):sub(1, 10), "info")
 	end
@@ -292,7 +304,7 @@ end
 
 ---@param message beat.BackupIncludePluginsMessage
 function Backup:setIncludePlugins(message)
-	self.includePlugins = message.value == true
+	self.includePlugins = message.value == true and edition.outsidePlugins
 end
 
 --- The worker's answer, once it has one.

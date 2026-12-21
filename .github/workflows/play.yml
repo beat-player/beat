@@ -1,0 +1,92 @@
+# The build for Google Play: an App Bundle that leaves updating to Play and runs no plugin that did not
+# come with it (src/edition.lua). It is kept as an artifact of the run, to be uploaded in the Play
+# Console by hand.
+#
+# It is signed with the upload key when the repository has these secrets, and left unsigned otherwise:
+#   PLAY_UPLOAD_KEYSTORE           the keystore, in base64
+#   PLAY_UPLOAD_KEYSTORE_PASSWORD
+#   PLAY_UPLOAD_KEY_ALIAS
+name: Google Play
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      BEAT_STORE: play
+      # The APK from GitHub has an id of its own (lde.json), so that both can be installed.
+      LDE_ANDROID_PACKAGE: dev.bycruz.beat
+      BEAT_RELEASE: "1"
+      # Play takes each version code once. A run's number only goes up, and a rerun of one that was
+      # uploaded needs a new run.
+      LDE_ANDROID_VERSION_CODE: ${{ github.run_number }}
+      BUNDLETOOL_VERSION: 1.18.3
+      NDK_VERSION: 27.2.12479018
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: lde-org/setup-lde@v2
+        with:
+          version: nightly
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018"
+
+      - name: Select Android toolchain
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          test -d "$ndk"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+          # The NDK's strip reads the phone's libraries, which the host's does not (see _build.yml).
+          tools="$RUNNER_TEMP/android-tools"
+          mkdir -p "$tools"
+          ln -sf "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" "$tools/strip"
+          echo "$tools" >> "$GITHUB_PATH"
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "LDE_BUNDLETOOL=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+
+      - name: Install shader compiler
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools
+
+      - name: Build the App Bundle
+        env:
+          KEYSTORE: ${{ secrets.PLAY_UPLOAD_KEYSTORE }}
+          LDE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          LDE_ANDROID_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+            export LDE_ANDROID_KEYSTORE="$RUNNER_TEMP/upload.keystore"
+          fi
+          lde compile -C packages/beat --target android-aarch64-aab --outfile "$PWD/beat-play.aab"
+          rm -f "$RUNNER_TEMP/upload.keystore"
+
+      - name: Validate it
+        run: java -jar "$LDE_BUNDLETOOL" validate --bundle=beat-play.aab
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: beat-play-${{ github.run_number }}
+          path: beat-play.aab
+          if-no-files-found: error
