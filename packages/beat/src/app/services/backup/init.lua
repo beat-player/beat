@@ -121,7 +121,7 @@ function Backup:startExport()
 	---@type beat.BackupExportOptions
 	local options = {
 		beat = hasVersion and type(version) == "string" and version or "unknown",
-		platform = platform.android and "Android" or (jit and jit.os or "unknown"),
+		platform = platform.android and "Android" or platform.ios and "iOS" or (jit and jit.os or "unknown"),
 		created = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]],
 		plugins = self.includePlugins
 	}

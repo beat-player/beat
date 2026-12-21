@@ -59,7 +59,8 @@ function instance.start(directory)
 	-- Android keeps one activity per app itself, and runs a relaunch in the process the last one
 	-- ran in: the lock that process's earlier run took is still held, by a copy that is gone, and
 	-- the relaunch would hand over to it and end with nothing on the screen.
-	if rawget(_G, "LDE_ANDROID_APP") ~= nil then return false, nil, nil end
+	-- iOS never runs an app twice, and its sandbox's paths are too long for a socket's name.
+	if rawget(_G, "LDE_ANDROID_APP") ~= nil or rawget(jit, "ios") == true then return false, nil, nil end
 
 	local key = instance.key(directory)
 	local err

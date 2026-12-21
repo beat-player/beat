@@ -436,7 +436,14 @@ Scan.on = {
 	chooseFolder = function(self, message)
 		if not isScanService(self) then return end
 		if message.type ~= "chooseFolder" then return end
-		self:startPick({})
+		-- iOS gives beat one folder, and there is no other to choose: looking in it again is what
+		-- asking for music comes to.
+		local folder = platform.ios and platform.defaultMusicFolder() or nil
+		if folder ~= nil then
+			self:start(folder)
+		else
+			self:startPick({})
+		end
 	end,
 
 	---@param self beat.ServiceInstance

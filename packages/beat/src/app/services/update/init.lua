@@ -115,10 +115,11 @@ end
 --- The asset a platform installs from. A desktop build is a zip holding the one executable, or
 --- the AppImage itself when that is what is running; a phone installs an APK, and the system's
 --- installer decides when to replace the app.
----@param info { os: string?, arch: string?, android: boolean?, appImage: boolean? }
+---@param info { os: string?, arch: string?, android: boolean?, ios: boolean?, appImage: boolean? }
 ---@return string?
 function Update.assetName(info)
-	if info == nil then return nil end
+	-- An iOS app cannot replace itself: whatever installed it does that.
+	if info == nil or info.ios then return nil end
 	if info.android then
 		if info.arch == "arm64" then return "beat-android-aarch64.apk" end
 		if info.arch == "x64" then return "beat-android-x86-64.apk" end
@@ -146,7 +147,7 @@ local function commitOf(body)
 end
 
 ---@param release beat.UpdateRelease
----@param info { os: string?, arch: string?, android: boolean? }
+---@param info { os: string?, arch: string?, android: boolean?, ios: boolean? }
 ---@return beat.UpdateAsset?
 local function assetOf(release, info)
 	local wanted = Update.assetName(info)
@@ -171,7 +172,13 @@ function Update.pick(releases, channel, installed)
 	if type(installed) ~= "table" then return nil end
 
 	local info = installed.platform
-		or { os = jit.os, arch = jit.arch, android = platform.android, appImage = (os.getenv("APPIMAGE") or "") ~= "" }
+		or {
+			os = jit.os,
+			arch = jit.arch,
+			android = platform.android,
+			ios = platform.ios,
+			appImage = (os.getenv("APPIMAGE") or "") ~= ""
+		}
 
 	if channel == "nightly" then
 		---@type beat.UpdateRelease?
@@ -259,7 +266,7 @@ function Update.new(deps)
 	-- A dev build has no line to follow; a source run is not an executable that can be replaced;
 	-- a Flatpak's executable is read-only and Flatpak itself updates it. All three still show the
 	-- Update row, so a manual check can say why it has nothing to do.
-	local unsupported = installed.dev or os.getenv("FLATPAK_ID") ~= nil
+	local unsupported = installed.dev or platform.ios or os.getenv("FLATPAK_ID") ~= nil
 	if not unsupported and not platform.android then
 		local path, known = executablePath()
 		if known and path == nil then unsupported = true end

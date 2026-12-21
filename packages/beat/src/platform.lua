@@ -1,7 +1,9 @@
--- What the device beat runs on says about the screen and the filesystem: an Android phone draws at
--- its display density and under its system bars, and keeps music in the shared Music folder. On a
--- desktop every answer is the neutral one.
+-- What the device beat runs on says about the screen and the filesystem: a phone draws at its display
+-- density and under its system bars, and keeps music in one folder -- Android's shared Music folder, or
+-- the app's own Documents folder on iOS, which the Files app shows. On a desktop every answer is the
+-- neutral one.
 local ffi = require("ffi")
+local path = require("path")
 local platform = {}
 local AndroidApi = require("beat.app.services.system.android_api")
 
@@ -12,10 +14,13 @@ ffi.cdef[[ struct beat_jni_env { void **functions; }; ]]
 --- Whether this process is an Android app: the APK's bootstrap hands Lua the native activity.
 platform.android = rawget(_G, "LDE_ANDROID_APP") ~= nil
 
+--- Whether this is an iPhone or an iPad. `jit.os` is "OSX" there too, so it cannot tell.
+platform.ios = rawget(jit, "ios") == true
+
 ---@class beat.platform.Screen
 ---@field density number # Physical pixels per density-independent pixel (1 on a desktop)
 ---@field top number # Physical pixels the status bar and camera cutout cover at the top
----@field bottom number # Physical pixels the navigation bar covers at the bottom
+---@field bottom number # Physical pixels the navigation bar or home indicator covers at the bottom
 
 ---@type beat.platform.Screen?
 local screen
@@ -51,7 +56,25 @@ local function readAndroidScreen()
 	return values --[[@as beat.platform.Screen]]
 end
 
---- The screen's density and the bars drawn over it, read once.
+--- Takes the density and the bars from the window, which is where iOS says them: they are not known
+--- before it exists, and turning the phone moves the bars. Asked before every view, so it answers
+--- from three comparisons when nothing changed.
+---@param window { scale: number?, insets: { top: number, bottom: number }? }
+---@return boolean changed
+function platform.followWindow(window)
+	if not platform.ios then return false end
+	local density, insets = window.scale, window.insets
+	if density == nil or insets == nil then return false end
+	local known = screen
+	if known ~= nil and known.density == density and known.top == insets.top and known.bottom == insets.bottom then
+		return false
+	end
+	screen = { density = density, top = insets.top, bottom = insets.bottom }
+	return true
+end
+
+--- The screen's density and the bars drawn over it: read once on Android, and what the window last
+--- said on iOS.
 ---@return beat.platform.Screen
 function platform.screen()
 	if screen == nil then
@@ -64,7 +87,17 @@ end
 ---@return string?
 function platform.defaultMusicFolder()
 	if platform.android then return "/storage/emulated/0/Music" end
+	if platform.ios then return path.join(os.getenv("HOME") or "", "Documents") end
 	return nil
+end
+
+--- What to call a music folder on the screen. An iPhone's is a path nobody can type or visit; it is
+--- named the way the Files app names it.
+---@param root string
+---@return string
+function platform.folderName(root)
+	if platform.ios and root == platform.defaultMusicFolder() then return "beat, in the Files app" end
+	return root
 end
 
 -- Android 13 and later name audio files their own permission; before that one permission covers all

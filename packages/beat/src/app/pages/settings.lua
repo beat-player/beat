@@ -327,7 +327,10 @@ function settings.view(app, page, window)
 	local chooseWidth = theme:px(narrow ? 160 : 150)
 	local rescanWidth = theme:px(narrow ? 160 : 90)
 	local libraryControlWidth = chooseWidth + rescanWidth + buttonGap
-	if libraryControlWidth > inner then
+	-- iOS gives beat one folder, so there is only looking in it again.
+	if platform.ios then
+		libraryControlWidth = rescanWidth
+	elseif libraryControlWidth > inner then
 		chooseWidth = math.floor((inner - buttonGap) / 2)
 		rescanWidth = inner - buttonGap - chooseWidth
 		libraryControlWidth = inner
@@ -337,9 +340,12 @@ function settings.view(app, page, window)
 		libraryBox.gap = buttonGap
 		libraryBox.style = sty():row():w(libraryControlWidth):h(theme:px(32)):gap(buttonGap)
 	end
-	local libraryButtons = div()
-		:style(assert(libraryBox.style))
-		:children(
+	local rescanButton = ui.button(ctx, { label = "Rescan", onClick = RESCAN, height = theme:px(32), width = rescanWidth })
+	local libraryButtons = div():style(assert(libraryBox.style))
+	if platform.ios then
+		libraryButtons:children(rescanButton)
+	else
+		libraryButtons:children(
 			ui.button(
 				ctx,
 				{
@@ -350,8 +356,9 @@ function settings.view(app, page, window)
 					width = chooseWidth
 				}
 			),
-			ui.button(ctx, { label = "Rescan", onClick = RESCAN, height = theme:px(32), width = rescanWidth })
+			rescanButton
 		)
+	end
 	local root = values.root
 	if root ~= checkedRoot then
 		checkedRoot = root
@@ -364,7 +371,7 @@ function settings.view(app, page, window)
 			rowSlot(7),
 			column,
 			"Music folder",
-			rootMissing and missingDescription or (root or "No folder chosen"),
+			rootMissing and missingDescription or (root and platform.folderName(root) or "No folder chosen"),
 			libraryButtons,
 			libraryControlWidth,
 			theme:px(32)

@@ -135,6 +135,14 @@ function Appearance:change(animate)
 	self.settings:changed()
 end
 
+--- The screen's density or its bars are not what the theme was made for. Every measure kept against
+--- the theme is worked out again from the new one; no setting changed, so nothing is saved.
+function Appearance:screenChanged()
+	self.theme = themeFor(self.settings.values)
+	self.autoResolved = self.theme.name
+	self.fade = nil
+end
+
 --- The settings screen's appearance controls. Each writes its key and then remakes the theme, so
 --- the screen turns as the control is used.
 Appearance.on = {

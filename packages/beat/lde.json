@@ -10,6 +10,10 @@
 			"version": "^0.1.5",
 			"optional": true
 		},
+		"objcapi": {
+			"path": "../../../objcapi",
+			"optional": true
+		},
 		"beat-ui": {
 			"path": "../beat-ui"
 		},
@@ -52,7 +56,8 @@
 		}
 	},
 	"features": {
-		"android": ["androidapi"]
+		"android": ["androidapi"],
+		"ios": ["objcapi"]
 	},
 	"devDependencies": {
 		"lde-test": {
@@ -60,6 +65,16 @@
 		},
 		"lde-build": {
 			"git": "https://github.com/lde-org/lde"
+		}
+	},
+	"ios": {
+		"bundleId": "dev.lde.beat",
+		"displayName": "beat",
+		"icon": "src/assets/beat-icon-256.png",
+		"plist": {
+			"UIFileSharingEnabled": true,
+			"LSSupportsOpeningDocumentsInPlace": true,
+			"UIBackgroundModes": ["audio"]
 		}
 	},
 	"android": {

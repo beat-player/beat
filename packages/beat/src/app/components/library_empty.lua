@@ -9,6 +9,7 @@ local ui = require("beat-ui")
 local cache = require("beat-ui.cache")
 local measure = require("beat-ui.measure")
 local format = require("beat.app.components.helpers.format")
+local platform = require("beat.platform")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -16,7 +17,7 @@ local libraryEmpty = {}
 
 local TITLE = "Your library is empty"
 local CHOOSE_COPY = "Choose a folder to start your library."
-local ROOT_COPY = "Nothing playable found in this folder yet."
+local ROOT_COPY = platform.ios and "Copy music into beat's folder." or "Nothing playable found in this folder yet."
 local FORMATS = "Supported: FLAC · MP3 · Opus · OGG · WAV · M4A"
 
 -- The two actions of the empty card and the one the scan offers. A click on any of them only sends
@@ -281,6 +282,7 @@ end
 local function emptyCard(app, ctx)
 	local root = app.services.settings.values.root
 	local hasRoot = type(root) == "string" and root ~= ""
+	if hasRoot then root = platform.folderName(root) end
 	local width = cardWidth(ctx)
 	local inner = width - ctx:space(ctx.mobile and 24 or 32) * 2
 	local chipBox = hasRoot and chipWidth(ctx, root, inner) or 0
@@ -297,18 +299,19 @@ local function emptyCard(app, ctx)
 		cardChildren[cardCount] = chip(ctx, styles, "folder", root)
 	end
 
+	-- iOS has one folder, so there the only action is looking in it again.
 	actionCount = 1
 	actionChildren[1] = ui.button(
 		ctx,
 		{
-			label = "Choose a folder",
+			label = platform.ios and "Look again" or "Choose a folder",
 			onClick = CHOOSE_FOLDER,
 			variant = "primary",
 			height = styles.actionHeight,
 			width = styles.primaryWidth
 		}
 	)
-	if hasRoot then
+	if hasRoot and not platform.ios then
 		actionCount += 1
 		actionChildren[actionCount] = ui.button(
 			ctx,

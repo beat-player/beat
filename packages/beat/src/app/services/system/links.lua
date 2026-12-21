@@ -7,6 +7,7 @@ local AndroidApi = require("beat.app.services.system.android_api")
 local links = {}
 
 local isAndroid = rawget(_G, "LDE_ANDROID_APP") ~= nil
+local isIos = rawget(jit, "ios") == true
 
 --- Ask Android to show a URL in whatever activity handles it: the browser, or the app that
 --- registered the scheme. The activity is the app's, so the intent needs no new task of its own.
@@ -32,6 +33,36 @@ local function openAndroid(url)
 	return started == true
 end
 
+--- What beat calls of objcapi, an optional dependency that only an iOS build carries.
+---@class beat.ObjcApi
+---@field available boolean
+---@field class fun(name: string): unknown
+---@field string fun(text: string): unknown
+---@field call fun(target: unknown, selector: string, signature: string, ...: unknown): unknown
+---@field callOnMain fun(target: unknown, selector: string, signature: string, ...: unknown)
+---@field pool fun(body: fun(): boolean): boolean?, string?
+
+--- Ask iOS to show a URL in whatever app handles it. UIKit only answers on the main thread and beat
+--- runs on one of its own, so the call is handed over and whether an app took it is not reported.
+---@param url string
+local function openIos(url)
+	local ok, module = pcall(require, "objcapi")
+	if not ok or type(module) ~= "table" then return false end
+	local objc = module --[[@as beat.ObjcApi]]
+	if not objc.available then return false end
+
+	local asked = objc.pool(function()
+		local text = objc.string(url)
+		local target = text ~= nil and objc.call(objc.class("NSURL"), "URLWithString:", "@@", text) or nil
+		if target == nil then return false end
+		local app = objc.call(objc.class("UIApplication"), "sharedApplication", "@")
+		local options = objc.call(objc.class("NSDictionary"), "dictionary", "@")
+		objc.callOnMain(app, "openURL:options:completionHandler:", "v@@@", target, options, nil)
+		return true
+	end)
+	return asked == true
+end
+
 ---@param value string
 local function quote(value)
 	if jit.os == "Windows" then return '"' .. value:gsub('"', '\\"') .. '"' end
@@ -44,6 +75,7 @@ function links.open(url)
 	if type(url) ~= "string" or not url:match("^https?://") then return false end
 
 	if isAndroid then return openAndroid(url) end
+	if isIos then return openIos(url) end
 
 	local target = quote(url)
 	local osName = jit.os or ""
@@ -64,7 +96,8 @@ end
 ---@param dir string
 ---@return boolean
 function links.openFolder(dir)
-	if type(dir) ~= "string" or not fs.isdir(dir) then return false end
+	-- An iOS app cannot run another program, and no app opens a folder it is handed.
+	if isIos or type(dir) ~= "string" or not fs.isdir(dir) then return false end
 
 	local target = quote(dir)
 	local osName = jit.os or ""

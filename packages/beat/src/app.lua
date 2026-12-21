@@ -796,8 +796,9 @@ function App:init(opts)
 
 	-- A phone keeps its music in one shared folder, and has no folder dialog to pick another from:
 	-- the first launch reads that folder rather than asking.
+	-- iOS moves the app's folders when it updates the app, so there the saved path is replaced too.
 	local defaultFolder = platform.defaultMusicFolder()
-	if values.root == nil and defaultFolder ~= nil then
+	if defaultFolder ~= nil and (values.root == nil or (platform.ios and values.root ~= defaultFolder)) then
 		values.root = defaultFolder
 		self.services.settings:save()
 	end
@@ -1555,6 +1556,7 @@ end
 ---@return wonderland.Element
 function App:view(window, assets)
 	self.window = window
+	if platform.followWindow(window) then self.services.appearance:screenChanged() end
 	self:setIcon(window)
 	self:takeMediaKeys(window)
 	self:takeBack(window)
