@@ -15,6 +15,12 @@ on:
         description: "Release tag to upload to."
         required: true
         type: string
+    secrets:
+      ANDROID_KEYSTORE:
+        description: "The Android signing keys, in base64: a keystore with the APK's under the alias github."
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
 
 permissions:
   contents: write
@@ -289,8 +295,21 @@ jobs:
       - name: Test
         run: lde test -C packages/beat
 
+      # Android only updates an app with one signed by the same key. Without the secrets, as in a fork,
+      # lde signs with a key made for this run, which installs but updates nothing.
       - name: Build ${{ matrix.target }}
-        run: lde compile -C packages/beat --target "$TARGET" --outfile "$OUTFILE"
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          LDE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/android.keystore"
+            export LDE_ANDROID_KEYSTORE="$RUNNER_TEMP/android.keystore" LDE_ANDROID_KEY_ALIAS=github
+          else
+            echo "::warning::ANDROID_KEYSTORE is not set: this APK cannot update an installed beat"
+          fi
+          lde compile -C packages/beat --target "$TARGET" --outfile "$OUTFILE"
+          rm -f "$RUNNER_TEMP/android.keystore"
 
       - name: Upload nightly release
         if: inputs.channel == 'nightly'

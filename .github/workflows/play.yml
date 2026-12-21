@@ -3,9 +3,8 @@
 # Console by hand.
 #
 # It is signed with the upload key when the repository has these secrets, and left unsigned otherwise:
-#   PLAY_UPLOAD_KEYSTORE           the keystore, in base64
-#   PLAY_UPLOAD_KEYSTORE_PASSWORD
-#   PLAY_UPLOAD_KEY_ALIAS
+#   ANDROID_KEYSTORE            the keystore, in base64, with the upload key under the alias play
+#   ANDROID_KEYSTORE_PASSWORD
 name: Google Play
 
 on:
@@ -71,13 +70,12 @@ jobs:
 
       - name: Build the App Bundle
         env:
-          KEYSTORE: ${{ secrets.PLAY_UPLOAD_KEYSTORE }}
-          LDE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
-          LDE_ANDROID_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          LDE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE" ]; then
             printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.keystore"
-            export LDE_ANDROID_KEYSTORE="$RUNNER_TEMP/upload.keystore"
+            export LDE_ANDROID_KEYSTORE="$RUNNER_TEMP/upload.keystore" LDE_ANDROID_KEY_ALIAS=play
           fi
           lde compile -C packages/beat --target android-aarch64-aab --outfile "$PWD/beat-play.aab"
           rm -f "$RUNNER_TEMP/upload.keystore"
