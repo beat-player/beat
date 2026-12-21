@@ -9,6 +9,7 @@ local Library = require("beat.music.library")
 local LibraryCache = require("beat.app.services.library.cache")
 local Queue = require("beat.app.services.playback.queue")
 local ScanJob = require("beat.app.services.scan.job")
+local fileWorker = require("beat.files")
 local App = require("beat.app")
 
 local configDirectory = os.tmpname() .. "-beat-folder-add"
@@ -16,7 +17,7 @@ os.remove(configDirectory)
 fs.mkdirAll(configDirectory)
 
 local realDirectory = paths.directory
-paths.directory = function() return configDirectory end
+paths.directory = || -> configDirectory
 local realScanJobStart = ScanJob.start
 
 test.afterAll(function()
@@ -112,15 +113,32 @@ end
 test.it("adds a folder without duplicating it and leaves the queue alone", function()
 	App:init({ scan = false })
 	local library = Library.new("/library")
-	library:add({ format = "MP3", sampleRate = 44100, channels = 2, duration = 100, hasPicture = false, tags = { title = "Old One", artist = "Artist", album = "Album", albumArtist = "Artist", track = 1 } }, { path = "/downloads/Album/01.mp3", dir = "/downloads/Album", name = "01.mp3", ext = "mp3" }, nil)
-	library:add({ format = "MP3", sampleRate = 44100, channels = 2, duration = 100, hasPicture = false, tags = { title = "Elsewhere", artist = "Artist", album = "Other", albumArtist = "Artist", track = 1 } }, { path = "/library/Other/01.mp3", dir = "/library/Other", name = "01.mp3", ext = "mp3" }, nil)
+	library:add({
+		format = "MP3",
+		sampleRate = 44100,
+		channels = 2,
+		duration = 100,
+		hasPicture = false,
+		tags = { title = "Old One", artist = "Artist", album = "Album", albumArtist = "Artist", track = 1 }
+	}, { path = "/downloads/Album/01.mp3", dir = "/downloads/Album", name = "01.mp3", ext = "mp3" }, nil)
+	library:add({
+		format = "MP3",
+		sampleRate = 44100,
+		channels = 2,
+		duration = 100,
+		hasPicture = false,
+		tags = { title = "Elsewhere", artist = "Artist", album = "Other", albumArtist = "Artist", track = 1 }
+	}, { path = "/library/Other/01.mp3", dir = "/library/Other", name = "01.mp3", ext = "mp3" }, nil)
 	library:finish()
 	App.services.library.current = library
 
 	local queue = Queue.new({ assert(library.tracks[1]) }, 1)
 	App.services.playback.player.queue = queue
 
-	local job = fakeJob({ trackEvent("/downloads/Album", "/downloads/Album", "01.mp3", "New One"), trackEvent("/downloads/Album", "/downloads/Album", "02.mp3", "New Two") })
+	local job = fakeJob({
+		trackEvent("/downloads/Album", "/downloads/Album", "01.mp3", "New One"),
+		trackEvent("/downloads/Album", "/downloads/Album", "02.mp3", "New Two")
+	})
 	local realStart = ScanJob.start
 	ScanJob.start = function(folder)
 		test.equal(folder, "/downloads/Album")
@@ -133,11 +151,14 @@ test.it("adds a folder without duplicating it and leaves the queue alone", funct
 		test.equal(#library.tracks, 1, "the old track under the folder is dropped before the scan")
 		App:tick(10, window)
 		-- The cache is written in slices over the ticks after the folder lands, not in the one
-		-- that adds its tracks: wait for the save instead of assuming one tick was enough.
+		-- that adds its tracks, and its last slice is renamed into place by the file worker on its
+		-- own thread: wait for both instead of assuming a number of ticks was enough.
 		local now = 10
-		while App.services.scan.saving ~= nil and now < 20 do
+		local deadline = os.clock() + 10
+		while App.services.scan.saving ~= nil and os.clock() < deadline do
 			now += 1 / 60
 			App:tick(now, window)
+			fileWorker.drain()
 		end
 	end)
 	ScanJob.start = realStart
@@ -172,14 +193,21 @@ end)
 test.it("keeps the library when the folder scan fails", function()
 	App:init({ scan = false })
 	local library = Library.new("/library")
-	library:add({ format = "MP3", sampleRate = 44100, channels = 2, duration = 100, hasPicture = false, tags = { title = "Kept", artist = "Artist", album = "Album", albumArtist = "Artist", track = 1 } }, { path = "/library/Kept/01.mp3", dir = "/library/Kept", name = "01.mp3", ext = "mp3" }, nil)
+	library:add({
+		format = "MP3",
+		sampleRate = 44100,
+		channels = 2,
+		duration = 100,
+		hasPicture = false,
+		tags = { title = "Kept", artist = "Artist", album = "Album", albumArtist = "Artist", track = 1 }
+	}, { path = "/library/Kept/01.mp3", dir = "/library/Kept", name = "01.mp3", ext = "mp3" }, nil)
 	library:finish()
 	App.services.library.current = library
 
 	local job = fakeJob({}, "error")
 	job.error = "the worker could not start"
 	local realStart = ScanJob.start
-	ScanJob.start = function() return job end
+	ScanJob.start = || -> job
 
 	local window = { width = 1200, height = 720, shouldRedraw = false }
 	local ok, err = pcall(function() App:act({ type = "libraryAddFolder", path = "/elsewhere" }) end)

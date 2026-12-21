@@ -296,7 +296,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The binary exists only when that architecture's build job passed its tests. Without it
+      # there is nothing to pack, which is the build job's failure to report, not this one's.
       - name: Fetch the Linux binary
+        id: binary
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.binary }}
@@ -308,6 +312,7 @@ jobs:
       # the SDK and platform the manifest names, and the bundle only packs a prebuilt binary, so
       # nothing needs installing or updating.
       - name: Build the bundle
+        if: steps.binary.outcome == 'success'
         shell: bash
         run: |
           flatpak-builder --repo=repo --disable-rofiles-fuse --force-clean --default-branch=master \
@@ -317,7 +322,7 @@ jobs:
             repo "${{ matrix.bundle }}" io.github.beat_player.Beat master
 
       - name: Upload nightly release
-        if: inputs.channel == 'nightly'
+        if: steps.binary.outcome == 'success' && inputs.channel == 'nightly'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: nightly
@@ -328,7 +333,7 @@ jobs:
           fail_on_unmatched_files: true
 
       - name: Upload release asset
-        if: inputs.channel == 'release'
+        if: steps.binary.outcome == 'success' && inputs.channel == 'release'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}
@@ -361,18 +366,22 @@ jobs:
         with:
           persist-credentials: false
 
+      # As for the Flatpak: no binary means the build job's tests failed, and that job says so.
       - name: Fetch the Linux binary
+        id: binary
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.binary }}
           path: linux
 
       - name: Build the AppImage
+        if: steps.binary.outcome == 'success'
         shell: bash
         run: packaging/appimage/build.sh linux/beat "${{ matrix.arch }}" "${{ matrix.appimage }}"
 
       - name: Upload nightly release
-        if: inputs.channel == 'nightly'
+        if: steps.binary.outcome == 'success' && inputs.channel == 'nightly'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: nightly
@@ -383,7 +392,7 @@ jobs:
           fail_on_unmatched_files: true
 
       - name: Upload release asset
-        if: inputs.channel == 'release'
+        if: steps.binary.outcome == 'success' && inputs.channel == 'release'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}

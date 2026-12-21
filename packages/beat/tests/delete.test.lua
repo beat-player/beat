@@ -22,7 +22,18 @@ local LibraryCache = require("beat.app.services.library.cache")
 local Queue = require("beat.app.services.playback.queue")
 local Taxonomy = require("beat.app.services.collections.taxonomy")
 local names = require("beat.music.names")
+local trash = require("beat.trash")
 local App = require("beat.app")
+
+-- Where a deleted file goes here: the freedesktop trash on Linux, which the tests point at a
+-- scratch XDG_DATA_HOME and can look inside; the Recycle Bin on Windows; nowhere on macOS, which
+-- deletes outright and says so first.
+local container = trash.container()
+local freedesktop = container == "trash"
+local destinationWords = container == nil and "permanently deleted" or container == "Recycle Bin" and "moved to the Recycle Bin" or "moved to the trash"
+-- A folder the account cannot change stands in for the files a phone refuses; Windows has no
+-- chmod to make one.
+local canLock = fs.chmod ~= nil
 
 local here = assert(debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])"))
 
@@ -35,7 +46,7 @@ os.remove(dataDirectory)
 fs.mkdirAll(dataDirectory)
 
 local realDirectory = paths.directory
-paths.directory = function() return configDirectory end
+paths.directory = || -> configDirectory
 local realGetenv = os.getenv
 local function useXdgDataHome()
 	os.getenv = function(name)
@@ -80,11 +91,13 @@ local function taggedLibrary(count)
 		assert(fs.write(file, bytes))
 		files[at] = file
 		local stat = assert(fs.stat(file))
-		library:add(
-			assert(audio.inspect(file)),
-			{ path = file, dir = folder, name = path.basename(file), ext = "opus", modifyTime = stat.modifyTime },
-			nil
-		)
+		library:add(assert(audio.inspect(file)), {
+			path = file,
+			dir = folder,
+			name = path.basename(file),
+			ext = "opus",
+			modifyTime = stat.modifyTime
+		}, nil)
 	end
 	library:finish()
 	return folder, files, library
@@ -104,13 +117,13 @@ local function fakeAudio(state)
 		pause = function() state.playing = false end,
 		stop = function() state.playing = false end,
 		seek = function() end,
-		position = function() return 0 end,
-		duration = function() return 180 end,
+		position = || -> 0,
+		duration = || -> 180,
 		setEqualizer = function() end,
 		setDevice = function() end,
 		setBackground = function() end,
-		isPlaying = function() return state.playing == true end,
-		playedFrames = function() return 0 end,
+		isPlaying = || -> state.playing == true,
+		playedFrames = || -> 0,
 		update = function() end
 	}
 end
@@ -137,7 +150,7 @@ test.it("asks before deleting a track, and cancelling leaves its file and librar
 	---@cast overlay beat.OverlayInstance<beat.TrackDeleteState>
 	test.equal(overlay.state.kind, "track")
 	test.equal(#overlay.state.trackIds, 1)
-	test.truthy(assert(overlay.state.lines[1]):find("moved to the trash", 1, true), "the dialog says the file goes to the trash")
+	test.truthy(assert(overlay.state.lines[1]):find(destinationWords, 1, true), "the dialog says where the file goes")
 
 	App:act({ type = "cancelDeleteTracks" })
 	test.equal(App:overlay("track_delete"), nil, "cancelling closes the dialog")
@@ -179,21 +192,21 @@ test.it("deletes a track's file to the trash and drops it from the library, queu
 	test.falsy(fs.exists(firstFile), "the file left its folder")
 	test.truthy(fs.isfile(secondFile), "the other track's file is untouched")
 
-	local trashFiles = path.join(dataDirectory, "Trash/files")
-	local listed = fs.readdir(trashFiles)
-	local trashedName = nil
-	if listed ~= nil then
-		for entry in listed do trashedName = entry.name end
-	end
-	test.equal(trashedName, "song-1.opus", "the file is in the trash")
-	local info = fs.read(path.join(dataDirectory, "Trash/info/song-1.opus.trashinfo"))
-	test.truthy(info ~= nil, "the trash has its .trashinfo")
-	if info ~= nil then
-		local encoded = firstFile:gsub("([^%w%-%._~/])", function(char)
-			return string.format("%%%02X", string.byte(char))
-		end)
-		test.truthy(info:find("Path=" .. encoded, 1, true), "the info names the original path")
-		test.truthy(info:match("DeletionDate=%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d") ~= nil, "and the deletion time")
+	if freedesktop then
+		local trashFiles = path.join(dataDirectory, "Trash/files")
+		local listed = fs.readdir(trashFiles)
+		local trashedName = nil
+		if listed ~= nil then
+			for entry in listed do trashedName = entry.name end
+		end
+		test.equal(trashedName, "song-1.opus", "the file is in the trash")
+		local info = fs.read(path.join(dataDirectory, "Trash/info/song-1.opus.trashinfo"))
+		test.truthy(info ~= nil, "the trash has its .trashinfo")
+		if info ~= nil then
+			local encoded = firstFile:gsub("([^%w%-%._~/])", char -> string.format("%%%02X", string.byte(char)))
+			test.truthy(info:find("Path=" .. encoded, 1, true), "the info names the original path")
+			test.truthy(info:match("DeletionDate=%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d") ~= nil, "and the deletion time")
+		end
 	end
 
 	test.equal(library:track(first.id), nil, "the library dropped the deleted track")
@@ -231,11 +244,13 @@ test.it("moves playback on when the playing track is deleted, and stops when not
 	local bytes = assert(fs.read(assert(files[1])))
 	assert(fs.write(thirdFile, bytes))
 	local stat = assert(fs.stat(thirdFile))
-	local third = library:add(
-		assert(audio.inspect(thirdFile)),
-		{ path = thirdFile, dir = folder, name = "song-3.opus", ext = "opus", modifyTime = stat.modifyTime },
-		nil
-	)
+	local third = library:add(assert(audio.inspect(thirdFile)), {
+		path = thirdFile,
+		dir = folder,
+		name = "song-3.opus",
+		ext = "opus",
+		modifyTime = stat.modifyTime
+	}, nil)
 	library:finish()
 
 	local player = App.services.playback.player
@@ -273,9 +288,8 @@ test.it("says when a file cannot reach the trash and will be permanently deleted
 	useLibrary(App, library)
 	local file = assert(files[1])
 	local track = assert(library.tracks[1])
-	local trash = require("beat.trash")
 	local recoverable = trash.recoverable
-	trash.recoverable = function() return false end
+	trash.recoverable = || -> false
 	local ok, err = pcall(function()
 		App:act({ type = "deleteTrack", id = track.id })
 		local overlay = assert(App:overlay("track_delete"))
@@ -314,13 +328,14 @@ test.it("deletes every track of an album from its menu", function()
 	test.equal(#library.tracks, 0)
 	test.equal(#library.albums, 0)
 	test.equal(App.page.kind, "library", "an open album page leaves when the album is gone")
-	local trashFiles = path.join(dataDirectory, "Trash/files")
-	local count = 0
-	local listed = fs.readdir(trashFiles)
-	if listed ~= nil then
-		for _ in listed do count += 1 end
+	if freedesktop then
+		local count = 0
+		local listed = fs.readdir(path.join(dataDirectory, "Trash/files"))
+		if listed ~= nil then
+			for _ in listed do count += 1 end
+		end
+		test.equal(count, 2, "both files are in the trash")
 	end
-	test.equal(count, 2, "both files are in the trash")
 	local cached = LibraryCache.load(folder)
 	test.truthy(cached ~= nil and #cached.tracks == 0, "the empty library was saved")
 	fs.rmdir(folder)
@@ -378,7 +393,7 @@ test.it("takes an album out of the app at once while the file worker is still de
 	fs.rmdir(folder)
 end)
 
-test.it("puts a track back and names its file when the file could not be deleted", function()
+test.skipIf(not canLock)("puts a track back and names its file when the file could not be deleted", function()
 	useXdgDataHome()
 	App:init({ scan = false })
 	local folder, files, library = taggedLibrary(2)
@@ -471,7 +486,7 @@ local function useStorage(bridge)
 	App.services.storage.bridge = bridge
 end
 
-test.it("asks once for every file the phone refused, and counts them deleted once allowed", function()
+test.skipIf(not canLock)("asks once for every file the phone refused, and counts them deleted once allowed", function()
 	useXdgDataHome()
 	App:init({ scan = false })
 	local folder, ownedFile, lockedFolder, lockedFiles, library = partlyLockedLibrary()
@@ -507,7 +522,7 @@ test.it("asks once for every file the phone refused, and counts them deleted onc
 	fs.rmdir(folder)
 end)
 
-test.it("puts back every refused track when the person denies the prompt", function()
+test.skipIf(not canLock)("puts back every refused track when the person denies the prompt", function()
 	useXdgDataHome()
 	App:init({ scan = false })
 	local folder, ownedFile, lockedFolder, lockedFiles, library = partlyLockedLibrary()

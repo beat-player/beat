@@ -25,7 +25,7 @@ local configDirectory = os.tmpname() .. "-beat-metadata"
 os.remove(configDirectory)
 fs.mkdirAll(configDirectory)
 local realDirectory = paths.directory
-paths.directory = function() return configDirectory end
+paths.directory = || -> configDirectory
 
 test.afterAll(function()
 	paths.directory = realDirectory
@@ -141,11 +141,9 @@ end
 ---@param theme beat.Theme
 local function fallbackGlyph(theme)
 	local ctx = App:ui({ width = 1200, height = 720 })
-	return element.textOf(childAt(ui.icon(ctx, {
-		name = "github",
-		size = theme:px(16),
-		colour = theme:color("muted")
-	}), 1))
+	return element.textOf(
+		childAt(ui.icon(ctx, { name = "github", size = theme:px(16), colour = theme:color("muted") }), 1)
+	)
 end
 
 test.it("each track field leads with a glyph in one fixed column", function()
@@ -241,17 +239,8 @@ test.it("writes a cover and refreshes the album's cover in the covers service", 
 	local library = Library.new(folder)
 	local info = assert(audio.inspect(file))
 	local stat = assert(fs.stat(file))
-	local oldCache = assert(artwork.cacheCover(
-		{ path = file, hasPicture = true, modified = stat.modifyTime },
-		artwork.CACHE_SIZE,
-		folder
-	))
-	library:add(
-		info,
-		{ path = file, dir = folder, name = "song.opus", ext = "opus", modifyTime = stat.modifyTime },
-		nil,
-		oldCache
-	)
+	local oldCache = assert(artwork.cacheCover({ path = file, hasPicture = true, modified = stat.modifyTime }, artwork.CACHE_SIZE, folder))
+	library:add(info, { path = file, dir = folder, name = "song.opus", ext = "opus", modifyTime = stat.modifyTime }, nil, oldCache)
 	library:finish()
 	App.services.library.current = library
 	local album = assert(library.albums[1])
@@ -268,7 +257,7 @@ test.it("writes a cover and refreshes the album's cover in the covers service", 
 		release = function() end
 	}
 	local covers = App.services.covers
-	covers:use(assets --[[@as wonderland.Assets]])
+	covers:use(assets --[[@as wonderland.Assets]] )
 	covers:beginFrame()
 	covers:request(album, 16)
 	test.truthy(settleCovers(covers), "the old cover decoded")
@@ -321,11 +310,13 @@ test.it("writes the same cover into every track of an album", function()
 	for _, name in ipairs({ "song.opus", "song-two.opus" }) do
 		local target = folder .. "/" .. name
 		local stat = assert(fs.stat(target))
-		library:add(
-			assert(audio.inspect(target)),
-			{ path = target, dir = folder, name = name, ext = "opus", modifyTime = stat.modifyTime },
-			nil
-		)
+		library:add(assert(audio.inspect(target)), {
+			path = target,
+			dir = folder,
+			name = name,
+			ext = "opus",
+			modifyTime = stat.modifyTime
+		}, nil)
 	end
 	library:finish()
 	App.services.library.current = library
@@ -360,11 +351,13 @@ test.it("opens the cover picker, previews a dropped image, and saves it", functi
 	local folder, file = copyFixture()
 	local library = Library.new(folder)
 	local stat = assert(fs.stat(file))
-	library:add(
-		assert(audio.inspect(file)),
-		{ path = file, dir = folder, name = "song.opus", ext = "opus", modifyTime = stat.modifyTime },
-		nil
-	)
+	library:add(assert(audio.inspect(file)), {
+		path = file,
+		dir = folder,
+		name = "song.opus",
+		ext = "opus",
+		modifyTime = stat.modifyTime
+	}, nil)
 	library:finish()
 	App.services.library.current = library
 	local album = assert(library.albums[1])
@@ -404,11 +397,13 @@ test.it("follows an album's page and history to the album its metadata moved it 
 	local library = Library.new(folder)
 	for _, target in ipairs({ file, second }) do
 		local stat = assert(fs.stat(target))
-		library:add(
-			assert(audio.inspect(target)),
-			{ path = target, dir = folder, name = path.basename(target), ext = "opus", modifyTime = stat.modifyTime },
-			nil
-		)
+		library:add(assert(audio.inspect(target)), {
+			path = target,
+			dir = folder,
+			name = path.basename(target),
+			ext = "opus",
+			modifyTime = stat.modifyTime
+		}, nil)
 	end
 	library:finish()
 	App.services.library.current = library
@@ -508,6 +503,9 @@ local function fakeStorage()
 	return bridge, sent, answers
 end
 
+-- Windows has no chmod to make a folder the account cannot change.
+local canLock = fs.chmod ~= nil
+
 --- Two copies of the fixture in a folder this account cannot change, which refuses a rewrite the
 --- way the phone refuses one of a file another app made, and the library that has them.
 ---@return string folder, string[] files, beat.Library library
@@ -538,7 +536,7 @@ local function tickUntilWritten()
 	while App.services.metadata.task ~= nil and os.clock() < deadline do App:tick(10, window) end
 end
 
-test.it("asks once for every file the phone refused to rewrite, and writes them once allowed", function()
+test.skipIf(not canLock)("asks once for every file the phone refused to rewrite, and writes them once allowed", function()
 	App:init({ scan = false })
 	local folder, files, library = lockedLibrary()
 	App.services.library.current = library
@@ -571,7 +569,7 @@ test.it("asks once for every file the phone refused to rewrite, and writes them 
 	fs.rmdir(folder)
 end)
 
-test.it("leaves the tags as they were when the person denies the prompt", function()
+test.skipIf(not canLock)("leaves the tags as they were when the person denies the prompt", function()
 	App:init({ scan = false })
 	local folder, files, library = lockedLibrary()
 	App.services.library.current = library

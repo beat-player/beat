@@ -31,7 +31,7 @@ os.remove(dataDirectory)
 fs.mkdirAll(dataDirectory)
 
 local realDirectory = paths.directory
-paths.directory = function() return configDirectory end
+paths.directory = || -> configDirectory
 local realGetenv = os.getenv
 local function useXdgDataHome()
 	os.getenv = function(name)
@@ -77,24 +77,20 @@ local function addTrack(library, folder, name, spec)
 	local file = path.join(folder, name)
 	assert(fs.write(file, spec.bytes or "audio"))
 	local stat = assert(fs.stat(file))
-	local track = library:add(
-		{
-			format = spec.format or "FLAC",
-			sampleRate = spec.sampleRate or 44100,
-			channels = spec.channels or 2,
-			duration = spec.duration or 200,
-			hasPicture = spec.hasPicture == true,
-			tags = spec.tags
-		},
-		{
-			path = file,
-			dir = folder,
-			name = name,
-			ext = name:match("%.([^%.]+)$") or "flac",
-			modifyTime = spec.modifyTime or stat.modifyTime
-		},
-		nil
-	)
+	local track = library:add({
+		format = spec.format or "FLAC",
+		sampleRate = spec.sampleRate or 44100,
+		channels = spec.channels or 2,
+		duration = spec.duration or 200,
+		hasPicture = spec.hasPicture == true,
+		tags = spec.tags
+	}, {
+		path = file,
+		dir = folder,
+		name = name,
+		ext = name:match("%.([^%.]+)$") or "flac",
+		modifyTime = spec.modifyTime or stat.modifyTime
+	}, nil)
 	return track
 end
 
@@ -122,11 +118,7 @@ local function rankingLibrary(songs)
 	local folder = newFolder()
 	local library = Library.new(folder)
 	for at, song in ipairs(songs) do
-		local tags = {
-			title = song.title,
-			album = "Album",
-			albumArtist = "Artist"
-		}
+		local tags = { title = song.title, album = "Album", albumArtist = "Artist" }
 		if song.complete then
 			tags.artist = "Artist"
 			tags.track = at
@@ -134,18 +126,13 @@ local function rankingLibrary(songs)
 			tags.date = "2020"
 			tags.genre = "Pop"
 		end
-		addTrack(
-			library,
-			folder,
-			"song-" .. at .. ".flac",
-			{
-				tags = tags,
-				format = song.format or "FLAC",
-				duration = 100,
-				modifyTime = song.modified,
-				bytes = string.rep("x", song.size)
-			}
-		)
+		addTrack(library, folder, "song-" .. at .. ".flac", {
+			tags = tags,
+			format = song.format or "FLAC",
+			duration = 100,
+			modifyTime = song.modified,
+			bytes = string.rep("x", song.size)
+		})
 	end
 	library:finish()
 	return folder, library
@@ -198,44 +185,30 @@ test.it("groups titles by case and whitespace, and deletes the worse copies of a
 	local keeps = {}
 	local drops = {}
 	for at = 1, 12 do
-		local good = addTrack(
-			library,
-			folder,
-			string.format("good-%02d.flac", at),
-			{
-				tags = {
-					title = string.format("Track %02d", at),
-					artist = "Doja Cat",
-					album = albumTitle,
-					albumArtist = "Doja Cat",
-					track = at,
-					disc = 1,
-					date = "2020",
-					genre = "Pop"
-				},
-				format = "FLAC",
-				duration = 200,
-				modifyTime = 2000 + at,
-				bytes = string.rep("g", 100)
-			}
-		)
+		local good = addTrack(library, folder, string.format("good-%02d.flac", at), {
+			tags = {
+				title = string.format("Track %02d", at),
+				artist = "Doja Cat",
+				album = albumTitle,
+				albumArtist = "Doja Cat",
+				track = at,
+				disc = 1,
+				date = "2020",
+				genre = "Pop"
+			},
+			format = "FLAC",
+			duration = 200,
+			modifyTime = 2000 + at,
+			bytes = string.rep("g", 100)
+		})
 		keeps[good.id] = true
-		local bad = addTrack(
-			library,
-			folder,
-			string.format("bad-%02d.flac", at),
-			{
-				tags = {
-					title = string.format("  tRaCk   %02d  ", at),
-					album = albumTitle,
-					albumArtist = "Doja Cat"
-				},
-				format = "FLAC",
-				duration = 200,
-				modifyTime = 1000 + at,
-				bytes = string.rep("b", 500)
-			}
-		)
+		local bad = addTrack(library, folder, string.format("bad-%02d.flac", at), {
+			tags = { title = string.format("  tRaCk   %02d  ", at), album = albumTitle, albumArtist = "Doja Cat" },
+			format = "FLAC",
+			duration = 200,
+			modifyTime = 1000 + at,
+			bytes = string.rep("b", 500)
+		})
 		drops[bad.id] = true
 	end
 	library:finish()
@@ -284,13 +257,16 @@ test.it("groups titles by case and whitespace, and deletes the worse copies of a
 		test.truthy(keeps[track.id] == true, "the better-tagged copy was kept")
 		test.falsy(drops[track.id] == true)
 	end
-	local trashFiles = path.join(dataDirectory, "Trash/files")
-	local trashed = 0
-	local listed = fs.readdir(trashFiles)
-	if listed ~= nil then
-		for _ in listed do trashed += 1 end
+	-- Only the freedesktop trash is one the test can look inside: the Recycle Bin is the account's
+	-- own, and macOS deletes outright.
+	if require("beat.trash").container() == "trash" then
+		local trashed = 0
+		local listed = fs.readdir(path.join(dataDirectory, "Trash/files"))
+		if listed ~= nil then
+			for _ in listed do trashed += 1 end
+		end
+		test.equal(trashed, 12, "the twelve worse copies went to the trash")
 	end
-	test.equal(trashed, 12, "the twelve worse copies went to the trash")
 	local cached = LibraryCache.load(folder)
 	test.truthy(cached ~= nil and #cached.tracks == 12, "the library cache keeps the twelve kept tracks")
 	fs.rmdir(folder)
@@ -300,20 +276,9 @@ test.it("has no Delete duplicates entry when an album has no duplicates", functi
 	local folder = newFolder()
 	local library = Library.new(folder)
 	for at = 1, 3 do
-		addTrack(
-			library,
-			folder,
-			string.format("song-%d.flac", at),
-			{
-				tags = {
-					title = "Track " .. at,
-					artist = "Artist",
-					album = "Unique",
-					albumArtist = "Artist",
-					track = at
-				}
-			}
-		)
+		addTrack(library, folder, string.format("song-%d.flac", at), {
+			tags = { title = "Track " .. at, artist = "Artist", album = "Unique", albumArtist = "Artist", track = at }
+		})
 	end
 	library:finish()
 	useLibrary(library)

@@ -36,22 +36,16 @@ end
 -- `struct stat` declaration and ours can never clash.
 local linuxStat = nil
 if osName == "Linux" and not android then
-	pcall(
-		ffi.cdef,
-		[[ int beat_trash_stat(const char *path, void *buf) __asm__("stat"); ]]
-	)
-	local found, stat = pcall(function() return ffi.C.beat_trash_stat end)
+	pcall(ffi.cdef, [[ int beat_trash_stat(const char *path, void *buf) __asm__("stat"); ]])
+	local found, stat = pcall(|| -> ffi.C.beat_trash_stat)
 	if found and stat ~= nil then linuxStat = stat end
 end
 
 -- Android's shared storage refuses to delete a file another app created, which the caller asks
 -- the person about; telling that apart needs errno, so the C library's own unlink is called.
 if android then
-	pcall(
-		ffi.cdef,
-		[[ int beat_trash_unlink(const char *path) __asm__("unlink");
-		char *beat_trash_strerror(int code) __asm__("strerror"); ]]
-	)
+	pcall(ffi.cdef, [[ int beat_trash_unlink(const char *path) __asm__("unlink");
+		char *beat_trash_strerror(int code) __asm__("strerror"); ]])
 end
 
 local EPERM = 1
@@ -113,7 +107,7 @@ if osName == "Windows" then
 	ffi.cdef(WINDOWS_STRUCT)
 	local found, library = pcall(ffi.load, "shell32")
 	if found then
-		local kernel, kernelOk = pcall(ffi.load, "kernel32")
+		local kernelOk, kernel = pcall(ffi.load, "kernel32")
 		if kernelOk then shell32 = { shell = library, kernel = kernel } end
 	end
 end
@@ -131,14 +125,7 @@ local CP_UTF8 = 65001
 local function recycleOnWindows(file)
 	if shell32 == nil then return nil, "the recycle bin is not available" end
 	local wide = ffi.new("uint16_t[32768]")
-	local count = shell32.kernel.beat_sh_multibyte_to_wide(
-		CP_UTF8,
-		0,
-		file,
-		-1,
-		wide,
-		32768
-	)
+	local count = shell32.kernel.beat_sh_multibyte_to_wide(CP_UTF8, 0, file, -1, wide, 32768)
 	if count <= 0 then return nil, "the path could not be converted for the recycle bin" end
 	wide[count] = 0
 
@@ -212,9 +199,20 @@ end
 ---@param value string
 ---@return string
 local function encodePath(value)
-	return (value:gsub("([^%w%-%._~/])", function(char)
-		return string.format("%%%02X", string.byte(char))
-	end))
+	return (value:gsub("([^%w%-%._~/])", char -> string.format("%%%02X", string.byte(char))))
+end
+
+--- Deletes a file outright, keeping the system's reason when it refuses: the delete service tells
+--- a file the account may not change ("Permission denied") from any other failure by it.
+---@param file string
+---@return "deleted"? outcome
+---@return string? err
+local function removeFile(file)
+	local removed, err = os.remove(file)
+	if removed or not fs.exists(file) then return "deleted" end
+	local reason = tostring(err)
+	if reason:sub(1, #file + 2) == file .. ": " then reason = reason:sub(#file + 3) end
+	return nil, "could not delete the file: " .. reason
 end
 
 ---@param folder string
@@ -233,10 +231,7 @@ end
 ---@return string? outcome
 ---@return string? err
 local function trashOnLinux(file, root)
-	if not canTrashLinux(file, root) then
-		if fs.delete(file) then return "deleted" end
-		return nil, "could not delete the file"
-	end
+	if not canTrashLinux(file, root) then return removeFile(file) end
 
 	local filesDir = path.join(root, "files")
 	local infoDir = path.join(root, "info")
@@ -255,11 +250,7 @@ local function trashOnLinux(file, root)
 
 	local destination = path.join(filesDir, candidate)
 	local infoPath = path.join(infoDir, candidate .. ".trashinfo")
-	local info = "[Trash Info]\nPath="
-		.. encodePath(file)
-		.. "\nDeletionDate="
-		.. os.date("%Y-%m-%dT%H:%M:%S")
-		.. "\n"
+	local info = "[Trash Info]\nPath=" .. encodePath(file) .. "\nDeletionDate=" .. os.date("%Y-%m-%dT%H:%M:%S") .. "\n"
 	if not fs.write(infoPath, info) then
 		return nil, "could not write the trash information for " .. file
 	end
@@ -270,8 +261,7 @@ local function trashOnLinux(file, root)
 		-- The file was on another filesystem by the time the rename ran, which the dialog already
 		-- knew when it planned the deletion. Falling back here is what the plan said would happen.
 		if moveCode == 18 or tostring(moveErr):lower():find("cross-device", 1, true) ~= nil then
-			if fs.delete(file) then return "deleted" end
-			return nil, "could not delete the file"
+			return removeFile(file)
 		end
 		return nil, tostring(moveErr or "could not move the file to the trash")
 	end
@@ -310,8 +300,7 @@ function trash.delete(file, root)
 		if moved then return "trashed" end
 		return nil, err
 	end
-	if fs.delete(file) then return "deleted" end
-	return nil, "could not delete the file"
+	return removeFile(file)
 end
 
 return trash
