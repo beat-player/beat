@@ -8,7 +8,6 @@
 require("beat.interp") -- an inspector thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local json = require("json")
-local threading = require("threading")
 local names = require("beat.music.names")
 local artwork = require("beat.music.artwork")
 local audio = require("treble.audio")
@@ -178,12 +177,10 @@ end
 ---@param entries beat.ScanEntry[]
 ---@param known table<string, table>
 ---@param root string
----@param eventsAddress string
----@param controlAddress string
+---@param events threading.Channel
+---@param control threading.Channel
 ---@param index number
-function Inspect.run(entries, known, root, eventsAddress, controlAddress, index)
-	local events = threading.channelFromAddress(eventsAddress)
-	local control = threading.channelFromAddress(controlAddress)
+function Inspect.run(entries, known, root, events, control, index)
 	---@type beat.InspectorState
 	local state = {
 		events = events,

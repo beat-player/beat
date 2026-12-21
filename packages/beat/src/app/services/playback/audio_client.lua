@@ -192,10 +192,9 @@ function AudioClient.new(pcmAddress)
 
 	local commands = threading.channel()
 	local events = threading.channel()
-	local commandAddress, eventAddress = commands:address(), events:address()
 
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.playback.audio_thread").run(commandAddress, eventAddress, pcmAddress)
+		require("beat.app.services.playback.audio_thread").run(commands, events, pcmAddress)
 	end)
 	if not ok then
 		commands:close()

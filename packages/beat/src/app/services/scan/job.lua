@@ -357,12 +357,9 @@ end
 --- control channel: it stops at the next directory boundary, closes the folder it is reading and
 --- says nothing more.
 ---@param root string
----@param eventsAddress string
----@param controlAddress string
-function ScanJob.walk(root, eventsAddress, controlAddress)
-	local threading = require("threading")
-	local events = threading.channelFromAddress(eventsAddress)
-	local control = threading.channelFromAddress(controlAddress)
+---@param events threading.Channel
+---@param control threading.Channel
+function ScanJob.walk(root, events, control)
 	local scanner = Scanner.new(root, { library = false })
 	local clock = time.now
 
@@ -435,10 +432,8 @@ function ScanJob:startWalk()
 	local events = threading.channel()
 	local control = threading.channel()
 	local root = self.root
-	local eventsAddress = (events:address() --[[@as unknown]])
-	local controlAddress = (control:address() --[[@as unknown]])
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.scan.job").walk(root, eventsAddress, controlAddress)
+		require("beat.app.services.scan.job").walk(root, events, control)
 	end)
 	if not ok then
 		events:close()
@@ -576,16 +571,14 @@ function ScanJob:startNextInspector()
 			-- it, so the first shard to finish would stop the others if they shared one.
 			local events = threading.channel()
 			local control = threading.channel()
-			local eventsAddress = (events:address() --[[@as unknown]])
-			local controlAddress = (control:address() --[[@as unknown]])
 			local workerIndex = #self.workers + 1
 			local ok, handle = pcall(threading.spawn, function()
 				require("beat.app.services.scan.inspect").run(
 					shardEntries,
 					shardKnown,
 					root,
-					eventsAddress,
-					controlAddress,
+					events,
+					control,
 					workerIndex
 				)
 			end)

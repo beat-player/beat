@@ -901,10 +901,8 @@ end)
 test.it("starts the real audio thread, loads paused and answers snapshots", function()
 	local commands = threading.channel()
 	local events = threading.channel()
-	local commandAddress, eventAddress = commands:address(), events:address()
-
 	local handle = threading.spawn(function()
-		require("beat.app.services.playback.audio_thread").run(commandAddress, eventAddress, "")
+		require("beat.app.services.playback.audio_thread").run(commands, events, "")
 	end)
 
 	commands:push({ kind = "load", tracks = { { path = "/does/not/exist.wav" } }, index = 1, startAt = 0, autoplay = false, id = 1 })
@@ -1359,12 +1357,9 @@ end)
 test.it("releases a blocked audio thread without waiting or closing its channels", function()
 	local commands = threading.channel()
 	local events = threading.channel()
-	local commandAddress, eventAddress = commands:address(), events:address()
-
 	local handle = threading.spawn(function()
 		local threading = require("threading")
-		local inbox = threading.channelFromAddress(commandAddress)
-		local outbox = threading.channelFromAddress(eventAddress)
+		local inbox, outbox = commands, events
 		outbox:push({ kind = "ready" })
 		threading.sleep(300)
 		---@param channel threading.Channel
@@ -1407,12 +1402,9 @@ end)
 test.it("does not close the channels of a thread it could not join", function()
 	local commands = threading.channel()
 	local events = threading.channel()
-	local commandAddress, eventAddress = commands:address(), events:address()
-
 	local handle = threading.spawn(function()
 		local threading = require("threading")
-		local inbox = threading.channelFromAddress(commandAddress)
-		local outbox = threading.channelFromAddress(eventAddress)
+		local inbox, outbox = commands, events
 		outbox:push({ kind = "ready" })
 		threading.sleep(500)
 		---@param channel threading.Channel
@@ -1454,12 +1446,9 @@ end)
 test.it("does not block the app thread while the audio thread is stuck reading", function()
 	local commands = threading.channel()
 	local events = threading.channel()
-	local commandAddress, eventAddress = commands:address(), events:address()
-
 	local worker = threading.spawn(function()
 		local threading = require("threading")
-		local inbox = threading.channelFromAddress(commandAddress)
-		local outbox = threading.channelFromAddress(eventAddress)
+		local inbox, outbox = commands, events
 		local position = 0
 		local rate = 44100
 

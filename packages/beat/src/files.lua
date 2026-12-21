@@ -193,12 +193,9 @@ local function popMessage(channel)
 end
 
 --- The worker's loop: a job at a time until the UI side closes its channel.
----@param jobsAddress string
----@param resultsAddress string
-function files.serve(jobsAddress, resultsAddress)
-	local thread = require("threading")
-	local jobs = thread.channelFromAddress(jobsAddress)
-	local results = thread.channelFromAddress(resultsAddress)
+---@param jobs threading.Channel
+---@param results threading.Channel
+function files.serve(jobs, results)
 	while jobs:wait(math.huge) do
 		local job = popMessage(jobs)
 		if isJob(job) then
@@ -240,10 +237,11 @@ local function startWorker()
 	if not canSpawn then return nil end
 	local jobs = threading.channel()
 	local results = threading.channel()
-	local jobsAddress = (jobs:address() --[[@as unknown]])
-	local resultsAddress = (results:address() --[[@as unknown]])
+	-- The channels go to the thread whole, not as addresses: the spawn holds a reference to each
+	-- until the thread is joined or, once detached, has finished, so closing this side's end can
+	-- never free one the thread has not reached yet.
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.files").serve(jobsAddress, resultsAddress)
+		require("beat.files").serve(jobs, results)
 	end)
 	if not ok then
 		jobs:close()

@@ -50,27 +50,6 @@ local SAVE_BUDGET = 0.002
 -- rather than making the ticker run at the display's rate for as long as it lasts.
 local SAVE_TICK = 0.03
 
---- A load whose service went away while its thread was still reading. The handle is kept because a
---- `threading.Handle` that is dropped is never joined, and the channel is kept because the thread
---- may not have attached to it yet: letting the last reference go first would leave it with an
---- address of freed memory.
----@class beat.AbandonedLoad
----@field handle threading.Handle
----@field events threading.Channel
----@type beat.AbandonedLoad[]
-local abandoned = {}
-
-local function reap()
-	for at = #abandoned, 1, -1 do
-		local group = abandoned[at]
-		if group.handle:done() then
-			pcall(group.handle.join, group.handle)
-			group.events:close()
-			table.remove(abandoned, at)
-		end
-	end
-end
-
 ---@class beat.LibraryService: beat.Service
 ---@field current beat.Library?
 ---@field outdated string[]? # Tracks an older cache may have grouped by folder, which a scan reads again
@@ -155,8 +134,8 @@ function LibraryService:isLoading()
 	return self.loading
 end
 
---- Starts the thread that reads the cache. Its function closes over strings only, which is what a
---- thread's upvalues may be.
+--- Starts the thread that reads the cache. Its function closes over strings and the channel, which
+--- the spawn keeps alive until the thread is joined or, once detached, has finished.
 function LibraryService:startLoad()
 	local root = self.root
 	if root == nil then
@@ -164,13 +143,11 @@ function LibraryService:startLoad()
 		return
 	end
 	self.loadStarted = true
-	reap()
 
 	local events = threading.channel()
-	local address = events:address()
 	local file = LibraryCache.file()
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.library.cache").pour(file, root, address, LOAD_BATCH)
+		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH)
 	end)
 	if not ok then
 		Log.write("error", "the library cache could not be read on a thread: " .. tostring(handle))
@@ -413,7 +390,7 @@ end
 
 --- The app has no more use for this load: a restart, or a scan that replaces the library while
 --- the cache is still being read. The thread is told by the closed channel at its next push, and
---- joined later rather than holding a frame or a restart still.
+--- let go rather than holding a frame or a restart still.
 function LibraryService:cancelLoad()
 	local events, handle = self.loadEvents, self.loadHandle
 	self.loadEvents, self.loadHandle = nil, nil
@@ -421,17 +398,13 @@ function LibraryService:cancelLoad()
 	self.loadStarted = false
 	self.finishing = false
 	self.changeAt = nil
-	if events ~= nil then
-		if handle ~= nil and not handle:done() then
-			-- The thread may not have attached to the channel yet: a spawned function starts after
-			-- anything this thread does next. A reference of this side's own keeps the channel
-			-- alive until the thread is done, while closing it tells the thread to stop pushing.
-			abandoned[#abandoned + 1] = { handle = handle, events = threading.channelFromAddress(events:address()) }
-			events:close()
-			return
+	if events ~= nil then events:close() end
+	if handle ~= nil then
+		if handle:done() then
+			pcall(handle.join, handle)
+		else
+			handle:detach()
 		end
-		events:close()
-		if handle ~= nil then pcall(handle.join, handle) end
 	end
 end
 

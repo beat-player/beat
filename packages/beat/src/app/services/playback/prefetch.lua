@@ -152,13 +152,10 @@ end
 --- What runs in the reader's own Lua state. It opens the path, decodes into the ring it allocated,
 --- and follows seek/quit commands until it is asked to stop.
 ---@param path string
----@param commandAddress string
----@param eventAddress string
+---@param commands threading.Channel
+---@param events threading.Channel
 ---@param startFrame number
-function Prefetch.run(path, commandAddress, eventAddress, startFrame)
-	local commands = threading.channelFromAddress(commandAddress)
-	local events = threading.channelFromAddress(eventAddress)
-
+function Prefetch.run(path, commands, events, startFrame)
 	local source, err = treble.Audio.fromPath(path)
 	if source == nil then
 		events:push({ kind = "error", message = err or "the audio file could not be opened" })
@@ -342,11 +339,10 @@ function Source:prefetch()
 
 	local commands = threading.channel()
 	local events = threading.channel()
-	local commandAddress, eventAddress = commands:address(), events:address()
 	local path, startFrame = self.path, self.startFrame
 
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.playback.prefetch").run(path, commandAddress, eventAddress, startFrame)
+		require("beat.app.services.playback.prefetch").run(path, commands, events, startFrame)
 	end)
 	if not ok then
 		commands:close()

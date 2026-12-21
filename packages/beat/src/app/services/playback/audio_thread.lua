@@ -14,7 +14,6 @@
 -- all: it blocks on the command channel until the app asks for something, after releasing the
 -- device it might otherwise hold for an hour.
 require("beat.interp") -- this thread's state honours BEAT_INTERP too
-local threading = require("threading")
 local treble = require("treble")
 local time = require("wonderland.time")
 local Log = require("beat.log")
@@ -845,14 +844,12 @@ function AudioThread.watchStall(stall, playing, heard, now)
 	return false
 end
 
---- Runs until a quit command. `commandAddress`, `eventAddress` and `pcmAddress` are the eight-byte
---- addresses the app thread made; the ring is the one the app's spectrum reads.
----@param commandAddress string
----@param eventAddress string
+--- Runs until a quit command, on the channels the app thread made. `pcmAddress` is the eight-byte
+--- address of the ring the app's spectrum reads.
+---@param commands threading.Channel
+---@param events threading.Channel
 ---@param pcmAddress string?
-function AudioThread.run(commandAddress, eventAddress, pcmAddress)
-	local commands = threading.channelFromAddress(commandAddress)
-	local events = threading.channelFromAddress(eventAddress)
+function AudioThread.run(commands, events, pcmAddress)
 	---@type beat.Spectrum?
 	local producer = nil
 	if pcmAddress ~= nil and pcmAddress ~= "" then

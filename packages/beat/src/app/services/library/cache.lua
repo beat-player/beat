@@ -7,7 +7,6 @@ local fs = require("fs")
 local json = require("json")
 local buffer = require("string.buffer")
 local path = require("path")
-local threading = require("threading")
 local time = require("wonderland.time")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")
@@ -366,11 +365,9 @@ end
 --- last message of a cache that was read.
 ---@param file string
 ---@param root string
----@param eventsAddress string
+---@param events threading.Channel
 ---@param batch number # Records one message carries
-function LibraryCache.pour(file, root, eventsAddress, batch)
-	local events = threading.channelFromAddress(eventsAddress)
-
+function LibraryCache.pour(file, root, events, batch)
 	---@param kind string
 	---@param message string?
 	local function stop(kind, message)
