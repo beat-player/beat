@@ -502,8 +502,7 @@ end
 
 --- The app is leaving: what is queued gets `milliseconds` to reach the disk, and the worker is
 --- let go whether or not it finished. A job stuck on a mount that stopped answering is left to the
---- process ending, as a tag write is: its handle is dropped unjoined, and the thread with it. The
---- next job asked for starts a new worker.
+--- process ending, as a tag write is. The next job asked for starts a new worker.
 ---@param milliseconds number
 ---@return boolean finished
 function files.release(milliseconds)
@@ -513,6 +512,7 @@ function files.release(milliseconds)
 	worker = nil
 	sent = 0
 	running.jobs:close()
+	if running.handle ~= nil then running.handle:detach() end
 	return finished
 end
 

@@ -21,21 +21,6 @@ local archive = require("beat.app.services.backup.archive")
 -- How often an open dialog, a worker or the phone's picker is checked for an answer.
 local POLL_INTERVAL = 0.1
 
--- Threads an app that was built again no longer wants the answer of: each is joined once it has
--- finished, which is what gives its job back, the next time a backup thread starts.
----@type threading.Handle[]
-local leftover = {}
-
-local function reapLeftover()
-	for at = #leftover, 1, -1 do
-		local handle = leftover[at]
-		if handle:done() then
-			pcall(handle.join, handle)
-			table.remove(leftover, at)
-		end
-	end
-end
-
 -- The settings file can hold a Last.fm session key: a restored one is kept as private as the
 -- settings service keeps its own (see `settings.save`).
 local PRIVATE = (jit == nil or jit.os ~= "Windows") and 384 or nil
@@ -141,7 +126,6 @@ function Backup:startExport()
 		plugins = self.includePlugins
 	}
 	self.status = "saving"
-	reapLeftover()
 	local ok, handle = pcall(threading.spawn, function()
 		local archive = require("beat.app.services.backup.archive")
 		local target = handoff or archive.target(assert(folder), date)
@@ -217,7 +201,6 @@ function Backup:open(file)
 	local dir = paths.directory()
 	self.status = "reading"
 	self.pendingFile = file
-	reapLeftover()
 	local ok, handle = pcall(threading.spawn, function()
 		return require("beat.app.services.backup.archive").read(file, dir)
 	end)
@@ -400,11 +383,11 @@ function Backup:close()
 		Picker.cancel(pick)
 	end
 	-- A thread still writing or reading finishes on its own; its answer is not wanted by an app
-	-- that is being built again, and it is joined once it has finished.
+	-- that is being built again.
 	local worker = self.worker
 	if worker ~= nil then
 		self.worker = nil
-		leftover[#leftover + 1] = worker
+		worker:detach()
 	end
 end
 
