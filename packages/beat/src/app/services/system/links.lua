@@ -38,8 +38,9 @@ end
 ---@field available boolean
 ---@field class fun(name: string): unknown
 ---@field string fun(text: string): unknown
----@field call fun(target: unknown, selector: string, signature: string, ...: unknown): unknown
----@field callOnMain fun(target: unknown, selector: string, signature: string, ...: unknown)
+---@field define fun(name: string, params: string[], returns: string): fun(target: unknown, ...: unknown): unknown
+---@field signature fun(params: string[], returns: string): unknown
+---@field callOnMain fun(target: unknown, name: string, signature: unknown, ...: unknown)
 ---@field pool fun(body: fun(): boolean): boolean?, string?
 
 --- Ask iOS to show a URL in whatever app handles it. UIKit only answers on the main thread and beat
@@ -53,11 +54,14 @@ local function openIos(url)
 
 	local asked = objc.pool(function()
 		local text = objc.string(url)
-		local target = text ~= nil and objc.call(objc.class("NSURL"), "URLWithString:", "@@", text) or nil
+		local urlWith = objc.define("URLWithString:", { "object" }, "object")
+		local target = text ~= nil and urlWith(objc.class("NSURL"), text) or nil
 		if target == nil then return false end
-		local app = objc.call(objc.class("UIApplication"), "sharedApplication", "@")
-		local options = objc.call(objc.class("NSDictionary"), "dictionary", "@")
-		objc.callOnMain(app, "openURL:options:completionHandler:", "v@@@", target, options, nil)
+		local app = objc.define("sharedApplication", {}, "object")(objc.class("UIApplication"))
+		local options = objc.define("dictionary", {}, "object")(objc.class("NSDictionary"))
+		-- The last is a block to call when it is done, which nil leaves out.
+		local open = objc.signature({ "object", "object", "object" }, "void")
+		objc.callOnMain(app, "openURL:options:completionHandler:", open, target, options, nil)
 		return true
 	end)
 	return asked == true
