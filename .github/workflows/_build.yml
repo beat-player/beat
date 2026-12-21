@@ -89,15 +89,27 @@ jobs:
           key: glslang-16.6.0-windows-x86_64
 
       # The suite draws screens headless and needs a Vulkan device for that: lavapipe draws on the
-      # CPU on Linux, MoltenVK on macOS. Where no device can be made (a Windows runner has none),
-      # the drawing tests skip themselves and everything else still runs.
+      # CPU on Linux, MoltenVK on Apple silicon. Where no device can be made (a Windows runner and
+      # the Intel Mac have none), the drawing tests skip themselves and everything else still runs.
       - name: Install shader compiler and test driver (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y glslang-tools mesa-vulkan-drivers libvulkan1
 
       - name: Install shader compiler and test driver (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install glslang molten-vk vulkan-loader
+
+      # Homebrew has no Intel bottles for glslang and vulkan-loader, so it builds them -- and CMake
+      # before them -- from source, which runs past the job's timeout. Khronos' universal release
+      # is the compiler alone; the Intel Mac tests without a Vulkan driver.
+      - name: Install shader compiler (macOS Intel)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/glslang"
+          curl -fsSL https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-macos-universal-release.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP/glslang"
+          echo "$RUNNER_TEMP/glslang/bin" >> "$GITHUB_PATH"
 
       - name: Install shader compiler (Windows)
         if: runner.os == 'Windows'
@@ -119,6 +131,17 @@ jobs:
       - name: Test ${{ matrix.target }}
         shell: bash
         run: lde test -C packages/beat
+
+      # A test file whose process crashed leaves no results, only "test shard failed". macOS writes
+      # a report with the crashing thread's stack for every process that dies by a signal.
+      - name: Keep crash reports (macOS)
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-reports-${{ matrix.target }}
+          path: ~/Library/Logs/DiagnosticReports/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
