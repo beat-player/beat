@@ -370,3 +370,37 @@ test.it("a permanent focus loss stops wanting playback", function()
 	media:step(0.4)
 	test.equal(state.playCount, 0)
 end)
+
+test.it("shows what is playing on a window that has a place for it, and says only what changed", function()
+	local media, _, state = focusFixture()
+	platform.android = false
+	---@type table[]
+	local shown = {}
+	local cleared = 0
+	---@type table
+	local window = {}
+	function window:setNowPlaying(playing)
+		if playing == nil then cleared += 1 else shown[#shown + 1] = playing end
+	end
+	media.window = function() return window end
+
+	media:step(1)
+	test.equal(#shown, 1)
+	test.equal(assert(shown[1]).title, "Track")
+	test.equal(assert(shown[1]).artist, "Artist")
+	test.equal(assert(shown[1]).isPlaying, true)
+
+	-- The position the fixture answers stays at 0; within the drift the system is left to it.
+	media:step(1.5)
+	test.equal(#shown, 1, "nothing changed")
+
+	state.wants, state.audible = false, false
+	media:step(1.6)
+	test.equal(#shown, 2)
+	test.equal(assert(shown[2]).isPlaying, false)
+
+	media.playback.player.current = function() return nil end
+	media:step(2)
+	media:step(3)
+	test.equal(cleared, 1, "the player is taken away once")
+end)

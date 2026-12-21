@@ -8,8 +8,10 @@
 -- app's private storage and loaded at run time (see system/dex.lua). Lua drives it through the two
 -- framework interfaces it implements: a Consumer that takes what is playing as a Bundle, and an
 -- IntSupplier that hands back the controls pressed since the last tick. Audio focus and a media
--- stream at zero arrive through that same queue, because only Java can hear them. Off Android this
--- service does nothing.
+-- stream at zero arrive through that same queue, because only Java can hear them.
+--
+-- On iOS the window shows it: winit has `setNowPlaying` there, and the controls come back as the
+-- `mediaKey` and `mediaSeek` events the app already answers. Elsewhere this service does nothing.
 local platform = require("beat.platform")
 local dex = require("beat.app.services.system.dex")
 local AndroidApi = require("beat.app.services.system.android_api")
@@ -52,6 +54,7 @@ local shared = nil
 ---@field settings beat.SettingsService
 ---@field bridge ffi.cdata*? # The MediaBridge, as a global reference
 ---@field emit fun(message: beat.Message) # Sends a message the way a click does; the app answers it after this step
+---@field window (fun(): (wonderland.RenderWindow & beat.WindowCalls)?)?
 ---@field failed boolean # Loading the bridge failed once; it is not tried every tick
 ---@field sentTrackId number? # The track the last report named; nil when none was sent
 ---@field sentDuration number # The whole seconds the last report's duration was compared by
@@ -65,9 +68,9 @@ local shared = nil
 ---@field pausedByFocus boolean # This service paused playback for a transient loss, so the gain resumes it
 local Media = {}
 Media.__index = Media
-Media.needs = { "playback", "library", "settings", "emit" }
+Media.needs = { "playback", "library", "settings", "emit", "window" }
 
----@param deps { playback: beat.PlaybackService, library: beat.LibraryService, settings: beat.SettingsService, emit: fun(message: beat.Message) }
+---@param deps { playback: beat.PlaybackService, library: beat.LibraryService, settings: beat.SettingsService, emit: fun(message: beat.Message), window: (fun(): (wonderland.RenderWindow & beat.WindowCalls)?)? }
 ---@return beat.MediaService
 function Media.new(deps)
 	return setmetatable({
@@ -75,6 +78,7 @@ function Media.new(deps)
 		library = deps.library,
 		settings = deps.settings,
 		emit = deps.emit,
+		window = deps.window,
 		bridge = nil,
 		failed = false,
 		sentTrackId = nil,
@@ -227,13 +231,101 @@ local function takeCommands(self)
 	if pendingFocusPause then pauseForFocus(self) end
 end
 
+--- Whether what the system shows is no longer what is playing, and what it is then: the parts that are
+--- the same on every phone. The system moves its own copy of the position on, so only a seek or a stall
+--- counts as a change of it.
+---@param self beat.MediaService
+---@param now number
+---@param track beat.Track
+---@param pauseForOtherAudio boolean
+---@return { active: boolean, title: string?, artist: string?, album: string?, art: string?, duration: number, position: number, wantsPlay: boolean, audible: boolean, pausedByFocus: boolean }?
+local function due(self, now, track, pauseForOtherAudio)
+	-- Play intent and audible sound are separate: a loading, buffering or seeking track still
+	-- wants focus and the foreground service, while the session shows what is heard right now.
+	local player = self.playback.player
+	local wantsPlay = player:isPlaying()
+	local audible = player:isAudible()
+	local position = player:position()
+	local duration = player:duration()
+	local seconds = math.floor(duration)
+	local expected = self.sentPosition + (self.sentAudible and (now - self.sentAt) or 0)
+	if track.id == self.sentTrackId
+		and wantsPlay == self.sentWantsPlay
+		and audible == self.sentAudible
+		and self.pausedByFocus == self.sentPausedByFocus
+		and seconds == self.sentDuration
+		and math.abs(position - expected) <= DRIFT
+		and pauseForOtherAudio == self.sentPause
+	then
+		return nil
+	end
+
+	local library = self.library.current
+	local album = library ~= nil and library:album(track.albumId) or nil
+	self.sentTrackId, self.sentDuration, self.sentPosition, self.sentAt = track.id, seconds, position, now
+	self.sentWantsPlay, self.sentAudible, self.sentPausedByFocus, self.sentPause =
+		wantsPlay, audible, self.pausedByFocus, pauseForOtherAudio
+	return {
+		active = true,
+		title = track.title,
+		artist = track.artist,
+		album = track.album,
+		art = album ~= nil and album.coverCache or nil,
+		duration = duration,
+		position = position,
+		wantsPlay = wantsPlay,
+		audible = audible,
+		pausedByFocus = self.pausedByFocus
+	}
+end
+
+-- How often a playing track is looked at for a change the system has to be told: a new track and a pause
+-- wake the app anyway, so this is for the end of one track running into the next.
+local WINDOW_INTERVAL = 1
+
+--- Tells the window what is playing, where it is the window that shows it.
+---@param self beat.MediaService
+---@param now number
+---@param window wonderland.RenderWindow & beat.WindowCalls
+---@return number|false interval
+local function showOnWindow(self, now, window)
+	local show = assert(window.setNowPlaying)
+	local track = self.playback.player:current()
+	if track == nil then
+		if self.sentTrackId ~= nil then
+			self.sentTrackId = nil
+			show(window, nil)
+		end
+		return false
+	end
+
+	local state = due(self, now, track, false)
+	if state ~= nil then
+		show(window, {
+			title = state.title,
+			artist = state.artist,
+			album = state.album,
+			art = state.art,
+			duration = state.duration,
+			position = state.position,
+			isPlaying = state.audible
+		})
+	end
+	return self.sentWantsPlay and WINDOW_INTERVAL or false
+end
+
 ---@param now number
 ---@return boolean changed
 ---@return number|false interval
 ---@return false repaint
 ---@return number? hiddenInterval # How soon the hidden-window ticker should wake for controls
 function Media:step(now)
-	if not platform.android or self.failed then return false, false, false, nil end
+	if not platform.android then
+		local window = self.window ~= nil and self.window() or nil
+		if window == nil or window.setNowPlaying == nil then return false, false, false, nil end
+		return false, showOnWindow(self, now, window), false, nil
+	end
+	if self.failed then return false, false, false, nil end
 
 	if self.bridge == nil then
 		if shared == nil then
@@ -272,40 +364,9 @@ function Media:step(now)
 		return false, false, false, nil
 	end
 
-	-- Play intent and audible sound are separate: a loading, buffering or seeking track still
-	-- wants focus and the foreground service, while the session shows what is heard right now.
-	local wantsPlay = player:isPlaying()
-	local audible = player:isAudible()
-	local position = player:position()
-	local duration = player:duration()
-	local seconds = math.floor(duration)
-	local expected = self.sentPosition + (self.sentAudible and (now - self.sentAt) or 0)
-	if track.id ~= self.sentTrackId
-		or wantsPlay ~= self.sentWantsPlay
-		or audible ~= self.sentAudible
-		or self.pausedByFocus ~= self.sentPausedByFocus
-		or seconds ~= self.sentDuration
-		or math.abs(position - expected) > DRIFT
-		or pauseForOtherAudio ~= self.sentPause
-	then
-		local library = self.library.current
-		local album = library ~= nil and library:album(track.albumId) or nil
-		self.sentTrackId, self.sentDuration, self.sentPosition, self.sentAt = track.id, seconds, position, now
-		self.sentWantsPlay, self.sentAudible, self.sentPausedByFocus, self.sentPause =
-			wantsPlay, audible, self.pausedByFocus, pauseForOtherAudio
-		report(self, {
-			active = true,
-			title = track.title,
-			artist = track.artist,
-			album = track.album,
-			art = album ~= nil and album.coverCache or nil,
-			duration = duration,
-			position = position,
-			wantsPlay = wantsPlay,
-			audible = audible,
-			pausedByFocus = self.pausedByFocus
-		})
-	end
+	local state = due(self, now, track, pauseForOtherAudio)
+	if state ~= nil then report(self, state) end
+	local wantsPlay = self.sentWantsPlay
 	local interval = wantsPlay and hiddenInterval or PAUSED_COMMAND_INTERVAL
 	-- While playback is wanted the hidden window still wakes often enough to deliver a focus
 	-- change or transport command promptly, at the battery profile's pace rather than leaving
@@ -315,6 +376,11 @@ end
 
 --- The app is going: the lock screen should not keep a player for a process that has gone.
 function Media:flush()
+	local window = self.window ~= nil and self.window() or nil
+	if window ~= nil and window.setNowPlaying ~= nil and self.sentTrackId ~= nil then
+		self.sentTrackId = nil
+		window:setNowPlaying(nil)
+	end
 	if self.bridge == nil then return end
 	self.sentTrackId = nil
 	report(self, { active = false })

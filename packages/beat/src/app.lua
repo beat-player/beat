@@ -154,6 +154,7 @@ local TRAY_MESSAGES = {
 ---@interface beat.WindowCalls
 ---@field setIcon (fun(self: wonderland.RenderWindow, width: number, height: number, rgba: string))?
 ---@field captureMediaKeys (fun(self: wonderland.RenderWindow): string[])?
+---@field setNowPlaying (fun(self: wonderland.RenderWindow, playing: winit.NowPlaying?))? # iOS: what the lock screen and Control Center show
 ---@field hide (fun(self: wonderland.RenderWindow))? # Off the screen and the taskbar; the loop and its media keys keep working
 ---@field show (fun(self: wonderland.RenderWindow))? # Back on screen, restored and in front
 ---@field setBackHandled (fun(self: wonderland.RenderWindow, handled: boolean))? # Android: the back gesture is the app's, as a keyPress of "back"
@@ -1403,6 +1404,11 @@ function App:event(event, handler)
 	if event.name == "mediaKey" then
 		local messageType = MEDIA_MESSAGES[event.action]
 		if messageType ~= nil then self:act({ type = messageType }) end
+		return nil
+	end
+
+	if event.name == "mediaSeek" then
+		self:act({ type = "seek", seconds = event.seconds })
 		return nil
 	end
 
