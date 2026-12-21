@@ -726,6 +726,8 @@ test.it("writes the shuffle mode and a reordered queue into the session", functi
 	service:step(4)
 	test.truthy(service.sessionDueAt ~= nil, "a reorder keeps the queue's length, and still writes")
 	service:step(5)
+	-- The write is the file worker's, on its own thread: read what it left, not what it is writing.
+	files.drain()
 	local again = assert(json.decode(assert(fs.read(paths.file("session.json"))))):unpack()
 	---@cast again { queue: { order: number[], position: number } }
 	test.equal(again.queue.position, 1, "the current track is still where it was")

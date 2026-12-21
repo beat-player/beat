@@ -129,17 +129,45 @@ jobs:
         run: lde compile -C packages/beat --outfile "$OUTFILE"
 
       - name: Test ${{ matrix.target }}
+        id: test
         shell: bash
-        run: lde test -C packages/beat
+        run: |
+          set -o pipefail
+          lde test -C packages/beat 2>&1 | tee "$RUNNER_TEMP/test.log"
 
-      # A test file whose process crashed leaves no results, only "test shard failed". macOS writes
-      # a report with the crashing thread's stack for every process that dies by a signal.
-      - name: Keep crash reports (macOS)
-        if: failure() && runner.os == 'macOS'
+      # A test file whose process died leaves no results, only "test shard failed (exit N)", and a
+      # CLI process on the runner leaves no crash report. Each such file is run again, on its own in
+      # this process, under lldb until it dies, which prints every thread's stack.
+      - name: Backtrace crashed test files (macOS)
+        if: failure() && steps.test.outcome == 'failure' && runner.os == 'macOS'
+        shell: bash
+        working-directory: packages/beat
+        timeout-minutes: 20
+        run: |
+          crashed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/test.log" \
+            | grep -B1 'test shard failed' | sed -n 's/^ *FAIL \(.*\.test\.lua\)$/\1/p' | sort -u)
+          for name in $crashed; do
+            file=$(find tests -path "*/$name" | head -n 1)
+            [ -n "$file" ] || continue
+            for attempt in $(seq 1 10); do
+              echo "::group::$file, run $attempt"
+              out=$(lldb --batch -o run -k "thread backtrace all" -k "process kill" \
+                -- "$(command -v lde)" test --shard-file "$file" --shard-results "$RUNNER_TEMP/shard.json" 2>&1)
+              echo "$out"
+              echo "::endgroup::"
+              if echo "$out" | grep -q "stop reason"; then
+                echo "$out" > "$RUNNER_TEMP/backtrace-$(basename "$file").txt"
+                break
+              fi
+            done
+          done
+
+      - name: Keep backtraces (macOS)
+        if: failure() && steps.test.outcome == 'failure' && runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: crash-reports-${{ matrix.target }}
-          path: ~/Library/Logs/DiagnosticReports/
+          name: backtraces-${{ matrix.target }}
+          path: ${{ runner.temp }}/backtrace-*.txt
           if-no-files-found: ignore
           retention-days: 7
 
