@@ -910,12 +910,14 @@ test.it("starts the real audio thread, loads paused and answers snapshots", func
 	commands:push({ kind = "load", tracks = { { path = "/does/not/exist.wav" } }, index = 1, startAt = 0, autoplay = false, id = 1 })
 	commands:push({ kind = "volume", value = 0.25, id = 2 })
 
+	-- A thread that starts before both commands are queued reports a snapshot of what it had then:
+	-- the one to read is the first that has applied both.
 	---@type beat.AudioMessage?
 	local snapshot
 	for _ = 1, 200 do
 		if events:wait(20) then
 			local event = events:pop() --[[@as beat.AudioMessage?]]
-			if event ~= nil and event.kind == "snapshot" then
+			if event ~= nil and event.kind == "snapshot" and (event.commandId or 0) >= 2 then
 				snapshot = event
 				break
 			end

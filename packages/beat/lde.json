@@ -45,7 +45,7 @@
 			"version": "^0.1.22"
 		},
 		"threading": {
-			"version": "^0.2.4"
+			"version": "^0.3.1"
 		},
 		"archive": {
 			"git": "https://github.com/lde-org/archive.git"
