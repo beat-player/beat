@@ -37,6 +37,11 @@ local FINISH_BUDGET = 0.004
 local COLLECT_BUDGET = 0.002
 local COLLECT_ROUNDS = 2
 
+-- What the collector lets the heap grow to between rounds while a library is taken in, as a share of
+-- what was live: it starts again as soon as it is done. Every record comes out of a message that is
+-- garbage once it is read, and what the heap grew to for them is resident for the rest of the run.
+local LOAD_PAUSE = 100
+
 -- How many times a second the frames behind the shell are rebuilt while the cache is taken in.
 -- Every batch would be one: a present is the view, the layout and the draw of the page, which is
 -- more than the batches themselves cost, and a page showing songs every eighth of a second looks
@@ -72,6 +77,7 @@ local SAVE_TICK = 0.03
 ---@field loadEvents threading.Channel? # Its messages, until the library is complete
 ---@field loadCredits threading.Channel? # Where the thread is told how many of them were taken
 ---@field loadTaken number? # The messages of records taken so far
+---@field pauseBefore number? # The collector's pause as it was before the load, while the load has its own
 ---@field finishing boolean # Whether the sort that closes the load or scan is still running
 ---@field collecting number? # Rounds of the collector left to run after a load or a scan
 ---@field changeAt number? # When the loading library last asked the app for a frame
@@ -173,6 +179,7 @@ function LibraryService:startLoad()
 		return
 	end
 
+	self.pauseBefore = collectgarbage("setpause", LOAD_PAUSE)
 	self.loadHandle = handle --[[@as threading.Handle]]
 	self.loadEvents = events
 	self.loadCredits = credits
@@ -228,6 +235,14 @@ function LibraryService:addRecords(records)
 	return true
 end
 
+--- Gives the collector back the pause it had before the load.
+function LibraryService:restorePause()
+	local before = self.pauseBefore
+	if before == nil then return end
+	self.pauseBefore = nil
+	collectgarbage("setpause", before)
+end
+
 --- The read is over: the library has every record the cache held (or none, for a cache the scan
 --- wrote before anything was in it), and the scan and the session can go on from it.
 ---@param outdated string[]?
@@ -247,6 +262,7 @@ function LibraryService:completeLoad(outdated, valid)
 		self.current = library
 	end
 	local events, credits = self.loadEvents, self.loadCredits
+	self:restorePause()
 	self.loading = false
 	self.loadEvents, self.loadCredits = nil, nil
 	-- Closed before the join: a thread still waiting for a credit would never end.
@@ -403,6 +419,10 @@ function LibraryService:finishStep(deadline)
 	if not library:finishStep(deadline) then return false end
 	self.finishing = false
 	self.collecting = COLLECT_ROUNDS
+	-- Taking a few thousand records in and sorting them compiles hundreds of traces that nothing
+	-- runs again until the next scan. LuaJIT frees traces all at once or not at all, so all of them
+	-- go, and the page's own are compiled again by the frames that run them.
+	jit.flush()
 	self.outdated = nil
 	dropSorted(self)
 	self.changed:fire()
@@ -451,6 +471,7 @@ end
 function LibraryService:cancelLoad()
 	local events, credits, handle = self.loadEvents, self.loadCredits, self.loadHandle
 	self.loadEvents, self.loadCredits, self.loadHandle = nil, nil, nil
+	self:restorePause()
 	self.loading = false
 	self.loadStarted = false
 	self.finishing = false
