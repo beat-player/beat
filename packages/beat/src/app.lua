@@ -333,7 +333,7 @@ function App:currentPage()
 	local page = self.page
 	if page.state == nil then
 		local surface = self.registry:page(page.kind)
-		page.state = surface.new ~= nil and surface.new(self, page) or emptyPageState()
+		page.state = surface.new ~= nil and surface.new(self, page) or {}
 	end
 	return page
 end

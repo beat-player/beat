@@ -269,6 +269,21 @@ test.it("counts an automatic track end as completed and starts the one that foll
 	test.equal(started(assert(messages[2])).track.id, 2)
 end)
 
+test.it("goes through the repeat modes as its button is pressed", function()
+	local service = start()
+	local press = assert(Playback.on)["repeat"]
+	press(service, { type = "repeat" })
+	service:playAlbum(albumA.id, false)
+	local queue = assert(service.player.queue)
+
+	local modes = {}
+	for at = 1, 3 do
+		press(service, { type = "repeat" })
+		modes[at] = queue.repeatMode
+	end
+	test.equal(table.concat(modes, " "), "all one off")
+end)
+
 test.it("restarts repeat-one as an ended track and the same track starting", function()
 	local service, messages = start()
 	service:playAlbum(albumA.id, false)

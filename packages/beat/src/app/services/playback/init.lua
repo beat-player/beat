@@ -552,16 +552,6 @@ function Playback:toggleMute()
 	self.settings:changed()
 end
 
---- `repeat` is a keyword, so its handler cannot be a named field; it lives outside the table and
---- narrows for itself like the rest.
----@param self beat.ServiceInstance
----@param message beat.RepeatMessage
-local function cycleRepeat(self, message)
-	if not isPlaybackService(self) then return end
-	if message.type ~= "repeat" then return end
-	self.player:cycleRepeat()
-end
-
 --- Whether a message is an artist's play: the app's kind, its artist and the track within it.
 ---@param value unknown
 ---@return value is beat.PlayArtistMessage
@@ -585,6 +575,16 @@ end
 local function isPlaybackService(value)
 	if type(value) ~= "table" then return false end
 	return type(value.player) == "table" and type(value.library) == "table"
+end
+
+--- `repeat` is a keyword, so its handler cannot be a named field; it lives outside the table and
+--- narrows for itself like the rest.
+---@param self beat.ServiceInstance
+---@param message beat.RepeatMessage
+local function cycleRepeat(self, message)
+	if not isPlaybackService(self) then return end
+	if message.type ~= "repeat" then return end
+	self.player:cycleRepeat()
 end
 
 Playback.on = {
