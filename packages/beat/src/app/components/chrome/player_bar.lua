@@ -16,12 +16,12 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local memo = wonderland.memo
 
 local spinner = require("beat.app.components.spinner")
+local pointerOff = require("beat.app.components.helpers.pointer_off")
 
 local playerBar = {}
 
--- The bar's pointer handler, one per app: moving off a playlist row in the rail drops the tooltip
--- the rail showed. It reads the sidebar's state when it is called, and the handler is made once
--- rather than on every frame the bar is drawn.
+-- The bar's pointer handler, one per app: moving onto the bar puts away what was shown for where the
+-- pointer was. It is made once rather than on every frame the bar is drawn.
 ---@type table<beat.App, fun(): table?>
 local hoverClearHandlers = setmetatable({}, { __mode = "k" })
 
@@ -31,10 +31,7 @@ local hoverClearHandlers = setmetatable({}, { __mode = "k" })
 ---@param app beat.App
 ---@return fun(): table?
 local function makeHoverClear(app)
-	return function()
-		if app.services.sidebar.hover ~= nil then return { type = "hoverPlaylist", id = nil } end
-		return nil
-	end
+	return function() return pointerOff(app) end
 end
 
 ---@param app beat.App

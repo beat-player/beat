@@ -71,46 +71,32 @@ end
 --- point draws the same physical sizes a desktop draws at 1.
 ---@param values beat.Settings
 ---@param list beat.ThemeFile[]
----@param signals table<string, number>? # What moves the colors that move
 ---@return beat.Theme
 ---@return beat.ThemeFile?
-local function themeFor(values, list, signals)
+local function themeFor(values, list)
 	local name, file = resolve(values, list)
 	local accent = file?.accent or values.accent
-	if not theme.isPreset(accent) then accent = theme.pickedColour(accent, signals) end
+	if not theme.isPreset(accent) then accent = theme.pickedColour(accent) end
 	local made = theme.new(name, accent, (file?.scale or values.uiScale) * platform.screen().density, {
 		roundness = values.roundness,
 		border = values.border,
 		sidebarWidth = values.sidebarWidth,
 		coverPlay = values.coverPlay,
-		roundArtists = values.roundArtists,
-		signals = signals
+		roundArtists = values.roundArtists
 	})
 	return made, file
 end
 
---- What the colors that are on are made from: whether the cover is one of them, and which signals.
+--- Whether the cover that is playing is what any of the colors that are on are made from.
 ---@param accent string
 ---@param file beat.ThemeFile?
----@return boolean album
----@return string[]? moves
-local function sourcesOf(accent, file)
-	local album, moves, seen = false, nil, {}
-	---@param made beat.Tone?
-	local function add(made)
-		if made == nil then return end
-		if made.base == "album" then album = true end
-		for _, signal in ipairs(made.signals) do
-			if not seen[signal.name] then
-				seen[signal.name] = true
-				moves = moves or {}
-				moves[#moves + 1] = signal.name
-			end
-		end
+---@return boolean
+local function isFromAlbum(accent, file)
+	if not theme.isPreset(accent) and tone.parse(accent)?.base == "album" then return true end
+	for _, made in pairs(file?.tones or {}) do
+		if made.base == "album" then return true end
 	end
-	add(not theme.isPreset(accent) and tone.parse(accent) or nil)
-	for _, made in pairs(file?.tones or {}) do add(made) end
-	return album, moves
+	return false
 end
 
 --- The messages this service answers, each with the handler that takes it.
@@ -144,11 +130,6 @@ end
 ---@field fade { start: number }?
 ---@field given beat.ThemeFile[] # The themes plugins came with
 ---@field fromAlbum boolean # Whether the theme has the cover's color in it
----@field moves string[]? # The signals that move its colors, if any do
----@field signals table<string, number> # Every signal there is, from nought to one
----@field moved table<number, beat.Theme> # The theme at each step it has been moved to
----@field movedTo number
----@field movedAt number?
 ---@field albumColour string? # The accent of the cover that is playing, for when that is the accent
 ---@field files beat.ThemeFile[] # The themes in the themes folder
 ---@field filesBytes string # What they were read from
@@ -156,13 +137,6 @@ end
 local Appearance = {}
 Appearance.__index = Appearance
 Appearance.needs = { "settings", "motion", "registry" }
-
--- How finely a signal moves a color, by how many of them do. Each step is a theme of its own, kept for
--- as long as nothing else about it changes, so a song goes back and forth between a handful of them.
-local STEPS = { 8, 5, 4 }
-
--- And how often at the most: twelve a second is a beat that is seen, and no more frames than it takes.
-local MOVE_EVERY = 1 / 12
 
 ---@param deps { settings: beat.SettingsService, motion: beat.MotionService, registry: beat.Registry? }
 ---@return beat.AppearanceService
@@ -183,7 +157,6 @@ function Appearance.new(deps)
 	theme.setFiles(list)
 	theme.setSources("#ffffff", values.accent)
 	local current, file = themeFor(values, list)
-	local album, moves = sourcesOf(file?.accent or values.accent, file)
 	return setmetatable(
 		{
 			settings = deps.settings,
@@ -192,11 +165,7 @@ function Appearance.new(deps)
 			file = file,
 			edits = {},
 			given = given,
-			fromAlbum = album,
-			moves = moves,
-			signals = {},
-			moved = {},
-			movedTo = 0,
+			fromAlbum = isFromAlbum(file?.accent or values.accent, file),
 			autoResolved = current.name,
 			checkedAt = nil,
 			fade = nil,
@@ -243,14 +212,6 @@ function Appearance:setAlbumColour(colour)
 	return true
 end
 
---- Sets a number that colors can move with. beat keeps "bass", "mids", "treble" and "level"; a plugin's
---- are named as everything else of its is, "my-plugin:energy".
----@param name string
----@param value number # From nought to one
-function Appearance:signal(name, value)
-	self.signals[name] = value > 1 and 1 or value > 0 and value or 0
-end
-
 --- The ink that reads on `name`'s colour.
 ---@param name string
 ---@return string
@@ -264,40 +225,7 @@ function Appearance:remake()
 	theme.setSources(self.albumColour or "#ffffff", values.accent)
 	self.theme, self.file = themeFor(values, self.files)
 	self.autoResolved = self.theme.name
-	self.fromAlbum, self.moves = sourcesOf(self:accentChoice(), self.file)
-	self.moved, self.movedTo = { [0] = self.theme }, 0
-end
-
---- Puts the theme where its signals are. Which step that is comes to one number, so a tick in which
---- nothing has moved far enough is a little arithmetic.
----@param now number
----@return boolean changed
-function Appearance:move(now)
-	local moves = self.moves
-	if moves == nil or self.fade ~= nil then return false end
-	if self.movedAt ~= nil and now - self.movedAt < MOVE_EVERY and now >= self.movedAt then return false end
-	local steps = assert(STEPS[math.min(#moves, #STEPS)]) - 1
-	local at = 0
-	if not self.motion.clock.reduce then
-		for index = 1, #moves do
-			at = at * (steps + 1) + math.floor((self.signals[moves[index]] or 0) * steps + 0.5)
-		end
-	end
-	if at == self.movedTo then return false end
-	self.movedTo, self.movedAt = at, now
-	local made = self.moved[at]
-	if made == nil then
-		local values, left = {}, at
-		for index = #moves, 1, -1 do
-			values[moves[index]] = (left % (steps + 1)) / steps
-			left = math.floor(left / (steps + 1))
-		end
-		made = themeFor(self.settings.values, self.files, values)
-		self.moved[at] = made
-	end
-	made.sidebar = self.theme.sidebar
-	self.theme = made
-	return true
+	self.fromAlbum = isFromAlbum(self:accentChoice(), self.file)
 end
 
 ---@param animate boolean? # False for a live picker, whose turns should not trail the pointer
@@ -552,8 +480,6 @@ function Appearance:step(now)
 			changed = true
 		end
 	end
-
-	if self:move(now) then changed = true end
 
 	if self.fade == nil then return changed, self.saveAt ~= nil and SAVE_DELAY or false end
 	local progress = self.motion:progress(self.fade.start, FADE_TIME, now, self.motion.ease.inOutCubic)

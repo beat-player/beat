@@ -315,9 +315,8 @@ end)
 test.it("reads a color said in terms of another", function()
 	local tone = require("beat.app.services.appearance.tone")
 	---@param text string
-	---@param signals table<string, number>?
-	local function at(text, signals)
-		return tone.colour(assert(tone.parse(text), text), "#ff8000", "#0000ff", signals)
+	local function at(text)
+		return tone.colour(assert(tone.parse(text), text), "#ff8000", "#0000ff")
 	end
 	test.equal(at("#ABC"), "#aabbcc")
 	test.equal(at("album"), "#ff8000")
@@ -326,18 +325,15 @@ test.it("reads a color said in terms of another", function()
 	test.equal(at("album -50"), "#804000")
 	test.equal(at("accent +20 @40"), "#3333ff66")
 	test.equal(at("#11223344 -50"), "#09111a44", "it is as opaque as it was")
-	test.equal(at("album -50 bass+50"), "#804000", "at rest")
-	test.equal(at("album -50 bass+50", { bass = 1 }), "#ff8000")
-	test.equal(at("album my-plugin:energy-100", { ["my-plugin:energy"] = 0.5 }), "#804000")
-	for _, wrong in ipairs({ "", "blue", "album 20", "album -", "-20", "album -20 bass", "#12", "album #fff" }) do
+	for _, wrong in ipairs({ "", "blue", "album 20", "album -", "-20", "album -20 bass+20", "#12", "album #fff" }) do
 		test.equal(tone.parse(wrong), nil, wrong)
 	end
-	for _, same in ipairs({ "album -85", "album +10 bass+30", "accent -20 mids-15 @40", "#1b1e24" }) do
+	for _, same in ipairs({ "album -85", "album +10", "accent -20 @40", "#1b1e24" }) do
 		test.equal(tone.write(assert(tone.parse(same))), same)
 	end
 end)
 
-test.it("colors a theme from the cover, and moves it with the music", function()
+test.it("colors a theme from the cover", function()
 	local fs = require("fs")
 	local paths = require("beat.paths")
 	local folder = os.tmpname()
@@ -345,8 +341,9 @@ test.it("colors a theme from the cover, and moves it with the music", function()
 	local before = paths.directory
 	paths.directory = function() return folder end
 	fs.mkdirAll(folder .. "/themes")
-	fs.write(folder .. "/themes/sleeve.json", [[{ "colors": { "bg": "album -80", "accent": "album bass+100", "menu": "accent -50" } }]])
+	fs.write(folder .. "/themes/sleeve.json", [[{ "colors": { "bg": "album -80", "accent": "album", "menu": "accent -50" } }]])
 
+	local tone = require("beat.app.services.appearance.tone")
 	-- The setting's accent is another one: the theme's own is what counts.
 	local service = appearance("file:sleeve", "lime", 1)
 	local on = assert(service.on)
@@ -356,23 +353,10 @@ test.it("colors a theme from the cover, and moves it with the music", function()
 	test.equal(service.theme.colors.menu, "#552b00")
 	test.equal(service.theme.colors.button, service.theme.colors.hover, "one that is not said is the one it follows")
 
-	local rest = service.theme
-	service:signal("bass", 1)
-	test.truthy((service:step(1000)))
-	test.equal(service.theme.colors.accent, "#ffffff")
-	test.equal(service.theme.colors.bg, "#221100", "what does not move stays")
-	service:signal("bass", 0)
-	test.falsy((service:step(1000.01)), "no more often than can be seen")
-	test.truthy((service:step(1000.5)))
-	test.equal(service.theme, rest, "and it goes back to the theme it was")
-	service.motion.clock.reduce = true
-	service:signal("bass", 1)
-	test.falsy((service:step(1001)), "nothing moves for someone who asked for less of that")
-	service.motion.clock.reduce = false
-
 	-- A copy, and a change, keep what a color was said to be.
 	on.themeColor(service, { type = "themeColor", token = "hover", value = "album -60" })
 	on.accent(service, { type = "accent", name = "album +20" })
+	test.equal(tone.describe(assert(assert(service.file).tones.hover)), "Cover, 60% darker")
 	on.createTheme(service)
 	local copy = assert(service.file)
 	test.equal(copy.accent, "album +20")

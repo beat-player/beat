@@ -1,5 +1,6 @@
 -- The rail down the left edge: where the app navigates from, the playlists played last, and the
 -- name a row gives back while the pointer is on it.
+local pointerOff = require("beat.app.components.helpers.pointer_off")
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local ripple = require("beat-ui.ripple")
@@ -515,12 +516,7 @@ local function hoverMessage(app, relY)
 	-- A message is a frame: moving inside one row, or over anything that has no shortcut, asks for
 	-- nothing when the tooltip is already in the state that movement means.
 	local old = app.services.sidebar.hover
-	if hovered == nil then
-		if old == nil then return nil end
-		---@type beat.HoverPlaylistMessage
-		local cleared = { type = "hoverPlaylist" }
-		return cleared
-	end
+	if hovered == nil then return pointerOff(app) end
 	if old ~= nil and old.id == hovered.id and old.y == hovered.y and old.top == hovered.top and old.x == hovered.x then
 		return nil
 	end

@@ -24,7 +24,7 @@
 - **Fast scans.** Covers and tracks show up while the library is still scanning, even on network drives.
 - **Tags and smart playlists.** Tag tracks, build playlists from rules, or add tracks by hand.
 - **Five-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
-- **Make it yours.** Change every color, or make them from the cover that's playing and have them move with the bass. A theme is one small file. See [docs/themes.md](docs/themes.md).
+- **Make it yours.** Change every color, or make them all from the cover that's playing. A theme is one small file. See [docs/themes.md](docs/themes.md).
 - **Last.fm scrobbling.**
 - **Plugins** in Lua: install a bundle from a URL or drop it in the plugins folder. See [docs/plugins.md](docs/plugins.md).
 - **Updates itself.** Choose release or nightly builds in Settings.

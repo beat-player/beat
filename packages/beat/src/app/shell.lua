@@ -2,6 +2,7 @@
 -- toasts, with the page in the middle and the open overlays over all of it. A full-screen overlay
 -- is the whole screen instead. Views are functions of state and window; they return elements and
 -- messages, and never change the app themselves.
+local pointerOff = require("beat.app.components.helpers.pointer_off")
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local cache = require("beat-ui.cache")
@@ -226,14 +227,11 @@ local function scrollHandler(app)
 	return |by, to| -> { type = "scroll", key = app:pageKey(), by = by, to = to }
 end
 
---- The pointer leaving a playlist row of one app: the name it was showing goes away.
+--- The pointer leaving a playlist row of one app, or a theme: what it was showing for it goes away.
 ---@param app beat.App
 ---@return fun(): { type: string }?
 local function leavePlaylistHandler(app)
-	return function()
-		if app.services.sidebar.hover ~= nil then return { type = "hoverPlaylist", id = nil } end
-		return nil
-	end
+	return function() return pointerOff(app) end
 end
 
 ---@param app beat.App

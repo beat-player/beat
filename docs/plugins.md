@@ -224,7 +224,7 @@ handle.theme({
 	name = "Late Autumn",
 	base = "night",
 	corners = "round",
-	colors = { bg = "#201008", accent = "album +10 bass+30" }
+	colors = { bg = "#201008", accent = "album +10" }
 })
 ```
 
@@ -244,19 +244,8 @@ them. It is `app.services.appearance.theme`, or `appearance` in a service's `nee
 | `theme:radius("md")`, `theme:stroke()` | A corner, and a line's thickness |
 | `theme:s()` | A text style in the theme's font |
 
-Read it each time you draw. It is another table whenever anything about the theme changes, several times a
-second for one that moves with the music, so don't keep it, or a color from it, between frames.
-
-### Moving a theme with your own numbers
-
-A theme's color can move with any number from 0 to 1 that has a name. Set yours from a service, as often as you
-like, and prefix the name as you do everything else:
-
-```lua
-self.appearance:signal("my-plugin:energy", 0.7)
-```
-
-A theme then says `"accent": "album my-plugin:energy+40"`. A name nothing sets is 0.
+Read it each time you draw. It is another table whenever anything about the theme changes, which can be every
+track for one that is made from the cover, so don't keep it, or a color from it, between frames.
 
 ### `handle.settings(definition)`
 

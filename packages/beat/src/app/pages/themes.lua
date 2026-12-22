@@ -6,7 +6,10 @@ local metrics = require("beat.app.components.helpers.metrics")
 local settingsList = require("beat.app.components.settings_list")
 local themePicture = require("beat.app.components.theme_picture")
 local systemTheme = require("beat.app.services.appearance.system")
+local themeModule = require("beat.app.services.appearance.theme")
+local tone = require("beat.app.services.appearance.tone")
 local platform = require("beat.platform")
+local pointerOff = require("beat.app.components.helpers.pointer_off")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -92,6 +95,7 @@ local themes = {}
 ---@class beat.ThemesState: beat.PageState
 ---@field url string # What the link field holds
 ---@field name string? # What the name field holds, while it is not a name yet
+---@field over string? # The theme the pointer is on, until `pointer_off.lua` says it has left
 
 ---@return beat.ThemesState
 function themes.new()
@@ -103,6 +107,8 @@ end
 ---@field install fun(): beat.AnyMessage
 ---@field name fun(value: string): beat.AnyMessage
 ---@field named fun(): beat.AnyMessage
+---@field off fun(): beat.AnyMessage? # The pointer is on the page and not on a theme
+---@field over fun(id: string): (fun(): beat.AnyMessage?)
 
 ---@type table<beat.App, beat.pages.ThemesHandlers>
 local handlers = setmetatable({}, { __mode = "k" })
@@ -125,7 +131,19 @@ local function handlersFor(app)
 				return { type = "themeName", value = value }
 			end,
 			---@return beat.AnyMessage
-			named = function() return { type = "keep" } end
+			named = function() return { type = "keep" } end,
+			---@return beat.AnyMessage?
+			off = function()
+				return pointerOff(app)
+			end,
+			---@param id string
+			over = function(id)
+				---@return beat.AnyMessage?
+				return function()
+					if app.page.state.over == id then return nil end
+					return { type = "themesOver", custom = true, id = id }
+				end
+			end
 		}
 		handlers[app] = kept
 	end
@@ -138,6 +156,11 @@ end
 ---@return boolean
 function themes.update(app, page, message)
 	if message.type == "theme" or message.type == "createTheme" then page.state.name = nil end
+	if message.type == "themesOver" then
+		page.state.over = message.id
+		app:refresh()
+		return true
+	end
 	if message.type ~= "themesInstall" then return false end
 	local url = page.state.url
 	page.state.url = ""
@@ -153,6 +176,7 @@ end
 ---@field column number
 ---@field inner number
 ---@field stacked boolean
+---@field over string? # The theme the pointer is on
 
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
@@ -175,13 +199,15 @@ local function cardView(kit, card, width)
 				:fg(theme:color("text")):ellipsis()
 		)
 	)
-	if card.own then
-		row:children(ui.iconButton(kit.ctx, { name = "close", size = small, onClick = { type = "themeRemove", id = card.id } }))
+	-- There is no pointer to put on one with a finger.
+	local touch = platform.android or platform.ios
+	if card.own and (touch or kit.over == card.id) then
+		row:children(ui.iconButton(kit.ctx, { name = "close", size = small, onClick = { type = "open", overlay = "theme_delete", theme = card.id } }))
 	end
 
 	local element = div()
 		:style(sty():column():w(width):h(height)):hover(sty():column():w(width):h(height):bright(1.06))
-		:onClick({ type = "theme", name = card.id })
+		:onClick({ type = "theme", name = card.id }):onMouseMove(handlersFor(kit.app).over(card.id))
 		:children(picture, row)
 	if card.note ~= nil then
 		element:children(text(card.note):style(
@@ -353,42 +379,63 @@ local function accentRow(kit)
 	})
 end
 
+-- What each color is called, to say which one another is the same as.
+---@type table<string, string>
+local TOKEN_NAMES = {}
+for _, token in ipairs(TOKENS) do TOKEN_NAMES[assert(token[1])] = assert(token[2]) end
+
+--- What a color is made of, in words.
+---@param file beat.ThemeFile
+---@param token string
+---@return string
+local function madeOf(file, token)
+	local made = file.tones[token]
+	if made ~= nil then return tone.describe(made) end
+	local colour = file.palette[token]
+	if colour ~= nil then return colour:sub(1, 7) end
+	return "Same as " .. (TOKEN_NAMES[themeModule.follows(token) or ""] or ""):lower()
+end
+
 --- Every color of a theme someone made, each opening the picker on itself.
 ---@param kit beat.pages.ThemesKit
+---@param file beat.ThemeFile
 ---@return beat.components.SettingsItem
-local function colorsItem(kit)
+local function colorsItem(kit, file)
 	local theme = kit.theme
-	local columns = kit.stacked and 2 or 4
+	local columns = kit.stacked and 2 or 3
 	local padX, padY = theme:px(16), theme:px(14)
-	local cellHeight = theme:px(40)
+	local cellHeight = theme:px(54)
 	local inner = kit.column - padX * 2 - theme:stroke() * 2
 	local cellWidth = math.floor(inner / columns)
-	local size = theme:px(24)
-	local said = kit.app.services.appearance.file?.said or {}
+	local size, gap, side = theme:px(32), theme:px(12), theme:px(8)
+	local words = cellWidth - size - gap - side * 2
+	---@param fill string?
+	local function cell(fill)
+		local made = sty()
+			:row():w(cellWidth):h(cellHeight):pad(0, side, 0, side):gap(gap):align("center"):radius(theme:radius("sm"))
+		if fill ~= nil then made:bg(fill) end
+		return made
+	end
+	local nameHeight, madeHeight = math.ceil(theme:type("sm") * 1.25), math.ceil(theme:type("xs") * 1.25)
+	local nameStyle = theme:s():w(words):h(nameHeight):text(theme:type("sm")):weight("medium"):fg(theme:color("text")):ellipsis()
+	local madeStyle = theme:s():w(words):h(madeHeight):text(theme:type("xs")):fg(theme:color("muted")):ellipsis()
 	local rows, height = {}, padY * 2
 	for first = 1, #TOKENS, columns do
 		local cells = {}
 		for at = first, math.min(first + columns - 1, #TOKENS) do
 			local token = assert(TOKENS[at])
 			local name, label = assert(token[1]), assert(token[2])
-			local function cell()
-				return sty():row():w(cellWidth):h(cellHeight):pad(0, theme:px(8), 0, theme:px(8)):gap(theme:px(10)):align("center")
-					:radius(theme:radius("sm"))
-			end
 			cells[#cells + 1] = div()
-				:style(cell()):hover(cell():bg(theme:color("hover", 0.6)))
-				:onClick({ type = "open", overlay = "accent_picker", token = name, label = label .. " color" })
+				:style(cell()):hover(cell(theme:color("hover", 0.6)))
+				:onClick({ type = "open", overlay = "accent_picker", token = name, label = label })
 				:children(
-					-- One that is made from another color has a hole in it, as a record does.
 					div():style(
-						sty():size(size, size):row():align("center"):justify("center"):radius(theme:radius("circle")):bg(theme:color(name))
+						sty():size(size, size):radius(theme:radius("circle")):bg(theme:color(name))
 							:border(math.max(1, theme:px(1)), theme:color("text", 0.25))
-					):children(
-						said[name] ~= nil and div():style(sty():size(theme:px(8), theme:px(8)):radius(theme:radius("circle")):bg("#ffffff"):border(math.max(1, theme:px(1)), "#00000080"))
-							or div()
 					),
-					text(label):style(
-						theme:s():w(cellWidth - size - theme:px(26)):text(theme:type("sm")):fg(theme:color("text")):ellipsis()
+					div():style(sty():column():w(words):h(nameHeight + madeHeight)):children(
+						text(label):style(nameStyle),
+						text(madeOf(file, name)):style(madeStyle)
 					)
 				)
 		end
@@ -396,7 +443,7 @@ local function colorsItem(kit)
 		height = height + cellHeight
 	end
 	return {
-		element = div():style(sty():column():wrel(1.0):h(height):pad(padY, padX - theme:px(8), padY, padX - theme:px(8))):children(rows),
+		element = div():style(sty():column():wrel(1.0):h(height):pad(padY, padX - side, padY, padX - side)):children(rows),
 		height = height
 	}
 end
@@ -441,7 +488,7 @@ local function customize(kit, page)
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	if file ~= nil then
-		rows[#rows + 1] = colorsItem(kit)
+		rows[#rows + 1] = colorsItem(kit, file)
 	else
 		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in themes keep theirs. Copy this one to change them.")
 	end
@@ -674,7 +721,8 @@ function themes.view(app, page, window)
 		theme = theme,
 		column = column,
 		inner = column - theme:px(16) * 2 - theme:stroke() * 2,
-		stacked = settingsList.stacked(app, column)
+		stacked = settingsList.stacked(app, column),
+		over = page.state.over
 	}
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	local gap = theme:px(28)
@@ -709,7 +757,7 @@ function themes.view(app, page, window)
 	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, height))
 	local body = div():style(sty():column():w(column):h(height):gap(gap)):children(children)
 	if mobile then return body end
-	return div():style(sty():row():wrel(1.0):h(height):justify("center")):children(body)
+	return div():style(sty():row():wrel(1.0):h(height):justify("center")):onMouseMove(handlersFor(app).off):children(body)
 end
 
 return themes

@@ -4,16 +4,12 @@
 --   "#1b1e24"             a color
 --   "album -85"           the cover's color, 85% of the way to black
 --   "accent +20 @40"      the accent, 20% of the way to white, 40% opaque
---   "album -60 bass+25"   and up to 25% further towards white as the bass hits
---
--- What moves one is called a signal: a number from nought to one that beat, or a plugin, keeps by name.
 local tone = {}
 
 ---@class beat.Tone
 ---@field base string # "album", "accent" or a color
 ---@field shift number # Towards white, or black below nought, in hundredths
 ---@field alpha number? # How opaque, in hundredths; as much as the base is when it does not say
----@field signals { name: string, amount: number }[]
 
 ---@param text string
 ---@return string?
@@ -32,17 +28,14 @@ local function read(text)
 		if made == nil then
 			local base = (word == "album" or word == "accent") and word or hexOf(word)
 			if base == nil then return nil end
-			made = { base = base, shift = 0, signals = {} }
+			made = { base = base, shift = 0 }
 		else
 			local number = tonumber(word:match("^[+-]%d+%.?%d*$"))
 			local alpha = tonumber(word:match("^@(%d+%.?%d*)$"))
-			local name, amount = word:match("^([%a][%w_:%-]-)([+-]%d+%.?%d*)$")
 			if number ~= nil then
 				made.shift = math.max(-100, math.min(100, number))
 			elseif alpha ~= nil then
 				made.alpha = math.max(0, math.min(100, alpha))
-			elseif name ~= nil then
-				made.signals[#made.signals + 1] = { name = name, amount = math.max(-100, math.min(100, assert(tonumber(amount)))) }
 			else
 				return nil
 			end
@@ -71,7 +64,7 @@ end
 ---@param made beat.Tone
 ---@return boolean
 function tone.plain(made)
-	return made.base:byte() == 35 and made.shift == 0 and #made.signals == 0
+	return made.base:byte() == 35 and made.shift == 0
 end
 
 ---@param made beat.Tone
@@ -80,9 +73,18 @@ function tone.write(made)
 	local text = made.base
 	local shift = math.floor(made.shift + 0.5)
 	if shift ~= 0 then text = text .. (" %+d"):format(shift) end
-	for _, signal in ipairs(made.signals) do text = text .. (" %s%+d"):format(signal.name, math.floor(signal.amount + 0.5)) end
 	if made.alpha ~= nil then text = text .. (" @%d"):format(math.floor(made.alpha + 0.5)) end
 	return text
+end
+
+--- What one is, in words.
+---@param made beat.Tone
+---@return string
+function tone.describe(made)
+	local base = made.base == "album" and "Cover" or made.base == "accent" and "Accent" or made.base:sub(1, 7)
+	local shift = math.floor(made.shift + 0.5)
+	if shift == 0 then return base end
+	return ("%s, %d%% %s"):format(base, math.abs(shift), shift < 0 and "darker" or "lighter")
 end
 
 --- A color moved towards white, or towards black.
@@ -108,15 +110,10 @@ end
 ---@param made beat.Tone
 ---@param album string
 ---@param accent string
----@param signals table<string, number>? # At rest without them
 ---@return string
-function tone.colour(made, album, accent, signals)
+function tone.colour(made, album, accent)
 	local base = made.base == "album" and album or made.base == "accent" and accent or made.base
-	local shift = made.shift
-	if signals ~= nil then
-		for _, signal in ipairs(made.signals) do shift = shift + signal.amount * (signals[signal.name] or 0) end
-	end
-	return tone.shifted(base, math.max(-100, math.min(100, shift)), made.alpha)
+	return tone.shifted(base, made.shift, made.alpha)
 end
 
 return tone

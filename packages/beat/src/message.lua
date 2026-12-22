@@ -236,8 +236,8 @@
 ---@field const type "pickTone"
 ---@field source string? # "color", "album" or "accent"
 ---@field shift number?
----@field signal string? # What moves it, or "none"
----@field amount number?
+---@class beat.ConfirmRemoveThemeMessage: beat.MessageFields
+---@field const type "confirmRemoveTheme"
 ---@class beat.ThemeNameMessage: beat.MessageFields
 ---@field const type "themeName"
 ---@field value string
@@ -679,6 +679,7 @@
 --- | beat.BorderMessage
 --- | beat.ThemeColorMessage
 --- | beat.PickToneMessage
+--- | beat.ConfirmRemoveThemeMessage
 --- | beat.ThemeNameMessage
 --- | beat.ThemeAutoMessage
 --- | beat.CoverPlayMessage

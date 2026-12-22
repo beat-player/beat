@@ -1,12 +1,15 @@
 -- The color picker: a square of every shade of one hue and a bar of hues under it, both dragged, a
 -- box for a colour's code, and the presets. A color can also be made from the cover that is playing, or
--- from the accent: how much lighter or darker than it, and what in the music moves it. What is picked
--- is shown on the controls it colours, as the theme will draw it, before it is taken.
+-- from the accent, a shade lighter or darker, and then it is shown with a few other covers as well: what
+-- is being picked is not one color but what every album will come to. The app is drawn in it, in small,
+-- before it is taken.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local dialog = require("beat.app.components.dialog")
 local styles = require("beat.app.components.helpers.styles")
 local settingsList = require("beat.app.components.settings_list")
+local themePicture = require("beat.app.components.theme_picture")
+local cover = require("beat.app.components.cover")
 local tone = require("beat.app.services.appearance.tone")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -14,8 +17,8 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 -- In unscaled pixels: the dialog, the preview, the square, the bar, a preset, and the room between
 -- the presets.
 local WIDTH = 408
-local PREVIEW_HEIGHT = 56
-local SQUARE_HEIGHT = 190
+local PREVIEW_HEIGHT = 112
+local SQUARE_HEIGHT = 150
 local HUE_HEIGHT = 22
 local SWATCH_SIZE = 30
 local SWATCH_GAP = 8
@@ -108,9 +111,7 @@ end
 ---@field alpha number? # How much of it there is, in hundredths, which stays as it was
 ---@field source string # "color", or what it is made from: "album" or "accent"
 ---@field shift number # How much lighter than that, or darker below nought
----@field signal string # What in the music moves it, or "none"
----@field amount number # And how far
----@field others { name: string, amount: number }[] # More that a file says moves it, which are kept
+---@field samples beat.Album[] # A few other albums, to see it with
 ---@field h number # Hue, from nought to one
 ---@field s number # Saturation, from nought to one
 ---@field v number # Brightness, from nought to one
@@ -119,6 +120,29 @@ end
 
 ---@class beat.AccentPickerOverlay: beat.OverlaySurface
 local accentPicker = {}
+
+-- How many other albums a color is shown with.
+local SAMPLES = 5
+
+--- A few albums from across the library, whose covers have a color to take.
+---@param app beat.App
+---@return beat.Album[]
+local function samplesFor(app)
+	local library = app.services.library.current
+	local track = app.services.playback:current()
+	local found = {}
+	if library == nil then return found end
+	local albums = library.albums
+	local step = math.max(1, math.floor(#albums / SAMPLES))
+	for first = 1, step do
+		for at = first, #albums, step do
+			local album = assert(albums[at])
+			if album.coverCache ~= nil and album.id ~= track?.albumId then found[#found + 1] = album end
+			if #found == SAMPLES then return found end
+		end
+	end
+	return found
+end
 
 --- Opens on the accent the settings hold now, as it was picked rather than as this theme draws it.
 ---@param app beat.App
@@ -131,9 +155,6 @@ function accentPicker.new(app, params)
 	local alpha = made ~= nil and made.alpha or nil
 	if alpha == nil and #whole == 9 then alpha = (tonumber(whole:sub(8, 9), 16) or 255) / 2.55 end
 	local colour = whole:sub(1, 7)
-	local first = made ~= nil and made.signals[1] or nil
-	local others = {}
-	for at = 2, made ~= nil and #made.signals or 0 do others[#others + 1] = assert(made).signals[at] end
 	local h, s, v = rgbToHsv(colour)
 	---@type beat.AccentPickerState
 	return {
@@ -147,9 +168,7 @@ function accentPicker.new(app, params)
 		alpha = alpha,
 		source = made ~= nil and (made.base == "album" or made.base == "accent") and made.base or "color",
 		shift = made ~= nil and made.shift or token ~= nil and -60 or 0,
-		signal = first ~= nil and first.name or "none",
-		amount = first ~= nil and first.amount or 30,
-		others = others
+		samples = samplesFor(app)
 	}
 end
 
@@ -157,16 +176,10 @@ end
 ---@param state beat.AccentPickerState
 ---@return string
 local function said(state)
-	local signals = {}
-	if state.signal ~= "none" then
-		signals[1] = { name = state.signal, amount = state.amount }
-		for _, other in ipairs(state.others) do signals[#signals + 1] = other end
-	end
 	return tone.write({
 		base = state.source == "color" and state.draft or state.source,
 		shift = state.source == "color" and 0 or state.shift,
-		alpha = state.alpha ~= nil and state.alpha < 99.5 and state.alpha or nil,
-		signals = signals
+		alpha = state.alpha ~= nil and state.alpha < 99.5 and state.alpha or nil
 	})
 end
 
@@ -204,8 +217,6 @@ function accentPicker.update(app, overlay, message)
 	elseif message.type == "pickTone" then
 		if message.source ~= nil then state.source = message.source end
 		if message.shift ~= nil then state.shift = message.shift end
-		if message.amount ~= nil then state.amount = message.amount end
-		if message.signal ~= nil then state.signal = message.signal end
 		app:refresh()
 	elseif message.type == "confirmAccent" then
 		if state.token ~= nil then
@@ -239,9 +250,7 @@ end
 ---@field scale number
 ---@field base string # What a tone is made from
 ---@field shift number
----@field amount number # Nought where nothing moves it
----@field moving boolean
-local drawing = { h = 0, s = 0, v = 0, draft = "", accent = "", ink = "", track = "", scale = 1, base = "", shift = 0, amount = 0, moving = false } --[[@as beat.AccentPickerDraw]]
+local drawing = { h = 0, s = 0, v = 0, draft = "", accent = "", ink = "", track = "", scale = 1, base = "", shift = 0 } --[[@as beat.AccentPickerDraw]]
 
 ---@type wonderland.Color
 local shade = { r = 0, g = 0, b = 0, a = 1 }
@@ -319,34 +328,6 @@ local function drawHues(canvas)
 	drawHandle(canvas, height / 2 + drawing.h * travel, height / 2, height + 4 * drawing.scale, shade)
 end
 
--- The corners of the preview's play mark, written again for each draw.
-local playMark = { 0, 0, 0, 0, 0, 0 }
-
---- What the accent colours in the app, in small: the play button, the playhead and a switch.
----@param canvas wonderland.Canvas
-local function drawPreview(canvas)
-	local scale, middle = drawing.scale, canvas.height / 2
-	local button = 36 * scale
-	canvas:rect(0, middle - button / 2, button, button, drawing.accent, button / 2)
-	local x, half = button * 0.4, button * 0.17
-	playMark[1], playMark[2] = x, middle - half
-	playMark[3], playMark[4] = x + half * 1.7, middle
-	playMark[5], playMark[6] = x, middle + half
-	canvas:polygon(playMark, drawing.ink)
-
-	local toggle, tall = 44 * scale, 26 * scale
-	local left, right = button + 20 * scale, canvas.width - toggle - 20 * scale
-	local line, knob = 4 * scale, 12 * scale
-	local at = left + (right - left) * 0.45
-	canvas:rect(left, middle - line / 2, right - left, line, drawing.track, line / 2)
-	canvas:rect(left, middle - line / 2, at - left, line, drawing.accent, line / 2)
-	canvas:rect(at - knob / 2, middle - knob / 2, knob, knob, drawing.accent, knob / 2)
-
-	local inset = 3 * scale
-	canvas:rect(canvas.width - toggle, middle - tall / 2, toggle, tall, drawing.accent, tall / 2)
-	canvas:rect(canvas.width - tall + inset, middle - tall / 2 + inset, tall - inset * 2, tall - inset * 2, drawing.ink, tall / 2 - inset)
-end
-
 --- Every tone of a color, from black through itself to white, with the one that is picked held.
 ---@param canvas wonderland.Canvas
 local function drawShades(canvas)
@@ -359,38 +340,6 @@ local function drawShades(canvas)
 	end
 	local at = height / 2 + (drawing.shift / 100 + 1) / 2 * travel
 	drawHandle(canvas, at, height / 2, height + 4 * drawing.scale, tone.shifted(drawing.base, drawing.shift))
-end
-
---- How far the music moves it, from not at all to all the way: lighter to the right.
----@param canvas wonderland.Canvas
-local function drawAmount(canvas)
-	local width, height = canvas.width, canvas.height
-	local travel = width - height
-	local line = 6 * drawing.scale
-	local at = height / 2 + (drawing.amount / 100 + 1) / 2 * travel
-	local middle = width / 2
-	canvas:rect(height / 2, (height - line) / 2, travel, line, drawing.track, line / 2)
-	if not drawing.moving then return end
-	canvas:rect(math.min(at, middle), (height - line) / 2, math.abs(at - middle), line, drawing.accent, line / 2)
-	drawHandle(canvas, at, height / 2, height, tone.shifted(drawing.draft, drawing.amount))
-end
-
---- The color at rest, and as far as the music takes it.
----@param canvas wonderland.Canvas
-local function drawReach(canvas)
-	local inset, half = 12 * drawing.scale, canvas.width / 2
-	local radius, height = 6 * drawing.scale, canvas.height - inset * 2
-	canvas:rect(0, inset, canvas.width, height, tone.shifted(drawing.draft, drawing.amount), radius)
-	canvas:rect(0, inset, half, height, drawing.draft, radius)
-	canvas:rect(half - radius, inset, radius, height, drawing.draft)
-	canvas:rect(half, inset, radius, height, tone.shifted(drawing.draft, drawing.amount))
-end
-
---- A color of the theme, which is more than one thing in the app, as itself.
----@param canvas wonderland.Canvas
-local function drawPlain(canvas)
-	local inset = 12 * drawing.scale
-	canvas:rect(0, inset, canvas.width, canvas.height - inset * 2, drawing.draft, 6 * drawing.scale)
 end
 
 ---@param x number
@@ -414,19 +363,12 @@ end
 ---@param width number
 ---@param height number
 local function dragShade(x, _y, width, height)
-	return { type = "pickTone", shift = math.floor((clamp01((x - height / 2) / (width - height)) * 2 - 1) * 100 + 0.5) }
-end
-
----@param x number
----@param _y number
----@param width number
----@param height number
-local function dragAmount(x, _y, width, height)
-	return { type = "pickTone", amount = math.floor((clamp01((x - height / 2) / (width - height)) * 2 - 1) * 100 + 0.5) }
+	local shift = math.floor((clamp01((x - height / 2) / (width - height)) * 2 - 1) * 100 + 0.5)
+	-- As it is, is one place on the bar and the one most asked for: near it is on it.
+	return { type = "pickTone", shift = math.abs(shift) <= 3 and 0 or shift }
 end
 
 local SOURCES = { { "color", "Any color" }, { "album", "Cover" }, { "accent", "Accent" } }
-local SIGNALS = { { "none", "Nothing" }, { "bass", "Bass" }, { "mids", "Mids" }, { "treble", "Treble" } }
 
 ---@param value string
 local function typeCode(value)
@@ -438,8 +380,9 @@ local function submitCode()
 end
 
 ---@class beat.AccentPickerStyles
----@field preview wonderland.StyleBuilder
----@field stage wonderland.StyleBuilder
+---@field strong wonderland.StyleBuilder
+---@field name wonderland.StyleBuilder
+---@field aside wonderland.StyleBuilder # Beside the picture
 ---@field square wonderland.StyleBuilder
 ---@field hues wonderland.StyleBuilder
 ---@field codes wonderland.StyleBuilder
@@ -453,11 +396,11 @@ end
 ---@return beat.AccentPickerStyles
 local function pickerStyles(theme, inner)
 	local kept = styles.of(theme, "accentPicker", inner) --[[@as beat.AccentPickerStyles]]
-	if kept.preview == nil then
-		local side = theme:px(16)
-		kept.preview = sty()
-			:w(inner):h(theme:px(PREVIEW_HEIGHT)):pad(0, side, 0, side):radius(theme:radius("md")):bg(theme:color("surface"))
-		kept.stage = sty():w(inner - side * 2):h(theme:px(PREVIEW_HEIGHT))
+	if kept.strong == nil then
+		local beside = inner - math.floor(theme:px(PREVIEW_HEIGHT) / 0.62) - theme:px(16)
+		kept.strong = theme:s():w(inner):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis()
+		kept.name = theme:s():w(beside):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis()
+		kept.aside = theme:s():w(beside):text(theme:type("xs")):fg(theme:color("muted")):ellipsis()
 		kept.square = sty():w(inner):h(theme:px(SQUARE_HEIGHT))
 		kept.hues = sty():w(inner):h(theme:px(HUE_HEIGHT))
 		kept.codes = sty():row():w(inner):h(theme:px(FIELD_HEIGHT)):align("center"):justify("space-between")
@@ -518,45 +461,131 @@ local function addColor(app, ctx, body, state, kept, inner)
 	)
 end
 
---- How much lighter or darker than what it is made from, and what moves it. It is as tall as what a
---- color is picked with, so going between them moves nothing else.
+--- How much lighter or darker than what it is made from, and what that comes to with other covers, or
+--- other accents. It is as tall as what a color is picked with, so going between them moves nothing else.
 ---@param app beat.App
 ---@param body beat.components.Dialog
 ---@param state beat.AccentPickerState
 ---@param kept beat.AccentPickerStyles
 ---@param inner number
 local function addTone(app, body, state, kept, inner)
-	local theme = app.services.appearance.theme
-	local gap = theme:px(8)
-	local line, segment = math.ceil(theme:type("sm") * 1.3), theme:px(settingsList.SEGMENTED_HEIGHT)
+	local appearance = app.services.appearance
+	local theme = appearance.theme
+	local line = math.ceil(theme:type("sm") * 1.3)
 	local bar = theme:px(HUE_HEIGHT + 4)
 	local height = theme:px(SQUARE_HEIGHT) + theme:px(HUE_HEIGHT) + theme:px(FIELD_HEIGHT) + theme:px(16) * 2
-	local choices = {}
-	for at, signal in ipairs(SIGNALS) do
-		choices[at] = { label = assert(signal[2]), message = { type = "pickTone", signal = assert(signal[1]) }, selected = state.signal == signal[1] }
-	end
-	-- One that a plugin keeps, or that is not offered here, is the one that is on until another is.
 	---@param words string
-	local function caption(words)
-		return div():style(sty():w(inner):h(line)):children(text(words):style(kept.note))
+	---@param style wonderland.StyleBuilder?
+	local function caption(words, style)
+		return div():style(sty():w(inner):h(line)):children(text(words):style(style or kept.note))
 	end
-	local shift, amount = math.floor(state.shift + 0.5), math.floor(state.amount + 0.5)
+
+	-- What it comes to stands under what it comes from.
+	local gap = theme:px(8)
+	local size = math.floor((inner - gap * (SAMPLES - 1)) / SAMPLES)
+	local swatch = theme:px(28)
+	local samples = div():style(sty():row():w(inner):h(size + swatch):gap(gap))
+	---@param top wonderland.Element
+	---@param base string
+	local function sample(top, base)
+		samples:children(div():style(sty():column():w(size):h(size + swatch)):children(
+			top,
+			div():style(sty():size(size, swatch):bg(tone.shifted(base, state.shift)))
+		))
+	end
+	local fromAlbum = state.source == "album"
+	if fromAlbum then
+		for _, album in ipairs(state.samples) do
+			local colour = app.services.covers:colourOf(album)
+			sample(cover.view(app, { album = album, size = size, radius = 0 }), colour?.accent or "#808080")
+		end
+	else
+		for at, name in ipairs(appearance:accents()) do
+			if at > SAMPLES then break end
+			local colour = appearance:pickedColour(name)
+			sample(div():style(sty():size(size, size):bg(colour)), colour)
+		end
+	end
+
+	local shift = math.floor(state.shift + 0.5)
 	local shade = shift == 0 and "As it is" or math.abs(shift) .. "% " .. (shift < 0 and "darker" or "lighter")
-	local moved = state.signal == "none" and "How far it moves"
-		or "Up to " .. math.abs(amount) .. "% " .. (amount < 0 and "darker" or "lighter") .. " with the " .. state.signal
+	local shown = not fromAlbum or #state.samples > 0
 	body:add(
-		div():style(sty():column():w(inner):h(height):gap(gap):justify("center")):children(
-			caption(shade),
+		div():style(sty():column():w(inner):h(height):gap(theme:px(8))):children(
+			caption(shade, kept.strong),
 			div():style(sty():w(inner):h(bar)):canvas(drawShades):onDrag(dragShade),
-			div():style(sty():w(inner):h(gap)),
-			caption("Moves with"),
-			(settingsList.segmented(app, { options = choices, width = inner })),
-			div():style(sty():w(inner):h(gap)),
-			caption(moved),
-			state.signal ~= "none" and div():style(sty():w(inner):h(bar)):canvas(drawAmount):onDrag(dragAmount)
-				or div():style(sty():w(inner):h(bar)):canvas(drawAmount)
+			div():style(sty():w(inner):h(theme:px(6))),
+			caption(not shown and "" or fromAlbum and "With other covers" or "With other accents"),
+			samples
 		),
 		height
+	)
+end
+
+--- The app in small, wearing it, and beside that where it comes from and what it is.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param state beat.AccentPickerState
+---@param kept beat.AccentPickerStyles
+---@param inner number
+---@return wonderland.Element
+local function preview(app, ctx, state, kept, inner)
+	local appearance = app.services.appearance
+	local theme = appearance.theme
+	local height = theme:px(PREVIEW_HEIGHT)
+	local width = math.floor(height / 0.62)
+	local gap = theme:px(16)
+	local side = inner - width - gap
+
+	-- Everything made from the accent goes with it, as it will.
+	local palette = {}
+	for token, value in pairs(theme.colors) do palette[token] = value end
+	if state.token ~= nil then
+		palette[state.token] = drawing.draft
+	else
+		for token, made in pairs(appearance.file?.tones or {}) do
+			if made.base == "accent" then palette[token] = tone.colour(made, "#000000", drawing.accent) end
+		end
+	end
+	local look = {
+		palette = palette,
+		accent = state.token == nil and drawing.accent or theme.accentColour,
+		corners = theme.corners,
+		border = theme.border
+	}
+
+	local size = theme:px(44)
+	local mark = div():style(sty():size(size, size):radius(theme:radius("circle")):bg(drawing.draft):border(theme:px(2), theme:color("text", 0.2)))
+	local top, words, note = mark, drawing.draft, "Always this color"
+	if state.source ~= "color" then
+		local from ---@type wonderland.Element?
+		if state.source == "album" then
+			local library, track = app.services.library.current, app.services.playback:current()
+			local album = track ~= nil and library ~= nil and library:album(track.albumId) or nil
+			if album ~= nil then from = cover.view(app, { album = album, size = size, radius = theme:radius("sm") }) end
+			words = album ~= nil and "This cover" or "Nothing is playing"
+			note = "Follows the album"
+		else
+			words, note = "Your accent", "Follows the accent"
+		end
+		if from == nil then
+			from = div():style(sty():size(size, size):radius(theme:radius("sm")):bg(drawing.base))
+		end
+		top = div():style(sty():row():w(side):h(size):gap(theme:px(8)):align("center")):children(
+			from,
+			ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
+			mark
+		)
+	end
+	return div():style(sty():row():w(inner):h(height):gap(gap):align("center")):children(
+		div():style(sty():size(width, height):radius(width * 0.05):border(math.max(1, theme:px(1)), theme:color("text", 0.18)))
+			:canvas(themePicture.painter(look)),
+		div():style(sty():column():w(side):gap(theme:px(4))):children(
+			top,
+			div():style(sty():h(theme:px(4))),
+			text(words):style(kept.name),
+			text(note):style(kept.aside)
+		)
 	)
 end
 
@@ -580,12 +609,10 @@ function accentPicker.view(app, overlay, window)
 		drawing.shift = state.shift
 		drawing.draft = tone.shifted(drawing.base, state.shift)
 	end
-	local moving = state.source ~= "color" and state.signal ~= "none"
-	drawing.moving, drawing.amount = moving, state.amount
 	drawing.accent, drawing.ink = appearance:accentColour(drawing.draft), appearance:accentInk(drawing.draft)
 	drawing.track, drawing.scale = theme:color("text", 0.12), theme.scale
 
-	body:add(div():style(kept.preview):children(div():style(kept.stage):canvas(moving and drawReach or state.token ~= nil and drawPlain or drawPreview)), theme:px(PREVIEW_HEIGHT))
+	body:add(preview(app, ctx, state, kept, inner), theme:px(PREVIEW_HEIGHT))
 	local sources = {}
 	for at = 1, state.token ~= nil and 3 or 2 do
 		local source = assert(SOURCES[at])
@@ -600,7 +627,7 @@ function accentPicker.view(app, overlay, window)
 	end
 	-- The line is there whatever it says, so the panel does not jump while a colour is dragged.
 	local adjusted = drawing.accent ~= drawing.draft
-	local note = moving and "At rest, and at its most" or state.token ~= nil and "Changes this theme only" or adjusted and "Adjusted on this theme so it stays visible" or "Shown as this theme draws it"
+	local note = state.token ~= nil and "Changes this theme only" or adjusted and "Adjusted on this theme so it stays visible" or "Shown as this theme draws it"
 	body:add(text(note):style(kept.note), theme:type("sm"))
 
 	return body:view({

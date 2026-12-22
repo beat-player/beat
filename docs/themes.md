@@ -62,7 +62,6 @@ A color is `#rgb`, `#rrggbb` or `#rrggbbaa`, or it starts from another one and s
 | `"album -80"` | That, 80% of the way to black |
 | `"accent +20"` | The accent, 20% of the way to white |
 | `"#1b1e24 +10 @50"` | Lighter by 10%, and half see-through |
-| `"album -60 bass+25"` | Up to 25% lighter as the bass hits |
 
 This is a whole theme that turns with every album:
 
@@ -70,7 +69,7 @@ This is a whole theme that turns with every album:
 {
 	"name": "Sleeve",
 	"colors": {
-		"accent": "album +10 bass+30",
+		"accent": "album +10",
 		"bg": "album -88",
 		"sidebar": "album -92",
 		"bar": "album -78",
@@ -83,12 +82,8 @@ This is a whole theme that turns with every album:
 }
 ```
 
-What a color can move with is `bass`, `mids`, `treble` or `level`, which is all of them. A minus sign makes it
-darker instead, and a color can move with more than one. Nothing moves while the music is paused, with
-**Reduce motion** on, or in the battery saver profile. [Plugins](plugins.md#handlethemedefinition) can add
-numbers of their own.
-
-In beat, the color picker makes the same ones: choose **Cover** or **Accent** instead of **Any color**.
+In beat, the color picker makes the same ones: choose **Cover** or **Accent** instead of **Any color**. It shows
+what the color comes to with the cover that's playing, and with a few others from your library.
 
 ## Colors
 

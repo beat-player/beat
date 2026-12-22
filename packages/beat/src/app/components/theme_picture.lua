@@ -18,7 +18,7 @@ local themePicture = {}
 ---@param name string
 ---@return string
 local function tone(palette, name)
-	return palette[name] or "#808080"
+	return palette[name] or palette[themeModule.follows(name) or ""] or "#808080"
 end
 
 --- Draws the app in small: the sidebar, a shelf of covers and the bar, in the theme's own colors
@@ -33,8 +33,8 @@ local function painter(look)
 		local edge = 5 * unit
 		local side = 24 * unit
 		c:rect(0, 0, w, h, tone(p, "bg"), edge)
-		c:rect(0, 0, side, h, tone(p, "surface"), edge)
-		c:rect(edge, 0, side - edge, h, tone(p, "surface"))
+		c:rect(0, 0, side, h, tone(p, "sidebar"), edge)
+		c:rect(edge, 0, side - edge, h, tone(p, "sidebar"))
 		-- The sidebar: one entry is the page that is open.
 		for at = 0, 3 do
 			local y = (7 + at * 7) * unit
@@ -43,6 +43,11 @@ local function painter(look)
 			c:rect(10 * unit, y, (at % 2 == 0 and 8 or 6) * unit, 2 * unit, at == 0 and tone(p, "text") or tone(p, "muted"), unit)
 		end
 		c:rect(side + 6 * unit, 7 * unit, 22 * unit, 3 * unit, tone(p, "text"), 1.5 * unit)
+		-- A text box and a button, where the page has its own.
+		c:rect(side + 34 * unit, 6 * unit, 17 * unit, 5 * unit, tone(p, "field"), math.min(1.5 * look.corners * unit, 2.5 * unit))
+		c:rect(side + 36 * unit, 8 * unit, 8 * unit, 1.2 * unit, tone(p, "faint"), 0.6 * unit)
+		c:rect(side + 54 * unit, 6 * unit, 12 * unit, 5 * unit, tone(p, "button"), math.min(1.5 * look.corners * unit, 2.5 * unit))
+		c:rect(side + 57 * unit, 8 * unit, 6 * unit, 1.2 * unit, tone(p, "text"), 0.6 * unit)
 		local art = 19 * unit
 		for at = 0, 2 do
 			local x = side + (6 + at * 23) * unit
@@ -55,7 +60,7 @@ local function painter(look)
 			local line = math.max(1, look.border * 0.25 * unit)
 			c:rect(3 * unit - line, bar - line, w - 6 * unit + line * 2, 11 * unit + line * 2, tone(p, "border"), 3 * look.corners * unit)
 		end
-		c:rect(3 * unit, bar, w - 6 * unit, 11 * unit, tone(p, "elevated"), 3 * look.corners * unit)
+		c:rect(3 * unit, bar, w - 6 * unit, 11 * unit, tone(p, "bar"), 3 * look.corners * unit)
 		c:rect(7 * unit, bar + 4.5 * unit, 14 * unit, 2 * unit, tone(p, "text"), unit)
 		c:rect(w / 2 - 3.5 * unit, bar + 2 * unit, 7 * unit, 7 * unit, look.accent, 3.5 * unit)
 		c:rect(w - 24 * unit, bar + 4.75 * unit, 17 * unit, 1.5 * unit, tone(p, "active"), 0.75 * unit)
@@ -102,6 +107,13 @@ end
 ---@field look beat.components.ThemeLook? # Nothing for the automatic one
 ---@field note string? # What is wrong with it
 ---@field own boolean? # A person made it, so it can be taken out
+
+--- The picture of one look by itself, for a picker that changes it as it is dragged.
+---@param look beat.components.ThemeLook
+---@return fun(canvas: wonderland.Canvas)
+function themePicture.painter(look)
+	return painter(look)
+end
 
 --- Every theme there is, the ones beat comes with first.
 ---@param app beat.App

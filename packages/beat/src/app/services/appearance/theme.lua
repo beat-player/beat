@@ -15,7 +15,7 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field accents fun(): string[]
 ---@field accentColour fun(name: string, paletteName: string): string
 ---@field accentInk fun(name: string, paletteName: string): string
----@field pickedColour fun(name: string, signals: table<string, number>?): string
+---@field pickedColour fun(name: string): string
 local theme = {}
 
 local THEMES = {
@@ -88,6 +88,13 @@ function theme.isToken(token)
 	return THEMES.night[token] ~= nil or FOLLOWS[token] ~= nil
 end
 
+--- The color another one is when a theme does not say it.
+---@param token string
+---@return string?
+function theme.follows(token)
+	return FOLLOWS[token]
+end
+
 --- Every color a theme can have, in order.
 ---@return string[]
 function theme.tokens()
@@ -155,7 +162,7 @@ function theme.paletteNamed(name)
 	return (paletteOf(name))
 end
 
---- Works out the colors of a theme that says them in terms of others, with nothing moving them.
+--- Works out the colors of a theme that says them in terms of others.
 ---@param file beat.ThemeFile
 local function paint(file)
 	if next(file.tones) == nil then return end
@@ -328,7 +335,6 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
 ---@field roundness string?
----@field signals table<string, number>? # What moves the colors that move
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
@@ -416,7 +422,7 @@ function theme.new(name, accent, scale, look)
 	local colours = {}
 	for key, value in pairs(palette) do colours[key] = value end
 	if file ~= nil then
-		for token, made in pairs(file.tones) do colours[token] = tone.colour(made, ALBUM, drawn.colour, look?.signals) end
+		for token, made in pairs(file.tones) do colours[token] = tone.colour(made, ALBUM, drawn.colour) end
 	end
 	for token, other in pairs(FOLLOWS) do
 		if colours[token] == nil then colours[token] = colours[other] end
@@ -650,11 +656,10 @@ end
 --- The colour an accent is, whatever it is drawn on.
 ---@param name string
 ---@return string
----@param signals table<string, number>?
-function theme.pickedColour(name, signals)
+function theme.pickedColour(name)
 	local made = ACCENTS[name] == nil and tone.parse(name) or nil
 	-- An accent cannot be said in terms of itself, and is drawn whole.
-	if made ~= nil then return tone.colour(made, ALBUM, ACCENTS.lime.colour, signals):sub(1, 7) end
+	if made ~= nil then return tone.colour(made, ALBUM, ACCENTS.lime.colour):sub(1, 7) end
 	return (accentDefinition(name) or ACCENTS.lime).colour
 end
 

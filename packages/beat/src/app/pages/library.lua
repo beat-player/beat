@@ -360,8 +360,10 @@ function libraryPage.view(app, page, window)
 	if list then
 		local s = styles.of(theme, mobile and "libraryRowsMobile" or "libraryRows", content) --[[@as beat.LibraryRowStyles]]
 		if s.row == nil then
+			-- As far from the cover to the end of the highlight as from the cover to its top.
+			local rowPad = (rowHeight - theme:px(48)) / 2
 			local function row()
-				return sty():row():w(content):h(rowHeight):gap(theme:px(14)):align("center"):radius(theme:radius("sm"))
+				return sty():row():w(content):h(rowHeight):pad(0, rowPad, 0, rowPad):gap(theme:px(14)):align("center"):radius(theme:radius("sm"))
 			end
 			s.row = row()
 			s.rowHover = row():bg(theme:color("hover"))
@@ -371,7 +373,7 @@ function libraryPage.view(app, page, window)
 			-- picture's top edge rather than with the row's.
 			-- What is left beside the cover, the two columns after the names and the gaps between them.
 			local countWidth, durationWidth = theme:px(82), theme:px(78)
-			local taken = s.coverSize + theme:px(14) * (mobile and 1 or 3) + (mobile and 0 or countWidth + durationWidth)
+			local taken = rowPad * 2 + s.coverSize + theme:px(14) * (mobile and 1 or 3) + (mobile and 0 or countWidth + durationWidth)
 			local namesWidth = content - taken
 			s.names = sty():column():w(namesWidth):h(s.coverSize):gap(theme:px(2))
 			s.title = theme:s():w(namesWidth):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
