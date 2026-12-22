@@ -5,7 +5,7 @@
 -- What changes is where the work is: `update` here only drains what the audio thread reported, and
 -- the position it answers is the last snapshot moved on by the time since it arrived. That
 -- interpolation is what lets the bar and the clocks run at the display's rate while the audio
--- thread reports thirty times a second.
+-- thread reports a dozen times a second.
 local threading = require("threading")
 
 --- One command or event on its way to or from the audio thread. Which fields mean something is

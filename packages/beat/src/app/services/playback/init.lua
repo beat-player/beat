@@ -751,7 +751,7 @@ Playback.on = {
 --- spectrum -- which a repaint of the screen already built shows.
 ---
 --- What playing moves is a canvas: the bar's fill and nub, and the meter behind it. The audio
---- thread reports thirty times a second and the playhead asks for a frame only when it moves a
+--- thread reports a dozen times a second and the playhead, moved on in between, asks only when it moves a
 --- pixel, so thirty frames a second is enough for both; sixty would draw the same ones again.
 --- What it moves once a second is text -- the elapsed clock -- and a track that changes or starts
 --- or stops is the whole bar laid out again, so those are the rebuilds.
