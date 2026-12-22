@@ -1,0 +1,765 @@
+---
+import "@fontsource-variable/quicksand";
+import { Image } from "astro:assets";
+import Logo from "../components/Logo.astro";
+import Note from "../components/Note.astro";
+import home from "../assets/desktop/1-home.png";
+import library from "../assets/desktop/2-library.png";
+import album from "../assets/desktop/3-album.png";
+import playing from "../assets/desktop/4-now-playing.png";
+import equalizer from "../assets/desktop/5-equalizer.png";
+import playlists from "../assets/desktop/6-playlists.png";
+import phoneHome from "../assets/phone/1-home.png";
+import phonePlaying from "../assets/phone/2-now-playing.png";
+import phoneAlbum from "../assets/phone/3-album.png";
+import phoneLight from "../assets/phone/8-now-playing-light.png";
+
+const repo = "https://github.com/beat-player/beat";
+const file = (name: string) => `${repo}/releases/download/nightly/beat-${name}`;
+const asset = (name: string) =>
+	`${import.meta.env.BASE_URL.replace(/\/$/, "")}/${name}`;
+
+// The tone is the accent beat is set to in the screenshot, and the page takes it on with the screen.
+const screens = [
+	{
+		name: "Home",
+		image: home,
+		tone: "#ffffff",
+		ink: "#10130f",
+		text: "What you played last and what you added last, one click from playing.",
+	},
+	{
+		name: "Library",
+		image: library,
+		tone: "#ff7a66",
+		ink: "#2a0a06",
+		text: "Every album on a wall of covers. They appear while beat is still scanning.",
+	},
+	{
+		name: "Album",
+		image: album,
+		tone: "#b69cff",
+		ink: "#150b2e",
+		text: "One record, in order, with nothing else on the page.",
+	},
+	{
+		name: "Now playing",
+		image: playing,
+		tone: "#5eead4",
+		ink: "#05201c",
+		text: "The cover, the controls, and a spectrum that moves with the song.",
+	},
+	{
+		name: "Equalizer",
+		image: equalizer,
+		tone: "#ff5da2",
+		ink: "#2b0617",
+		text: "Five bands and a preamp. Load an AutoEq profile to match your headphones.",
+	},
+	{
+		name: "Playlists",
+		image: playlists,
+		tone: "#6ea8ff",
+		ink: "#06162e",
+		text: "Add tracks by hand, or write a rule and let the playlist fill itself.",
+	},
+];
+
+const phones = [
+	{
+		image: phoneHome,
+		alt: "Home screen on a phone, dark theme with a lime accent",
+	},
+	{
+		image: phonePlaying,
+		alt: "Player on a phone, black theme with a pink accent",
+	},
+	{
+		image: phoneAlbum,
+		alt: "Album page on a phone, light theme with a blue accent",
+	},
+	{
+		image: phoneLight,
+		alt: "Player on a phone, light theme with an orange accent",
+	},
+];
+
+const features = [
+	[
+		"Small",
+		"One 4 MB executable. There is no browser inside it and no runtime to install.",
+	],
+	[
+		"Quick",
+		"Rescans 4,096 tracks in 0.3 seconds, even with the music on a network drive.",
+	],
+	[
+		"Tagged your way",
+		"Put your own tags on tracks, rate them, and build smart playlists from both.",
+	],
+	[
+		"Last.fm",
+		"Scrobbles what you play once you connect your account. It is off until you do.",
+	],
+	[
+		"Plugins",
+		"Written in Lua. Install one from a URL or drop it in the plugins folder.",
+	],
+	[
+		"Private",
+		"No account, no ads, no analytics. Your music stays where it is.",
+	],
+];
+
+// Every platform is built for both kinds of processor, as the same files. The one most of its
+// machines have comes first.
+const x86 = ["x86-64", "x86-64"];
+const arm = ["AArch64", "aarch64"];
+const downloads = [
+	{
+		name: "Windows",
+		os: "windows",
+		processors: [x86, arm],
+		files: [["Zip", "zip"]],
+		note: "SmartScreen will warn you, because the builds are not signed yet.",
+	},
+	{
+		name: "macOS",
+		os: "macos",
+		processors: [arm, x86],
+		files: [["Zip", "zip"]],
+		note: "Intel Macs want x86-64. macOS blocks the first launch: allow it in System Settings, under Privacy & Security.",
+	},
+	{
+		name: "Linux",
+		os: "linux",
+		processors: [x86, arm],
+		files: [
+			["AppImage", "AppImage"],
+			["Flatpak", "flatpak"],
+			["Zip", "zip"],
+		],
+		note: "Just needs a Vulkan driver, which most desktops already have.",
+	},
+	{
+		name: "Android",
+		os: "android",
+		processors: [arm, x86],
+		files: [["APK", "apk"]],
+		note: "Nearly every phone wants AArch64.",
+	},
+];
+---
+
+<!doctype html>
+<html lang="en" style={`--tone: ${screens[0].tone}; --ink: ${screens[0].ink}`}>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>beat, a music player for the music you own</title>
+		<meta
+			name="description"
+			content="A small, fast music player for the music you own. For Windows, macOS, Linux and Android."
+		/>
+		<meta name="theme-color" content={screens[0].tone} />
+		<link rel="icon" href={asset("favicon.ico")} sizes="48x48" />
+		<link
+			rel="icon"
+			href={asset("favicon.svg")}
+			type="image/svg+xml"
+			sizes="any"
+		/>
+		<link rel="apple-touch-icon" href={asset("apple-touch-icon.png")} />
+	</head>
+	<body>
+		<header class="wrap bar">
+			<a class="logo" href="#top">
+				<Logo />
+			</a>
+			<nav>
+				<a href="#download">Download</a>
+				<a href={repo}>GitHub</a>
+			</nav>
+		</header>
+
+		<main id="top">
+			<section class="hero">
+				<div class="staff">
+					<h1>
+						<span>Pla<i>y</i> the</span> <span>music</span>{" "}
+						<span><i>y</i>ou own</span>
+					</h1>
+					<div class="note">
+						<Note />
+					</div>
+				</div>
+				<div class="wrap intro">
+					<p>
+						beat is a small, fast player for the music files you
+						already have.
+					</p>
+					<a class="button" id="get" href="#download">
+						Download beat
+					</a>
+				</div>
+			</section>
+
+			<section class="wrap screens" aria-label="Screenshots">
+				<div class="picker">
+					{screens.map((s, i) => (
+						<button
+							type="button"
+							aria-pressed={i === 0 ? "true" : "false"}
+							data-tone={s.tone}
+							data-ink={s.ink}
+						>
+							{s.name}
+						</button>
+					))}
+				</div>
+				<div class="stack">
+					{screens.map((s, i) => (
+						<figure class:list={{ on: i === 0 }}>
+							<Image
+								src={s.image}
+								alt={`beat's ${s.name.toLowerCase()} screen`}
+								widths={[640, 1100, 1920]}
+								sizes="(min-width: 1240px) 1160px, 94vw"
+								quality={85}
+								loading={i === 0 ? "eager" : "lazy"}
+							/>
+							<figcaption>{s.text}</figcaption>
+						</figure>
+					))}
+				</div>
+			</section>
+
+			<section class="wrap features">
+				<h2>Your files, your player</h2>
+				<dl>
+					{features.map(([name, text]) => (
+						<div>
+							<dt>{name}</dt>
+							<dd>{text}</dd>
+						</div>
+					))}
+				</dl>
+			</section>
+
+			<section class="phones">
+				<div class="wrap">
+					<h2>And on your phone</h2>
+					<p>
+						The same player on Android, with controls on the lock
+						screen. Pick a theme, pick a color, and all of beat
+						changes with it.
+					</p>
+				</div>
+				<ul tabindex="0" aria-label="Phone screenshots">
+					{phones.map((p) => (
+						<li>
+							<Image
+								src={p.image}
+								alt={p.alt}
+								widths={[300, 600]}
+								sizes="(min-width: 800px) 21vw, 60vw"
+								quality={85}
+							/>
+						</li>
+					))}
+				</ul>
+			</section>
+
+			<section class="wrap downloads" id="download">
+				<h2>Download</h2>
+				<p>
+					These are nightly builds, made from the newest code. beat is
+					young, so expect it to change between them.
+				</p>
+				{downloads.map((d) => (
+					<div class="platform">
+						<h3>{d.name}</h3>
+						{d.processors.map(([label, arch]) => (
+							<p class="links">
+								<span>{label}</span>
+								{d.files.map(([kind, ext]) => (
+									<a
+										href={file(`${d.os}-${arch}.${ext}`)}
+										aria-label={`${d.name} ${label} ${kind}`}
+									>
+										{kind}
+									</a>
+								))}
+							</p>
+						))}
+						<p class="hint">{d.note}</p>
+					</div>
+				))}
+			</section>
+		</main>
+
+		<footer class="wrap">
+			<p>The albums pictured here are made up.</p>
+			<nav>
+				<a href={`${repo}/blob/master/docs/plugins.md`}>Plugin guide</a>
+				<a href={`${repo}/issues`}>Issues</a>
+				<a href={`${repo}/blob/master/PRIVACY.md`}>Privacy</a>
+			</nav>
+		</footer>
+
+		<script>
+			const root = document.documentElement;
+			const buttons = [
+				...document.querySelectorAll<HTMLButtonElement>(
+					".picker button",
+				),
+			];
+			const figures = [...document.querySelectorAll(".stack figure")];
+			const themeColor = document.querySelector<HTMLMetaElement>(
+				'meta[name="theme-color"]',
+			)!;
+
+			buttons.forEach((button, at) => {
+				button.addEventListener("click", () => {
+					root.style.setProperty("--tone", button.dataset.tone!);
+					root.style.setProperty("--ink", button.dataset.ink!);
+					themeColor.content = button.dataset.tone!;
+					buttons.forEach((b, i) =>
+						b.setAttribute("aria-pressed", String(i === at)),
+					);
+					figures.forEach((f, i) =>
+						f.classList.toggle("on", i === at),
+					);
+				});
+			});
+
+			// Windows, Linux and Android each have one usual file. A browser does not say which kind of Mac
+			// it runs on, so a Mac is sent to the list, as is anything else.
+			const get = document.querySelector<HTMLAnchorElement>("#get")!;
+			const agent = navigator.userAgent;
+			const nightly =
+				"https://github.com/beat-player/beat/releases/download/nightly/beat-";
+			const arm = /aarch64|arm64/i.test(agent);
+			const usual = /Android/.test(agent)
+				? ["Android", "android-aarch64.apk"]
+				: /Windows/.test(agent)
+					? ["Windows", "windows-x86-64.zip"]
+					: /Linux/.test(agent)
+						? [
+								"Linux",
+								arm
+									? "linux-aarch64.AppImage"
+									: "linux-x86-64.AppImage",
+							]
+						: undefined;
+			if (usual) {
+				get.textContent = `Download for ${usual[0]}`;
+				get.href = nightly + usual[1];
+			}
+		</script>
+	</body>
+</html>
+
+<style is:global>
+	@property --tone {
+		syntax: "<color>";
+		inherits: true;
+		initial-value: #ffffff;
+	}
+	@property --ink {
+		syntax: "<color>";
+		inherits: true;
+		initial-value: #10130f;
+	}
+
+	* {
+		box-sizing: border-box;
+		margin: 0;
+	}
+
+	html {
+		background: var(--tone);
+		color: var(--ink);
+		font:
+			600 1.125rem/1.5 "Quicksand Variable",
+			sans-serif;
+		transition:
+			--tone 0.5s,
+			--ink 0.5s;
+		scroll-behavior: smooth;
+		-webkit-text-size-adjust: 100%;
+	}
+
+	/* The staff runs past both edges of the window. */
+	main {
+		overflow-x: clip;
+	}
+	a {
+		color: inherit;
+		text-underline-offset: 0.2em;
+	}
+	h1,
+	h2,
+	h3,
+	dt {
+		font-weight: 700;
+		letter-spacing: -0.03em;
+		line-height: 1.05;
+	}
+	h2 {
+		font-size: clamp(2.4rem, 6vw, 4.5rem);
+		text-wrap: balance;
+	}
+	img {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+	:focus-visible {
+		outline: 3px solid currentColor;
+		outline-offset: 4px;
+		border-radius: 6px;
+	}
+
+	.wrap {
+		width: min(94vw, 1160px);
+		margin-inline: auto;
+	}
+
+	.bar {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding-top: 1.5rem;
+		position: relative;
+		z-index: 1;
+	}
+	.logo {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+	}
+	.logo .tile {
+		width: 2.75rem;
+		height: 2.75rem;
+	}
+	.logo .word {
+		height: 1.55rem;
+		width: auto;
+	}
+	nav {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1.75rem;
+	}
+	nav a {
+		text-decoration: none;
+		padding-block: 0.4rem;
+	}
+	nav a:hover {
+		text-decoration: underline;
+	}
+
+	/* The logo's staff, across the whole window: each row of the headline stands on a line, and the B
+	   hangs from the first one with its bars on all three. */
+	.staff {
+		--row: clamp(4rem, 9.4vw, 9rem);
+		--line: calc(var(--row) * 0.09);
+		position: relative;
+		width: min(94vw, 1160px);
+		margin: calc(var(--row) * 0.3) auto 0;
+		transform: rotate(-10deg);
+	}
+	h1 span {
+		display: block;
+		height: var(--row);
+		font-size: calc(var(--row) * 0.95);
+		line-height: calc(var(--row) * 1.13);
+		letter-spacing: -0.05em;
+		white-space: nowrap;
+		position: relative;
+	}
+	h1 span::after {
+		content: "";
+		position: absolute;
+		inset: auto -60vw calc(var(--line) / -2);
+		height: var(--line);
+		background: currentColor;
+		z-index: -2;
+	}
+	/* The line stops short of a y's tail: its outline is the page's color, over the line and under
+	   the letters beside it. */
+	h1 i {
+		font-style: normal;
+		position: relative;
+		z-index: -1;
+		-webkit-text-stroke: calc(var(--row) * 0.13) var(--tone);
+		paint-order: stroke fill;
+	}
+	.note {
+		position: absolute;
+		right: 7%;
+		top: calc(var(--row) * (1 - 16 / 108));
+		height: calc(var(--row) * 326 / 108);
+	}
+	.note svg {
+		display: block;
+		height: 100%;
+		width: auto;
+		overflow: visible;
+	}
+
+	.intro {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1.5rem 3rem;
+		margin-top: calc(min(94vw, 1160px) * 0.087 + 2.5rem);
+	}
+	.intro p {
+		font-size: clamp(1.3rem, 2.4vw, 1.75rem);
+		line-height: 1.3;
+		max-width: 25ch;
+		text-wrap: balance;
+	}
+	.button {
+		background: var(--ink);
+		color: var(--tone);
+		text-decoration: none;
+		font-size: 1.25rem;
+		font-weight: 700;
+		padding: 1rem 1.75rem;
+		border-radius: 999px;
+	}
+	.button:hover {
+		background: color-mix(in srgb, var(--ink), var(--tone) 18%);
+	}
+
+	.screens {
+		margin-top: clamp(3.5rem, 5vw, 5rem);
+	}
+	.picker {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem;
+		margin-bottom: 1.25rem;
+	}
+	.picker button {
+		font: inherit;
+		font-weight: 700;
+		color: inherit;
+		background: none;
+		border: 0;
+		border-radius: 999px;
+		padding: 0.6rem 1.15rem;
+		cursor: pointer;
+	}
+	.picker button:hover {
+		background: color-mix(in srgb, transparent, var(--ink) 12%);
+	}
+	.picker button[aria-pressed="true"] {
+		background: var(--ink);
+		color: var(--tone);
+	}
+	.stack {
+		display: grid;
+	}
+	.stack figure {
+		grid-area: 1 / 1;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			opacity 0.4s,
+			visibility 0.4s;
+	}
+	.stack figure.on {
+		opacity: 1;
+		visibility: visible;
+	}
+	.stack img {
+		border-radius: clamp(8px, 1.2vw, 16px);
+	}
+	figcaption {
+		margin-top: 1.1rem;
+		font-size: 1.25rem;
+		line-height: 1.4;
+		text-wrap: balance;
+	}
+
+	.features {
+		padding-block: clamp(6rem, 12vw, 10rem);
+	}
+	dl {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+		column-gap: 4rem;
+		margin-top: 2.5rem;
+	}
+	dl > div {
+		border-top: 5px solid;
+		padding: 1.1rem 0 2.5rem;
+	}
+	dt {
+		font-size: 1.75rem;
+	}
+	dd {
+		margin-top: 0.5rem;
+		max-width: 38ch;
+	}
+
+	.phones {
+		background: var(--ink);
+		color: var(--tone);
+		padding-block: clamp(5rem, 9vw, 8rem);
+		overflow: clip;
+	}
+	.phones p {
+		margin-top: 1.25rem;
+		max-width: 44ch;
+	}
+	/* Four phones on the same slope as the staff: each one stands tan(10°) of its step above the last. */
+	.phones ul {
+		--gap: 2.5vw;
+		--step: calc((min(94vw, 1160px) + var(--gap)) / 4 * -0.1763);
+		position: relative;
+		list-style: none;
+		padding: 0;
+		width: min(94vw, 1160px);
+		margin: clamp(9rem, 17vw, 15rem) auto 0;
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		gap: var(--gap);
+	}
+	.phones ul::before {
+		content: "";
+		position: absolute;
+		inset: 22% -60vw;
+		transform: translateY(calc(var(--step) * 1.5)) rotate(-10deg);
+		--t: clamp(5px, 0.9vw, 14px);
+		background:
+			linear-gradient(currentColor 0 0) top / 100% var(--t) no-repeat,
+			linear-gradient(currentColor 0 0) center / 100% var(--t) no-repeat,
+			linear-gradient(currentColor 0 0) bottom / 100% var(--t) no-repeat;
+	}
+	.phones li {
+		position: relative;
+	}
+	.phones li:nth-child(2) {
+		transform: translateY(var(--step));
+	}
+	.phones li:nth-child(3) {
+		transform: translateY(calc(var(--step) * 2));
+	}
+	.phones li:nth-child(4) {
+		transform: translateY(calc(var(--step) * 3));
+	}
+	.phones img {
+		border-radius: clamp(14px, 2vw, 28px);
+	}
+
+	.downloads {
+		padding-top: clamp(5rem, 10vw, 8rem);
+	}
+	.downloads > p {
+		margin: 1.25rem 0 3rem;
+		max-width: 48ch;
+	}
+	.platform {
+		display: grid;
+		grid-template-columns: 1fr repeat(2, 25rem);
+		align-items: baseline;
+		gap: 0.6rem 1.5rem;
+		border-top: 5px solid;
+		padding: 1.4rem 0 2.25rem;
+	}
+	h3 {
+		font-size: 2rem;
+	}
+	.links {
+		display: flex;
+		align-items: baseline;
+		gap: 1.1rem;
+		font-size: 1.25rem;
+		font-weight: 700;
+		white-space: nowrap;
+	}
+	.links span {
+		width: 5.2rem;
+	}
+	.hint {
+		grid-column: 2 / -1;
+	}
+	.links a {
+		padding-block: 0.15rem;
+		text-decoration-thickness: 2px;
+	}
+	.links a:hover {
+		text-decoration-thickness: 4px;
+	}
+
+	footer {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: 1rem 2rem;
+		border-top: 5px solid;
+		padding: 1.5rem 0 3rem;
+	}
+
+	@media (max-width: 799px) {
+		.staff {
+			--row: min(15.5vw, 6rem);
+		}
+		.note {
+			right: 6%;
+		}
+		.picker button {
+			padding: 0.5rem 0.8rem;
+			font-size: 1rem;
+		}
+		.phones ul {
+			width: 100%;
+			margin-top: 3rem;
+			padding-inline: 3vw;
+			display: flex;
+			gap: 1rem;
+			overflow-x: auto;
+			scroll-snap-type: x mandatory;
+			scroll-padding: 3vw;
+		}
+		.phones ul::before {
+			display: none;
+		}
+		.phones li,
+		.phones li:nth-child(n) {
+			flex: 0 0 60vw;
+			transform: none;
+			scroll-snap-align: start;
+		}
+		.links {
+			flex-wrap: wrap;
+			gap: 0 0.9rem;
+			font-size: 1.125rem;
+		}
+	}
+
+	@media (max-width: 1099px) {
+		.platform {
+			grid-template-columns: 1fr;
+		}
+		.hint {
+			grid-column: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			transition: none;
+			scroll-behavior: auto;
+		}
+		.stack figure {
+			transition: none;
+		}
+	}
+</style>
