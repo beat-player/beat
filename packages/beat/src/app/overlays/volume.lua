@@ -63,6 +63,7 @@ function volume.view(app, overlay, window)
 	local ctx = app:ui(window)
 	local muted = app.services.settings.values.isMuted
 	local padding = theme:px(10)
+	local side = padding - theme:stroke()
 	local muteSize = theme:px(22)
 	local gap = theme:px(8)
 	local sliderWidth = opts.width - padding * 2 - muteSize - gap
@@ -70,7 +71,7 @@ function volume.view(app, overlay, window)
 	return div()
 		:style(
 			sty()
-				:w(opts.width):h(opts.height):offset(opts.x, opts.y):row():align("center"):gap(gap):pad(0, padding, 0, padding)
+				:w(opts.width):h(opts.height):offset(opts.x, opts.y):row():align("center"):gap(gap):pad(0, side, 0, side)
 				:radius(theme:radius("md")):bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 				-- Over the cover the shell puts under an anchored popup, as every panel popped out
 				-- of a control is (see `beat.components.popup`), so the slider is the pointer's.

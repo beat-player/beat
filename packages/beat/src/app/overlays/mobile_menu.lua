@@ -168,7 +168,7 @@ function mobileMenu.view(app, _overlay, window)
 	local panel = div()
 		:style(
 			sty()
-				:w(width):h(height):column():pad(padding):gap(theme:px(2)):radius(theme:radius("md"))
+				:w(width):h(height):column():pad(padding - theme:stroke()):gap(theme:px(2)):radius(theme:radius("md"))
 				:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(30), "#00000080")
 		):onClick({ type = "keep" })

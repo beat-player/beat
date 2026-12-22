@@ -179,7 +179,7 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 	return {
 		screen = sty():fill():column():align("center"):justify("center"),
 		card = sty()
-			:w(width):h(height):column():align("center"):justify("center"):pad(pad):gap(gap)
+			:w(width):h(height):column():align("center"):justify("center"):pad(pad - ctx:stroke()):gap(gap)
 			:radius(ctx:radius("md")):bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border"))
 			:shadow(0, ctx:px(12), ctx:px(30), "#00000099"),
 		iconBox = sty()

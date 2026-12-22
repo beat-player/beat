@@ -763,10 +763,8 @@ test.skipIf(not canRender)("picker rows fill the panel and centre their content"
 	end
 	panel = assert(panel, "the row is inside the picker's panel")
 	local inset = row.x - panel.x
-	-- The panel pads both sides and its drawn border sits outside the content, so the row is the
-	-- frame's width less two paddings and two border widths.
-	local border = (panel.node.borderLeft or 0) + (panel.node.borderRight or 0)
-	test.equal(panel.node.width - row.node.width, inset * 2 + border, "the row spans the panel's inner width")
+	-- What the row is in from the panel is its border and its padding, the same on both sides.
+	test.equal(panel.node.width - row.node.width, inset * 2, "the row spans the panel's inner width")
 
 	-- The pointer lights the row's whole fill, not only the line of text on it.
 	local x, y = middleOf({ x = row.x, y = row.y, width = row.node.width, height = row.node.height })

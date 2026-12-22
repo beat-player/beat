@@ -89,7 +89,8 @@ end
 ---@return wonderland.Element
 local function matchControl(app, match, width, height)
 	local theme = app.services.appearance.theme
-	local inset = theme:px(3)
+	local pad = theme:px(3)
+	local inset = pad + theme:stroke()
 	local half = math.floor((width - inset * 2) / 2)
 	local function option(label, value)
 		local chosen = match == value
@@ -108,7 +109,7 @@ local function matchControl(app, match, width, height)
 	return div()
 		:style(
 			sty()
-				:row():w(width):h(height):pad(inset):radius(theme:radius("full")):align("center")
+				:row():w(width):h(height):pad(pad):radius(theme:radius("full")):align("center")
 				:border(theme:stroke(), theme:color("border"))
 		)
 		:children({ option("Has all tags", "all"), option("Has any tag", "any") })

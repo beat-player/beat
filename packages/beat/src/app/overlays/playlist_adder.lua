@@ -543,6 +543,8 @@ local function adderFrame(
 	end
 
 	local radius = theme:radius("lg")
+	-- The border is part of the room the padding leaves, not on top of it.
+	local edge = pad - theme:stroke()
 	frame = {
 		content = content,
 		listWidth = listWidth,
@@ -556,7 +558,7 @@ local function adderFrame(
 		header = sty():row():wrel(1.0):h(headerHeight):gap(theme:px(8)):align("center"),
 		list = sty():column():w(content):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint")),
 		panel = sty()
-			:w(width):h(total + under):column():pad(pad, pad, pad + under, pad):gap(gap):radius(radius)
+			:w(width):h(total + under):column():pad(edge, edge, edge + under, edge):gap(gap):radius(radius)
 			:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 			:shadow(0, theme:px(14), theme:px(36), "#00000080"),
 		sheetBox = sty():w(width):h(total + inset),

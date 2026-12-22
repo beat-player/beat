@@ -652,7 +652,7 @@ function equalizer.view(app, overlay, window)
 		local menuSlot = styleCache.of(theme, "equalizerMenu", content)
 		if menuSlot.menu == nil then
 			menuSlot.menu = sty()
-				:column():w(content):h(menuHeight):pad(menuPadding):gap(menuGap):radius(theme:radius("md"))
+				:column():w(content):h(menuHeight):pad(menuPadding - theme:stroke()):gap(menuGap):radius(theme:radius("md"))
 				:bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
 			menuSlot.box = sty():w(content):h(menuHeight)
 		end

@@ -206,7 +206,7 @@ local function folderStyles(ctx, width, sectionHeight, listHeight, rowHeight, he
 		pathRow = sty():row():w(width):h(ctx:px(34)):gap(ctx:px(8)):align("center"),
 		list = sty()
 			:column():w(width):h(listHeight)
-			:pad(ctx:px(6), ctx:px(16), ctx:px(6), ctx:px(16)):radius(ctx:radius("md")):bg(ctx:color("surface"))
+			:pad(ctx:px(6) - ctx:stroke(), ctx:px(16) - ctx:stroke()):radius(ctx:radius("md")):bg(ctx:color("surface"))
 			:border(ctx:stroke(), ctx:color("border")):bar(ctx:px(8), ctx:px(40), ctx:color("faint")),
 		group = sty():row():w(groupWidth):h(rowHeight):gap(ctx:px(10)):align("center"),
 		name = ctx:s():w(nameWidth):text(ctx:type("base")):fg(ctx:color("text")):ellipsis(),

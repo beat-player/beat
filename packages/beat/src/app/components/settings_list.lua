@@ -394,7 +394,9 @@ function settingsList.segmented(app, props)
 	local theme = app.services.appearance.theme
 	local types = theme.types
 	local height = props.height or theme:px(32)
-	local inset = theme:px(3)
+	-- What an option is in from the pill's edge: the border, and the room left inside it.
+	local pad = theme:px(3)
+	local inset = pad + theme:stroke()
 	-- What the pill is drawn from depends on its options and which of them is chosen, not on the
 	-- frame: the options table and a bit per choice key the record, and both are numbers or a
 	-- table an option list already is, so asking again makes nothing.
@@ -461,7 +463,7 @@ function settingsList.segmented(app, props)
 		end
 
 		local box = sty()
-			:row():w(total):h(height):pad(inset):radius(theme:radius("full")):align("center")
+			:row():w(total):h(height):pad(pad):radius(theme:radius("full")):align("center")
 			:bg(theme:color("bg")):border(theme:stroke(), theme:color("border"))
 		kept = { widths = widths, total = total, cells = cells, box = box }
 		byChoice[mask] = kept

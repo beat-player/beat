@@ -556,7 +556,7 @@ function queuePanel.view(app, overlay, window)
 	local panel = div()
 		:style(
 			sty()
-				:w(width):h(height):column():pad(padding):gap(gap):radius(theme:radius("md")):bg(theme:color("elevated"))
+				:w(width):h(height):column():pad(padding - theme:stroke()):gap(gap):radius(theme:radius("md")):bg(theme:color("elevated"))
 				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(12), theme:px(30), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 

@@ -64,7 +64,7 @@ local function onboardingStyles(ctx, width, height, pad, gap, logSize, titleSize
 			:fill():column():align("center"):justify("center")
 			:pad(ctx:space(16)):bg(ctx:color("bg")):fg(ctx:color("text")):font(ctx.theme.fontFamily),
 		card = sty()
-			:w(width):h(height):column():justify("center"):pad(pad):gap(gap)
+			:w(width):h(height):column():justify("center"):pad(pad - ctx:stroke()):gap(gap)
 			:radius(ctx:radius("md")):bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border"))
 			:shadow(0, ctx:px(12), ctx:px(30), "#00000099"),
 		header = sty():w(inner):h(headerHeight):column():align("center"):gap(ctx:space(10)),
