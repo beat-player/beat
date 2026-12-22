@@ -25,7 +25,7 @@
 ---@field space fun(self: beat.ui.Theme, value: number): number
 ---@field type fun(self: beat.ui.Theme, name: string): number
 ---@field radius fun(self: beat.ui.Theme, name: string): number
----@field glass number? # How see-through the bars are, from nought to one
+---@field glass number? # How see-through the window is, from nought to one
 ---@field ground (fun(self: beat.ui.Theme, token: string): string)? # What a part of the window's own ground is painted
 ---@field stroke (fun(self: beat.ui.Theme): number)? # How thick a line is; two pixels where it says nothing
 ---@field s fun(self: beat.ui.Theme): wonderland.StyleBuilder

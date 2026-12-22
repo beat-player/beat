@@ -23,7 +23,7 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field border number?
 ---@field scale number?
 ---@field sidebar number?
----@field glass number? # How much of the desktop is seen through the bars, in percent
+---@field glass number? # How much of the desktop is seen through the window, in percent
 ---@field roundArtists boolean?
 ---@field playButtons boolean?
 ---@field problem string? # The first thing wrong with it

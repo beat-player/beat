@@ -335,7 +335,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
 ---@field roundness string?
----@field glass number? # How much of the desktop is seen through the bars, in percent
+---@field glass number? # How much of the desktop is seen through the window, in percent
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
@@ -391,7 +391,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field border number # How thick a line is, before the scale
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
 ---@field coverPlay boolean # Whether a cover has a play button on it
----@field glass number # How see-through the bars are, from nought to one
+---@field glass number # How see-through the window is, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
@@ -472,16 +472,13 @@ function theme.new(name, accent, scale, look)
 	}, Theme)
 end
 
--- How see-through the page is beside the bars: it is what is read, and is kept close to solid.
-local PAGE_GLASS = 0.3
-
 --- What a part of the window's own ground is painted, see-through where the theme is glass and the
 --- window can be. Everything that lies on it is painted as it always is.
 ---@param token string
 ---@return string
 function Theme:ground(token)
 	if self.glass == 0 or not theme.seesThrough then return self:color(token) end
-	return self:color(token, 1 - self.glass * (token == "bg" and PAGE_GLASS or 1))
+	return self:color(token, 1 - self.glass)
 end
 
 ---@param token string

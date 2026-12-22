@@ -25,7 +25,7 @@ local settings = {}
 ---@field uiScale number
 ---@field roundness string # "square", "soft" or "round"
 ---@field border number # How thick lines are
----@field glass number # How see-through the window's bars are, in percent
+---@field glass number # How see-through the window is, in percent
 ---@field coverPlay boolean # A play button on every cover
 ---@field autoBy string # What an automatic theme follows: "time" or "system"
 ---@field autoLight string # The theme it is by day, or while the system is light
