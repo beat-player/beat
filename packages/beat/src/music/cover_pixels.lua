@@ -67,7 +67,7 @@ end
 ---@return number? width
 ---@return number? height
 ---@return string? address
----@return { r: number, g: number, b: number }? colour
+---@return { r: number, g: number, b: number, accent: string? }? colour
 function coverPixels.decode(coverCache, size, source)
 	local artwork = require("beat.music.artwork")
 	-- A cache file that is unreadable can raise from the decoder rather than answer nil, and it is

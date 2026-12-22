@@ -17,6 +17,9 @@ platform.android = rawget(_G, "LDE_ANDROID_APP") ~= nil
 --- Whether this is an iPhone or an iPad. `jit.os` is "OSX" there too, so it cannot tell.
 platform.ios = rawget(jit, "ios") == true
 
+-- Whether there is a folder a person can keep theme files in and open: a phone app's own is not one.
+platform.themeFiles = not platform.android and not platform.ios
+
 ---@class beat.platform.Screen
 ---@field density number # Physical pixels per density-independent pixel (1 on a desktop)
 ---@field top number # Physical pixels the status bar and camera cutout cover at the top

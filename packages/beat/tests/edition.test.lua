@@ -161,7 +161,7 @@ test.skipIf(not canRender)("shows neither updates nor installing where they are 
 	launch(true)
 	local store = drawn({ kind = "settings" })
 	test.truthy(store:find("Restore backup", 1, true))
-	test.truthy(store:find("Source code", 1, true))
+	test.truthy(store:find("Project", 1, true))
 	test.truthy(store:find("Privacy", 1, true), "Play wants it reachable inside the app")
 	for _, gone in ipairs({ "Update channel", "Check automatically", "Include plugins", "installed plugins" }) do
 		test.falsy(store:find(gone, 1, true), gone)

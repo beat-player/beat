@@ -316,8 +316,8 @@ function searchAll.view(app, page, window)
 						{
 							artist.albums[1] ~= nil and cover.view(
 								app,
-								{ album = artist.albums[1], size = theme:px(44), radius = theme:radius("full") }
-							) or div():style(sty():size(theme:px(44), theme:px(44)):radius(theme:radius("full")):bg(theme:color("elevated"))),
+								{ album = artist.albums[1], size = theme:px(44), radius = theme:artistRadius("sm") }
+							) or div():style(sty():size(theme:px(44), theme:px(44)):radius(theme:artistRadius("sm")):bg(theme:color("elevated"))),
 							text(artist.name):style(theme:s():text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis())
 						}
 					)

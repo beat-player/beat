@@ -57,7 +57,7 @@ local function pageStyles(theme, content, heroSize, heroHeight, albumsHeight, co
 		return kept
 	end
 	local gap = theme:space(16)
-	local radius = theme:radius("lg")
+	local radius = theme:artistRadius("lg")
 	kept.content, kept.heroSize, kept.heroHeight = content, heroSize, heroHeight
 	kept.topHeight, kept.albumsHeight, kept.contentHeight = topHeight, albumsHeight, contentHeight
 	kept.hero = sty():row():wrel(1.0):h(heroHeight):pad(0, 0, 0, 0):gap(theme:space(24)):align("center")
@@ -191,10 +191,10 @@ function artistPage.view(app, page, window)
 	if album ~= nil then
 		local coverProps = heroCoverProps
 		if coverProps == nil then
-			coverProps = { album = album, size = heroSize, radius = theme:radius("lg"), glow = true }
+			coverProps = { album = album, size = heroSize, radius = theme:artistRadius("lg"), glow = true }
 			heroCoverProps = coverProps
 		else
-			coverProps.album, coverProps.size, coverProps.radius = album, heroSize, theme:radius("lg")
+			coverProps.album, coverProps.size, coverProps.radius = album, heroSize, theme:artistRadius("lg")
 		end
 		art = cover.view(app, coverProps)
 	else

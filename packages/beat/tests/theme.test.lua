@@ -126,3 +126,75 @@ test.it("follows the clock while the theme is auto", function()
 	os.date = realDate
 	if not ok then error(err) end
 end)
+
+test.it("rounds every corner by the roundness, and artists by their own", function()
+	local theme = appearance("night", "lime", 1).theme
+	local soft = theme:radius("md")
+	local settings = require("beat.app.services.appearance.theme")
+	local square = settings.new("night", "lime", 1, { roundness = "square", roundArtists = true })
+	test.equal(square:radius("md"), 0)
+	test.equal(square:radius("full"), 0, "square takes the pills with it")
+	test.truthy(square:artistRadius("sm") > 100, "but not a circle that was asked for")
+	local round = settings.new("night", "lime", 1, { roundness = "round", roundArtists = false })
+	test.equal(round:radius("md"), soft * 2)
+	test.equal(round:artistRadius("md"), round:radius("md"))
+end)
+
+test.it("reads a theme file, and says what is wrong with one", function()
+	local files = require("beat.app.services.appearance.files")
+	local made = files.parse("sea.json", [[{ "name": "Sea", "base": "day", "corners": "round", "border": 1, "font": "Inter",
+		"colors": { "bg": "#def", "accent": "#0a84ff" } }]])
+	test.equal(made.id, "file:sea")
+	test.equal(made.name, "Sea")
+	test.equal(made.palette.bg, "#ddeeff")
+	test.equal(made.palette.text, "#111318", "what it leaves out is its base's")
+	test.equal(made.accent, "#0a84ff")
+	test.equal(made.corners, 2)
+	test.equal(made.problem, nil)
+
+	test.equal(files.parse("a.json", "{ nope").problem, "Not valid JSON")
+	test.equal(files.parse("a.json", "[]").problem, nil)
+	test.equal(files.parse("a.json", [[{ "colors": { "background": "#fff" } }]]).problem, 'No color called "background"')
+	local bad = files.parse("a.json", [[{ "colors": { "bg": "blue", "text": "#ff0000" } }]])
+	test.equal(bad.problem, '"bg" is not a color like #1b1e24')
+	test.equal(bad.palette.text, "#ff0000", "the rest of it is still read")
+end)
+
+test.it("follows a theme file as it is saved", function()
+	local fs = require("fs")
+	local paths = require("beat.paths")
+	local folder = os.tmpname()
+	os.remove(folder)
+	local before = paths.directory
+	paths.directory = function() return folder end
+	fs.mkdirAll(folder .. "/themes")
+	fs.write(folder .. "/themes/sea.json", [[{ "colors": { "bg": "#112233", "accent": "#ff8800" } }]])
+
+	local service = appearance("file:sea", "theme", 1)
+	test.equal(service.theme.colors.bg, "#112233")
+	test.equal(service.theme.accentColour, "#ff8800", "in its own accent")
+	service:step(100)
+	fs.write(folder .. "/themes/sea.json", [[{ "colors": { "bg": "#445566" } }]])
+	test.truthy((service:step(102)))
+	test.equal(service.theme.colors.bg, "#445566")
+	fs.delete(folder .. "/themes/sea.json")
+	service:step(104)
+	test.equal(service.theme.name, "night", "and one that is gone is the night theme")
+
+	local name = assert(require("beat.app.services.appearance.files").create(service.theme))
+	service:step(106)
+	test.equal(assert(service.files[1]).file, name)
+	test.equal(assert(service.files[1]).problem, nil, "the one it writes to start from has nothing wrong with it")
+
+	paths.directory = before
+	fs.rmdir(folder)
+end)
+
+test.it("takes the accent of the cover that is playing, when that is what was asked for", function()
+	local service = appearance("night", "album", 1)
+	test.equal(service.theme.accentColour, "#ffffff", "before there is one")
+	test.truthy(service:setAlbumColour("#ff8866"))
+	test.equal(service.theme.accentColour, "#ff8866")
+	test.falsy(service:setAlbumColour("#ff8866"))
+	test.falsy(appearance("night", "lime", 1):setAlbumColour("#ff8866"), "and not otherwise")
+end)

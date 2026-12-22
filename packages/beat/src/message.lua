@@ -219,6 +219,16 @@
 ---@class beat.UiScaleMessage: beat.MessageFields
 ---@field const type "uiScale"
 ---@field value number
+---@class beat.RoundnessMessage: beat.MessageFields
+---@field const type "roundness"
+---@field value "square"|"soft"|"round"
+---@class beat.RoundArtistsMessage: beat.MessageFields
+---@field const type "roundArtists"
+---@field value boolean
+---@class beat.CreateThemeMessage: beat.MessageFields
+---@field const type "createTheme"
+---@class beat.OpenThemesMessage: beat.MessageFields
+---@field const type "openThemes"
 ---@class beat.ReduceMotionMessage: beat.MessageFields
 ---@field const type "reduceMotion"
 ---@field value boolean
@@ -626,6 +636,10 @@
 --- | beat.SidebarWidthMessage
 --- | beat.ToggleSidebarMessage
 --- | beat.UiScaleMessage
+--- | beat.RoundnessMessage
+--- | beat.RoundArtistsMessage
+--- | beat.CreateThemeMessage
+--- | beat.OpenThemesMessage
 --- | beat.ReduceMotionMessage
 --- | beat.PauseForOtherAudioMessage
 --- | beat.MinimizeToTrayMessage

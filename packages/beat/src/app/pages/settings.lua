@@ -55,6 +55,11 @@ local SCALE_OPTIONS = {
 	{ label = "100%", message = { type = "uiScale", value = 1 } },
 	{ label = "125%", message = { type = "uiScale", value = 1.25 } }
 } --[[@as beat.pages.SettingsChoices]]
+local ROUNDNESS_OPTIONS = {
+	{ label = "Square", message = { type = "roundness", value = "square" } },
+	{ label = "Soft", message = { type = "roundness", value = "soft" } },
+	{ label = "Round", message = { type = "roundness", value = "round" } }
+} --[[@as beat.pages.SettingsChoices]]
 local SIDEBAR_OPTIONS = {
 	{ label = "Narrow", message = { type = "sidebarWidth", width = 220 }, width = 220 },
 	{ label = "Balanced", message = { type = "sidebarWidth", width = 264 }, width = 264 },
@@ -82,7 +87,7 @@ local INCLUDE_PLUGINS_ON = { type = "backupIncludePlugins", value = true }
 ---@type beat.BackupIncludePluginsMessage
 local INCLUDE_PLUGINS_OFF = { type = "backupIncludePlugins", value = false }
 local EXPORT_DESCRIPTION = platform.android
-	and "Saved to your Download folder"
+	and "Goes to your Download folder"
 	or "Settings, playlists, ratings and EQ"
 
 -- Whether the music folder is on this device, checked once per folder rather than per frame: a
@@ -95,6 +100,9 @@ local missingDescription = ""
 local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
 local OPEN_ACCENT_PICKER = { type = "open", overlay = "accent_picker" }
+local ALBUM_ACCENT = { type = "accent", name = "album" }
+local CREATE_THEME = { type = "createTheme" }
+local OPEN_THEMES = { type = "openThemes" }
 ---@type beat.NavigateMessage
 local OPEN_PLUGINS = { type = "navigate", page = { kind = "plugins" } }
 local GITHUB_ACTION = { type = "openURL", url = GITHUB }
@@ -174,6 +182,31 @@ end
 ---@type beat.PageSurface
 local settings = {}
 
+--- One of the two accents that are not a swatch, filled in the accent while it is the one that is on.
+---@param theme beat.Theme
+---@param label string
+---@param message table
+---@param width number
+---@param on boolean
+---@return wonderland.Element
+local function accentPill(theme, label, message, width, on)
+	local kept = styles.of(theme, on and "settingsAccentOn" or "settingsAccentOff", width) --[[@as { box: wonderland.StyleBuilder?, hover: wonderland.StyleBuilder?, text: wonderland.StyleBuilder? }]]
+	if kept.box == nil then
+		---@param fill string
+		local function shape(fill)
+			return sty()
+				:row():w(width):h(theme:px(32)):radius(theme:radius("full")):bg(fill)
+				:border(theme:stroke(), theme:color("border")):align("center"):justify("center")
+		end
+		kept.box = shape(on and theme:color("accent") or theme:color("bg"))
+		kept.hover = shape(on and theme:color("accent") or theme:color("hover"))
+		kept.text = theme:s():text(theme:type("sm")):weight("semibold"):fg(on and theme.accentInk or theme:color("text"))
+	end
+	return div()
+		:style(assert(kept.box)):hover(assert(kept.hover)):onClick(message)
+		:children(text(label):style(assert(kept.text)))
+end
+
 ---@class beat.pages.SettingsPrivacyStyles
 ---@field measured boolean? # Whether the width is the label's own, not the guess made before a font is loaded
 ---@field width number
@@ -200,6 +233,59 @@ local function privacyLink(app)
 		kept.hover = theme:s():text(size):weight("medium"):fg(theme:color("text"))
 	end
 	return div():style(kept.box):onClick(PRIVACY_ACTION):children(text("Privacy"):style(kept.text):hover(kept.hover)), kept.width
+end
+
+-- Where the rows of theme files keep their records: past every row the page has by number.
+local THEME_ROWS = 100
+
+--- The themes a person wrote: a row to start one or open the folder they are in, and one for each.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param rows beat.components.SettingsItem[]
+---@param column number
+---@param narrow boolean
+local function addThemeRows(app, ctx, rows, column, narrow)
+	local appearance = app.services.appearance
+	local theme = appearance.theme
+	local height, gap = theme:px(32), theme:px(8)
+	local newWidth, openWidth = theme:px(narrow and 96 or 116), theme:px(narrow and 110 or 124)
+	local width = newWidth + openWidth + gap
+	local buttons = div():style(sty():row():w(width):h(height):gap(gap)):children(
+		ui.button(ctx, { label = "New theme", onClick = CREATE_THEME, height = height, width = newWidth }),
+		ui.button(ctx, { label = "Open folder", onClick = OPEN_THEMES, height = height, width = openWidth })
+	)
+	rows[#rows + 1] = settingsList.rowAt(
+		app,
+		rowSlot(THEME_ROWS),
+		column,
+		"Theme files",
+		"Changes show as you save",
+		buttons,
+		width,
+		height
+	)
+
+	local useWidth = theme:px(84)
+	for at, file in ipairs(appearance.files) do
+		local on = app.services.settings.values.theme == file.id
+		rows[#rows + 1] = settingsList.rowAt(
+			app,
+			rowSlot(THEME_ROWS + at),
+			column,
+			file.name,
+			file.problem or file.file,
+			ui.button(ctx, {
+				label = on and "In use" or "Use",
+				onClick = { type = "theme", name = file.id },
+				variant = on and "primary" or "secondary",
+				height = height,
+				width = useWidth,
+				key = file.id
+			}),
+			useWidth,
+			height
+		)
+	end
 end
 
 ---@param app beat.App
@@ -237,27 +323,26 @@ function settings.view(app, page, window)
 	-- the words or under them as a single piece.
 	local accentSize = theme:px(narrow ? 20 : 28)
 	local accentGap = theme:px(narrow ? 5 : 8)
-	local customWidth = theme:px(110)
+	local customWidth = theme:px(narrow and 74 or 92)
 	local accentNames = app.services.appearance:accents()
-	local accentWidth = #accentNames * accentSize + #accentNames * accentGap + customWidth
+	local accentWidth = #accentNames * accentSize + (#accentNames + 1) * accentGap + customWidth * 2
 	if accentWidth > inner then
 		accentSize = theme:px(18)
 		accentGap = theme:px(4)
-		accentWidth = #accentNames * accentSize + #accentNames * accentGap + customWidth
+		accentWidth = #accentNames * accentSize + (#accentNames + 1) * accentGap + customWidth * 2
 	end
 
 	local accents = buildAccents(app, ctx, theme, accentNames, values, accentSize)
-	local custom = styles.of(theme, "settingsCustom", customWidth) --[[@as { box: wonderland.StyleBuilder?, text: wonderland.StyleBuilder? }]]
-	if custom.box == nil then
-		custom.box = sty()
-			:row():w(customWidth):h(theme:px(32)):radius(theme:radius("full")):bg("#000000")
-			:border(theme:stroke(), theme:color("border")):align("center"):justify("center")
-		custom.text = theme:s():text(theme:type("sm")):weight("semibold"):fg("#f4f6f9")
-	end
-	local customButton = div()
-		:style(assert(custom.box)):onClick(OPEN_ACCENT_PICKER)
-		:children(text("Custom"):style(assert(custom.text)))
-	accents[#accents + 1] = customButton
+	local preset = false
+	for _, name in ipairs(accentNames) do preset = preset or values.accent == name end
+	accents[#accents + 1] = accentPill(theme, "Album", ALBUM_ACCENT, customWidth, values.accent == "album")
+	accents[#accents + 1] = accentPill(
+		theme,
+		"Custom",
+		OPEN_ACCENT_PICKER,
+		customWidth,
+		not preset and values.accent ~= "album" and values.accent ~= "theme"
+	)
 	local accentBox = styles.of(theme, "settingsAccentBox", accentWidth) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
 	if accentBox.style == nil or accentBox.gap ~= accentGap then
 		accentBox.gap = accentGap
@@ -271,6 +356,16 @@ function settings.view(app, page, window)
 	end
 	local scaleControl, scaleWidth = segmentedControl(app, SCALE_OPTIONS, stacked, inner)
 
+	for at = 1, #ROUNDNESS_OPTIONS do
+		local choice = ROUNDNESS_OPTIONS[at]
+		choice.selected = values.roundness == choice.message.value
+	end
+	local roundControl, roundWidth = segmentedControl(app, ROUNDNESS_OPTIONS, stacked, inner)
+	local artistControl, artistWidth = settingsList.toggle(app, {
+		on = values.roundArtists,
+		onClick = { type = "roundArtists", value = not values.roundArtists }
+	})
+
 	local motionControl, motionWidth = settingsList.toggle(app, {
 		on = values.reduceMotion,
 		onClick = { type = "reduceMotion", value = not values.reduceMotion }
@@ -283,24 +378,45 @@ function settings.view(app, page, window)
 			column,
 			"Theme",
 			-- Only the automatic choice has a rule to explain; a named palette is its own answer.
-			values.theme == "auto" ? "Day from 7:00 to 19:00, night otherwise" : nil,
+			values.theme == "auto" ? "Light from 7:00 to 19:00" : nil,
 			themeControl,
 			themeWidth,
+			theme:px(settingsList.SEGMENTED_HEIGHT)
+		),
+		settingsList.rowAt(
+			app,
+			rowSlot(2),
+			column,
+			"Accent",
+			values.accent == "album" and "From the cover that's playing" or nil,
+			accentControl,
+			accentWidth,
 			theme:px(32)
 		),
-		settingsList.rowAt(app, rowSlot(2), column, "Accent", nil, accentControl, accentWidth, theme:px(32)),
-		settingsList.rowAt(app, rowSlot(3), column, "Scale", nil, scaleControl, scaleWidth, theme:px(32)),
+		settingsList.rowAt(app, rowSlot(3), column, "Scale", nil, scaleControl, scaleWidth, theme:px(settingsList.SEGMENTED_HEIGHT)),
+		settingsList.rowAt(
+			app,
+			rowSlot(26),
+			column,
+			"Corners",
+			nil,
+			roundControl,
+			roundWidth,
+			theme:px(settingsList.SEGMENTED_HEIGHT)
+		),
+		settingsList.rowAt(app, rowSlot(27), column, "Round artist pictures", nil, artistControl, artistWidth, theme:px(26)),
 		settingsList.rowAt(
 			app,
 			rowSlot(4),
 			column,
 			"Reduce motion",
-			"Fewer animations and transitions",
+			nil,
 			motionControl,
 			motionWidth,
 			theme:px(26)
 		)
 	}
+	if platform.themeFiles then addThemeRows(app, ctx, appearanceRows, column, narrow) end
 	local appearance, appearanceHeight = settingsList.group(app, { title = "Appearance", rows = appearanceRows, width = column })
 
 	-- The phone shell has bottom tabs, so a sidebar width means nothing there.
@@ -322,7 +438,7 @@ function settings.view(app, page, window)
 		sidebar, sidebarHeight = settingsList.group(app, {
 			title = "Sidebar",
 			rows = {
-				settingsList.rowAt(app, rowSlot(5), column, "Width", nil, sidebarControl, sidebarControlWidth, theme:px(32))
+				settingsList.rowAt(app, rowSlot(5), column, "Width", nil, sidebarControl, sidebarControlWidth, theme:px(settingsList.SEGMENTED_HEIGHT))
 			},
 			width = column
 		})
@@ -344,7 +460,7 @@ function settings.view(app, page, window)
 					rowSlot(6),
 					column,
 					"Minimize to tray",
-					"Where minimizing sends the window",
+					nil,
 					trayButton,
 					trayWidth,
 					theme:px(26)
@@ -394,7 +510,7 @@ function settings.view(app, page, window)
 	if root ~= checkedRoot then
 		checkedRoot = root
 		rootMissing = root ~= nil and not fs.isdir(root)
-		missingDescription = rootMissing and ("Not on this device: " .. tostring(root)) or ""
+		missingDescription = rootMissing and ("Can't find " .. tostring(root)) or ""
 	end
 	local libraryRows = {
 		settingsList.rowAt(
@@ -415,7 +531,7 @@ function settings.view(app, page, window)
 			rowSlot(8),
 			column,
 			format.count(scan.skipped, "file") .. " skipped",
-			"Files the last scan could not read"
+			"These couldn't be read"
 		)
 		for at, failure in ipairs(scan.errors) do
 			if at > 3 then break end
@@ -456,7 +572,7 @@ function settings.view(app, page, window)
 			rowSlot(13),
 			column,
 			"Pause for other audio",
-			"When another app plays, or the volume is at zero",
+			"Also pauses when the volume is at zero",
 			otherAudio,
 			otherAudioWidth,
 			theme:px(26)
@@ -481,10 +597,10 @@ function settings.view(app, page, window)
 				rowSlot(22),
 				column,
 				"Battery profile",
-				"Balanced and saver do less in the background",
+				nil,
 				batteryControl,
 				batteryWidth,
-				theme:px(32)
+				theme:px(settingsList.SEGMENTED_HEIGHT)
 			)
 		},
 		width = column
@@ -553,7 +669,7 @@ function settings.view(app, page, window)
 				rowSlot(15),
 				column,
 				"Scrobbling",
-				values.lastfmEnabled ? "Sending what you play to Last.fm" : "Paused",
+				nil,
 				scrobbling,
 				scrobblingWidth,
 				theme:px(26)
@@ -567,7 +683,7 @@ function settings.view(app, page, window)
 		rowSlot(16),
 		column,
 		"Plugins",
-		edition.outsidePlugins and "Manage built-in and installed plugins" or "Choose which parts of beat are on",
+		nil,
 		ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
 		theme:px(18),
 		theme:px(18),
@@ -619,7 +735,7 @@ function settings.view(app, page, window)
 			rowSlot(24),
 			column,
 			"Include plugins",
-			"Installed plugin bundles go in the backup too",
+			nil,
 			includePlugins,
 			includePluginsWidth,
 			theme:px(26)
@@ -630,7 +746,7 @@ function settings.view(app, page, window)
 		rowSlot(25),
 		column,
 		"Restore backup",
-		"Replaces this device's settings",
+		"Replaces your current settings",
 		importButton,
 		backupButtonWidth,
 		theme:px(28)
@@ -646,6 +762,7 @@ function settings.view(app, page, window)
 	local channelControl, channelWidth = segmentedControl(app, CHANNEL_OPTIONS, stacked, inner)
 
 	local updateStatus = updateService.status
+	---@type string?
 	local updateDescription
 	local updateLabel
 	local updateMessage
@@ -663,7 +780,7 @@ function settings.view(app, page, window)
 		updateMessage = { type = "keep" }
 		updateVariant = "quiet"
 	elseif updateStatus == "ready" then
-		updateDescription = "Restart to finish updating"
+		updateDescription = "Ready to install"
 		updateLabel = "Restart"
 		updateMessage = { type = "relaunchUpdate" }
 		updateVariant = "primary"
@@ -678,15 +795,15 @@ function settings.view(app, page, window)
 		updateLabel = "Check"
 		updateMessage = { type = "checkForUpdates" }
 	elseif updateStatus == "failed" then
-		updateDescription = "Could not check: " .. (updateService.error or "unknown error")
+		updateDescription = "Couldn't check: " .. (updateService.error or "unknown error")
 		updateLabel = "Check"
 		updateMessage = { type = "checkForUpdates" }
 	elseif updateStatus == "unsupported" then
-		updateDescription = "Not available in this build"
+		updateDescription = "This build doesn't update itself"
 		updateLabel = "Check"
 		updateMessage = { type = "checkForUpdates" }
 	else
-		updateDescription = "Check for a new version"
+		updateDescription = nil
 		updateLabel = "Check"
 		updateMessage = { type = "checkForUpdates" }
 	end
@@ -750,10 +867,10 @@ function settings.view(app, page, window)
 			rowSlot(18),
 			column,
 			"Update channel",
-			"Release is stable; Nightly is every new build",
+			"Nightly gets every change as it's made",
 			channelControl,
 			channelWidth,
-			theme:px(32)
+			theme:px(settingsList.SEGMENTED_HEIGHT)
 		)
 		aboutRows[#aboutRows + 1] = settingsList.rowAt(
 			app,
@@ -770,7 +887,7 @@ function settings.view(app, page, window)
 			rowSlot(20),
 			column,
 			"Check automatically",
-			"Look for a new build once a launch",
+			"When beat starts",
 			autoUpdates,
 			autoUpdatesWidth,
 			theme:px(26)
@@ -781,7 +898,7 @@ function settings.view(app, page, window)
 		rowSlot(21),
 		column,
 		"Project",
-		"Source code and issue tracker",
+		nil,
 		links,
 		linksWidth,
 		theme:px(32)

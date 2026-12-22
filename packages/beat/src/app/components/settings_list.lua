@@ -12,6 +12,9 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local settingsList = {}
 
+-- How tall a segmented choice is, in unscaled pixels.
+settingsList.SEGMENTED_HEIGHT = 36
+
 --- The boxes of one group, kept for the width and the height the rows come to. A settings page is
 --- built again on every scroll step, and its rows do not change between them.
 ---@class beat.components.SettingsGroupStyles
@@ -73,11 +76,12 @@ end
 
 --- The height of a group's rows and the hairlines between them.
 ---@param rows beat.components.SettingsItem[]
+---@param line number # How thick one of those is
 ---@return number
-local function rowsHeight(rows)
-	local height = 0
+local function rowsHeight(rows, line)
+	local height = line * 2
 	for at, row in ipairs(rows) do
-		if at > 1 then height += 1 end
+		if at > 1 then height += line end
 		height += row.height
 	end
 	return height
@@ -123,7 +127,7 @@ function settingsList.group(app, props)
 	end
 	separator = assert(separator)
 	local rowCount = #props.rows
-	local boxHeight = rowsHeight(props.rows)
+	local boxHeight = rowsHeight(props.rows, theme:stroke())
 
 	local group = groups[0]
 	if group == nil or group.boxHeight ~= boxHeight then
@@ -195,8 +199,8 @@ local function buildRow(app, props, item)
 	local inner = props.width - theme:px(16) * 2 - theme:stroke() * 2
 	local labelSize = types.base
 	local descriptionSize = types.sm
-	local labelHeight = math.floor(labelSize * 1.35)
-	local descriptionHeight = props.description ~= nil and math.floor(descriptionSize * 1.4) or 0
+	local labelHeight = math.floor(labelSize * 1.15)
+	local descriptionHeight = props.description ~= nil and math.floor(descriptionSize * 1.2) or 0
 	local textHeight = labelHeight + (props.description ~= nil and (theme:px(2) + descriptionHeight) or 0)
 	local controlWidth = props.control ~= nil and (props.controlWidth or 0) or 0
 	local controlHeight = props.control ~= nil and (props.controlHeight or theme:px(32)) or 0
@@ -369,7 +373,7 @@ end
 ---@class beat.components.SegmentedProps
 ---@field options beat.components.SettingsOption[]
 ---@field width number? # Fill this width, options sharing it equally; default each option's own width
----@field height number? # Default px(32)
+---@field height number? # Default px(SEGMENTED_HEIGHT)
 
 --- One option's fill in a segmented pill: a width, the height inside the pill's inset, and the
 --- colour the option is. It is a function of its own rather than one declared in the loop that
@@ -393,9 +397,9 @@ end
 function settingsList.segmented(app, props)
 	local theme = app.services.appearance.theme
 	local types = theme.types
-	local height = props.height or theme:px(32)
+	local height = props.height or theme:px(settingsList.SEGMENTED_HEIGHT)
 	-- What an option is in from the pill's edge: the border, and the room left inside it.
-	local pad = theme:px(3)
+	local pad = theme:px(2)
 	local inset = pad + theme:stroke()
 	-- What the pill is drawn from depends on its options and which of them is chosen, not on the
 	-- frame: the options table and a bit per choice key the record, and both are numbers or a
@@ -450,7 +454,7 @@ function settingsList.segmented(app, props)
 				width = math.max(
 					theme:px(56),
 					math.ceil(measure.width(app, option.label, labelStyle) or measure.estimate(option.label, types.sm, 0.55))
-						+ theme:px(24)
+						+ theme:px(32)
 				)
 				total += width
 			end

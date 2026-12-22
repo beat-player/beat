@@ -8,7 +8,8 @@ local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
 
 ---@class beat.ThemeModule
----@field new fun(name: string?, accent: string?, scale: number?, fontFamily: string?): beat.Theme
+---@field new fun(name: string?, accent: string?, scale: number?, look: beat.ThemeLook?): beat.Theme
+---@field setFiles fun(files: beat.ThemeFile[])
 ---@field names fun(): string[]
 ---@field accents fun(): string[]
 ---@field accentColour fun(name: string, paletteName: string): string
@@ -75,6 +76,45 @@ local THEMES = {
 		warning = "#ffc857"
 	}
 }
+
+-- The themes a person wrote, by the name the settings keep them under: see `files.lua` beside this.
+---@type table<string, beat.ThemeFile>
+local FILES = {}
+
+---@param name string?
+---@return table<string, string> palette
+---@return beat.ThemeFile? file # When it is one a person wrote
+---@return string name # Of the palette, which is the night one where there is none by that name
+local function paletteOf(name)
+	local file = name ~= nil and FILES[name] or nil
+	if file ~= nil then
+		---@cast name string
+		return file.palette, file, name
+	end
+	local palette = name ~= nil and THEMES[name] or nil
+	if palette ~= nil then
+		---@cast name string
+		return palette, nil, name
+	end
+	return THEMES.night, nil, "night"
+end
+
+--- The palette a theme file starts from, copied: what it says nothing about is what that one says.
+---@param base string?
+---@return table<string, string>
+---@return string base
+function theme.basePalette(base)
+	local palette, _, name = paletteOf(THEMES[base] ~= nil and base or nil)
+	local copy = {}
+	for token, value in pairs(palette) do copy[token] = value end
+	return copy, name
+end
+
+---@param files beat.ThemeFile[]
+function theme.setFiles(files)
+	FILES = {}
+	for _, file in ipairs(files) do FILES[file.id] = file end
+end
 
 local ACCENTS = {
 	lime = { colour = "#c9f45b", ink = "#0a0c08" },
@@ -155,6 +195,14 @@ end
 -- and a chosen tab are filled in, and what some words are written in.
 local ACCENT_CONTRAST = 3
 
+--- Whether a palette is one for a dark room, by the colour of its page.
+---@param palette table<string, string>
+---@return boolean
+local function isDark(palette)
+	local r, g, b = parse(assert(palette.bg))
+	return luminance(r, g, b) < 0.2
+end
+
 --- An accent as a palette draws it. One too close to the palette's surfaces to be seen -- white on
 --- the day theme, black on the night one -- is taken away from them until it can be, in its own hue;
 --- one with no hue to keep is the colour the palette writes in.
@@ -205,6 +253,14 @@ local MIN_PIXEL_HEIGHT = 15
 
 local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
 
+-- How much of a corner each roundness has. Square takes the pills and the round buttons with it.
+local ROUNDNESS = { square = 0, soft = 1, round = 2 }
+
+--- What of a theme is not a colour.
+---@class beat.ThemeLook
+---@field roundness string?
+---@field roundArtists boolean?
+
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
 ---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
 ---@field playerBarShuffleMark beat.components.chrome.PlayerBarShuffleMark?
@@ -251,6 +307,9 @@ local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
 ---@field scale number
 ---@field pixels table<number, number> # Each fixed size scaled, worked out when the theme was made
 ---@field types beat.Theme.Types # And each type height
+---@field corners number # What every corner is multiplied by
+---@field border number # How thick a line is, before the scale
+---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
@@ -259,6 +318,7 @@ local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
 ---@field stroke fun(self: beat.Theme): number
 ---@field type fun(self: beat.Theme, name: string): number
 ---@field radius fun(self: beat.Theme, name: string): number
+---@field artistRadius fun(self: beat.Theme, name: string): number
 ---@field s fun(self: beat.Theme): wonderland.StyleBuilder
 ---@field cache fun(self: beat.Theme): beat.ThemeCache
 local Theme = {}
@@ -267,10 +327,12 @@ Theme.__index = Theme
 ---@param name string?
 ---@param accent string?
 ---@param scale number?
----@param fontFamily string?
+---@param look beat.ThemeLook?
 ---@return beat.Theme
-function theme.new(name, accent, scale, fontFamily)
-	local palette = THEMES[name] or THEMES.night
+function theme.new(name, accent, scale, look)
+	local palette, file, paletteName = paletteOf(name)
+	-- A theme of someone's own can come with an accent, which is what "theme" picks.
+	if accent == "theme" then accent = file ~= nil and file.accent or nil end
 	local chosen, custom = accentDefinition(accent)
 	if chosen == nil then chosen = ACCENTS.lime end
 	local drawn = visibleAccent(palette, chosen)
@@ -297,15 +359,18 @@ function theme.new(name, accent, scale, fontFamily)
 	}
 
 	return setmetatable({
-		name = THEMES[name] ~= nil and name or "night",
+		name = paletteName,
 		accent = custom and chosen.colour or (ACCENTS[accent] ~= nil and accent or "lime"),
-		isDark = (THEMES[name] or THEMES.night) == THEMES.night or name == "amoled",
+		isDark = isDark(palette),
 		colors = colours,
 		fromColors = nil,
 		mix = 1,
 		accentColour = drawn.colour,
 		accentInk = drawn.ink,
-		fontFamily = fontFamily or TEXT_FONT,
+		fontFamily = file ~= nil and file.font or TEXT_FONT,
+		corners = file ~= nil and file.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
+		border = file ~= nil and file.border or 2,
+		roundArtists = look?.roundArtists ~= false,
 		scale = ratio,
 		pixels = pixels,
 		types = types
@@ -407,7 +472,7 @@ end
 --- How thick a line drawn around or between things is: as heavy as the strokes of the text beside it.
 ---@return number
 function Theme:stroke()
-	return self:px(2)
+	return self:px(self.border)
 end
 
 ---@param name string
@@ -423,7 +488,16 @@ end
 ---@param name string
 ---@return number
 function Theme:radius(name)
-	return math.floor((RADII[name] or RADII.md) * self.scale + 0.5)
+	-- A pill is as round as it can be at any roundness that is round at all.
+	if name == "full" then return self.corners > 0 and RADII.full or 0 end
+	return math.floor((RADII[name] or RADII.md) * self.scale * self.corners + 0.5)
+end
+
+--- The corner of an artist's picture: a circle, or as round as a cover of its size.
+---@param name string # The radius a cover there has
+---@return number
+function Theme:artistRadius(name)
+	return self.roundArtists and RADII.full or self:radius(name)
 end
 
 --- A builder with the family this theme draws in. Every text style starts here.
@@ -498,14 +572,14 @@ end
 ---@param paletteName string
 ---@return string
 function theme.accentColour(name, paletteName)
-	return visibleAccent(THEMES[paletteName] or THEMES.night, accentDefinition(name) or ACCENTS.lime).colour
+	return visibleAccent((paletteOf(paletteName)), accentDefinition(name) or ACCENTS.lime).colour
 end
 
 ---@param name string
 ---@param paletteName string
 ---@return string
 function theme.accentInk(name, paletteName)
-	return visibleAccent(THEMES[paletteName] or THEMES.night, accentDefinition(name) or ACCENTS.lime).ink
+	return visibleAccent((paletteOf(paletteName)), accentDefinition(name) or ACCENTS.lime).ink
 end
 
 return theme

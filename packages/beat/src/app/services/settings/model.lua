@@ -12,8 +12,8 @@ local settings = {}
 
 ---@class beat.Settings
 ---@field root string?
----@field theme string # A palette name, or "auto" to follow the clock (the appearance service resolves it)
----@field accent string # A preset name, or a custom #rrggbb colour
+---@field theme string # A palette name, "file:" and the name of a theme file, or "auto" to follow the clock (the appearance service resolves it)
+---@field accent string # A preset name, a custom #rrggbb colour, "album" for the cover that is playing, or "theme" for the theme file's own
 ---@field volume number
 ---@field isMuted boolean
 ---@field pauseForOtherAudio boolean # Pausing for another app's audio and for a silent media stream
@@ -23,6 +23,8 @@ local settings = {}
 ---@field sidebarWidth number
 ---@field sidebarCollapsed boolean
 ---@field uiScale number
+---@field roundness string # "square", "soft" or "round": how round every corner is
+---@field roundArtists boolean # Artists' pictures are circles
 ---@field reduceMotion boolean
 ---@field minimizeToTray boolean # Minimizing sends the window to the tray instead of the taskbar
 ---@field updateChannel "release"|"nightly"|nil # nil follows the build that is installed
@@ -62,6 +64,8 @@ local DEFAULTS = {
 	sidebarWidth = 264,
 	sidebarCollapsed = false,
 	uiScale = 1,
+	roundness = "soft",
+	roundArtists = true,
 	reduceMotion = false,
 	minimizeToTray = false,
 	-- Nothing is chosen at first, so a build follows its own line: a nightly keeps getting
@@ -239,6 +243,8 @@ function settings.load(dir)
 		sidebarWidth = math.max(200, math.min(360, number(data.sidebarWidth, DEFAULTS.sidebarWidth))),
 		sidebarCollapsed = data.sidebarCollapsed == true,
 		uiScale = math.max(0.75, math.min(1.5, number(data.uiScale, DEFAULTS.uiScale))),
+		roundness = (data.roundness == "square" or data.roundness == "round") and data.roundness or DEFAULTS.roundness,
+		roundArtists = data.roundArtists ~= false,
 		reduceMotion = data.reduceMotion == true,
 		minimizeToTray = data.minimizeToTray == true,
 		-- Only the two names mean anything; a file holding something else follows the build.

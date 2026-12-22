@@ -211,6 +211,66 @@ function artwork.dominant(source)
 	return (r / count) / 255, (g / count) / 255, (b / count) / 255
 end
 
+-- How a cover's colours are told apart: by which of these many hues they are nearest.
+local HUES = 24
+
+--- The colour a cover is remembered by, as an accent: the hue there is most of, counting a pixel by
+--- how vivid it is, so a red coat on a grey street is red. It is one of a few dozen, all of them
+--- bright enough to be read by, because a style is kept for every colour the app is ever drawn in. A
+--- picture with no colour to speak of is white.
+---@param source image.Image
+---@return string # `#rrggbb`
+function artwork.vivid(source)
+	local pixels = ffi.cast(u8, source.pixels)
+	local width, height, channels = source.width, source.height, source.channels
+	if channels < 3 then return "#ffffff" end
+	local step = math.max(1, math.floor(math.min(width, height) / 40))
+	local weights, saturations = {}, {}
+	for at = 0, HUES - 1 do weights[at], saturations[at] = 0, 0 end
+	local count = 0
+
+	for y = 0, height - 1, step do
+		for x = 0, width - 1, step do
+			local at = (y * width + x) * channels
+			local r, g, b = pixels[at] / 255, pixels[at + 1] / 255, pixels[at + 2] / 255
+			local most, least = math.max(r, g, b), math.min(r, g, b)
+			local spread = most - least
+			count += 1
+			if spread > 0.12 then
+				local hue
+				if most == r then
+					hue = ((g - b) / spread) % 6
+				elseif most == g then
+					hue = (b - r) / spread + 2
+				else
+					hue = (r - g) / spread + 4
+				end
+				local bin = math.floor(hue / 6 * HUES + 0.5) % HUES
+				local weight = spread * spread
+				weights[bin] += weight
+				saturations[bin] += weight * (spread / most)
+			end
+		end
+	end
+
+	local best, bestWeight = nil, 0
+	for at = 0, HUES - 1 do
+		-- A colour is rarely all on one side of a line between two hues.
+		local weight = (weights[at] or 0) + ((weights[(at + 1) % HUES] or 0) + (weights[(at - 1) % HUES] or 0)) * 0.5
+		if weight > bestWeight then best, bestWeight = at, weight end
+	end
+	if best == nil or bestWeight / math.max(1, count) < 0.003 then return "#ffffff" end
+
+	local own = weights[best] or 0
+	local saturation = own > 0 and (saturations[best] or 0) / own > 0.6 and 0.6 or 0.42
+	local function channel(offset)
+		local away = math.abs((best / HUES + offset) * 6 % 6 - 3)
+		local full = math.max(0, math.min(1, away - 1))
+		return math.floor((1 - saturation * (1 - full)) * 250 + 0.5)
+	end
+	return string.format("#%02x%02x%02x", channel(0), channel(2 / 3), channel(1 / 3))
+end
+
 --- Reads the art a file or its folder holds, decodes it, and returns a fitted image with its
 --- dominant colour. The source is closed before this returns; the caller owns the result.
 --- What a cover is made from: a track, or the plain values a worker is handed a copy of.
@@ -222,7 +282,7 @@ end
 ---@param track beat.ArtworkSource
 ---@param maxSide number
 ---@return image.Image? fitted
----@return { r: number, g: number, b: number }? colour
+---@return { r: number, g: number, b: number, accent: string? }? colour
 ---@return string? err
 function artwork.forTrack(track, maxSide)
 	local decoded, err
@@ -252,7 +312,7 @@ function artwork.forTrack(track, maxSide)
 	local r, g, b = artwork.dominant(fitted)
 	decoded:close()
 
-	return fitted, { r = r, g = g, b = b }
+	return fitted, { r = r, g = g, b = b, accent = artwork.vivid(fitted) }
 end
 
 --- Writes one fitted cover where the cache keeps it, making the cache directory when a cleaned
@@ -366,7 +426,7 @@ local SHRINK_TOLERANCE = 1.1
 ---@param album beat.Album
 ---@param maxSide number
 ---@return image.Image? fitted
----@return { r: number, g: number, b: number }? colour
+---@return { r: number, g: number, b: number, accent: string? }? colour
 ---@return string? err
 function artwork.forAlbum(album, maxSide)
 	local cache = album.coverCache
@@ -389,14 +449,14 @@ function artwork.forAlbum(album, maxSide)
 	-- caller owns the result either way.
 	if decoded.width == decoded.height and decoded.width <= maxSide * SHRINK_TOLERANCE then
 		local r, g, b = artwork.dominant(decoded)
-		return decoded, { r = r, g = g, b = b }
+		return decoded, { r = r, g = g, b = b, accent = artwork.vivid(decoded) }
 	end
 
 	local fitted = artwork.fit(decoded, maxSide)
 	local r, g, b = artwork.dominant(fitted)
 	decoded:close()
 
-	return fitted, { r = r, g = g, b = b }
+	return fitted, { r = r, g = g, b = b, accent = artwork.vivid(fitted) }
 end
 
 --- What a file says about a picture it holds, before decoding it.

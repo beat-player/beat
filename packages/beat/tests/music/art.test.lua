@@ -162,6 +162,26 @@ test.it("returns a dominant colour from the pixels, not the average of black bor
 	source:close()
 end)
 
+test.it("remembers a cover by its vivid colour rather than its most common one", function()
+	local source = solid(80, 80, 120, 118, 122)
+	local pixels = ffi.cast("uint8_t*", source.pixels)
+	for y = 30, 49 do
+		for x = 0, 79 do
+			local at = (y * 80 + x) * source.channels
+			pixels[at], pixels[at + 1], pixels[at + 2] = 220, 30, 20
+		end
+	end
+	local r, g, b = artwork.vivid(source):match("^#(%x%x)(%x%x)(%x%x)$")
+	test.greater(tonumber(r, 16) or 0, 200)
+	test.less(tonumber(g, 16) or 0, 170)
+	test.less(tonumber(b, 16) or 0, 170)
+	source:close()
+
+	local grey = solid(80, 80, 90, 92, 91)
+	test.equal(artwork.vivid(grey), "#ffffff", "and one with no colour is white")
+	grey:close()
+end)
+
 test.it("averages pictures with one or two channels by their grey samples", function()
 	local expected = 130 / 255
 

@@ -193,6 +193,7 @@ App.window = screen.window
 local function settleCovers()
 	for _ = 1, 200 do
 		local _, busy = App.services.covers:step(wonderland.time.now())
+		App.services["albumAccent"]:step(wonderland.time.now())
 		if not busy then break end
 	end
 end

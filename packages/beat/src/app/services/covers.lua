@@ -77,7 +77,7 @@ local olderFirst = |a, b| -> a.seen < b.seen
 
 ---@class beat.CoverEntry
 ---@field asset wonderland.Asset?
----@field colour { r: number, g: number, b: number }?
+---@field colour { r: number, g: number, b: number, accent: string? }?
 ---@field failed boolean?
 ---@field seen number
 
@@ -115,7 +115,7 @@ Covers.tierFor = tierFor
 ---@return number? width
 ---@return number? height
 ---@return string? address
----@return { r: number, g: number, b: number }? colour
+---@return { r: number, g: number, b: number, accent: string? }? colour
 local function decodeCover(coverCache, size, source)
 	local pixels = require("beat.music.cover_pixels")
 	return pixels.decode(coverCache, size, source)
@@ -380,7 +380,7 @@ function Covers:request(album, size)
 end
 
 ---@param album beat.CoverAlbum
----@return { r: number, g: number, b: number }?
+---@return { r: number, g: number, b: number, accent: string? }?
 function Covers:colourOf(album)
 	---@type table<number, beat.CoverEntry>?
 	local byTier = self.entries[album.id]
@@ -525,7 +525,7 @@ end
 ---@param width number?
 ---@param height number?
 ---@param address string?
----@param colour { r: number, g: number, b: number }?
+---@param colour { r: number, g: number, b: number, accent: string? }?
 ---@return boolean stored # False when the cover was dropped without becoming an entry
 function Covers:finish(job, assets, ok, width, height, address, colour)
 	local albumId, size = job.album.id, job.size

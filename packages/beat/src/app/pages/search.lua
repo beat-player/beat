@@ -141,15 +141,16 @@ end
 ---@field name wonderland.StyleBuilder
 
 ---@param ctx beat.ui.Context
+---@param radius number
 ---@return beat.pages.SearchArtistStyles
-local function artistStyles(ctx)
+local function artistStyles(ctx, radius)
 	local theme = ctx.theme
 	local size = theme:px(44)
 	return {
 		row = wonderland.sty():row():h(theme:px(56)):gap(theme:px(12)):align("center"):radius(theme:radius("sm")),
 		hover = wonderland.sty()
 			:row():h(theme:px(56)):gap(theme:px(12)):align("center"):radius(theme:radius("sm")):bg(theme:color("hover")),
-		art = wonderland.sty():size(size, size):radius(theme:radius("full")):bg(theme:color("elevated")),
+		art = wonderland.sty():size(size, size):radius(radius):bg(theme:color("elevated")),
 		name = theme:s():text(theme:type("base")):weight("semibold"):fg(theme:color("text"))
 	}
 end
@@ -635,7 +636,7 @@ function searchPage.view(app, page, window)
 		children[#children + 1] = ui.section(ctx, sectionProps)
 		local artistBox = styles.of(theme, "searchArtist", 0) --[[@as beat.pages.SearchArtistStyles]]
 		if artistBox.row == nil then
-			local built = artistStyles(ctx)
+			local built = artistStyles(ctx, theme:artistRadius("sm"))
 			artistBox.row, artistBox.hover, artistBox.art, artistBox.name = built.row, built.hover, built.art, built.name
 		end
 		if artistFirst > 1 then
@@ -648,7 +649,7 @@ function searchPage.view(app, page, window)
 				local top = artist.albums[1]
 				local art
 				if top ~= nil then
-					artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, theme:px(44), theme:radius("full")
+					artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, theme:px(44), theme:artistRadius("sm")
 					art = cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]])
 				else
 					art = div():style(artistBox.art)

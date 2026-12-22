@@ -25,6 +25,7 @@
 ---@field space fun(self: beat.ui.Theme, value: number): number
 ---@field type fun(self: beat.ui.Theme, name: string): number
 ---@field radius fun(self: beat.ui.Theme, name: string): number
+---@field stroke (fun(self: beat.ui.Theme): number)? # How thick a line is; two pixels where it says nothing
 ---@field s fun(self: beat.ui.Theme): wonderland.StyleBuilder
 ---@field pixels table<number, number>? # Scaled pixel sizes by their unscaled value, when the theme keeps them
 ---@field types table<string, number>? # Scaled type sizes by their name, when the theme keeps them
@@ -124,7 +125,8 @@ end
 --- How thick a line drawn around or between things is: as heavy as the strokes of the text beside it.
 ---@return number
 function Context:stroke()
-	return self:px(2)
+	local theme = self.theme
+	return theme.stroke ~= nil and theme:stroke() or self:px(2)
 end
 
 ---@param name string # A type name from the list above
