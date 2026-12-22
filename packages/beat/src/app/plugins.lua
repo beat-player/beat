@@ -59,13 +59,13 @@ end
 ---@field disabled boolean # Switched off by the person, or by a hook that raised
 ---@field source string # "built-in", or the file the plugin came from (or was given by a caller)
 ---@field file string? # The plugins-folder file, when it came from one; the switch is keyed by its name
----@field state "loaded"|"off"|"failed"|"doesn't fit"|"switched off"
+---@field state "loaded"|"off"|"failed"|"doesn't fit"|"switched off"|"skipped"
 ---@field reason string?
 
 ---@param name string
 ---@param version string?
 ---@param source string
----@param state "loaded"|"off"|"failed"|"doesn't fit"|"switched off"
+---@param state "loaded"|"off"|"failed"|"doesn't fit"|"switched off"|"skipped"
 ---@param reason string?
 ---@param builtin boolean?
 ---@param file string?
@@ -261,6 +261,7 @@ end
 ---@field clashes string[]?
 ---@field release (fun())?
 ---@field disabled boolean?
+---@field duplicate string? # The file loaded in this one's place, which declares the same plugin
 
 ---@param module beat.PluginModule
 ---@param builtin boolean
@@ -410,6 +411,22 @@ function Plugins.load(registry, builtins, outside, disabled)
 				"switched off in Settings",
 				false,
 				candidate.file
+			)
+		elseif candidate.duplicate ~= nil and checkModule(module) then
+			-- Another file declares the same plugin and is newer; the finder already logged it and
+			-- released this one's modules. It is listed so the person can remove the stale copy.
+			entries[#entries + 1] = withMetadata(
+				module,
+				false,
+				status(
+					module.name,
+					module.version,
+					candidate.file or "given to the app",
+					"skipped",
+					"a newer copy, " .. candidate.duplicate .. ", is loaded",
+					false,
+					candidate.file
+				)
 			)
 		elseif module == nil then
 			local reason = candidate.error or "the file did not return a plugin"

@@ -244,6 +244,178 @@ test.it("removes a plugin file from the plugins folder and reloads", function()
 	test.equal(entryAt(file), nil, "the rebuilt app no longer lists the plugin")
 end)
 
+--- A bundle whose own preloaded module returns `value`, so a reinstall can tell old and new code
+--- apart through the module's package.loaded entry.
+---@param name string
+---@param version string
+---@param value number
+---@return string
+local function versionedBundle(name, version, value)
+	return table.concat({
+		'package.preload["reload.value"] = function() return { value = ' .. tostring(value) .. ' } end',
+		'return {',
+		'	name = "' .. name .. '",',
+		'	version = "' .. version .. '",',
+		'	setup = function(_handle) _G.__beat_reload_value = require("reload.value").value end,',
+		'}'
+	}, "\n")
+end
+
+--- A bundle with a version, for installs that replace an older copy.
+---@param name string
+---@param version string
+---@return string
+local function bundleAt(name, version)
+	return table.concat({
+		'return {',
+		'	name = "' .. name .. '",',
+		'	version = "' .. version .. '",',
+		'	setup = function(_handle) end,',
+		'}'
+	}, "\n")
+end
+
+--- Sets a file's modification time, so which of two copies is newer does not depend on how fast
+--- the test wrote them.
+---@param file string
+---@param seconds number
+local function stamp(file, seconds)
+	test.truthy(os.execute("touch -d @" .. tostring(seconds) .. " '" .. file .. "'"), "the file time was set")
+end
+
+---@param url string
+---@param content string
+local function installFrom(url, content)
+	local curl = fakeCurl(content)
+	App.services.http.curl = curl
+	App:act({ type = "pluginInstall", url = url })
+	App:tick(1, WINDOW)
+	assert(assert(curl.batches[1]).order[1]).result = { ok = true, status = 200 }
+	App:tick(2, WINDOW)
+	files.drain()
+end
+
+test.it("replaces an installed plugin when its update comes under another file name", function()
+	local folder = paths.file("plugins")
+	fs.mkdirAll(folder)
+	local old = path.join(folder, "beat-ytdl.lua")
+	test.truthy(fs.write(old, bundleAt("ytdl", "1.0.0")))
+	stamp(old, 1000000)
+	App:init({ scan = false })
+	test.equal(assert(entryAt(old)).state, "loaded")
+	local settings = App.services.settings
+	settings.values.plugins.ytdl = { quality = "best" }
+	settings:changed()
+
+	installFrom("https://example.test/beat-ytdl-android-aarch64.lua", bundleAt("ytdl", "1.1.0"))
+
+	local new = path.join(folder, "beat-ytdl-android-aarch64.lua")
+	test.falsy(fs.isfile(old), "the old copy was removed")
+	test.truthy(fs.isfile(new), "the new copy took its place")
+	local entry = assert(entryAt(new))
+	test.equal(entry.state, "loaded")
+	test.equal(entry.version, "1.1.0")
+	local copies = 0
+	for _, listed in ipairs(App.pluginStates) do
+		if listed.name == "ytdl" then copies += 1 end
+	end
+	test.equal(copies, 1, "only one copy of the plugin is listed")
+	test.truthy(reported("Updated ytdl to 1.1.0"), "the update was shown as a toast")
+	test.equal(assert(App.services.settings.values.plugins.ytdl).quality, "best", "the plugin kept its settings")
+	for _, disabled in ipairs(App.services.settings.values.disabledPlugins) do
+		test.falsy(disabled:find("ytdl", 1, true), "the plugin was not switched off")
+	end
+end)
+
+test.it("keeps a replaced plugin switched off when its old copy was off", function()
+	local folder = paths.file("plugins")
+	fs.mkdirAll(folder)
+	local old = path.join(folder, "beat-ytdl.lua")
+	test.truthy(fs.write(old, bundleAt("ytdl", "1.0.0")))
+	App:init({ scan = false })
+	test.equal(assert(entryAt(old)).state, "loaded")
+	App.services.settings.values.disabledPlugins = { "beat-ytdl.lua" }
+	App.services.settings:changed()
+	App:restart()
+	test.equal(assert(entryAt(old)).state, "off")
+
+	installFrom("https://example.test/ytdl-new.lua", bundleAt("ytdl", "1.0.0"))
+
+	local new = path.join(folder, "ytdl-new.lua")
+	test.falsy(fs.isfile(old), "the old copy was removed")
+	test.equal(assert(entryAt(new)).state, "off", "the new copy is off, as the old one was")
+	local switched = {}
+	for _, disabled in ipairs(App.services.settings.values.disabledPlugins) do switched[disabled] = true end
+	test.truthy(switched["ytdl-new.lua"], "the switch moved to the new file")
+	test.falsy(switched["beat-ytdl.lua"], "the old file's switch is gone")
+	test.truthy(reported("Replaced ytdl"), "an install of the same version says it replaced the plugin")
+end)
+
+test.it("removes only the file of the plugin that was removed", function()
+	local folder = paths.file("plugins")
+	fs.mkdirAll(folder)
+	local gone = path.join(folder, "gone.lua")
+	local kept = path.join(folder, "kept.lua")
+	test.truthy(fs.write(gone, bundleAt("gone", "1.0.0")))
+	test.truthy(fs.write(kept, bundleAt("kept", "1.0.0")))
+	App:init({ scan = false })
+
+	App:act({ type = "pluginRemove", file = "gone.lua" })
+	files.drain()
+
+	test.falsy(fs.isfile(gone))
+	test.truthy(fs.isfile(kept), "the other plugin's file is still there")
+	test.equal(assert(entryAt(kept)).state, "loaded")
+end)
+
+test.it("loads the newer of two files declaring the same plugin and lists the other as removable", function()
+	local folder = paths.file("plugins")
+	fs.mkdirAll(folder)
+	-- The older copy sorts last, so it runs after the newer one would and must not win by order.
+	local newer = path.join(folder, "a-twin.lua")
+	local older = path.join(folder, "b-twin.lua")
+	test.truthy(fs.write(newer, versionedBundle("twin", "2.0.0", 2)))
+	test.truthy(fs.write(older, versionedBundle("twin", "1.0.0", 1)))
+	stamp(older, 1000000)
+	stamp(newer, 2000000)
+	_G.__beat_reload_value = nil
+	App:init({ scan = false })
+
+	test.equal(assert(entryAt(newer)).state, "loaded")
+	test.equal(_G.__beat_reload_value, 2, "the newer copy runs its own modules")
+	local skipped = assert(entryAt(older))
+	test.equal(skipped.state, "skipped")
+	test.equal(skipped.name, "twin")
+	for _, toast in ipairs(App.services.toasts.list) do
+		test.falsy(toast.text:find("twin", 1, true), "no clash was reported: " .. toast.text)
+	end
+
+	App:act({ type = "pluginRemove", file = "b-twin.lua" })
+	files.drain()
+	test.falsy(fs.isfile(older), "the skipped copy was removed")
+	test.truthy(fs.isfile(newer), "the loaded copy stayed")
+	test.equal(assert(entryAt(newer)).state, "loaded")
+	_G.__beat_reload_value = nil
+end)
+
+test.it("keeps the newer copy when the older one sorts first", function()
+	local folder = paths.file("plugins")
+	fs.mkdirAll(folder)
+	local older = path.join(folder, "a-twin.lua")
+	local newer = path.join(folder, "b-twin.lua")
+	test.truthy(fs.write(older, versionedBundle("twin", "1.0.0", 1)))
+	test.truthy(fs.write(newer, versionedBundle("twin", "2.0.0", 2)))
+	stamp(older, 1000000)
+	stamp(newer, 2000000)
+	_G.__beat_reload_value = nil
+	App:init({ scan = false })
+
+	test.equal(assert(entryAt(newer)).state, "loaded")
+	test.equal(assert(entryAt(older)).state, "skipped")
+	test.equal(_G.__beat_reload_value, 2, "the newer copy uses its own module, not the older copy's")
+	_G.__beat_reload_value = nil
+end)
+
 --- The middle of a box whose click message has this type, as the frame drew it.
 ---@param screen wonderland.Headless
 ---@param kind string
@@ -578,23 +750,6 @@ local function reloadModule()
 	local raw = require(name)
 	if not isReloadValue(raw) then error("reload.value did not return its value table") end
 	return raw
-end
-
---- A bundle whose own preloaded module returns `value`, so a reinstall can tell old and new code
---- apart through the module's package.loaded entry.
----@param name string
----@param version string
----@param value number
----@return string
-local function versionedBundle(name, version, value)
-	return table.concat({
-		'package.preload["reload.value"] = function() return { value = ' .. tostring(value) .. ' } end',
-		'return {',
-		'	name = "' .. name .. '",',
-		'	version = "' .. version .. '",',
-		'	setup = function(_handle) _G.__beat_reload_value = require("reload.value").value end,',
-		'}'
-	}, "\n")
 end
 
 test.it("replaces a plugin's own modules when a newer bundle is installed over it", function()

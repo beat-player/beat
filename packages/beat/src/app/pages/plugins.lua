@@ -25,7 +25,8 @@ local STATE = {
 	off = { label = "Off", tone = "muted" },
 	failed = { label = "Failed", tone = "danger" },
 	["doesn't fit"] = { label = "Doesn't fit", tone = "danger" },
-	["switched off"] = { label = "Switched off", tone = "danger" }
+	["switched off"] = { label = "Switched off", tone = "danger" },
+	skipped = { label = "Skipped", tone = "muted" }
 }
 
 -- The Install button asks the page to install what the field holds. Click handlers are message

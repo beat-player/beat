@@ -7,6 +7,7 @@ local files = require("beat.files")
 local path = require("path")
 local paths = require("beat.paths")
 local Picker = require("beat.app.services.scan.picker")
+local PluginFiles = require("beat.app.plugin_files")
 local edition = require("beat.edition")
 
 -- The page of a store build does not offer any of this; a dropped file or a message still asks.
@@ -100,6 +101,110 @@ local function enableFile(app, name)
 	end
 end
 
+--- An older copy of a plugin in the plugins folder, under another file name.
+---@class beat.PluginOldCopy
+---@field file string # The file name
+---@field version string?
+---@field off boolean # Switched off in Settings
+
+--- The other files in the plugins folder that declare this plugin. A file that ran is known by the
+--- name it declared; a switched-off one by the name it declared the last time it ran.
+---@param app beat.App
+---@param plugin string
+---@param name string # The newly installed file's name, which is not an old copy
+---@return beat.PluginOldCopy[]
+local function olderCopies(app, plugin, name)
+	local found = {}
+	for _, entry in ipairs(app.pluginStates or {}) do
+		if not entry.builtin and entry.file ~= nil then
+			local file = path.basename(entry.file)
+			if file ~= name then
+				if entry.state == "off" then
+					local identity = PluginFiles.identity(file)
+					if identity ~= nil and identity.name == plugin then
+						found[#found + 1] = { file = file, version = identity.version, off = true }
+					end
+				elseif entry.state ~= "failed" and entry.name == plugin then
+					found[#found + 1] = { file = file, version = entry.version, off = false }
+				end
+			end
+		end
+	end
+	return found
+end
+
+--- What installing over an older copy says: the version it moved to, or that it is the same one.
+---@param plugin string
+---@param version string?
+---@param old string?
+---@return string
+local function replacedText(plugin, version, old)
+	if version ~= nil and version ~= old then return "Updated " .. plugin .. " to " .. version end
+	return "Replaced " .. plugin
+end
+
+--- The new file takes over from older copies of the same plugin: they are deleted, and a switch
+--- that had one of them off now holds the new file off, so installing an update never turns a
+--- plugin on or leaves a second copy to clash with at the next start. The plugin's settings are
+--- keyed by its name and stay as they are. The app is built again once the old files are gone when
+--- what loaded is not yet what the folder will hold: the old copy won, or the plugin must be off.
+---@param app beat.App
+---@param entry beat.PluginStatus # The installed file's entry after the restart that read it
+---@param name string
+---@param olds beat.PluginOldCopy[]
+local function replaceOlder(app, entry, name, olds)
+	local settings = app.services.settings
+	local off = false
+	for _, old in ipairs(olds) do
+		if old.off then off = true end
+		if settings ~= nil then
+			local list = settings.values.disabledPlugins
+			for at = #list, 1, -1 do
+				if list[at] == old.file then table.remove(list, at) end
+			end
+		end
+	end
+	if settings ~= nil then
+		if off then table.insert(settings.values.disabledPlugins, name) end
+		settings:changed()
+	end
+
+	local message = replacedText(entry.name, entry.version, assert(olds[1]).version)
+	local rebuild = off or entry.state ~= "loaded"
+	local folder = paths.file("plugins")
+	local outstanding = #olds
+	local failed = nil
+	local gone = {}
+	for _, old in ipairs(olds) do
+		files.delete(path.join(folder, old.file), function(result)
+			outstanding -= 1
+			if result.ok then
+				gone[old.file] = true
+			elseif failed == nil then
+				failed = old.file
+			end
+			if outstanding > 0 then return end
+			if rebuild then
+				app:restart()
+			else
+				-- The new copy is already the loaded one and the old ones only sat skipped, so the
+				-- list loses their rows without building the app again.
+				local states = app.pluginStates
+				for at = #states, 1, -1 do
+					local file = states[at].file
+					if file ~= nil and gone[path.basename(file)] then table.remove(states, at) end
+				end
+			end
+			local toasts = app.services.toasts
+			if failed ~= nil then
+				toasts:show("Installed " .. name .. " but could not remove the old copy " .. failed, "error")
+			else
+				toasts:show(message, "info")
+			end
+		end)
+	end
+end
+
 --- Rebuilds the app and reports what the bundle became. The tick that was running the download is
 --- abandoned by its generation check in `App:tick`, because this service belongs to the app being
 --- replaced.
@@ -119,6 +224,15 @@ function PluginInstall:reload(target, name, installed)
 		return
 	end
 	local entry = entryFor(app, target, name)
+	-- A file that declares a plugin an older file also declares is listed as skipped when the
+	-- older one happens to be newer on disk; either way it is the copy to keep.
+	if entry ~= nil and (entry.state == "loaded" or entry.state == "skipped") then
+		local olds = olderCopies(app, entry.name, name)
+		if #olds > 0 then
+			replaceOlder(app, entry, name, olds)
+			return
+		end
+	end
 	if entry ~= nil and entry.state == "loaded" then
 		toasts:show("Installed " .. (entry.name or name), "info")
 	else

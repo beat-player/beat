@@ -24,6 +24,7 @@ local json = require("json")
 local path = require("path")
 local paths = require("beat.paths")
 local files = require("beat.files")
+local Log = require("beat.log")
 
 local PluginFiles = {}
 
@@ -48,6 +49,7 @@ local activeReleases = {}
 ---@field clashes string[]? # Modules another plugin already provided
 ---@field release fun()? # Undoes the preload entries the file added
 ---@field disabled boolean? # Switched off in Settings: this file was not run
+---@field duplicate string? # Another file declaring the same plugin name was loaded instead: its file name
 
 -- The host's modules as they stood before any plugin file ran. A plugin loaded later cannot add
 -- to these, so a name found here is never the plugin's to provide.
@@ -155,9 +157,16 @@ local function cacheFile()
 	return paths.file("plugin_files.json")
 end
 
+--- The plugin a file declared the last time it ran: a switched-off file is not run, and an install
+--- under another file name still has to find the copy it replaces.
+---@class beat.PluginIdentity
+---@field name string
+---@field version string?
+
 ---@class beat.PluginHostCache
 ---@field host string
 ---@field bundles table<string, table<string, boolean>>
+---@field plugins table<string, beat.PluginIdentity> # By file name
 
 local cacheLoaded = false
 local cacheBytes = nil
@@ -171,31 +180,38 @@ local function loadCache()
 	local host = hostSignature()
 	local bytes = files.read(cacheFile())
 	cacheBytes = bytes
+	local identities = {}
 	if bytes ~= nil then
 		local ok, decoded = pcall(function() return json.decode(bytes):unpack() end)
-		if
-			ok
-			and type(decoded) == "table"
-			and decoded.version == CACHE_VERSION
-			and decoded.host == host
-			and type(decoded.bundles) == "table"
-		then
-			cache = { host = host, bundles = decoded.bundles }
-			return cache
+		if ok and type(decoded) == "table" and decoded.version == CACHE_VERSION then
+			-- Which plugin a file declared does not depend on the host, so it outlives a new build.
+			if type(decoded.plugins) == "table" then
+				for file, identity in pairs(decoded.plugins) do
+					if type(file) == "string" and type(identity) == "table" and type(identity.name) == "string" then
+						identities[file] = {
+							name = identity.name,
+							version = type(identity.version) == "string" and identity.version or nil
+						}
+					end
+				end
+			end
+			if decoded.host == host and type(decoded.bundles) == "table" then
+				cache = { host = host, bundles = decoded.bundles, plugins = identities }
+				return cache
+			end
 		end
 	end
-	cache = { host = host, bundles = {} }
+	cache = { host = host, bundles = {}, plugins = identities }
 	return cache
 end
 
 --- What a bundle file is now, as a key the answers can be kept under: its name, size and
 --- modification time.
----@param file string
----@return string?
-local function bundleKey(file)
-	local stat = fs.stat(file)
-	if stat == nil then return nil end
-	return path.basename(file) .. ":" .. tostring(stat.modifyTime) .. ":" .. tostring(stat.size)
+---@param name string # The file name
+---@param stat { modifyTime: number, size: number }
+---@return string
+local function bundleKey(name, stat)
+	return name .. ":" .. tostring(stat.modifyTime) .. ":" .. tostring(stat.size)
 end
 
 --- Fills in what earlier launches found for this bundle before it runs, so its modules are not
@@ -220,15 +236,24 @@ end
 
 --- Writes the answers down, dropping the ones for bundle files that are no longer here.
 ---@param seen table<string, boolean>
-local function saveCache(seen)
+---@param present table<string, boolean> # File names in the plugins folder
+local function saveCache(seen, present)
 	if not cacheLoaded or cache == nil then return end
 	local bundles = {}
 	for key, answers in pairs(cache.bundles) do
 		if seen[key] then bundles[key] = answers end
 	end
 	cache.bundles = bundles
+	local identities = {}
+	for file, identity in pairs(cache.plugins) do
+		if present[file] then identities[file] = identity end
+	end
+	cache.plugins = identities
 
-	local ok, encoded = pcall(json.encode, { version = CACHE_VERSION, host = cache.host, bundles = bundles })
+	local ok, encoded = pcall(
+		json.encode,
+		{ version = CACHE_VERSION, host = cache.host, bundles = bundles, plugins = identities }
+	)
 	if not ok or encoded == cacheBytes then return end
 	cacheBytes = encoded
 	-- Through the file worker: the app is being built while this is written, and a config folder
@@ -408,6 +433,81 @@ function PluginFiles.release()
 	return #list > 0
 end
 
+--- The plugin this file in the plugins folder declared the last time it ran, if it ever did.
+---@param name string # The file name
+---@return beat.PluginIdentity?
+function PluginFiles.identity(name)
+	return loadCache().plugins[name]
+end
+
+--- The plugin name a file's result declares, when it is one a plugin table can have.
+---@param candidate beat.PluginFile
+---@return string?
+local function declaredName(candidate)
+	local module = candidate.module
+	if candidate.error ~= nil or type(module) ~= "table" then return nil end
+	local name = module.name
+	if type(name) ~= "string" or name == "" then return nil end
+	return name
+end
+
+--- Files that declare the same plugin name -- an update installed under another file name, left
+--- over from before installing replaced the old copy -- cannot both load: the second would only
+--- clash with the first's modules and name. The newest file by modification time is kept and the
+--- others are marked as skipped duplicates, their modules released so the kept one owns its own.
+---@param found beat.PluginFile[]
+---@param stamps table<string, number> # Modification time by file name
+local function resolveDuplicates(found, stamps)
+	---@type table<string, beat.PluginFile[]>
+	local groups = {}
+	---@type { name: string, files: beat.PluginFile[] }[]
+	local order = {}
+	for _, candidate in ipairs(found) do
+		local name = declaredName(candidate)
+		if name ~= nil then
+			local group = groups[name]
+			if group == nil then
+				group = {}
+				groups[name] = group
+				order[#order + 1] = { name = name, files = group }
+			end
+			group[#group + 1] = candidate
+		end
+	end
+
+	for _, entry in ipairs(order) do
+		local name, group = entry.name, entry.files
+		if #group > 1 then
+			-- Ties go to the later file name, so the pick is the same on every launch.
+			local winner = assert(group[1])
+			for at = 2, #group do
+				local other = group[at]
+				if (stamps[other.name] or 0) >= (stamps[winner.name] or 0) then winner = other end
+			end
+			for _, candidate in ipairs(group) do
+				if candidate ~= winner then
+					if candidate.release ~= nil then candidate.release() end
+					candidate.release = nil
+					candidate.clashes = nil
+					candidate.duplicate = winner.name
+					Log.write(
+						"warn",
+						"plugin " .. name .. ": skipped " .. candidate.name .. ", a newer copy (" .. winner.name .. ") is loaded"
+					)
+				end
+			end
+			-- The kept file ran after an older copy that took its modules: run it again now that
+			-- they are released, so it uses its own code rather than the copy's.
+			if winner.clashes ~= nil and #winner.clashes > 0 then
+				if winner.release ~= nil then winner.release() end
+				local stat = fs.stat(winner.file)
+				local again = runFile(winner.file, stat ~= nil and bundleKey(winner.name, stat) or nil)
+				winner.module, winner.error, winner.clashes, winner.release = again.module, again.error, again.clashes, again.release
+			end
+		end
+	end
+end
+
 --- Every `*.lua` file directly in the plugins folder, in file-name order so that which plugin
 --- provides a duplicated module is the same on every launch. A missing folder is no plugins.
 ---
@@ -439,22 +539,39 @@ function PluginFiles.found(dir, disabled)
 	table.sort(names)
 
 	local seen = {}
+	local present = {}
+	---@type table<string, number>
+	local stamps = {}
 	for _, name in ipairs(names) do
+		present[name] = true
 		local file = path.join(folder, name)
 		if off[name] then
 			found[#found + 1] = { name = name, file = file, disabled = true }
 		else
-			local key = bundleKey(file)
-			if key ~= nil then
+			local stat = fs.stat(file)
+			local key = nil
+			if stat ~= nil then
+				stamps[name] = stat.modifyTime
+				key = bundleKey(name, stat)
 				seen[key] = true
 				preseed(key)
 			end
-			local candidate = runFile(file, key)
-			if candidate.release ~= nil then activeReleases[#activeReleases + 1] = candidate.release end
-			found[#found + 1] = candidate
+			found[#found + 1] = runFile(file, key)
 		end
 	end
-	saveCache(seen)
+	resolveDuplicates(found, stamps)
+
+	local identities = loadCache().plugins
+	for _, candidate in ipairs(found) do
+		if candidate.release ~= nil then activeReleases[#activeReleases + 1] = candidate.release end
+		local declared = declaredName(candidate)
+		local module = candidate.module
+		if declared ~= nil and type(module) == "table" then
+			local version = module.version
+			identities[candidate.name] = { name = declared, version = type(version) == "string" and version or nil }
+		end
+	end
+	saveCache(seen, present)
 	return found
 end
 
