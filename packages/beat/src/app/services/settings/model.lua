@@ -26,6 +26,8 @@ local settings = {}
 ---@field roundness string # "square", "soft" or "round"
 ---@field border number # How thick lines are
 ---@field glass number # How see-through the window is, in percent
+---@field glassPage number # And how much of that the page is
+---@field glassTint number # How soft the blur behind it is
 ---@field coverPlay boolean # A play button on every cover
 ---@field autoBy string # What an automatic theme follows: "time" or "system"
 ---@field autoLight string # The theme it is by day, or while the system is light
@@ -75,6 +77,8 @@ local DEFAULTS = {
 	roundness = "soft",
 	border = 2,
 	glass = 0,
+	glassPage = 60,
+	glassTint = 100,
 	coverPlay = true,
 	autoBy = "time",
 	autoLight = "day",
@@ -262,6 +266,8 @@ function settings.load(dir)
 		roundness = (data.roundness == "square" or data.roundness == "round") and data.roundness or DEFAULTS.roundness,
 		border = math.max(0, math.min(6, number(data.border, DEFAULTS.border))),
 		glass = math.max(0, math.min(100, number(data.glass, DEFAULTS.glass))),
+		glassPage = math.max(0, math.min(100, number(data.glassPage, DEFAULTS.glassPage))),
+		glassTint = math.max(0, math.min(100, number(data.glassTint, DEFAULTS.glassTint))),
 		coverPlay = data.coverPlay ~= false,
 		autoBy = data.autoBy == "system" and "system" or DEFAULTS.autoBy,
 		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,

@@ -336,6 +336,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@class beat.ThemeLook
 ---@field roundness string?
 ---@field glass number? # How much of the desktop is seen through the window, in percent
+---@field glassPage number? # And how much of that through the page
+---@field glassTint number? # How soft the blur is, in percent
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
@@ -343,6 +345,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
 ---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
+---@field grounds table<string, string>? # What the parts of a see-through window are painted
 ---@field playerBarShuffleMark beat.components.chrome.PlayerBarShuffleMark?
 ---@field playerBar beat.components.chrome.PlayerBarStyles?
 ---@field playerBarEmpty wonderland.StyleBuilder?
@@ -392,6 +395,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
 ---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field glass number # How see-through the window is, from nought to one
+---@field glassPage number # And how much of that the page is, which is darker for being read
+---@field glassTint number # How much of the pane that softens the blur there is, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
@@ -464,6 +469,8 @@ function theme.new(name, accent, scale, look)
 		border = file?.border or look?.border or 2,
 		sidebar = file?.sidebar or look?.sidebarWidth or 264,
 		glass = (file?.glass or look?.glass or 0) / 100,
+		glassPage = (file?.glassPage or look?.glassPage or 60) / 100,
+		glassTint = (file?.glassTint or look?.glassTint or 100) / 100,
 		coverPlay = coverPlay,
 		roundArtists = roundArtists,
 		scale = ratio,
@@ -472,13 +479,43 @@ function theme.new(name, accent, scale, look)
 	}, Theme)
 end
 
+--- What Windows lays over the blur behind a window, which is what makes one a pane to read on rather than a
+--- colored light: how much of it, and how bright. The other systems' blur is the blur alone, so there it is
+--- painted here and a theme is the same on all of them, unless it asks for the plain blur. Measured from
+--- the one against the other.
+local PANE = {
+	dark = { amount = 0.31, grey = 22 },
+	light = { amount = 0.46, grey = 237 }
+}
+
 --- What a part of the window's own ground is painted, see-through where the theme is glass and the
 --- window can be. Everything that lies on it is painted as it always is.
 ---@param token string
 ---@return string
 function Theme:ground(token)
 	if self.glass == 0 or not theme.seesThrough then return self:color(token) end
-	return self:color(token, 1 - self.glass)
+	-- A tenth of the color is there whatever is asked for: macOS does not blur behind what has next to none.
+	local through = math.min(0.9, self.glass * (token == "bg" and self.glassPage or 1))
+	if theme.hasPane or self.glassTint == 0 then return self:color(token, 1 - through) end
+
+	local cache = self:cache()
+	local grounds = cache.grounds
+	if grounds == nil then
+		grounds = {}
+		cache.grounds = grounds
+	end
+	local ground = grounds[token]
+	if ground == nil then
+		-- The color over the pane over the blur, as the one color that comes to the same.
+		local r, g, b = parse(self:color(token))
+		local pane = self.isDark and PANE.dark or PANE.light
+		local solid, tint = 1 - through, through * pane.amount * self.glassTint
+		local alpha = solid + tint
+		local function mix(channel) return math.floor((channel * solid + pane.grey * tint) / alpha + 0.5) end
+		ground = ("#%02x%02x%02x%02x"):format(mix(r), mix(g), mix(b), math.floor(alpha * 255 + 0.5))
+		grounds[token] = ground
+	end
+	return ground
 end
 
 ---@param token string

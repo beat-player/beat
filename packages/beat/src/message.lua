@@ -231,6 +231,12 @@
 ---@class beat.GlassMessage: beat.MessageFields
 ---@field const type "glass"
 ---@field value number
+---@class beat.GlassPageMessage: beat.MessageFields
+---@field const type "glassPage"
+---@field value number
+---@class beat.GlassTintMessage: beat.MessageFields
+---@field const type "glassTint"
+---@field value number
 ---@class beat.ThemeColorMessage: beat.MessageFields
 ---@field const type "themeColor"
 ---@field token string
@@ -681,6 +687,8 @@
 --- | beat.RoundArtistsMessage
 --- | beat.BorderMessage
 --- | beat.GlassMessage
+--- | beat.GlassPageMessage
+--- | beat.GlassTintMessage
 --- | beat.ThemeColorMessage
 --- | beat.PickToneMessage
 --- | beat.ConfirmRemoveThemeMessage

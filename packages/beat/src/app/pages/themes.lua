@@ -4,6 +4,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
 local settingsList = require("beat.app.components.settings_list")
+local slider = require("beat.app.components.slider")
 local themePicture = require("beat.app.components.theme_picture")
 local systemTheme = require("beat.app.services.appearance.system")
 local themeModule = require("beat.app.services.appearance.theme")
@@ -45,13 +46,6 @@ local LINES = {
 	{ label = "Thin", value = 1, message = { type = "border", value = 1 } },
 	{ label = "Normal", value = 2, message = { type = "border", value = 2 } },
 	{ label = "Thick", value = 4, message = { type = "border", value = 4 } }
-}
----@type beat.pages.ThemesChoice[]
-local GLASS = {
-	{ label = "Off", value = 0, message = { type = "glass", value = 0 } },
-	{ label = "A little", value = 0.15, message = { type = "glass", value = 15 } },
-	{ label = "More", value = 0.3, message = { type = "glass", value = 30 } },
-	{ label = "Most", value = 0.45, message = { type = "glass", value = 45 } }
 }
 ---@type beat.pages.ThemesChoice[]
 local SCALES = {
@@ -455,6 +449,74 @@ local function colorsItem(kit, file)
 	}
 end
 
+-- The most of the desktop the slider lets through: past this there is little left to read on.
+local MOST_GLASS = 80
+-- How far apart the marks on a slider are, in percent.
+local GLASS_STEP = 10
+
+---@param type "glass" | "glassPage" | "glassTint"
+---@return fun(value: number): beat.Message
+local function glassTo(type)
+	return function(value) return { type = type, value = math.floor(value / GLASS_STEP + 0.5) * GLASS_STEP } end
+end
+local GLASS_CHANGED, PAGE_CHANGED, TINT_CHANGED = glassTo("glass"), glassTo("glassPage"), glassTo("glassTint")
+
+--- A row dragged from none to `most` percent, a mark at a time.
+---@param kit beat.pages.ThemesKit
+---@param label string
+---@param description string
+---@param value number # From nought to one
+---@param most number
+---@param onchange fun(value: number): beat.Message
+---@return beat.components.SettingsItem
+local function slideRow(kit, label, description, value, most, onchange)
+	local app, theme = kit.app, kit.theme
+	local gap, words, height = theme:px(12), theme:px(44), theme:px(24)
+	local width = kit.stacked and kit.inner or theme:px(320)
+	local percent = math.floor(value * 100 + 0.5)
+	return settingsList.row(app, {
+		label = label,
+		description = description,
+		width = kit.column,
+		control = div():style(sty():row():w(width):h(height):gap(gap):align("center")):children(
+			slider.view(app, {
+				width = width - gap - words,
+				height = height,
+				value = math.min(most, percent),
+				max = most,
+				ticks = most / GLASS_STEP,
+				onchange = onchange,
+				instance = label,
+				trackColour = theme:color("text", 0.16),
+				fillColour = theme:color("accent"),
+				thumbColour = theme:color("text")
+			}),
+			div():style(sty():row():w(words):h(height):align("center"):justify("end")):children(
+				text(percent .. "%"):style(theme:s():text(theme:type("sm")):fg(theme:color("muted")))
+			)
+		),
+		controlWidth = width,
+		controlHeight = height
+	})
+end
+
+--- How much of the desktop the window lets through, and what of it.
+---@param kit beat.pages.ThemesKit
+---@return wonderland.Element
+---@return number height
+local function transparency(kit)
+	local theme = kit.theme
+	local rows = {
+		slideRow(kit, "Window", "How much of your desktop shows through", theme.glass, MOST_GLASS, GLASS_CHANGED),
+		slideRow(kit, "Main panel", "Compared with the sidebar", theme.glassPage, 100, PAGE_CHANGED)
+	}
+	-- Windows has only the soft one to give.
+	if not themeModule.hasPane then
+		rows[3] = slideRow(kit, "Soften colors", "Lower is more vivid", theme.glassTint, 100, TINT_CHANGED)
+	end
+	return settingsList.group(kit.app, { title = "Transparency", rows = rows, width = kit.column })
+end
+
 --- Everything about the theme that is on.
 ---@param kit beat.pages.ThemesKit
 ---@param page beat.PageInstance
@@ -490,8 +552,6 @@ local function customize(kit, page)
 	rows[#rows + 1] = accentRow(kit)
 	rows[#rows + 1] = chooseRow(kit, "Corners", CORNERS, theme.corners)
 	rows[#rows + 1] = chooseRow(kit, "Lines", LINES, theme.border)
-	-- Only where the system can blur what is behind a window.
-	if app.window?.hasAlpha then rows[#rows + 1] = chooseRow(kit, "See-through window", GLASS, theme.glass) end
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
 	if not kit.ctx.mobile then rows[#rows + 1] = chooseRow(kit, "Sidebar", WIDTHS, theme.sidebar) end
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
@@ -761,6 +821,9 @@ function themes.view(app, page, window)
 	-- dragged must not move for it.
 	add(turning(kit))
 	add(customize(kit, page))
+	-- Only where the system can blur what is behind a window, and not for a plugin's theme, which is not changed.
+	local file = app.services.appearance.file
+	if app.window?.hasAlpha and file?.plugin == nil then add(transparency(kit)) end
 	add(adding(kit, page))
 
 	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, height))

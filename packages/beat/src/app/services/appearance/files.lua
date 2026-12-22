@@ -24,6 +24,8 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field scale number?
 ---@field sidebar number?
 ---@field glass number? # How much of the desktop is seen through the window, in percent
+---@field glassPage number? # And how much of that through the page
+---@field glassTint number? # How soft the blur is, in percent
 ---@field roundArtists boolean?
 ---@field playButtons boolean?
 ---@field problem string? # The first thing wrong with it
@@ -131,9 +133,12 @@ function files.from(id, name, data)
 		made.sidebar = within(data.sidebar, 200, 360)
 		if made.sidebar == nil then wrong('"sidebar" should be a number') end
 	end
-	if data.glass ~= nil then
-		made.glass = within(data.glass, 0, 100)
-		if made.glass == nil then wrong('"glass" should be a number') end
+	for _, key in ipairs({ "glass", "glassPage", "glassTint" }) do
+		local value = data[key]
+		if value ~= nil then
+			made[key] = within(value, 0, 100)
+			if made[key] == nil then wrong('"' .. key .. '" should be a number') end
+		end
 	end
 	for _, key in ipairs({ "roundArtists", "playButtons" }) do
 		local value = data[key]
@@ -303,6 +308,8 @@ function files.create(from, accent, scale, said)
 		'	"corners": ' .. from.corners .. ",",
 		'	"border": ' .. from.border .. ",",
 		'	"glass": ' .. math.floor(from.glass * 100 + 0.5) .. ",",
+		'	"glassPage": ' .. math.floor(from.glassPage * 100 + 0.5) .. ",",
+		'	"glassTint": ' .. math.floor(from.glassTint * 100 + 0.5) .. ",",
 		'	"scale": ' .. scale .. ",",
 		'	"sidebar": ' .. from.sidebar .. ",",
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",

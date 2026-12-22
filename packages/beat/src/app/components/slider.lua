@@ -29,6 +29,7 @@ local slider = {}
 ---@field trackHeight number? # Default theme:px(4)
 ---@field thumbSize number? # Default theme:px(14)
 ---@field origin number? # Where the fill starts, as a fraction; default the left end
+---@field ticks number? # How many steps there are from one end to the other, each marked; default no marks
 ---@field liveValue (fun(): number)? # Where the slider is when the frame is drawn, for one that follows something moving
 ---@field instance beat.components.SliderInstance? # What tells this slider from another of the same size, kept across frames
 
@@ -45,6 +46,7 @@ local slider = {}
 ---@field min number
 ---@field max number
 ---@field origin number?
+---@field ticks number?
 ---@field liveValue (fun(): number)?
 ---@field trackColour string
 ---@field fillColour string
@@ -91,6 +93,17 @@ local function drawFor(state)
 		local travel = math.max(0, canvas.width - thumbSize)
 		local centre = showed * travel + thumbSize / 2
 		local origin = state.origin
+
+		-- Where the nub's middle can stop, under the line and a little taller than it.
+		local ticks = state.ticks
+		if ticks ~= nil then
+			local tickWidth, tickHeight = math.max(1, math.floor(trackHeight / 2)), trackHeight * 3
+			local top = math.floor((canvas.height - tickHeight) / 2)
+			for at = 0, ticks do
+				local x = math.floor(at / ticks * travel + (thumbSize - tickWidth) / 2 + 0.5)
+				canvas:rect(x, top, tickWidth, tickHeight, at / ticks <= showed and state.fillColour or state.trackColour)
+			end
+		end
 
 		canvas:rect(0, y, canvas.width, trackHeight, state.trackColour, radius)
 		if origin == nil or origin == 0 then
@@ -165,6 +178,7 @@ function slider.view(app, props)
 			min = min,
 			max = max,
 			origin = origin,
+			ticks = props.ticks,
 			liveValue = liveValue,
 			trackColour = props.trackColour,
 			fillColour = props.fillColour,
@@ -178,7 +192,7 @@ function slider.view(app, props)
 		kept.draws[instance] = record
 	end
 	record.fraction, record.min, record.max = fraction, min, max
-	record.origin, record.liveValue = origin, liveValue
+	record.origin, record.liveValue, record.ticks = origin, liveValue, props.ticks
 	record.trackColour, record.fillColour, record.thumbColour = props.trackColour, props.fillColour, thumbColour
 	-- The draw reads these when the frame is painted. The record is keyed by the box and the nub,
 	-- not by the track's thickness, so a slider that changes thickness keeps the draw it had but

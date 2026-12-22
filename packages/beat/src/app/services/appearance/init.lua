@@ -81,6 +81,8 @@ local function themeFor(values, list)
 		roundness = values.roundness,
 		border = values.border,
 		glass = values.glass,
+		glassPage = values.glassPage,
+		glassTint = values.glassTint,
 		sidebarWidth = values.sidebarWidth,
 		coverPlay = values.coverPlay,
 		roundArtists = values.roundArtists
@@ -110,6 +112,8 @@ end
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
 ---@field glass fun(self: beat.AppearanceService, message: beat.GlassMessage)
+---@field glassPage fun(self: beat.AppearanceService, message: beat.GlassPageMessage)
+---@field glassTint fun(self: beat.AppearanceService, message: beat.GlassTintMessage)
 ---@field sidebarWidth fun(self: beat.AppearanceService, message: beat.SidebarWidthMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
@@ -283,6 +287,15 @@ function Appearance:set(setting, key, value, quiet)
 	if not quiet then self:screenChanged() end
 end
 
+--- Sets one of the percentages a slider drags. It says the same one many times over between two marks,
+--- and making the theme again is not free.
+---@param key "glass" | "glassPage" | "glassTint"
+---@param percent number
+function Appearance:slide(key, percent)
+	local now = self.theme[key] --[[@as number]]
+	if math.abs(now * 100 - percent) > 0.5 then self:set(key, key, percent) end
+end
+
 --- Keeps a change for the theme's file.
 ---@param file beat.ThemeFile
 ---@param edit beat.ThemeEdit
@@ -346,7 +359,13 @@ Appearance.on = {
 	border = function(self, message) self:set("border", "border", message.value) end,
 	---@param self beat.AppearanceService
 	---@param message beat.GlassMessage
-	glass = function(self, message) self:set("glass", "glass", message.value) end,
+	glass = function(self, message) self:slide("glass", message.value) end,
+	---@param self beat.AppearanceService
+	---@param message beat.GlassPageMessage
+	glassPage = function(self, message) self:slide("glassPage", message.value) end,
+	---@param self beat.AppearanceService
+	---@param message beat.GlassTintMessage
+	glassTint = function(self, message) self:slide("glassTint", message.value) end,
 
 	--- Dragging the sidebar's edge. One that was collapsed is opened by it.
 	---@param self beat.AppearanceService

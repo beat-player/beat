@@ -456,6 +456,7 @@ function App:setGlass(window)
 	if self.glass == wanted or window.setGlass == nil then return end
 	self.glass = wanted
 	Theme.seesThrough = window:setGlass(wanted)
+	Theme.hasPane = jit.os == "Windows"
 end
 
 --- The window calls the media keys answer. Not every backend has them, so they are asked for

@@ -46,6 +46,8 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. |
 | `border` | How thick lines are, from 0 to 6. The default is 2. |
 | `glass` | How see-through the window is, from 0 to 100, with the desktop blurred behind it. It needs KDE Plasma, macOS or Windows 11; anywhere else the window is solid. |
+| `glassPage` | How see-through the main panel is, in percent of the rest. The default is 60; 100 is the same and 0 is solid. |
+| `glassTint` | How soft the blur is. The default is 100; 0 is the blur alone, brighter and more vivid. Windows is always soft. |
 | `scale` | How big everything is, from 0.75 to 1.5. |
 | `sidebar` | How wide the sidebar is, from 200 to 360. |
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
