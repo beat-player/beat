@@ -7,6 +7,7 @@
 local names = require("beat.music.names")
 local Library = require("beat.music.library")
 local LibraryCache = require("beat.app.services.library.cache")
+local rows = require("beat.app.services.library.rows")
 local Signal = require("beat.app.signal")
 local threading = require("threading")
 local time = require("wonderland.time")
@@ -188,6 +189,9 @@ local function recordNames(value)
 	return names
 end
 
+---@type table<string, unknown>
+local loadRecord = {}
+
 --- Adds a message's records to the library, a batch of the loading thread's output at a time.
 --- The first batch makes the library, so a page drawing while the read goes on shows the songs it
 --- has so far rather than the first-scan page the whole way through.
@@ -200,7 +204,10 @@ function LibraryService:addRecords(records)
 		library = Library.new(assert(self.root))
 		self.current = library
 	end
-	for at = 1, #records do library:addCached(records[at]) end
+	-- One table takes every row's fields in turn: `addCached` copies the values out and keeps
+	-- nothing of the record itself.
+	local record = loadRecord
+	for at = 1, #records do library:addCached(rows.unpack(records[at], record)) end
 	return true
 end
 

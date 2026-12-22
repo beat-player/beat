@@ -6,6 +6,7 @@ require("beat.interp") -- the cache-load thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local json = require("json")
 local buffer = require("string.buffer")
+local rows = require("beat.app.services.library.rows")
 local path = require("path")
 local time = require("wonderland.time")
 local paths = require("beat.paths")
@@ -412,8 +413,10 @@ function LibraryCache.pour(file, root, events, batch)
 			outdated = outdated or {}
 			outdated[#outdated + 1] = record.path
 		else
+			-- A row rather than the named record: the window decodes every message it is sent,
+			-- and the record's hash is several times the row's array.
 			count += 1
-			records[count] = record
+			records[count] = rows.of(record)
 			if count >= batch then
 				if not events:push({ kind = "records", records = records }) then
 					document:free()

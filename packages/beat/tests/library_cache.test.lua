@@ -8,6 +8,7 @@ local paths = require("beat.paths")
 local Library = require("beat.music.library")
 local LibraryCache = require("beat.app.services.library.cache")
 local LibraryService = require("beat.app.services.library.init")
+local rows = require("beat.app.services.library.rows")
 local fs = require("fs")
 local json = require("json")
 local files = require("beat.files")
@@ -319,4 +320,54 @@ test.it("hands a scan records for the tracks a cache could vouch for", function(
 
 	service.outdated = { entry.path }
 	test.equal(#assert(service:records()), 0, "a track an older cache could not vouch for is read again")
+end)
+
+test.it("pours a cache through a channel as rows the window reads back whole and cheaply", function()
+	local threading = require("threading")
+	local library = Library.new(ROOT)
+	local count = 400
+	for i = 1, count do
+		local info, entry = file(string.format("%03d - Song", i), "Kanye West")
+		info.tags.track = i
+		info.tags.date = "2005"
+		-- Every other track leaves fields out, which a row carries as holes in the middle.
+		if i % 2 == 0 then
+			info.tags.genre = "Hip-Hop"
+			info.fingerprint = string.format("%016d", i)
+		end
+		library:add(info, entry, nil, i % 3 == 0 and "/cache/cover.jpg" or nil)
+	end
+	library:finish()
+	test.equal(LibraryCache.save(library), true)
+
+	local events = threading.channel()
+	-- A thread of its own, as a launch reads it: the messages outlive the state that pushed them.
+	local cacheFile = LibraryCache.file()
+	threading.spawn(function()
+		require("beat.app.services.library.cache").pour(cacheFile, "/music", events, 16)
+	end):join()
+	collectgarbage()
+	collectgarbage("stop")
+	local before = collectgarbage("count")
+	---@type { records: table<number, unknown>[]? }[]
+	local messages = {}
+	while true do
+		local message = events:pop()
+		if message == nil then break end
+		messages[#messages + 1] = message --[[@as { records: table<number, unknown>[]? }]]
+	end
+	local perRecord = (collectgarbage("count") - before) * 1024 / count
+	collectgarbage("restart")
+
+	local loaded = Library.new(ROOT)
+	local record = {}
+	for _, message in ipairs(messages) do
+		for _, row in ipairs(message.records or {}) do loaded:addCached(rows.unpack(row, record)) end
+	end
+	loaded:finish()
+	test.deepEqual(packed(loaded), packed(library), "every field, present or not, comes back")
+	-- A row's values and an array to hold them, about 250 bytes here; a record keyed by name was a
+	-- hash and took about 670.
+	test.truthy(perRecord < 400, string.format("%.0f bytes a record", perRecord))
+	fs.delete(paths.file("library.json"))
 end)
