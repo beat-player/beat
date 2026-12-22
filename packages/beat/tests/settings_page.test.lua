@@ -58,11 +58,15 @@ test.it("a frame with nothing new reuses the page, and a changed setting shows o
 	-- The page that was built is a few hundred elements and their props; reusing it is a copy.
 	element.beginFrame()
 	collectgarbage()
+	-- A trace compiled meanwhile is kept on the same heap and would be counted as garbage.
+	local compiling = jit.status()
+	jit.off()
 	collectgarbage("stop")
 	local before = collectgarbage("count")
 	local root = settingsPage.view(App, App.page, window)
 	local allocated = collectgarbage("count") - before
 	collectgarbage("restart")
+	if compiling then jit.on() end
 	test.truthy(allocated < 3, "a frame with nothing new allocated " .. allocated .. " KiB")
 	test.truthy(hasText(root, "50%"), "the reused page still shows the volume")
 

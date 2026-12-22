@@ -82,11 +82,15 @@ test.it("a frame with nothing new reuses the tiles and still shows every playlis
 
 	element.beginFrame()
 	collectgarbage()
+	-- A trace compiled meanwhile is kept on the same heap and would be counted as garbage.
+	local compiling = jit.status()
+	jit.off()
 	collectgarbage("stop")
 	local before = collectgarbage("count")
 	local root = playlistsPage.view(App, App.page --[[@as beat.PageInstance<beat.PlaylistsState>]], window)
 	local allocated = collectgarbage("count") - before
 	collectgarbage("restart")
+	if compiling then jit.on() end
 	test.truthy(allocated < 4, "a frame with nothing new allocated " .. allocated .. " KiB")
 	for _, playlist in ipairs(Smart.all()) do
 		test.truthy(hasText(root, playlist.name), "the reused page still shows " .. playlist.name)

@@ -81,11 +81,15 @@ test.it("a build of the screen makes its elements and not lists of them", functi
 
 	element.beginFrame()
 	collectgarbage()
+	-- A trace compiled meanwhile is kept on the same heap and would be counted as garbage.
+	local compiling = jit.status()
+	jit.off()
 	collectgarbage("stop")
 	local before = collectgarbage("count")
 	local root = nowPlaying.view(App, overlay, window)
 	local allocated = collectgarbage("count") - before
 	collectgarbage("restart")
+	if compiling then jit.on() end
 	test.truthy(allocated < 4, "a build allocated " .. allocated .. " KiB")
 	test.truthy(hasText(root, "Track 1"), "the screen shows the track")
 	test.truthy(hasText(root, "Album"), "and its album")
