@@ -92,7 +92,7 @@ local function build(theme, width, height, mobile)
 		title = theme:s():w(infoWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
 		artist = theme:s():w(infoWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		clockBox = sty():row():w(clockWidth):h(height):align("center"):justify("end"),
-		clock = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
+		clock = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("faint")),
 		-- A press target as tall as the row and as wide as the icon needs, so the remove button is
 		-- easy to hit. It is there without being drawn, which keeps a row's text from reflowing
 		-- when the pointer arrives.
@@ -233,7 +233,7 @@ function queueRow.heading(theme)
 			row = sty():row():wrel(1.0):h(theme:px(28)):align("center"):justify("space-between"),
 			emptyRow = sty():row():wrel(1.0):h(theme:px(48)):align("center"),
 			title = theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text")),
-			count = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
+			count = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("faint")),
 			empty = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 		}
 		cache.queueHeading = heading

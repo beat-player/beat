@@ -108,7 +108,7 @@ local function adderStyles(theme, width)
 				:w(width - theme:px(36)):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis(),
 			section = sty():row():w(width):h(theme:px(20)):gap(rowGap):align("center"):justify("space-between"),
 			sectionTitle = theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")),
-			sectionCount = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
+			sectionCount = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("faint")),
 			emptyBlock = sty()
 				:column():w(width):h(theme:px(176)):align("center"):justify("center"):gap(theme:px(8)),
 			emptyIcon = sty()

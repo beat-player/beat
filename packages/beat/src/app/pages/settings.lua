@@ -432,7 +432,7 @@ function settings.view(app, page, window)
 	local percentStyle = audioBox.percent
 	if audioStyle == nil or percentStyle == nil then
 		audioStyle = sty():row():w(audioControlWidth):h(theme:px(22)):gap(theme:px(10)):align("center")
-		percentStyle = theme:s():w(percentWidth):text(theme:type("xs")):fg(theme:color("faint"))
+		percentStyle = theme:s():w(percentWidth):text(theme:type("xs")):weight("semibold"):fg(theme:color("faint"))
 		audioBox.style, audioBox.percent = audioStyle, percentStyle
 	end
 	local audioControl = div()
@@ -709,8 +709,8 @@ function settings.view(app, page, window)
 	local versionBadge, versionBadgeWidth = settingsList.badge(app, version)
 	local versionRow = settingsList.rowAt(app, rowSlot(17), column, "beat", nil, nil, nil, nil, nil, versionBadge, versionBadgeWidth)
 
-	local githubWidth = theme:px(narrow ? 160 : 124)
-	local issuesWidth = theme:px(narrow ? 160 : 92)
+	local githubWidth = theme:px(narrow ? 160 : 116)
+	local issuesWidth = theme:px(narrow ? 160 : 116)
 	local privacy, privacyWidth = privacyLink(app)
 	local linksWidth = githubWidth + issuesWidth + privacyWidth + buttonGap * 2
 	if linksWidth > inner then
@@ -735,7 +735,6 @@ function settings.view(app, page, window)
 				label = "GitHub",
 				onClick = GITHUB_ACTION,
 				icon = "github",
-				variant = "primary",
 				height = theme:px(32),
 				width = githubWidth
 			}

@@ -55,7 +55,7 @@ function tagPills.view(app, props)
 	if #row > 0 then rows[#rows + 1] = div():style(sty():row():h(theme:px(28)):gap(gap)):children(row) end
 	if limit ~= nil and #tags > limit then
 		rows[#rows + 1] = text("+" .. tostring(#tags - limit) .. " more tags")
-			:style(theme:s():text(theme:type("xs")):fg(theme:color("faint")))
+			:style(theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("faint")))
 	end
 	if #rows == 0 then return nil end
 	local height = #rows * theme:px(28) + math.max(0, #rows - 1) * theme:px(8)

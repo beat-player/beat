@@ -159,7 +159,7 @@ end
 ---@param width number
 ---@return wonderland.StyleBuilder
 local function countTextStyle(ctx, alpha, width)
-	return ctx:s():w(width):text(ctx:type("xs")):fg(ctx:color("faint", alpha)):ellipsis()
+	return ctx:s():w(width):text(ctx:type("xs")):weight("semibold"):fg(ctx:color("muted", alpha)):ellipsis()
 end
 
 ---@param ctx beat.ui.Context
@@ -203,7 +203,7 @@ end
 ---@param ctx beat.ui.Context
 ---@return wonderland.StyleBuilder
 local function countMeasureStyle(ctx)
-	return ctx:s():text(ctx:type("xs"))
+	return ctx:s():text(ctx:type("xs")):weight("semibold")
 end
 
 ---@param ctx beat.ui.Context
@@ -297,7 +297,7 @@ end
 local function headerStyles(ctx, alpha)
 	return {
 		row = sty():row():wrel(1.0):h(ctx:px(24)):align("center"):justify("space-between"),
-		text = ctx:s():text(ctx:type("xs")):weight("bold"):fg(ctx:color("text", alpha))
+		text = ctx:s():text(ctx:type("sm")):weight("semibold"):fg(ctx:color("text", alpha))
 	}
 end
 

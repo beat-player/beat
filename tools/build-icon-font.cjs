@@ -43,7 +43,7 @@ const icons = [
 	["close", 0xE011, "x-bold"],
 	["check", 0xE012, "check-bold"],
 	["settings", 0xE013, "material-settings-rounded"],
-	["github", 0xE015, "github-logo-fill"],
+	["github", 0xE015, "simple-github"],
 	["tag", 0xE016, "tag-fill"],
 	["playlists", 0xE017, "playlist-bold"],
 	["hand", 0xE018, "hand-fill"],

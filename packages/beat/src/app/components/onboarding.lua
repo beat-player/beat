@@ -71,7 +71,7 @@ local function onboardingStyles(ctx, width, height, pad, gap, logSize, titleSize
 		title = ctx:s():w(inner):h(titleHeight):text(titleSize):weight("bold"):fg(ctx:color("text")):justify("center"):ellipsis(),
 		copy = copyStyle,
 		actions = sty():w(inner):h(actionsHeight):column():align("center"):gap(ctx:space(8)),
-		hint = ctx:s():w(inner):h(hintHeight):text(ctx:type("xs")):fg(ctx:color("faint")):justify("center"):ellipsis()
+		hint = ctx:s():w(inner):h(hintHeight):text(ctx:type("xs")):weight("semibold"):fg(ctx:color("faint")):justify("center"):ellipsis()
 	}
 end
 

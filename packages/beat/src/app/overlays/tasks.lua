@@ -155,7 +155,7 @@ function tasksPanel.view(app, overlay, window)
 		:children(
 			{
 				text("Tasks"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text"))),
-				text(format.count(#tasks, "task")):style(theme:s():text(theme:type("xs")):fg(theme:color("muted")))
+				text(format.count(#tasks, "task")):style(theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("muted")))
 			}
 		)
 

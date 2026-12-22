@@ -115,7 +115,7 @@ end
 --   md    a lead line
 --   lg    the heading of a section, a dialog or a menu
 --   xl, xxl, hero  the title of a page
-local TYPE = { xs = 15, sm = 17, base = 19, md = 21, lg = 25, xl = 30, xxl = 38, hero = 58 }
+local TYPE = { xs = 16, sm = 17, base = 19, md = 21, lg = 25, xl = 30, xxl = 38, hero = 58 }
 
 -- The largest size a theme works out ahead of time. Every fixed size a view asks for is well
 -- under this; a size beyond it -- a width, a count -- is worked out on the spot.

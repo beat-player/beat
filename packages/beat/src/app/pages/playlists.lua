@@ -430,7 +430,7 @@ function playlists.view(app, page, window)
 		then
 			---@type beat.pages.PlaylistsPillStyles
 			local built
-			local baseStyle = theme:s():text(theme:type("xs"))
+			local baseStyle = theme:s():text(theme:type("xs")):weight("semibold")
 			local countFallback = math.floor(#countText * theme:type("xs") * 0.7)
 			local countWidth = math.max(
 				theme:px(12),
