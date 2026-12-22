@@ -357,6 +357,11 @@ The built-in messages plugins most often send:
   `library:track(id)` / `library.tracks`. For a file that is not in the library yet, add its
   folder with `libraryAddFolder`, wait for `libraryChanged`, find the track by `track.path`, then
   send `writeMetadata` with its `id`.
+- **Match on MusicBrainz** `{ type = "musicbrainz:matchAlbum", albumId = album.id, auto = true }`:
+  tags one library album from MusicBrainz. With `auto = true` a high-confidence match is written at
+  once, and anything less shows a toast that opens the match dialog when clicked; `auto = false`
+  opens the dialog. The person can switch the plugin off, so check
+  `app.registry:hasPlugin("musicbrainz")` first.
 - **Add a folder to the library** `{ type = "libraryAddFolder", path = folder }`: scans one folder
   and replaces the tracks already under it while leaving the rest of the library, the queue and
   what is playing alone. It works before a library exists (it makes one using the settings' root,
@@ -561,7 +566,8 @@ field.
 - **From a URL:** on Settings → Plugins, paste a link ending in `.lua` into **Install from URL**
   in the **Add a plugin** card and press **Install**. beat downloads it with the shared HTTP
   service (atomically through a `.part` file) into the plugins folder under the URL's file name,
-  refuses names that do not end in `.lua` and names that would replace a built-in plugin, then
+  refuses names that do not end in `.lua` and names that would replace a built-in plugin (a bundle
+  that declares a built-in's name under another file name is listed as Skipped and not loaded), then
   rebuilds the app the same way a restart does. A toast says whether the plugin loaded or shows
   the load error.
 - **Import or drop a file:** press **Import file…** in **Add a plugin** to choose a `.lua` bundle

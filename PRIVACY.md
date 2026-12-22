@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 21 December 2026
+Last updated: 22 December 2026
 
 beat is a music player for the files on your device. It has no ads, no analytics, no tracking and no beat account. The developer does not receive any information about you or your music.
 
@@ -21,6 +21,12 @@ Connecting a Last.fm account is optional. You sign in on Last.fm's website, so b
 While it is connected and turned on, beat sends Last.fm the title, artist, album, album artist, track number and length of the songs you play, and when you played them. This is sent over an encrypted connection. As with any website, Last.fm also sees your IP address. What it does with this information is covered by [Last.fm's privacy policy](https://www.last.fm/legal/privacy).
 
 You can turn this off or disconnect in beat's settings at any time. Disconnecting removes your username and access key from beat. To delete plays already sent, or to remove beat's access to your account, use Last.fm's website.
+
+### MusicBrainz, only when you match something
+
+When you choose "Match on MusicBrainz" for an album or track, or a plugin you installed asks beat to match one, beat sends MusicBrainz its title and artist. It then downloads cover pictures for the results from the Cover Art Archive, which is hosted by the Internet Archive. This is sent over an encrypted connection, and these services also see your IP address. The [MetaBrainz privacy policy](https://metabrainz.org/privacy) and the [Internet Archive's](https://archive.org/about/terms) apply.
+
+You can turn this off in Settings → Plugins.
 
 ### Updates, except on Google Play
 

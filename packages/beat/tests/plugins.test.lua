@@ -1017,6 +1017,44 @@ test.it("starts with the ratings plugin off and the app's own plugins on", funct
 	test.equal(assert(entry("beat-ui")).required, true)
 end)
 
+test.it("starts with MusicBrainz matching on, and leaves an old bundle of it out", function()
+	writePlugin("beat-musicbrainz.lua", [[
+return {
+	name = "musicbrainz",
+	version = "0.1.0",
+	setup = function() error("the old copy ran") end,
+}
+]])
+	---@param state string
+	local function check(state)
+		App:init({ scan = false })
+		local states = {}
+		for _, found in ipairs(App.pluginStates) do
+			if found.name == "musicbrainz" then states[#states + 1] = found.source .. " " .. found.state end
+		end
+		test.equal(#states, 2)
+		test.equal(states[1], "built-in " .. state)
+		test.truthy(assert(states[2]):find("beat-musicbrainz.lua skipped", 1, true))
+		test.equal(#App.services.toasts.list, 0, "nothing is reported about the old copy")
+		test.equal(App.registry:hasPlugin("musicbrainz"), state == "loaded")
+	end
+	check("loaded")
+	test.truthy(action(App.registry:actions("album", { album = albumStub(1) }), "Match on MusicBrainz"))
+
+	test.truthy(fs.write(paths.file("settings.json"), '{"disabledPlugins":["musicbrainz"]}'))
+	check("off")
+end)
+
+test.it("leaves MusicBrainz matching out when the metadata plugin it writes with is off", function()
+	test.truthy(fs.write(paths.file("settings.json"), '{"disabledPlugins":["metadata"]}'))
+	App:init({ scan = false })
+	local musicbrainz = assert(entry("musicbrainz"))
+	test.equal(musicbrainz.state, "doesn't fit")
+	test.truthy(assert(musicbrainz.reason):find("metadata", 1, true))
+	test.equal(App.registry:hasPlugin("musicbrainz"), false)
+	test.equal(#App.services.toasts.list, 0)
+end)
+
 test.it("lists an outside plugin's author and description", function()
 	writePlugin("meta.lua", [[
 return {

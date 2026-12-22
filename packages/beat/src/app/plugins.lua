@@ -15,6 +15,7 @@ local Plugins = {}
 local OPTIONAL = {
 	ratings = true,
 	metadata = true,
+	musicbrainz = true,
 	debug = true
 }
 
@@ -309,8 +310,13 @@ local function loadOne(registry, candidate, builtin, loaded, entries)
 
 	local met, why = requiresMet(module, loaded)
 	if not met then
-		if builtin then error("beat plugin " .. module.name .. " " .. why, 0) end
-		registry:report("Plugin " .. module.name .. " was not loaded: " .. why)
+		-- An optional built-in may need another one the person switched off: that is their choice
+		-- rather than a mistake, so the page says why and nothing is reported.
+		if builtin then
+			if not Plugins.isOptional(module.name) then error("beat plugin " .. module.name .. " " .. why, 0) end
+		else
+			registry:report("Plugin " .. module.name .. " was not loaded: " .. why)
+		end
 		entries[#entries + 1] = withMetadata(
 			module,
 			builtin,
@@ -378,12 +384,15 @@ function Plugins.load(registry, builtins, outside, disabled)
 	if disabled == nil then disabled = settingsModel.load().disabledPlugins end
 	local off = {}
 	for _, name in ipairs(disabled or {}) do off[name] = true end
+	---@type table<string, boolean>
+	local builtinNames = {}
 
 	for _, name in ipairs(builtins) do
 		local module, problem = checkedModule(require("beat.plugins." .. name))
 		if module == nil then
 			error("beat plugin: " .. (problem or "a plugin must be a table"), 0)
 		end
+		builtinNames[module.name] = true
 
 		if off[module.name] and Plugins.isOptional(module.name) then
 			-- The module has run -- that is how its version and author are known -- but its setup
@@ -412,6 +421,23 @@ function Plugins.load(registry, builtins, outside, disabled)
 				false,
 				candidate.file
 			)
+		elseif checkModule(module) and builtinNames[module.name] then
+			-- A bundle of a plugin that has since become part of beat. It stays out even when the
+			-- built-in is switched off, or the switch would only bring the old copy back.
+			entries[#entries + 1] = withMetadata(
+				module,
+				false,
+				status(
+					module.name,
+					module.version,
+					candidate.file or "given to the app",
+					"skipped",
+					"beat has this plugin built in",
+					false,
+					candidate.file
+				)
+			)
+			if candidate.release ~= nil then candidate.release() end
 		elseif candidate.duplicate ~= nil and checkModule(module) then
 			-- Another file declares the same plugin and is newer; the finder already logged it and
 			-- released this one's modules. It is listed so the person can remove the stale copy.
