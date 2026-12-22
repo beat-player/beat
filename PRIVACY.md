@@ -1,0 +1,58 @@
+# Privacy Policy
+
+Last updated: 21 December 2026
+
+beat is a music player for the files on your device. It has no ads, no analytics, no tracking and no beat account. The developer does not receive any information about you or your music.
+
+This policy covers beat on every platform, including the version on Google Play.
+
+## What stays on your device
+
+- **Your music.** beat asks for permission to read audio files so it can find and play them. The files are never uploaded.
+- **What beat remembers.** Your settings, playlists, ratings, play counts, last queue and a list of your music are kept in beat's own storage.
+- **An error log.** beat writes errors to a file on your device to help with troubleshooting. It can include file names. It is not sent to anyone.
+
+## What leaves your device
+
+### Last.fm, only if you connect it
+
+Connecting a Last.fm account is optional. You sign in on Last.fm's website, so beat never sees your password. beat keeps your Last.fm username and an access key on your device.
+
+While it is connected and turned on, beat sends Last.fm the title, artist, album, album artist, track number and length of the songs you play, and when you played them. This is sent over an encrypted connection. As with any website, Last.fm also sees your IP address. What it does with this information is covered by [Last.fm's privacy policy](https://www.last.fm/legal/privacy).
+
+You can turn this off or disconnect in beat's settings at any time. Disconnecting removes your username and access key from beat. To delete plays already sent, or to remove beat's access to your account, use Last.fm's website.
+
+### Updates, except on Google Play
+
+Versions downloaded from GitHub may contact GitHub to look for and download updates, which shows GitHub your IP address. You can turn off automatic checks in beat's settings. [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) applies.
+
+The Google Play version does not do this. Google Play updates it.
+
+### Plugins, except on Google Play
+
+Versions downloaded from GitHub let you install plugins made by other people. A plugin can use the internet and has its own practices, which this policy does not cover. The Google Play version does not install or run them.
+
+### Backups
+
+- **Android's backup.** If backup is turned on in your device's settings, Android may save beat's data, including your Last.fm access key, to your Google account. You control this in Android's settings.
+- **beat's own backup.** "Export backup" makes a file only when you ask, and saves it where you choose. It can include your Last.fm access key, so do not share it publicly.
+
+## Sharing and selling
+
+Nothing is sold, and nothing is shared other than as described above.
+
+## Deleting your data
+
+Clear beat's storage in Android's settings, or uninstall it, to delete what it keeps on your device. On a computer, delete beat's settings folder. The developer holds no data about you, so there is nothing for them to delete.
+
+## Children
+
+beat does not knowingly collect information from anyone, including children.
+
+## Changes
+
+Changes to this policy are published on this page with a new date.
+
+## Contact
+
+Questions about privacy: [david@bycruz.dev](mailto:david@bycruz.dev)
