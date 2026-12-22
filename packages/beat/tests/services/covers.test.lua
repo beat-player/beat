@@ -668,3 +668,38 @@ test.it("reads the battery profile while hidden, so changing it takes effect", f
 	test.truthy(toPerformance.entries[70] ~= nil)
 	toPerformance:close()
 end)
+
+test.it("lets its workers go once they have had nothing to decode for a while", function()
+	watchFrees()
+	local covers = Covers.new({ scroll = idleScroll() })
+	covers:use(assetsWith() --[[@as wonderland.Assets]])
+	local file = coverFile("rest")
+
+	--- Decodes one album's cover on the service's workers, starting at `at`.
+	---@param id number
+	---@param at number
+	local function decode(id, at)
+		covers:beginFrame()
+		covers:request({ id = id, coverCache = file }, 16)
+		local deadline = time.now() + 10
+		repeat
+			local _, busy = covers:step(at)
+			threading.sleep(1)
+		until busy == false or time.now() > deadline
+		test.truthy(covers.entries[id], "the cover decoded")
+	end
+
+	decode(1, 100)
+	test.truthy(covers.pool, "a decode starts the workers")
+	covers:step(105)
+	test.truthy(covers.pool, "they are kept between the rows of a scroll")
+
+	covers:hidden(105)
+	covers:step(200)
+	test.equal(covers.pool, nil, "and let go after that, hidden or not")
+
+	covers:shown()
+	decode(2, 201)
+	test.truthy(covers.pool, "the next cover starts them again")
+	covers:close()
+end)

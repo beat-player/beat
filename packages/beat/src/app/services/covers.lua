@@ -54,6 +54,12 @@ end
 -- filling quickly without taking every core from the rest of the machine.
 local WORKERS = 2
 
+-- How long the workers are kept with nothing to decode. Each is a Lua state with the image
+-- decoders, the modules around them and the traces compiled for them, which is worth keeping
+-- between the rows of a scroll and the pages of a browse, and is a megabyte apiece held for
+-- nothing while one page stays open. The next cover makes them again, on their own threads.
+local WORKERS_IDLE = 10
+
 local olderFirst = |a, b| -> a.seen < b.seen
 
 -- The lists `sweep` makes on every frame of a scroll, kept with their records and refilled in
@@ -102,6 +108,7 @@ local stale = {}
 ---@field frame number # The view being built, which is what says a cover is still on screen
 ---@field pool threading.Pool? # The threads covers decode on, made when the first one is needed
 ---@field decoding { job: beat.CoverJob, handle: threading.PoolHandle? }[] # Covers on a worker, in the order they started
+---@field quietSince number? # When the workers ran out of covers to decode, while they have none
 ---@field hiddenSince number? # When the window stopped showing, while it has not shown again
 ---@field notShowing boolean? # Whether the window is not showing, release or no release
 ---@field releasedWhileHidden boolean? # Whether the last hidden stretch gave the textures back
@@ -144,6 +151,7 @@ function Covers.new(deps)
 		frame = 0,
 		pool = nil,
 		decoding = {},
+		quietSince = nil,
 		hiddenSince = nil,
 		notShowing = nil,
 		releasedWhileHidden = nil
@@ -408,6 +416,25 @@ function Covers:colourOf(album)
 	return nil
 end
 
+--- Lets the workers go once they have had nothing to decode for a while. None of them is running
+--- a cover by then, so closing the pool waits for nothing. Asked on every tick, hidden or not.
+---@param now number
+function Covers:restWorkers(now)
+	local pool = self.pool
+	if pool == nil or #self.jobs > 0 or #self.decoding > 0 then
+		self.quietSince = nil
+		return
+	end
+	local since = self.quietSince
+	if since == nil then
+		self.quietSince = now
+	elseif now - since >= WORKERS_IDLE then
+		self.quietSince = nil
+		self.pool = nil
+		pool:close()
+	end
+end
+
 -- How soon the next tick comes while covers wait or decode: the battery profile's pace, since an
 -- upload and its rebuild can wait a frame without anything the user is reading depending on it.
 ---@param self beat.CoversService
@@ -431,6 +458,8 @@ end
 ---@return boolean changed
 ---@return boolean|number busy
 function Covers:step(now)
+	self:restWorkers(now)
+
 	-- A hidden window keeps its pictures for as long as the battery profile says: a quick
 	-- minimize or app switch comes back to the art it was showing instead of a page of
 	-- placeholders while the decodes run. Past its delay the textures are given back, and
