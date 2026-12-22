@@ -6,6 +6,7 @@ local fs = require("fs")
 local path = require("path")
 local platform = require("beat.platform")
 local ui = require("beat-ui")
+local ripple = require("beat-ui.ripple")
 local format = require("beat.app.components.helpers.format")
 local volume = require("beat.app.components.volume")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -201,11 +202,15 @@ local function privacyLink(app)
 	return div():style(kept.box):onClick(PRIVACY_ACTION):children(text("Privacy"):style(kept.text):hover(kept.hover)), kept.width
 end
 
----@param app beat.App
----@param page beat.PageInstance
----@param window wonderland.RenderWindow & beat.WindowCalls
+-- What the page's builder reads, written before the memo calls it, and the height the build came
+-- to, which the scroll limit is set from on every frame whether the page was built or reused.
+---@type { app: beat.App?, window: (wonderland.RenderWindow & beat.WindowCalls)?, height: number }
+local pageBuild = { app = nil, window = nil, height = 0 }
+
+--- The whole page, built when something it shows changed: see `settings.view`.
 ---@return wonderland.Element
-function settings.view(app, page, window)
+local function buildPage()
+	local app, window = assert(pageBuild.app), assert(pageBuild.window)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local values = app.services.settings.values
@@ -734,7 +739,7 @@ function settings.view(app, page, window)
 	for at = 1, #groupHeights do totalHeight += groupHeights[at] end
 	totalHeight += gap * #groupElements
 
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, totalHeight))
+	pageBuild.height = totalHeight
 
 	local titleBox = styles.of(theme, "settingsTitle", column) --[[@as { style: wonderland.StyleBuilder? }]]
 	if titleBox.style == nil then
@@ -751,6 +756,75 @@ function settings.view(app, page, window)
 	local pageColumn = div():style(pageBox.style):children(children)
 	if ctx.mobile then return pageColumn end
 	return div():style(sty():row():wrel(1.0):h(totalHeight):justify("center")):children({ pageColumn })
+end
+
+-- Everything the page shows is read from these. Each frame writes them into `probe`; the version
+-- the memo is given is replaced only when one of them moved, so a frame of a scroll reuses the
+-- page built for the last one instead of making its two hundred elements and their props again.
+local VERSION_KEYS = {
+	"app", "theme", "mix", "width", "content", "mobile", "tray", "files", "album", "chosen", "reduceMotion",
+	"minimizeToTray", "root", "isMuted", "volume", "pauseForOtherAudio", "batteryProfile",
+	"lastfmEnabled", "checkUpdates", "skipped", "errors", "lastfmConnected", "lastfmAuthorizing",
+	"lastfmStatus", "backupStatus", "includePlugins", "channel", "updateStatus", "updateProgress",
+	"updateOffer", "updateError", "ripple", "privacyMeasured"
+}
+---@type table<string, unknown>
+local probe = {}
+---@type table<string, unknown>?
+local pageVersion = nil
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow & beat.WindowCalls
+---@return wonderland.Element
+function settings.view(app, page, window)
+	local appearance = app.services.appearance
+	local theme = appearance.theme
+	local values = app.services.settings.values
+	local lastfm = app.services.lastfm.client
+	local backup = app.services.backup
+	local update = app.services.update
+	probe.app, probe.theme, probe.mix, probe.width = app, theme, theme.mix, window.width
+	-- The column is the content width, which a collapsed sidebar changes without the window doing so.
+	probe.content = metrics.contentWidth(app, window.width)
+	probe.mobile, probe.tray = app:ui(window).mobile, window.setTray ~= nil
+	probe.files, probe.album, probe.chosen = appearance.files, appearance.albumColour, values.theme
+	probe.reduceMotion, probe.minimizeToTray, probe.root = values.reduceMotion, values.minimizeToTray, values.root
+	probe.isMuted, probe.volume, probe.pauseForOtherAudio = values.isMuted, values.volume, values.pauseForOtherAudio
+	probe.batteryProfile, probe.lastfmEnabled, probe.checkUpdates = values.batteryProfile, values.lastfmEnabled, values.checkUpdates
+	probe.skipped, probe.errors = app.services.scan.skipped, app.services.scan.errors
+	probe.lastfmConnected, probe.lastfmAuthorizing, probe.lastfmStatus = lastfm:isConnected(), lastfm:isAuthorizing(), lastfm:statusText()
+	probe.backupStatus, probe.includePlugins = backup:statusText(), backup.includePlugins
+	probe.channel, probe.updateStatus, probe.updateProgress = update:channel(), update.status, update.progress
+	probe.updateOffer, probe.updateError = update.offer, update.error
+	-- A press starts and ends its ripple by moving the generation: the frame it moves on attaches
+	-- or takes off the mark's draw, which only a build does.
+	probe.ripple = ripple.generation
+	-- The privacy link is measured once a font can say how wide it is; until then the page is built
+	-- again so the guess is replaced.
+	probe.privacyMeasured = (styles.of(theme, "settingsPrivacy", 0) --[[@as beat.pages.SettingsPrivacyStyles]]).measured == true
+
+	local known = pageVersion
+	local moved = known == nil
+	if known ~= nil then
+		for at = 1, #VERSION_KEYS do
+			local key = VERSION_KEYS[at]
+			if probe[key] ~= known[key] then moved = true end
+		end
+	end
+	if moved then
+		local fresh = {}
+		for at = 1, #VERSION_KEYS do
+			local key = VERSION_KEYS[at]
+			fresh[key] = probe[key]
+		end
+		pageVersion = fresh
+	end
+
+	pageBuild.app, pageBuild.window = app, window
+	local element = wonderland.memo("settings.page", pageVersion, buildPage)
+	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, pageBuild.height))
+	return element
 end
 
 return settings

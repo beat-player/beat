@@ -195,6 +195,19 @@ local function buildSettings()
 	})
 end
 
+-- The search field's props, written again each frame: the field reads them and keeps nothing.
+---@type beat.components.SearchFieldProps
+local fieldProps = { name = "search", value = "", width = 0, placeholder = "" }
+
+---@param value string
+---@param width number
+---@param placeholder string
+---@return beat.components.SearchFieldProps
+local function searchFieldOf(value, width, placeholder)
+	fieldProps.value, fieldProps.width, fieldProps.placeholder = value, width, placeholder
+	return fieldProps
+end
+
 ---@return wonderland.Element
 local function buildTasks()
 	local s = viewBuild
@@ -341,7 +354,7 @@ function topbar.view(app, props)
 	local left = div():style(leftBox):children(
 		backButton,
 		forwardButton,
-		searchField.view(ctx, { name = "search", value = search, width = searchWidth, placeholder = placeholder })
+		searchField.view(ctx, searchFieldOf(search, searchWidth, placeholder))
 	)
 
 	local rightBox = cache.of(ctx, rightStyle, "topbarRight", rightWidth, pillHeight) --[[@as wonderland.StyleBuilder]]

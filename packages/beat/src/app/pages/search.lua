@@ -321,6 +321,17 @@ local function pinnedHeight(app, window)
 	return ctx:px(MOBILE_FIELD_HEIGHT)
 end
 
+-- The pinned field's props, written again each frame: the field reads them and keeps nothing.
+---@type beat.components.SearchFieldProps
+local fieldProps = {
+	name = "pageSearch",
+	value = "",
+	width = 0,
+	height = 0,
+	placeholder = "Artists, albums and tracks",
+	clearMessage = { type = "clearPageSearch" }
+}
+
 --- On a phone the field is this page's, not the top bar's, and it stays at the top while the
 --- results scroll under it. A desktop keeps the one in the top bar, which is already fixed.
 ---@param app beat.App
@@ -331,17 +342,8 @@ end
 function searchPage.header(app, page, window)
 	local height = pinnedHeight(app, window)
 	if height == 0 then return nil, 0 end
-	return searchField.view(
-		app:ui(window),
-		{
-			name = "pageSearch",
-			value = app.services.search.query,
-			width = metrics.contentWidth(app, window.width),
-			height = height,
-			placeholder = "Artists, albums and tracks",
-			clearMessage = { type = "clearPageSearch" }
-		}
-	), height
+	fieldProps.value, fieldProps.width, fieldProps.height = app.services.search.query, metrics.contentWidth(app, window.width), height
+	return searchField.view(app:ui(window), fieldProps), height
 end
 
 --- What a search that found nothing shows: a magnifier in a soft disc, what was looked for, and
@@ -402,6 +404,17 @@ local function noResults(app, ctx, query, width)
 		), height
 end
 
+--- Says how far the page scrolls. A function of its own rather than one declared in the view: a
+--- closure made on every frame is a table the frame makes and a trace the compiler leaves.
+---@param app beat.App
+---@param window wonderland.RenderWindow
+---@param pinned number # The pinned header's height, 0 without one
+---@param contentHeight number
+local function setScrollLimit(app, window, pinned, contentHeight)
+	local headerRoom = pinned > 0 and metrics.headerBox(app, pinned) or 0
+	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, contentHeight + headerRoom))
+end
+
 ---@param app beat.App
 ---@param page beat.PageInstance<beat.SearchPageState>
 ---@param window wonderland.RenderWindow
@@ -439,10 +452,6 @@ function searchPage.view(app, page, window)
 	-- helper for that much more content. It is added to the height rather than to the answer
 	-- because the helper clamps at zero, and a short page should not gain scroll from its header.
 	local pinned = pinnedHeight(app, window)
-	local function limit(contentHeight)
-		local headerRoom = pinned > 0 and metrics.headerBox(app, pinned) or 0
-		app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, contentHeight + headerRoom))
-	end
 
 	if search.query == "" then
 		local recent = library:recentlyAdded(columns)
@@ -487,7 +496,7 @@ function searchPage.view(app, page, window)
 		}
 
 		local idleHeight = cardHeight + theme:px(150)
-		limit(idleHeight)
+		setScrollLimit(app, window, pinned, idleHeight)
 		local column = styles.of(theme, "searchColumn", idleHeight) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
 		local columnStyle = column.style
 		if columnStyle == nil or column.gap ~= gap then
@@ -730,7 +739,7 @@ function searchPage.view(app, page, window)
 	end
 
 	height = height + theme:space(24)
-	limit(height)
+	setScrollLimit(app, window, pinned, height)
 	local column = styles.of(theme, "searchColumn", height) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
 	local columnStyle = column.style
 	if columnStyle == nil or column.gap ~= columnGap then
