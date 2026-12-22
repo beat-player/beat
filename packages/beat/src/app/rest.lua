@@ -6,8 +6,9 @@
 -- upload, and there are no frames.
 local memory = require("beat.memory")
 
--- How long nothing has to have changed before what pictures were uploaded through is given back. Longer
--- than the pauses between the covers of a page coming in, each of which would take it again.
+-- How long nothing has to have changed before what pictures were uploaded through is given back, and the
+-- driver's shader compiler, which made its last pipeline for the first frame. Longer than the pauses
+-- between the covers of a page coming in, each of which would take the staging again.
 local STAGING_AFTER = 2
 
 -- And before the C library gives back the rooms its heap has empty. The threads that decoded the page's
@@ -19,7 +20,7 @@ local TRIM_AFTER = 25
 local HIDDEN_AFTER = 40
 
 --- What is asked of the renderer; a run with no window may have none, or none with a device yet.
----@alias beat.RestRenderer { device: { queue: { releaseStaging: fun(self: unknown): boolean } }? }
+---@alias beat.RestRenderer { device: { queue: { releaseStaging: fun(self: unknown): boolean }, releaseCompiler: fun(self: unknown) }? }
 
 ---@class beat.Rest
 ---@field changedAt number? # When something last changed on screen
@@ -51,6 +52,7 @@ function Rest:step(now, changed, hidden, renderer)
 		local device = renderer ~= nil and renderer.device or nil
 		-- One that is still being read from is asked for again at the next tick.
 		self.stagingHeld = device ~= nil and not device.queue:releaseStaging()
+		if device ~= nil then device:releaseCompiler() end
 	end
 	if not self.trimmed and still >= TRIM_AFTER then
 		self.trimmed = true

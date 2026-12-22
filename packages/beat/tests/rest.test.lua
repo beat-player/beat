@@ -2,15 +2,15 @@
 local test = require("lde-test")
 local Rest = require("beat.app.rest")
 
----@return { device: { queue: { releaseStaging: fun(self: unknown): boolean } } } renderer
----@return { asked: number, settled: boolean } state
+---@return beat.RestRenderer renderer
+---@return { asked: number, settled: boolean, compiler: number } state
 local function fakeRenderer()
-	local state = { asked = 0, settled = true }
+	local state = { asked = 0, settled = true, compiler = 0 }
 	local queue = { releaseStaging = function()
 		state.asked += 1
 		return state.settled
 	end }
-	return { device = { queue = queue } }, state
+	return { device = { queue = queue, releaseCompiler = function() state.compiler += 1 end } }, state
 end
 
 test.it("gives staging back once the screen has stood still, and once only", function()
@@ -21,6 +21,7 @@ test.it("gives staging back once the screen has stood still, and once only", fun
 	test.equal(state.asked, 0, "nothing is taken from a screen that is changing")
 	for at = 1, 60 do rest:step(at, false, false, renderer) end
 	test.equal(state.asked, 1)
+	test.equal(state.compiler, 1)
 
 	rest:step(61, true, false, renderer)
 	for at = 62, 70 do rest:step(at, false, false, renderer) end
