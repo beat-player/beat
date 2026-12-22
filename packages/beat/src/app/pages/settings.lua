@@ -9,6 +9,7 @@ local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local volume = require("beat.app.components.volume")
 local metrics = require("beat.app.components.helpers.metrics")
+local measure = require("beat.app.components.helpers.measure")
 local settingsList = require("beat.app.components.settings_list")
 local styles = require("beat.app.components.helpers.styles")
 local version = require("beat.version")
@@ -98,6 +99,7 @@ local OPEN_ACCENT_PICKER = { type = "open", overlay = "accent_picker" }
 local OPEN_PLUGINS = { type = "navigate", page = { kind = "plugins" } }
 local GITHUB_ACTION = { type = "openURL", url = GITHUB }
 local ISSUES_ACTION = { type = "openURL", url = GITHUB .. "/issues" }
+local PRIVACY_ACTION = { type = "openURL", url = GITHUB .. "/blob/master/PRIVACY.md" }
 
 -- What a segmented choice is asked for, written again per control: the component reads it and
 -- keeps nothing, and the page is built again on every frame it is scrolled.
@@ -171,6 +173,27 @@ end
 
 ---@type beat.PageSurface
 local settings = {}
+
+--- The privacy policy, as plain small print under the last group: Google Play wants it reachable from
+--- inside the app. The box around the words is taller than they are, for a finger.
+---@param app beat.App
+---@return wonderland.Element
+---@return number
+local function privacyLink(app)
+	local theme = app.services.appearance.theme
+	local height = theme:px(32)
+	local kept = styles.of(theme, "settingsPrivacy", 0) --[[@as { box: wonderland.StyleBuilder?, text: wonderland.StyleBuilder?, hover: wonderland.StyleBuilder? }]]
+	if kept.box == nil or kept.text == nil or kept.hover == nil then
+		local size = theme:type("sm")
+		local width = math.ceil(measure.width(app, "Privacy policy", theme:s():text(size)) or measure.estimate("Privacy policy", size, 0.55)) + 1
+		kept.box = sty():row():w(width):h(height):align("center")
+		kept.text = theme:s():w(width):text(size):fg(theme:color("muted"))
+		kept.hover = theme:s():w(width):text(size):fg(theme:color("text"))
+	end
+	return div():style(assert(kept.box)):onClick(PRIVACY_ACTION):children(
+		text("Privacy policy"):style(assert(kept.text)):hover(assert(kept.hover))
+	), height
+end
 
 ---@param app beat.App
 ---@param page beat.PageInstance
@@ -778,6 +801,9 @@ function settings.view(app, page, window)
 	groupHeights[#groupHeights + 1] = backupHeight
 	groupElements[#groupElements + 1] = about
 	groupHeights[#groupHeights + 1] = aboutHeight
+	local privacy, privacyHeight = privacyLink(app)
+	groupElements[#groupElements + 1] = privacy
+	groupHeights[#groupHeights + 1] = privacyHeight
 
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	local gap = theme:px(28)
