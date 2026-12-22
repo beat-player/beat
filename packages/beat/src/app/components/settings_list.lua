@@ -118,7 +118,7 @@ function settingsList.group(app, props)
 	end
 	local separator = kept.separator
 	if separator == nil then
-		separator = sty():wrel(1.0):h(1):margin(0, theme:px(16), 0, theme:px(16)):bg(theme:color("border"))
+		separator = sty():wrel(1.0):h(theme:stroke()):margin(0, theme:px(16), 0, theme:px(16)):bg(theme:color("border"))
 		kept.separator = separator
 	end
 	separator = assert(separator)
@@ -135,7 +135,7 @@ function settingsList.group(app, props)
 			boxHeight = boxHeight,
 			box = sty()
 				:column():w(width):h(boxHeight):radius(theme:radius("md"))
-				:bg(theme:color("surface")):border(theme:px(1), theme:color("border"))
+				:bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
 		}
 		groups[0] = group
 	end
@@ -192,7 +192,7 @@ local function buildRow(app, props, item)
 	local types = theme.types
 	-- The room a row has for its words and control: the card's inside, less the horizontal
 	-- padding the row itself carries, so a highlight on the row can cover that padding too.
-	local inner = props.width - theme:px(34)
+	local inner = props.width - theme:px(16) * 2 - theme:stroke() * 2
 	local labelSize = types.base
 	local descriptionSize = types.sm
 	local labelHeight = math.floor(labelSize * 1.35)
@@ -462,7 +462,7 @@ function settingsList.segmented(app, props)
 
 		local box = sty()
 			:row():w(total):h(height):pad(inset):radius(theme:radius("full")):align("center")
-			:bg(theme:color("bg")):border(theme:px(1), theme:color("border"))
+			:bg(theme:color("bg")):border(theme:stroke(), theme:color("border"))
 		kept = { widths = widths, total = total, cells = cells, box = box }
 		byChoice[mask] = kept
 	end
@@ -526,7 +526,7 @@ function settingsList.badge(app, label)
 		kept.width = width
 		kept.box = sty()
 			:w(width):h(height):radius(theme:radius("full")):align("center"):justify("center")
-			:border(theme:px(1), theme:color("border"))
+			:border(theme:stroke(), theme:color("border"))
 		kept.text = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("faint"))
 	end
 	return div():style(assert(kept.box)):children(text(label):style(assert(kept.text))), assert(kept.width)

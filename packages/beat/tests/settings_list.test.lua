@@ -74,7 +74,7 @@ test.it("a clickable row's hover covers the padding the row owns", function()
 	test.truthy(hover.bgA > 0, "with a visible colour")
 
 	local content = childAt(item.element, 1)
-	test.equal(styleOf(content).wantWidth, width - theme:px(34), "content fits inside the padding")
+	test.equal(styleOf(content).wantWidth, width - theme:px(16) * 2 - theme:stroke() * 2, "content fits inside the padding")
 end)
 
 test.it("a plain row reserves the same inset", function()

@@ -251,7 +251,7 @@ function settings.view(app, page, window)
 	if custom.box == nil then
 		custom.box = sty()
 			:row():w(customWidth):h(theme:px(32)):radius(theme:radius("full")):bg("#000000")
-			:border(theme:px(1), theme:color("border")):align("center"):justify("center")
+			:border(theme:stroke(), theme:color("border")):align("center"):justify("center")
 		custom.text = theme:s():text(theme:type("sm")):weight("semibold"):fg("#f4f6f9")
 	end
 	local customButton = div()

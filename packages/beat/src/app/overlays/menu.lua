@@ -247,7 +247,7 @@ local function menuStyles(theme, width, height)
 			:gap(theme:px(ICON_GAP)):align("center"):bg(theme:color("danger", 0.18)),
 		panel = sty()
 			:w(width):h(height):column():pad(pad):gap(gap):radius(theme:radius("md"))
-			:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
+			:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 			:shadow(0, theme:px(12), theme:px(30), "#00000080"),
 		frame = sty():fill():offset(0, 0):z(120)
 	}

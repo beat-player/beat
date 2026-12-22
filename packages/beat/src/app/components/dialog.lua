@@ -20,7 +20,6 @@ local DISMISS = { type = "dismiss" }
 
 local PAD = 24
 local GAP = 16
-local BORDER = 1
 local BUTTON_HEIGHT = 38
 local CLOSE_SIZE = 32
 
@@ -63,7 +62,7 @@ Dialog.__index = Dialog
 local function stylesFor(theme, width, sheet)
 	local kept = styles.of(theme, sheet and "dialogSheet" or "dialog", width) --[[@as beat.components.DialogStyles]]
 	if kept.panels == nil then
-		local inner = width - theme:px(PAD) * 2 - theme:px(BORDER) * 2
+		local inner = width - theme:px(PAD) * 2 - theme:stroke() * 2
 		kept.panels = {}
 		kept.header = sty():row():w(inner):h(theme:px(CLOSE_SIZE)):align("center"):justify("space-between")
 		kept.title = theme:s():w(inner):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()
@@ -89,7 +88,7 @@ function dialog.new(app, window, wanted, sheet)
 		app = app,
 		window = window,
 		width = width,
-		inner = width - ctx.theme:px(PAD) * 2 - ctx.theme:px(BORDER) * 2,
+		inner = width - ctx.theme:px(PAD) * 2 - ctx:stroke() * 2,
 		sheet = stands,
 		parts = {},
 		height = 0
@@ -167,7 +166,7 @@ function Dialog:view(props)
 	end
 
 	local pad = theme:px(PAD)
-	local height = pad * 2 + theme:px(BORDER) * 2 + theme:px(CLOSE_SIZE) + self.height
+	local height = pad * 2 + theme:stroke() * 2 + theme:px(CLOSE_SIZE) + self.height
 	if props.actions ~= nil then height += theme:px(GAP) + theme:px(BUTTON_HEIGHT) end
 	-- A sheet clears the gesture bar and its lower corners are pushed past the edge it stands on.
 	local _, inset = metrics.insets()
@@ -177,7 +176,7 @@ function Dialog:view(props)
 	if panelStyle == nil then
 		panelStyle = sty()
 			:w(self.width):h(height + under):column():pad(pad, pad, pad + under, pad):gap(theme:px(GAP)):radius(radius)
-			:bg(theme:color("elevated")):border(theme:px(BORDER), theme:color("border"))
+			:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 			:shadow(0, theme:px(16), theme:px(42), "#00000080")
 		kept.panels[height + under] = panelStyle
 	end

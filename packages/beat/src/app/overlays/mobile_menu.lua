@@ -169,7 +169,7 @@ function mobileMenu.view(app, _overlay, window)
 		:style(
 			sty()
 				:w(width):h(height):column():pad(padding):gap(theme:px(2)):radius(theme:radius("md"))
-				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
+				:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(30), "#00000080")
 		):onClick({ type = "keep" })
 		:children(rows)

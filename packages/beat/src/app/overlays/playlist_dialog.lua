@@ -109,7 +109,7 @@ local function matchControl(app, match, width, height)
 		:style(
 			sty()
 				:row():w(width):h(height):pad(inset):radius(theme:radius("full")):align("center")
-				:border(theme:px(1), theme:color("border"))
+				:border(theme:stroke(), theme:color("border"))
 		)
 		:children({ option("Has all tags", "all"), option("Has any tag", "any") })
 end

@@ -36,7 +36,7 @@ local card = {}
 local function cardStyles(ctx, padding, gap, radiusName, width, height, hasAction)
 	local panel = sty()
 		:column():pad(padding):gap(gap):radius(ctx:radius(radiusName)):bg(ctx:color("surface"))
-		:border(ctx:px(1), ctx:color("border"))
+		:border(ctx:stroke(), ctx:color("border"))
 	if type(width) == "number" then
 		panel:w(width)
 	else

@@ -46,10 +46,10 @@ local tile = {}
 ---@return number
 function tile.height(app, props)
 	local theme = app.services.appearance.theme
-	local nameHeight = math.floor(theme:type("base") * 1.35)
-	local metaHeight = math.floor(theme:type("sm") * 1.35)
+	local nameHeight = theme:type("base")
+	local metaHeight = math.floor(theme:type("sm") * 1.2)
 	local padTop = theme:px(10)
-	local gap = theme:px(4)
+	local gap = theme:px(2)
 	return props.width + padTop + nameHeight + gap + metaHeight
 end
 
@@ -68,10 +68,10 @@ end
 ---@return beat.components.playlists.TileStyles
 local function tileStyles(app, width, mobile)
 	local theme = app.services.appearance.theme
-	local nameHeight = math.floor(theme:type("base") * 1.35)
-	local metaHeight = math.floor(theme:type("sm") * 1.35)
+	local nameHeight = theme:type("base")
+	local metaHeight = math.floor(theme:type("sm") * 1.2)
 	local padTop = theme:px(10)
-	local gap = theme:px(4)
+	local gap = theme:px(2)
 	local blockHeight = padTop + nameHeight + gap + metaHeight
 	local height = width + blockHeight
 	local radius = theme:radius("md")
@@ -82,7 +82,7 @@ local function tileStyles(app, width, mobile)
 		art = sty():size(width, width),
 		-- An empty square edged in the accent: the one tile that makes something rather than opens it.
 		artNew = sty()
-			:size(width, width):radius(radius):bg(theme:color("accent", 0.06)):border(theme:px(1), theme:color("accent", 0.45))
+			:size(width, width):radius(radius):bg(theme:color("accent", 0.06)):border(theme:stroke(), theme:color("accent", 0.45))
 			:align("center"):justify("center"),
 		block = sty():column():wrel(1.0):h(blockHeight):pad(padTop, 0, 0, 0):gap(gap),
 		name = theme:s():wrel(1.0):h(nameHeight):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis(),

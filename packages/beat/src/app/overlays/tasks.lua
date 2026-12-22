@@ -190,7 +190,7 @@ function tasksPanel.view(app, overlay, window)
 		:style(
 			sty()
 				:w(width):h(height):column():pad(padding):gap(gap):radius(theme:radius("md")):bg(theme:color("elevated"))
-				:border(theme:px(1), theme:color("border")):shadow(0, theme:px(12), theme:px(30), "#00000099")
+				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(12), theme:px(30), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 
 	return div()

@@ -24,5 +24,5 @@ end
 
 -- The face the icon component draws its glyphs from, and the two weights the app's text is set in.
 embed("Icons.ttf", "icon_font")
+embed("Quicksand-Medium.ttf", "text_font_medium")
 embed("Quicksand-SemiBold.ttf", "text_font_semibold")
-embed("Quicksand-Bold.ttf", "text_font_bold")

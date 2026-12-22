@@ -77,7 +77,7 @@ local function buildStyles(ctx, width, height, focused, hasClear)
 			:row():w(width):h(height):radius(ctx:radius("full"))
 			:bg(focused and ctx:color("hover") or ctx:color("elevated")):pad(0, side, 0, side):align("center"),
 		ring = sty()
-			:w(width):h(height):radius(ctx:radius("full")):border(ctx:px(1), ctx:color("accent")):offset(-side, 0),
+			:w(width):h(height):radius(ctx:radius("full")):border(ctx:stroke(), ctx:color("accent")):offset(-side, 0),
 		clearBox = sty():size(clearSize, clearSize):radius(ctx:radius("full")):align("center"):justify("center"),
 		clearDraw = clearDraw(ctx:color("muted"), math.max(1, ctx:px(large and 1.75 or 1.25)), ctx:px(large and 5 or 4)),
 		iconSize = iconSize

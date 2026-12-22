@@ -9,6 +9,7 @@ local cover = require("beat.app.components.cover")
 local progress = require("beat.app.components.progress")
 local spectrumBackground = require("beat.app.components.spectrum_background")
 local slider = require("beat.app.components.slider")
+local metrics = require("beat.app.components.helpers.metrics")
 local tapButton = require("beat.app.components.tap_button")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -71,14 +72,16 @@ local BAR_VOLUME_STEPS = 12
 
 -- The room on the left and right of the desktop bar, between the window's edges and the
 -- transport and volume, in unscaled pixels.
-local BAR_PADDING_X = 48
--- The space between the bottom of the cover and the seek bar under it, in unscaled pixels.
-local SEEK_GAP = 2
+local BAR_PADDING_X = 24
+-- The space between the bottom of the cover and the seek bar under it, and how far the two of them
+-- are lifted off the bar's centre line to make it, in unscaled pixels.
+local SEEK_GAP = 13
+local TRACK_LIFT = 8
 
 -- The desktop bar's sizes, in unscaled pixels unless said otherwise.
-local BAR_HEIGHT = 88
+local BAR_HEIGHT = metrics.PLAYER_BAR_HEIGHT
 -- Between the transport, the middle and the right side.
-local BAR_GAP = 14
+local BAR_GAP = 32
 -- Between the transport's controls.
 local CONTROL_GAP = 10
 local CONTROL_SIZE = 28
@@ -87,7 +90,7 @@ local PLAY_GLYPH_SIZE = 20
 -- The share of the window's width the middle takes, and the least it is squeezed to.
 local PROGRESS_SHARE = 0.8
 local PROGRESS_MIN_WIDTH = 120
-local ART_SIZE = 36
+local ART_SIZE = 40
 local ART_GAP = 10
 local INFO_MIN_WIDTH = 60
 -- In scaled pixels: the cap is applied to the width as laid out.
@@ -321,9 +324,9 @@ local function barStyles(theme, width)
 		play = sty()
 			:size(theme:px(PLAY_SIZE), theme:px(PLAY_SIZE)):radius(theme:radius("full")):bg(theme:color("accent")):align("center")
 			:justify("center"),
-		-- As tall as the cover alone, so the cover is on the bar's centre line with the transport;
-		-- the seek bar hangs under it out of the flow, starting at the cover's left edge.
-		center = sty():column():w(progressWidth):h(artSize):align("start"):justify("center"),
+		-- The cover sits just above the bar's centre line, which the transport is on; the seek bar
+		-- hangs under it out of the flow, starting at the cover's left edge.
+		center = sty():column():w(progressWidth):h(artSize + theme:px(TRACK_LIFT) * 2):align("start"):justify("start"),
 		track = sty():row():w("auto"):h("auto"):gap(artGap):align("center"),
 		seek = sty():w(progressWidth):h("auto"):offset(0, artSize + theme:px(SEEK_GAP)),
 		info = sty():w(infoWidth):h("auto"):column():justify("center"):gap(INFO_GAP),

@@ -180,7 +180,7 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 		screen = sty():fill():column():align("center"):justify("center"),
 		card = sty()
 			:w(width):h(height):column():align("center"):justify("center"):pad(pad):gap(gap)
-			:radius(ctx:radius("md")):bg(ctx:color("elevated")):border(ctx:px(1), ctx:color("border"))
+			:radius(ctx:radius("md")):bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border"))
 			:shadow(0, ctx:px(12), ctx:px(30), "#00000099"),
 		iconBox = sty()
 			:size(iconSize, iconSize):radius(ctx:radius("full")):bg(ctx:color("accent", 0.14)):row():align("center")
@@ -192,7 +192,7 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 		chip = sty()
 			:w(chipWidth):h(ctx:px(32)):row():align("center"):justify("center"):gap(chipGap)
 			:pad(0, chipPad, 0, chipPad):radius(ctx:radius("sm")):bg(ctx:color("hover"))
-			:border(ctx:px(1), ctx:color("border")),
+			:border(ctx:stroke(), ctx:color("border")),
 		chipIconSize = chipIcon,
 		chipIconColour = ctx:color("muted"),
 		chipText = ctx:s()

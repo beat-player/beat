@@ -161,10 +161,10 @@ local function chipStyles(theme, selected, width, height)
 	record = {
 		base = sty()
 			:row():w(width):h(height):gap(theme:px(4)):align("center"):justify("center"):radius(radius)
-			:bg(selected and theme:color("accent", 0.14) or theme:color("surface")):border(theme:px(1), border),
+			:bg(selected and theme:color("accent", 0.14) or theme:color("surface")):border(theme:stroke(), border),
 		hover = sty()
 			:row():w(width):h(height):gap(theme:px(4)):align("center"):justify("center"):radius(radius)
-			:bg(selected and theme:color("accent", 0.18) or theme:color("hover")):border(theme:px(1), border),
+			:bg(selected and theme:color("accent", 0.18) or theme:color("hover")):border(theme:stroke(), border),
 		label = theme:s()
 			:text(theme:type("sm")):weight("semibold"):fg(selected and theme:color("accent") or theme:color("text")):ellipsis(),
 		save = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("muted"))
@@ -491,7 +491,7 @@ local function profileChipStyles(theme, width, height)
 		closeSize = closeSize,
 		base = sty()
 			:row():w(width):h(height):pad(0, theme:px(4), 0, theme:px(10)):gap(theme:px(4)):align("center")
-			:radius(theme:radius("full")):bg(theme:color("accent", 0.1)):border(theme:px(1), theme:color("accent", 0.5)),
+			:radius(theme:radius("full")):bg(theme:color("accent", 0.1)):border(theme:stroke(), theme:color("accent", 0.5)),
 		label = theme:s():w(labelWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("accent")):ellipsis()
 	}
 	byHeight[height] = record
@@ -653,7 +653,7 @@ function equalizer.view(app, overlay, window)
 		if menuSlot.menu == nil then
 			menuSlot.menu = sty()
 				:column():w(content):h(menuHeight):pad(menuPadding):gap(menuGap):radius(theme:radius("md"))
-				:bg(theme:color("surface")):border(theme:px(1), theme:color("border"))
+				:bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
 			menuSlot.box = sty():w(content):h(menuHeight)
 		end
 		local menu = div():style(menuSlot.menu --[[@as wonderland.StyleBuilder]]):onClick(KEEP):children(menuRows)

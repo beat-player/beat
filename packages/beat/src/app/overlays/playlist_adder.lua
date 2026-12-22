@@ -557,7 +557,7 @@ local function adderFrame(
 		list = sty():column():w(content):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint")),
 		panel = sty()
 			:w(width):h(total + under):column():pad(pad, pad, pad + under, pad):gap(gap):radius(radius)
-			:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
+			:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 			:shadow(0, theme:px(14), theme:px(36), "#00000080"),
 		sheetBox = sty():w(width):h(total + inset),
 		overlay = sty()

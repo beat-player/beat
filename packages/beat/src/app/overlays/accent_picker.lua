@@ -257,7 +257,7 @@ function accentPicker.view(app, overlay, window)
 		:style(sty():row():w(inner):h(theme:px(40)):gap(gap):align("center"))
 		:children({
 			div():style(
-				sty():size(theme:px(40), theme:px(40)):radius(theme:radius("full")):bg(draft):border(theme:px(1), theme:color("border"))
+				sty():size(theme:px(40), theme:px(40)):radius(theme:radius("full")):bg(draft):border(theme:stroke(), theme:color("border"))
 			),
 			text(draft:upper()):style(theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")))
 		})

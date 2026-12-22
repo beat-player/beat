@@ -29,7 +29,7 @@ local field = {}
 local function fieldStyles(ctx, width, colour)
 	local well = sty()
 		:h(ctx:px(38)):row():align("center"):pad(0, ctx:px(12), 0, ctx:px(12)):radius(ctx:radius("sm")):bg(ctx:color("bg"))
-		:border(ctx:px(1), ctx:color("border")):text(ctx:type("base")):fg(ctx:color("text"))
+		:border(ctx:stroke(), ctx:color("border")):text(ctx:type("base")):fg(ctx:color("text"))
 	if type(width) == "number" then
 		well:w(width)
 	else

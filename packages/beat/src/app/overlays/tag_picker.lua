@@ -67,7 +67,7 @@ local function pickerStyles(theme, content)
 			badge = sty()
 				:size(badgeSize, badgeSize):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
 				:justify("center"),
-			divider = sty():wrel(1.0):h(theme:px(1)):bg(theme:color("border")),
+			divider = sty():wrel(1.0):h(theme:stroke()):bg(theme:color("border")),
 			dividerRow = sty():wrel(1.0):h(theme:px(13)):pad(theme:px(6), 0, theme:px(6), 0),
 			checkBox = sty():size(check, check),
 			emptyIcon = sty()

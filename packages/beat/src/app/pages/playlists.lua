@@ -67,6 +67,7 @@ end
 --- The boxes and measured widths of one tag's pill, kept with the tag, the words and the room it
 --- was measured for: the page is built again on every scroll step.
 ---@class beat.pages.PlaylistsPillStyles
+---@field measured boolean # Whether the widths came from the fonts rather than a guess
 ---@field closeBox wonderland.StyleBuilder
 ---@field theme beat.Theme
 ---@field mix number
@@ -103,7 +104,6 @@ end
 --- pill's box depends on its own width, so that is part of the key too.
 ---@class beat.pages.PillParts
 ---@field closeBox wonderland.StyleBuilder
----@field closeText wonderland.StyleBuilder
 ---@field newPill wonderland.StyleBuilder
 ---@field newPillHover wonderland.StyleBuilder
 
@@ -124,13 +124,12 @@ local function pillParts(theme, closeWidth, pillHeight, newWidth)
 	if parts == nil then
 		parts = {
 			closeBox = sty():size(closeWidth, pillHeight):align("center"):justify("center"),
-			closeText = theme:s():text(theme:type("lg")):weight("semibold"):fg(theme:color("muted")),
 			newPill = sty()
 				:row():w(newWidth):h(pillHeight):gap(theme:px(6)):pad(0, theme:px(14), 0, theme:px(10)):align("center")
-				:radius(theme:radius("full")):bg(theme:color("accent", 0.06)):border(theme:px(1), theme:color("accent", 0.45)),
+				:radius(theme:radius("full")):bg(theme:color("accent", 0.06)):border(theme:stroke(), theme:color("accent", 0.45)),
 			newPillHover = sty()
 				:row():w(newWidth):h(pillHeight):gap(theme:px(6)):pad(0, theme:px(14), 0, theme:px(10)):align("center")
-				:radius(theme:radius("full")):bg(theme:color("accent", 0.14)):border(theme:px(1), theme:color("accent", 0.45))
+				:radius(theme:radius("full")):bg(theme:color("accent", 0.14)):border(theme:stroke(), theme:color("accent", 0.45))
 		}
 		byHeight[newWidth] = parts
 	end
@@ -409,6 +408,8 @@ function playlists.view(app, page, window)
 		lineBox.style = lineStyle
 	end
 	lineStyle = assert(lineStyle)
+	-- A width guessed before there are fonts to measure with is worked out again once there are.
+	local measured = app.layoutPlugin ~= nil
 	for _, tag in ipairs(tags) do
 		local countText = tostring(tag.count)
 		-- The measured widths and the pill's own boxes are the same until the tag, its count or the
@@ -425,6 +426,7 @@ function playlists.view(app, page, window)
 			or kept.countText ~= countText
 			or kept.name ~= tag.name
 			or kept.pillHeight ~= pillHeight
+			or kept.measured ~= measured
 		then
 			---@type beat.pages.PlaylistsPillStyles
 			local built
@@ -432,19 +434,20 @@ function playlists.view(app, page, window)
 			local countFallback = math.floor(#countText * theme:type("xs") * 0.7)
 			local countWidth = math.max(
 				theme:px(12),
-				math.ceil(math.max(measure.width(app, countText, baseStyle) or 0, countFallback)) + 1
+				math.ceil(measure.width(app, countText, baseStyle) or countFallback) + 1
 			)
 			local nameBase = theme:s():text(nameSize):weight("semibold")
 			local nameFallback = measure.estimate(tag.name, nameSize, 0.54)
 			local nameWidth = math.max(
 				theme:px(16),
-				math.ceil(math.max(measure.width(app, tag.name, nameBase) or 0, nameFallback)) + 1
+				math.ceil(measure.width(app, tag.name, nameBase) or nameFallback) + 1
 			)
 			-- The row break is manual because Wonderland has no wrap container, but each pill's
 			-- width comes from the same measured runs the text is drawn with.
-			local estimatedWidth = pillPadLeft + pillPadRight + countWidth + nameWidth + closeWidth + gaps
+			local edges = pillPadLeft + pillPadRight + theme:stroke() * 2
+			local estimatedWidth = edges + countWidth + nameWidth + closeWidth + gaps
 			estimatedWidth = math.min(content, math.max(theme:px(64), estimatedWidth))
-			nameWidth = math.max(theme:px(16), estimatedWidth - pillPadLeft - pillPadRight - countWidth - closeWidth - gaps)
+			nameWidth = math.max(theme:px(16), estimatedWidth - edges - countWidth - closeWidth - gaps)
 			local parts = pillParts(theme, closeWidth, pillHeight, 0)
 			local editWidth = math.min(content, math.max(estimatedWidth, theme:px(mobile ? 240 : 190)))
 			built = {
@@ -456,19 +459,20 @@ function playlists.view(app, page, window)
 				countText = countText,
 				name = tag.name,
 				pillHeight = pillHeight,
+				measured = measured,
 				estimatedWidth = estimatedWidth,
 				countStyle = baseStyle:w(countWidth):fg(theme:color("faint")):ellipsis(),
 				nameStyle = nameBase:w(nameWidth):fg(theme:color("text")):ellipsis(),
 				pill = sty()
 					:row():w(estimatedWidth):h(pillHeight):gap(theme:px(6)):pad(0, pillPadRight, 0, pillPadLeft):align("center")
-					:radius(theme:radius("full")):bg(theme:color("elevated")):border(theme:px(1), theme:color("border")),
+					:radius(theme:radius("full")):bg(theme:color("elevated")):border(theme:stroke(), theme:color("border")),
 				hover = sty()
 					:row():w(estimatedWidth):h(pillHeight):gap(theme:px(6)):pad(0, pillPadRight, 0, pillPadLeft):align("center")
-					:radius(theme:radius("full")):bg(theme:color("hover")):border(theme:px(1), theme:color("border")),
+					:radius(theme:radius("full")):bg(theme:color("hover")):border(theme:stroke(), theme:color("border")),
 				closeBox = parts.closeBox,
 				editPill = sty()
 					:row():w(editWidth):h(pillHeight):gap(theme:px(4)):pad(0, theme:px(8), 0, theme:px(8)):align("center")
-					:radius(theme:radius("full")):bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
+					:radius(theme:radius("full")):bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
 			}
 			tagStyles[tag] = built
 			kept = built
@@ -515,7 +519,7 @@ function playlists.view(app, page, window)
 					div()
 						:style(kept.closeBox)
 						:onClick(acts.delete)
-						:children(text("×"):style(pillParts(theme, closeWidth, pillHeight, 0).closeText))
+						:children(ui.icon(ctx, { name = "close", size = theme:px(13), colour = theme:color("muted") }))
 				)
 		end
 		if lineWidth > 0 and lineWidth + pillGap + usedWidth > content then tagLine, lineWidth = flushTagLine(tagRows, tagLine, lineStyle) end
@@ -533,7 +537,7 @@ function playlists.view(app, page, window)
 		newLabelStyles.base = labelBase
 	end
 	local newLabelWidth = math.ceil(
-		math.max(measure.width(app, newLabel, assert(labelBase)) or 0, measure.estimate(newLabel, nameSize, 0.54)) + 1
+		(measure.width(app, newLabel, assert(labelBase)) or measure.estimate(newLabel, nameSize, 0.54)) + 1
 	)
 	local labelText = newLabelStyles.label
 	if labelText == nil or newLabelStyles.width ~= newLabelWidth then
@@ -541,7 +545,7 @@ function playlists.view(app, page, window)
 		newLabelStyles.width, newLabelStyles.label = newLabelWidth, labelText
 	end
 	local newIconSize = theme:px(mobile and 18 or 15)
-	local newWidth = pillPadLeft + newIconSize + theme:px(6) + newLabelWidth + theme:px(14)
+	local newWidth = pillPadLeft + newIconSize + theme:px(6) + newLabelWidth + theme:px(14) + theme:stroke() * 2
 	local parts = pillParts(theme, closeWidth, pillHeight, newWidth)
 	local newPill = div()
 		:style(assert(parts.newPill)):hover(assert(parts.newPillHover))

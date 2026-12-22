@@ -9,6 +9,9 @@ local platform = require("beat.platform")
 
 local metrics = {}
 
+-- How tall the desktop's player bar is, in unscaled pixels: the bar is drawn at it and a page ends above it.
+metrics.PLAYER_BAR_HEIGHT = 96
+
 --- A length in the theme's own units: what a window `px` wide is at the listener's scale and the
 --- screen's density. Breakpoints are written in these, so a phone at 2.6 pixels a point is a
 --- phone and not a 1080-wide desktop.
@@ -143,7 +146,7 @@ function metrics.bottomHeight(app, width)
 		local player = (app.services.playback:current()) ~= nil ? (theme:px(64)) : 0
 		return player + theme:px(58) + inset
 	end
-	return ((app.services.playback:current()) ~= nil ? (theme:px(88)) : 0) + inset
+	return ((app.services.playback:current()) ~= nil ? (theme:px(metrics.PLAYER_BAR_HEIGHT)) : 0) + inset
 end
 
 ---@param app beat.App

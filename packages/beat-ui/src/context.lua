@@ -57,6 +57,7 @@
 ---@field color fun(self: beat.ui.Context, token: string, alpha: number?): string
 ---@field px fun(self: beat.ui.Context, value: number): number
 ---@field space fun(self: beat.ui.Context, value: number): number
+---@field stroke fun(self: beat.ui.Context): number
 ---@field type fun(self: beat.ui.Context, name: string): number
 ---@field radius fun(self: beat.ui.Context, name: string): number
 ---@field s fun(self: beat.ui.Context): wonderland.StyleBuilder
@@ -118,6 +119,12 @@ function Context:space(value)
 		if scaled ~= nil then return scaled end
 	end
 	return theme:space(value)
+end
+
+--- How thick a line drawn around or between things is: as heavy as the strokes of the text beside it.
+---@return number
+function Context:stroke()
+	return self:px(2)
 end
 
 ---@param name string # A type name from the list above

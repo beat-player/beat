@@ -200,7 +200,7 @@ function more.view(app, overlay, window)
 		:style(
 			sty()
 				:w(width):h(height):column():pad(padding):gap(gap):radius(theme:radius("md")):bg(theme:color("elevated"))
-				:border(theme:px(1), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099")
+				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 
 	return nowPlaying.toolPanel(app, panel, x, width, height, room, "moreMenu")

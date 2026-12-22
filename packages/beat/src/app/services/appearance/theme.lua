@@ -201,6 +201,7 @@ end
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
 ---@field space fun(self: beat.Theme, value: number): number
 ---@field px fun(self: beat.Theme, value: number): number
+---@field stroke fun(self: beat.Theme): number
 ---@field type fun(self: beat.Theme, name: string): number
 ---@field radius fun(self: beat.Theme, name: string): number
 ---@field s fun(self: beat.Theme): wonderland.StyleBuilder
@@ -345,6 +346,12 @@ function Theme:px(value)
 	local made = math.floor(value * self.scale + 0.5)
 	self.pixels[value] = made
 	return made
+end
+
+--- How thick a line drawn around or between things is: as heavy as the strokes of the text beside it.
+---@return number
+function Theme:stroke()
+	return self:px(2)
 end
 
 ---@param name string

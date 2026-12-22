@@ -321,7 +321,7 @@ end
 local function tooltipBoxStyle(ctx, boxWidth)
 	return sty()
 		:w(boxWidth):h(ctx:px(30)):row():align("center"):pad(0, ctx:px(8), 0, ctx:px(8)):radius(ctx:radius("sm"))
-		:bg(ctx:color("elevated")):border(ctx:px(1), ctx:color("border")):shadow(0, ctx:px(4), ctx:px(14), "#00000099")
+		:bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border")):shadow(0, ctx:px(4), ctx:px(14), "#00000099")
 end
 
 ---@param ctx beat.ui.Context

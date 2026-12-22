@@ -73,7 +73,7 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 	end
 
 	local pad = ctx:px(16)
-	local stroke = ctx:px(1)
+	local stroke = ctx:stroke()
 	local radius = ctx:radius("sm")
 	local base = sty():h(height):pad(0, pad, 0, pad):row():align("center"):justify("center"):gap(gap):radius(radius)
 	local hoverStyle = sty():h(height):pad(0, pad, 0, pad):row():align("center"):justify("center"):gap(gap):radius(radius)
