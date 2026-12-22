@@ -519,11 +519,11 @@ test.skipIf(not canRender)("keeps plugin destinations in the desktop sidebar and
 	end, { width = 390, height = 844 })
 	App.layoutPlugin = phone.plugins.layout
 	phone:draw()
-	test.truthy(hasText(phone, "Home"), "the phone bar keeps its own tabs")
-	test.truthy(hasText(phone, "Library"), "including Library")
-	test.truthy(hasText(phone, "Playlists"), "including Playlists")
-	test.truthy(hasText(phone, "Search"), "including Search")
-	test.truthy(hasText(phone, "More"), "including More")
+	test.truthy(hasText(phone, "Home"), "the phone bar names the tab that is showing")
+	test.falsy(hasText(phone, "More"), "and no other")
+	test.truthy(navigatesTo(phone, "library"), "the others are its icons: Library")
+	test.truthy(navigatesTo(phone, "playlists"), "Playlists")
+	test.truthy(navigatesTo(phone, "search"), "and Search")
 	test.falsy(hasText(phone, "Bandcamp"), "the plugin destination is not a bottom tab")
 	test.falsy(navigatesTo(phone, "bandcamp:search"), "and no bottom tab opens the plugin page")
 

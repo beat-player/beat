@@ -334,6 +334,46 @@ test.skipIf(not canRender)("shows a full-page drop overlay on the pages that tak
 	App.services.playback.player:close()
 end)
 
+test.skipIf(not canRender)("the phone's tabs open and close without interning a style a frame", function()
+	App:init({ scan = false })
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.library.current = fixture()
+	App.services.scan.job = nil
+	App.page = App:pageFor({ kind = "home" })
+	local clock = App.services.motion.clock
+	clock.reduce = false
+
+	---@type wonderland.Headless
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window = window
+		App.assets = assets
+		App.services.covers:use(assets)
+		return require("beat.app.shell").view(App, window)
+	end, { width = 390, height = 844 })
+	screen:draw()
+
+	local function visit(kind)
+		App.page = App:pageFor({ kind = kind })
+		screen:draw()
+		local at = clock.now
+		for step = 1, 40 do
+			clock:update(at + step * 0.01)
+			screen:draw()
+		end
+	end
+	for _ = 1, 2 do
+		visit("search")
+		visit("home")
+	end
+	local warm = style.count()
+	visit("search")
+	visit("home")
+	test.equal(style.count(), warm)
+
+	screen:close()
+	App.services.playback.player:close()
+end)
+
 test.skipIf(not canRender)("reuses the page-transition styles", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"

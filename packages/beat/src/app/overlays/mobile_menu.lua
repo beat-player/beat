@@ -5,6 +5,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
 local popup = require("beat.app.components.popup")
+local mobileNav = require("beat.app.components.chrome.mobile_nav")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -65,9 +66,6 @@ local mobileMenu = { light = true }
 
 -- The tab bar's own height, which the menu sits on; see `beat.components.chrome.mobileNav`.
 local NAV_HEIGHT = 58
--- The More tab is the fifth of the app's own five tabs; plugins do not add tabs to the bar.
-local MORE_TAB = 5
-local APP_TABS = 5
 
 -- What a tap on a plugin's destination says, by the registration that made it: the menu is built
 -- again on every frame while it is open, and the registration is the same record throughout.
@@ -157,8 +155,7 @@ function mobileMenu.view(app, _overlay, window)
 	-- as the window lets it go while still covering that tab.
 	local _, inset = metrics.insets()
 	local navTop = window.height - theme:px(NAV_HEIGHT) - inset
-	local tabWidth = math.floor(window.width / APP_TABS)
-	local tabCentre = (MORE_TAB - 0.5) * tabWidth
+	local tabCentre = mobileNav.moreCentre(app, ctx, window.width)
 	local edge = theme:px(8)
 	local x = math.max(edge, math.min(window.width - width - edge, tabCentre - width + theme:px(40)))
 	local point = theme:px(8)
