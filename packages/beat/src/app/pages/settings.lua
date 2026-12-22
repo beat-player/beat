@@ -174,25 +174,32 @@ end
 ---@type beat.PageSurface
 local settings = {}
 
---- The privacy policy, as plain small print under the last group: Google Play wants it reachable from
---- inside the app. The box around the words is taller than they are, for a finger.
+---@class beat.pages.SettingsPrivacyStyles
+---@field measured boolean? # Whether the width is the label's own, not the guess made before a font is loaded
+---@field width number
+---@field box wonderland.StyleBuilder
+---@field text wonderland.StyleBuilder
+---@field hover wonderland.StyleBuilder
+
+--- The privacy policy, beside the project's buttons but as plain text: Google Play wants it reachable
+--- from inside the app, and it is not something to draw the eye to.
 ---@param app beat.App
 ---@return wonderland.Element
----@return number
+---@return number width
 local function privacyLink(app)
 	local theme = app.services.appearance.theme
-	local height = theme:px(32)
-	local kept = styles.of(theme, "settingsPrivacy", 0) --[[@as { box: wonderland.StyleBuilder?, text: wonderland.StyleBuilder?, hover: wonderland.StyleBuilder? }]]
-	if kept.box == nil or kept.text == nil or kept.hover == nil then
+	local kept = styles.of(theme, "settingsPrivacy", 0) --[[@as beat.pages.SettingsPrivacyStyles]]
+	if not kept.measured then
 		local size = theme:type("sm")
-		local width = math.ceil(measure.width(app, "Privacy policy", theme:s():text(size)) or measure.estimate("Privacy policy", size, 0.55)) + 1
-		kept.box = sty():row():w(width):h(height):align("center")
-		kept.text = theme:s():w(width):text(size):fg(theme:color("muted"))
-		kept.hover = theme:s():w(width):text(size):fg(theme:color("text"))
+		local natural = measure.width(app, "Privacy", theme:s():text(size):weight("medium"))
+		local width = math.ceil(natural or measure.estimate("Privacy", size, 0.55)) + 1
+		kept.measured = natural ~= nil
+		kept.width = width + theme:px(16)
+		kept.box = sty():row():w(kept.width):h(theme:px(32)):align("center"):justify("center")
+		kept.text = theme:s():text(size):weight("medium"):fg(theme:color("muted"))
+		kept.hover = theme:s():text(size):weight("medium"):fg(theme:color("text"))
 	end
-	return div():style(assert(kept.box)):onClick(PRIVACY_ACTION):children(
-		text("Privacy policy"):style(assert(kept.text)):hover(assert(kept.hover))
-	), height
+	return div():style(kept.box):onClick(PRIVACY_ACTION):children(text("Privacy"):style(kept.text):hover(kept.hover)), kept.width
 end
 
 ---@param app beat.App
@@ -704,33 +711,38 @@ function settings.view(app, page, window)
 
 	local githubWidth = theme:px(narrow ? 160 : 124)
 	local issuesWidth = theme:px(narrow ? 160 : 92)
-	local linksWidth = githubWidth + issuesWidth + buttonGap
+	local privacy, privacyWidth = privacyLink(app)
+	local linksWidth = githubWidth + issuesWidth + privacyWidth + buttonGap * 2
 	if linksWidth > inner then
-		githubWidth = math.floor((inner - buttonGap) / 2)
-		issuesWidth = inner - buttonGap - githubWidth
+		local buttons = inner - privacyWidth - buttonGap * 2
+		githubWidth = math.floor(buttons / 2)
+		issuesWidth = buttons - githubWidth
 		linksWidth = inner
 	end
 	local linksBox = styles.of(theme, "settingsLinksBox", linksWidth) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
 	if linksBox.style == nil or linksBox.gap ~= buttonGap then
 		linksBox.gap = buttonGap
-		linksBox.style = sty():row():w(linksWidth):h(theme:px(32)):gap(buttonGap)
+		linksBox.style = sty():row():w(linksWidth):h(theme:px(32)):gap(buttonGap):align("center")
 	end
-	local links = div()
-		:style(assert(linksBox.style))
-		:children(
-			ui.button(
-				ctx,
-				{
-					label = "GitHub",
-					onClick = GITHUB_ACTION,
-					icon = "github",
-					variant = "primary",
-					height = theme:px(32),
-					width = githubWidth
-				}
-			),
-			ui.button(ctx, { label = "Issues", onClick = ISSUES_ACTION, height = theme:px(32), width = issuesWidth })
-		)
+	local links = div():style(assert(linksBox.style))
+	-- Beside the words it comes first, which leaves the buttons at the row's edge like every other
+	-- control; under them it comes last, for the same reason.
+	if not stacked then links:children(privacy) end
+	links:children(
+		ui.button(
+			ctx,
+			{
+				label = "GitHub",
+				onClick = GITHUB_ACTION,
+				icon = "github",
+				variant = "primary",
+				height = theme:px(32),
+				width = githubWidth
+			}
+		),
+		ui.button(ctx, { label = "Issues", onClick = ISSUES_ACTION, height = theme:px(32), width = issuesWidth })
+	)
+	if stacked then links:children(privacy) end
 	local aboutRows = { versionRow }
 	-- A store updates the app it installed, so there is no line to follow and nothing to check.
 	if edition.updatesItself then
@@ -801,9 +813,6 @@ function settings.view(app, page, window)
 	groupHeights[#groupHeights + 1] = backupHeight
 	groupElements[#groupElements + 1] = about
 	groupHeights[#groupHeights + 1] = aboutHeight
-	local privacy, privacyHeight = privacyLink(app)
-	groupElements[#groupElements + 1] = privacy
-	groupHeights[#groupHeights + 1] = privacyHeight
 
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	local gap = theme:px(28)
