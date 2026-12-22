@@ -51,12 +51,6 @@ local function transitionStyles(theme)
 	return cached
 end
 
----@param elements wonderland.Element[]
----@param element wonderland.Element?
-local function addElement(elements, element)
-	if element ~= nil then elements[#elements + 1] = element end
-end
-
 -- Where the layer of an open overlay is painted. Above every box the shell draws under it -- the
 -- debug numbers, the toasts, the popup panels of a screen -- and far enough over anything a page
 -- may name that the paint order inside the layer is what decides, not a page's own z.
@@ -185,29 +179,28 @@ local function anchoredLayer(ctx)
 	return div():style(style):blockPointer():onClick({ type = "dismiss" })
 end
 
---- The open overlays from `from` up, bottom first. A full-screen one is the screen itself. An
---- anchored one is drawn by the screen that opened it, at the button that opened it, so only the
---- layer under it is the shell's; the rest are wrapped in the layer that covers what they are over.
+--- The open overlays from `from` up, bottom first, added to `parent`. A full-screen one is the
+--- screen itself. An anchored one is drawn by the screen that opened it, at the button that opened
+--- it, so only the layer under it is the shell's; the rest are wrapped in the layer that covers
+--- what they are over. They go straight into `parent` rather than through a list the frame makes.
 ---@param app beat.App
 ---@param window wonderland.RenderWindow
 ---@param from number
 ---@param ctx beat.ui.Context
-local function overlays(app, window, from, ctx)
-	---@type wonderland.Element[]
-	local elements = {}
+---@param parent wonderland.Element
+local function addOverlays(app, window, from, ctx, parent)
 	for at = from, #app.overlays do
 		local overlay = app.overlays[at]
 		local surface = app.registry:overlay(overlay.name)
 		if not surface.fullscreen and surface.view ~= nil then
 			if surface.anchored then
-				addElement(elements, anchoredLayer(ctx))
+				parent:children(anchoredLayer(ctx))
 			else
 				local view = surface.view(app, overlay, window)
-				if view ~= nil then addElement(elements, overlayLayer(ctx, view)) end
+				if view ~= nil then parent:children(overlayLayer(ctx, view)) end
 			end
 		end
 	end
-	return elements
 end
 
 -- The messages the frame's own boxes send -- the page scroller, and the pointer moving off a
@@ -331,34 +324,35 @@ local toastProps = {}
 ---@param frame wonderland.Element
 ---@return wonderland.Element
 local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame)
-	local rootChildren = { frame }
+	-- The layers go straight into the root as they are made, rather than through a list the frame
+	-- would make and throw away.
+	local rootBox = cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
+	local root = div():style(rootBox):children(frame)
 	if mobile then
 		if bar > 0 then
 			chromeProps.width, chromeProps.ui = width, uiCtx
-			rootChildren[#rootChildren + 1] = playerBar.mobile(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]])
+			root:children(playerBar.mobile(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]]))
 		end
 		chromeProps.width, chromeProps.ui = width, uiCtx
-		rootChildren[#rootChildren + 1] = mobileNav.view(app, chromeProps --[[@as beat.components.chrome.MobileNavProps]])
+		root:children(mobileNav.view(app, chromeProps --[[@as beat.components.chrome.MobileNavProps]]))
 	elseif bar > 0 then
 		chromeProps.width, chromeProps.ui = width, uiCtx
-		rootChildren[#rootChildren + 1] = playerBar.view(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]])
+		root:children(playerBar.view(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]]))
 		local volumeLayer = playerBar.volumeLayer(app)
-		if volumeLayer ~= nil then rootChildren[#rootChildren + 1] = volumeLayer end
+		if volumeLayer ~= nil then root:children(volumeLayer) end
 	end
 	chromeProps.width, chromeProps.ui = width, uiCtx
 	local scanIsland = scanStatus.island(app, chromeProps --[[@as beat.components.chrome.ScanStatusProps]])
-	if scanIsland ~= nil then rootChildren[#rootChildren + 1] = scanIsland end
+	if scanIsland ~= nil then root:children(scanIsland) end
 	chromeProps.width, chromeProps.ui = width, uiCtx
 	local scanSummary = scanStatus.summary(app, chromeProps --[[@as beat.components.chrome.ScanStatusProps]])
-	if scanSummary ~= nil then rootChildren[#rootChildren + 1] = scanSummary end
+	if scanSummary ~= nil then root:children(scanSummary) end
 	if not mobile then
 		chromeProps.width, chromeProps.height, chromeProps.ui = width, height, uiCtx
 		local tooltip = sidebar.tooltip(app, chromeProps --[[@as beat.components.chrome.SidebarTooltipProps]])
-		if tooltip ~= nil then rootChildren[#rootChildren + 1] = tooltip end
+		if tooltip ~= nil then root:children(tooltip) end
 	end
-
-	local rootBox = cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
-	return div():style(rootBox):children(rootChildren)
+	return root
 end
 
 ---@param app beat.App
@@ -395,8 +389,7 @@ function shell.view(app, window)
 			if screen ~= nil then
 				local fill = cache.of(uiCtx, fillStyle, "shellFill") --[[@as wonderland.StyleBuilder]]
 				local frame = div():style(fill):children(screen)
-				local above = overlays(app, window, at + 1, uiCtx)
-				for index = 1, #above do frame:children(above[index]) end
+				addOverlays(app, window, at + 1, uiCtx, frame)
 				app.services.covers:sweep()
 				return frame
 			end
@@ -485,17 +478,13 @@ function shell.view(app, window)
 		main:children(body)
 	end
 
-	local shellChildren = {}
-	local childCount = 0
+	local frameBox = cache.of(uiCtx, frameStyle, "shellFrame", pageHeight) --[[@as wonderland.StyleBuilder]]
+	local frame = div():style(frameBox)
 	if not mobile then
 		chromeProps.width, chromeProps.height, chromeProps.ui, chromeProps.side = width, pageHeight, uiCtx, side
-		childCount = 1
-		shellChildren[childCount] = sidebar.view(app, chromeProps --[[@as beat.components.chrome.SidebarProps]])
+		frame:children(sidebar.view(app, chromeProps --[[@as beat.components.chrome.SidebarProps]]))
 	end
-	childCount = childCount + 1
-	shellChildren[childCount] = main
-	local frameBox = cache.of(uiCtx, frameStyle, "shellFrame", pageHeight) --[[@as wonderland.StyleBuilder]]
-	local frame = div():style(frameBox):children(shellChildren)
+	frame:children(main)
 
 	local root = rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame)
 
@@ -551,8 +540,7 @@ function shell.view(app, window)
 		)
 	end
 
-	local above = overlays(app, window, 1, uiCtx)
-	for index = 1, #above do root:children(above[index]) end
+	addOverlays(app, window, 1, uiCtx, root)
 
 	-- Everything this view asked for is kept; covers a changing page no longer asks for are
 	-- given back before the next frame, so a scan cannot accumulate one texture per album.
