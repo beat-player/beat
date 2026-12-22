@@ -79,8 +79,9 @@ end
 
 -- A config directory of its own: the app writes logs and settings as it starts, and the real
 -- one is not touched. A copy keeps the library and playlists a caller wants to see.
-local config = os.tmpname() .. "-beat-shot"
-os.remove(config)
+local reserved = os.tmpname()
+local config = reserved .. "-beat-shot"
+os.remove(reserved)
 fs.mkdirAll(config)
 if configSource ~= nil and configSource ~= "" then
 	if not fs.isdir(configSource) then error("shot: SHOT_CONFIG is not a directory: " .. configSource) end
