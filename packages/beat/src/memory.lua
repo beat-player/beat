@@ -33,4 +33,26 @@ function memory.free(pointer)
 	C.beat_memory_free(pointer)
 end
 
+-- What a block has to be for the C library to take it from the system by itself and give it back
+-- the moment it is freed. A decoded cover is a megabyte; the driver's and the font matcher's
+-- working buffers at start are larger.
+local LARGE_BLOCK = 256 * 1024
+
+-- glibc's name for that limit.
+local M_MMAP_THRESHOLD = -3
+
+--- Keeps glibc giving large blocks back when they are freed. Left alone it raises the limit to the
+--- size of every large block that is freed, up to 32 MB, and never lowers it: after the first cover
+--- the next ones come out of each thread's own heap, which keeps the room for good -- several
+--- megabytes held for decodes that are over. Asked once, before anything large is allocated.
+--- Other systems' allocators do not do this and are left as they are.
+function memory.returnLargeBlocks()
+	if ffi.os ~= "Linux" or rawget(_G, "LDE_ANDROID_APP") ~= nil then return end
+	pcall(function()
+		ffi.cdef("int beat_memory_option(int option, int value) __asm__(\"mallopt\");")
+		local options = ffi.C --[[@as { beat_memory_option: fun(option: number, value: number): number }]]
+		options.beat_memory_option(M_MMAP_THRESHOLD, LARGE_BLOCK)
+	end)
+end
+
 return memory

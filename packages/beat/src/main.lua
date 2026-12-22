@@ -1,3 +1,5 @@
+require("beat.memory").returnLargeBlocks()
+
 local platform = require("beat.platform")
 
 local function main()
