@@ -1,29 +1,23 @@
--- A custom accent picker: a saturation and brightness square over hue, saturation and brightness
--- sliders, opened by the Appearance section's Custom button.
+-- The accent picker: a square of every shade of one hue and a bar of hues under it, both dragged, a
+-- box for a colour's code, and the presets. What is picked is shown on the controls it colours,
+-- as the theme will draw it, before it is taken.
 local wonderland = require("wonderland")
+local ui = require("beat-ui")
 local dialog = require("beat.app.components.dialog")
-local slider = require("beat.app.components.slider")
+local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
--- How finely the square is drawn: enough cells that its corners read as a gradient rather than a
--- checkerboard, but few enough that a frame of it is a few hundred shapes.
-local COLS, ROWS = 24, 16
-
--- What moving one channel asks for, one handler per channel rather than one per slider per frame.
----@type table<"h"|"s"|"v", fun(value: number): table>
-local channelHandlers = {}
-
----@param field "h"|"s"|"v"
----@return fun(value: number): table
-local function channelHandler(field)
-	local handler = channelHandlers[field]
-	if handler == nil then
-		handler = function(value) return { type = "pickHsv", [field] = value } end
-		channelHandlers[field] = handler
-	end
-	return handler
-end
+-- In unscaled pixels: the dialog, the preview, the square, the bar, a preset, and the room between
+-- the presets.
+local WIDTH = 408
+local PREVIEW_HEIGHT = 56
+local SQUARE_HEIGHT = 190
+local HUE_HEIGHT = 22
+local SWATCH_SIZE = 30
+local SWATCH_GAP = 8
+local CODE_WIDTH = 112
+local FIELD_HEIGHT = 38
 
 --- The colour a hue, saturation and brightness name, as the hex a style or a canvas draws.
 ---@param hue number # From nought to one
@@ -94,29 +88,45 @@ local function clamp01(value)
 	return math.max(0, math.min(1, value))
 end
 
+--- The code typed into the box as a colour, or nothing until it is one: with or without the hash,
+--- and in the short form where a digit stands for two.
+---@param value string
+---@return string?
+local function codeColour(value)
+	local digits = value:match("^%s*#?(%x+)%s*$")
+	if digits == nil then return nil end
+	if #digits == 3 then digits = digits:gsub("%x", "%0%0") end
+	return #digits == 6 and "#" .. digits:lower() or nil
+end
+
 ---@class beat.AccentPickerState: beat.OverlayState
 ---@field h number # Hue, from nought to one
 ---@field s number # Saturation, from nought to one
 ---@field v number # Brightness, from nought to one
 ---@field draft string
+---@field code string # What is in the box, which is not a colour until the last digit of it is typed
 
 ---@class beat.AccentPickerOverlay: beat.OverlaySurface
 local accentPicker = {}
 
---- Opens on the accent the settings hold now: its colour when it is a custom one, the colour of its
---- name otherwise, so the picker starts where the app already is.
+--- Opens on the accent the settings hold now, as it was picked rather than as this theme draws it.
 ---@param app beat.App
 function accentPicker.new(app)
 	local accent = app.services.settings.values.accent
-	local colour
-	if type(accent) == "string" and accent:match("^#%x%x%x%x%x%x$") then
-		colour = accent:lower()
-	else
-		colour = app.services.appearance:accentColour(type(accent) == "string" ? accent : "lime")
-	end
+	local colour = app.services.appearance:pickedColour(type(accent) == "string" and accent or "lime")
 	local h, s, v = rgbToHsv(colour)
 	---@type beat.AccentPickerState
-	return { h = h, s = s, v = v, draft = colour }
+	return { h = h, s = s, v = v, draft = colour, code = colour }
+end
+
+--- Moves the square and the bar to a colour. One with no hue leaves the bar where it was, so a grey
+--- on the way to somewhere else does not send the square back to red.
+---@param state beat.AccentPickerState
+---@param colour string
+local function moveTo(state, colour)
+	local h, s, v = rgbToHsv(colour)
+	if s > 0 then state.h = h end
+	state.s, state.v, state.draft = s, v, colour
 end
 
 ---@param app beat.App
@@ -130,19 +140,24 @@ function accentPicker.update(app, overlay, message)
 		if type(s) == "number" then state.s = clamp01(s) end
 		if type(v) == "number" then state.v = clamp01(v) end
 		state.draft = hsvColour(state.h, state.s, state.v)
+		state.code = state.draft
 		app:refresh()
 	elseif message.type == "pickAccent" then
 		local value = message.value
-		if type(value) == "string" and value:match("^#%x%x%x%x%x%x$") then
-			state.draft = value:lower()
-			state.h, state.s, state.v = rgbToHsv(state.draft)
+		if type(value) == "string" then
+			state.code = value
+			local colour = codeColour(value)
+			if colour ~= nil then moveTo(state, colour) end
 			app:refresh()
 		end
 	elseif message.type == "confirmAccent" then
-		if state.draft ~= nil and state.draft:match("^#%x%x%x%x%x%x$") then
-			app.services.settings.values.accent = state.draft
-			app.services.appearance:change(false)
+		-- A preset is kept by its name, which is what says it is the one chosen in the settings.
+		local picked = state.draft
+		for _, name in ipairs(app.services.appearance:accents()) do
+			if app.services.appearance:pickedColour(name) == state.draft then picked = name end
 		end
+		app.services.settings.values.accent = picked
+		app.services.appearance:change(false)
 		app:close(overlay)
 	else
 		return false
@@ -150,45 +165,176 @@ function accentPicker.update(app, overlay, message)
 	return true
 end
 
---- One labelled channel slider: the three are the same control with a different colour and a
---- different field on the message, so they are built the same way.
----@param app beat.App
+-- What the picker's canvases draw from, written when the picker is built and read when it is drawn:
+-- there is one picker, and it is built again for every move of a drag.
+---@class beat.AccentPickerDraw
+---@field h number
+---@field s number
+---@field v number
+---@field draft string
+---@field accent string # The draft as the theme draws it
+---@field ink string
+---@field track string
+---@field scale number
+local drawing = { h = 0, s = 0, v = 0, draft = "", accent = "", ink = "", track = "", scale = 1 } --[[@as beat.AccentPickerDraw]]
+
+---@type wonderland.Color
+local shade = { r = 0, g = 0, b = 0, a = 1 }
+
+--- One channel of a full, bright hue: how much red, green or blue there is in it.
+---@param hue number
+---@param offset number # Where in the wheel the channel is fullest
+---@return number
+local function hueChannel(hue, offset)
+	local away = math.abs((hue + offset) * 6 % 6 - 3)
+	return math.max(0, math.min(1, away - 1))
+end
+
+--- How far in from its side a rounded box starts, at a place along the other side.
+---@param at number
+---@param length number
+---@param radius number
+---@return number
+local function roundedInset(at, length, radius)
+	local away = at < radius and radius - at or at > length - radius and at - (length - radius) or 0
+	return away > 0 and radius - math.sqrt(math.max(0, radius * radius - away * away)) or 0
+end
+
+--- The ring a colour is held by: the colour in white, in a line dark enough to find on white.
+---@param canvas wonderland.Canvas
+---@param x number
+---@param y number
+---@param size number
+---@param colour string|wonderland.Color
+local function drawHandle(canvas, x, y, size, colour)
+	local edge, ring = drawing.scale, drawing.scale * 3
+	canvas:rect(x - size / 2 - edge, y - size / 2 - edge, size + edge * 2, size + edge * 2, "#00000059", size / 2 + edge)
+	canvas:rect(x - size / 2, y - size / 2, size, size, "#ffffff", size / 2)
+	canvas:rect(x - size / 2 + ring, y - size / 2 + ring, size - ring * 2, size - ring * 2, colour, size / 2 - ring)
+end
+
+--- The square: white to the hue across, and black over it going down, which is every shade there is
+--- of it. Two passes of strips rather than a grid of cells, so it is as smooth as the screen.
+---@param canvas wonderland.Canvas
+local function drawSquare(canvas)
+	local width, height = canvas.width, canvas.height
+	local radius = 10 * drawing.scale
+	local r, g, b = hueChannel(drawing.h, 0), hueChannel(drawing.h, 2 / 3), hueChannel(drawing.h, 1 / 3)
+
+	shade.a = 1
+	for x = 0, width - 1 do
+		local share = x / math.max(1, width - 1)
+		local inset = roundedInset(x + 0.5, width, radius)
+		shade.r, shade.g, shade.b = 1 + (r - 1) * share, 1 + (g - 1) * share, 1 + (b - 1) * share
+		canvas:rect(x, inset, 1, height - inset * 2, shade, 0)
+	end
+	shade.r, shade.g, shade.b = 0, 0, 0
+	for y = 0, height - 1 do
+		local inset = roundedInset(y + 0.5, height, radius)
+		shade.a = y / math.max(1, height - 1)
+		canvas:rect(inset, y, width - inset * 2, 1, shade, 0)
+	end
+
+	drawHandle(canvas, drawing.s * width, (1 - drawing.v) * height, 24 * drawing.scale, drawing.draft)
+end
+
+--- The bar of hues, round at its ends. The handle stays inside it, so the ends are reached.
+---@param canvas wonderland.Canvas
+local function drawHues(canvas)
+	local width, height = canvas.width, canvas.height
+	local travel = width - height
+	shade.a = 1
+	for x = 0, width - 1 do
+		local hue = clamp01((x - height / 2) / travel)
+		local inset = roundedInset(x + 0.5, width, height / 2)
+		shade.r, shade.g, shade.b = hueChannel(hue, 0), hueChannel(hue, 2 / 3), hueChannel(hue, 1 / 3)
+		canvas:rect(x, inset, 1, height - inset * 2, shade, 0)
+	end
+	shade.r, shade.g, shade.b = hueChannel(drawing.h, 0), hueChannel(drawing.h, 2 / 3), hueChannel(drawing.h, 1 / 3)
+	drawHandle(canvas, height / 2 + drawing.h * travel, height / 2, height + 4 * drawing.scale, shade)
+end
+
+-- The corners of the preview's play mark, written again for each draw.
+local playMark = { 0, 0, 0, 0, 0, 0 }
+
+--- What the accent colours in the app, in small: the play button, the playhead and a switch.
+---@param canvas wonderland.Canvas
+local function drawPreview(canvas)
+	local scale, middle = drawing.scale, canvas.height / 2
+	local button = 36 * scale
+	canvas:rect(0, middle - button / 2, button, button, drawing.accent, button / 2)
+	local x, half = button * 0.4, button * 0.17
+	playMark[1], playMark[2] = x, middle - half
+	playMark[3], playMark[4] = x + half * 1.7, middle
+	playMark[5], playMark[6] = x, middle + half
+	canvas:polygon(playMark, drawing.ink)
+
+	local toggle, tall = 44 * scale, 26 * scale
+	local left, right = button + 20 * scale, canvas.width - toggle - 20 * scale
+	local line, knob = 4 * scale, 12 * scale
+	local at = left + (right - left) * 0.45
+	canvas:rect(left, middle - line / 2, right - left, line, drawing.track, line / 2)
+	canvas:rect(left, middle - line / 2, at - left, line, drawing.accent, line / 2)
+	canvas:rect(at - knob / 2, middle - knob / 2, knob, knob, drawing.accent, knob / 2)
+
+	local inset = 3 * scale
+	canvas:rect(canvas.width - toggle, middle - tall / 2, toggle, tall, drawing.accent, tall / 2)
+	canvas:rect(canvas.width - tall + inset, middle - tall / 2 + inset, tall - inset * 2, tall - inset * 2, drawing.ink, tall / 2 - inset)
+end
+
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+local function dragSquare(x, y, width, height)
+	return { type = "pickHsv", s = x / width, v = 1 - y / height }
+end
+
+---@param x number
+---@param _y number
+---@param width number
+---@param height number
+local function dragHue(x, _y, width, height)
+	return { type = "pickHsv", h = clamp01((x - height / 2) / (width - height)) }
+end
+
+---@param value string
+local function typeCode(value)
+	return { type = "pickAccent", value = value }
+end
+
+local function submitCode()
+	return { type = "confirmAccent" }
+end
+
+---@class beat.AccentPickerStyles
+---@field preview wonderland.StyleBuilder
+---@field stage wonderland.StyleBuilder
+---@field square wonderland.StyleBuilder
+---@field hues wonderland.StyleBuilder
+---@field codes wonderland.StyleBuilder
+---@field swatches wonderland.StyleBuilder?
+---@field swatch table<string, wonderland.StyleBuilder>
+---@field pick table<string, table>
+---@field note wonderland.StyleBuilder
+
 ---@param theme beat.Theme
----@param label string
----@param field "h"|"s"|"v"
----@param value number
----@param fillColour string
----@param sliderWidth number
----@param labelWidth number
----@param rowHeight number
----@param rowGap number
-local function channelRow(app, theme, label, field, value, fillColour, sliderWidth, labelWidth, rowHeight, rowGap)
-	return div()
-		:style(sty():row():h(rowHeight):gap(rowGap):align("center"))
-		:children(
-			{
-				text(label):style(
-					theme:s():w(labelWidth):text(theme:type("sm")):weight("medium"):fg(theme:color("muted"))
-				),
-				slider.view(
-					app,
-					{
-						width = sliderWidth,
-						value = value,
-						onchange = channelHandler(field),
-						-- The three channels are the same size; the channel is what tells their
-						-- draws apart.
-						instance = field,
-						trackColour = theme:color("text", 0.1),
-						fillColour = fillColour,
-						thumbColour = theme:color("text"),
-						height = rowHeight,
-						trackHeight = theme:px(6),
-						thumbSize = theme:px(18)
-					}
-				)
-			}
-		)
+---@param inner number
+---@return beat.AccentPickerStyles
+local function pickerStyles(theme, inner)
+	local kept = styles.of(theme, "accentPicker", inner) --[[@as beat.AccentPickerStyles]]
+	if kept.preview == nil then
+		local side = theme:px(16)
+		kept.preview = sty()
+			:w(inner):h(theme:px(PREVIEW_HEIGHT)):pad(0, side, 0, side):radius(theme:radius("md")):bg(theme:color("surface"))
+		kept.stage = sty():w(inner - side * 2):h(theme:px(PREVIEW_HEIGHT))
+		kept.square = sty():w(inner):h(theme:px(SQUARE_HEIGHT))
+		kept.hues = sty():w(inner):h(theme:px(HUE_HEIGHT))
+		kept.codes = sty():row():w(inner):h(theme:px(FIELD_HEIGHT)):align("center"):justify("space-between")
+		kept.swatch, kept.pick = {}, {}
+		kept.note = theme:s():w(inner):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
+	end
+	return kept
 end
 
 ---@param app beat.App
@@ -197,88 +343,64 @@ end
 ---@return wonderland.Element
 function accentPicker.view(app, overlay, window)
 	local state = overlay.state
-	local theme = app.services.appearance.theme
+	local appearance = app.services.appearance
+	local theme = appearance.theme
 	local ctx = app:ui(window)
-	local h, s, v = state.h, state.s, state.v
-	local draft = state.draft
-	local gap = theme:px(12)
-	local squareHeight = theme:px(160)
-	local sliderHeight = theme:px(28)
-	local body = dialog.new(app, window, 380)
+	local body = dialog.new(app, window, WIDTH)
 	local inner = body.inner
-	local labelWidth = theme:px(88)
-	local rowGap = theme:px(10)
-	local sliderWidth = math.max(0, inner - labelWidth - rowGap)
+	local kept = pickerStyles(theme, inner)
 
-	-- The square is a grid of small rectangles rather than a shader: the canvas has no gradient, and
-	-- a hue carried by the colour of each cell is what a saturation and brightness plane is.
-	local square = div()
-		:style(sty():w(inner):h(squareHeight):radius(theme:radius("md")))
-		:canvas(
-			---@param canvas wonderland.Canvas
-			function(canvas)
-				local cellWidth = canvas.width / COLS
-				local cellHeight = canvas.height / ROWS
-				for row = 0, ROWS - 1 do
-					local top = math.floor(row * cellHeight)
-					local bottom = math.floor((row + 1) * cellHeight + 0.5)
-					for column = 0, COLS - 1 do
-						local left = math.floor(column * cellWidth)
-						local right = math.floor((column + 1) * cellWidth + 0.5)
-						canvas:rect(
-							left,
-							top,
-							right - left,
-							bottom - top,
-							hsvColour(h, column / (COLS - 1), 1 - row / (ROWS - 1)),
-							0
-						)
-					end
-				end
-				-- A white ring with the chosen colour inside it, so the marker reads on any part of
-				-- the square rather than only on the half its own colour contrasts with.
-				local markerX = s * canvas.width
-				local markerY = (1 - v) * canvas.height
-				canvas:circle(markerX, markerY, theme:px(7), "#ffffff")
-				canvas:circle(markerX, markerY, theme:px(5), draft)
-			end
-		)
-		:onMouseDown(
-			function(x, y, elementWidth, elementHeight)
-				return {
-					type = "pickHsv",
-					s = elementWidth > 0 ? clamp01(x / elementWidth) : 0,
-					v = elementHeight > 0 ? clamp01(1 - y / elementHeight) : 0
-				}
-			end
-		)
+	drawing.h, drawing.s, drawing.v, drawing.draft = state.h, state.s, state.v, state.draft
+	drawing.accent, drawing.ink = appearance:accentColour(state.draft), appearance:accentInk(state.draft)
+	drawing.track, drawing.scale = theme:color("text", 0.12), theme.scale
 
-	local preview = div()
-		:style(sty():row():w(inner):h(theme:px(40)):gap(gap):align("center"))
-		:children({
-			div():style(
-				sty():size(theme:px(40), theme:px(40)):radius(theme:radius("full")):bg(draft):border(theme:stroke(), theme:color("border"))
-			),
-			text(draft:upper()):style(theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")))
-		})
-	local function channel(label, field, value, fill)
-		return channelRow(app, theme, label, field, value, fill, sliderWidth, labelWidth, sliderHeight, rowGap)
+	local names = appearance:accents()
+	local size = theme:px(SWATCH_SIZE)
+	if kept.swatches == nil then
+		kept.swatches = sty()
+			:row():w(#names * size + (#names - 1) * theme:px(SWATCH_GAP)):h(theme:px(FIELD_HEIGHT)):gap(theme:px(SWATCH_GAP))
+			:align("center")
+	end
+	local swatches = div():style(kept.swatches)
+	for _, name in ipairs(names) do
+		local colour = appearance:pickedColour(name)
+		local style, pick = kept.swatch[name], kept.pick[name]
+		if style == nil or pick == nil then
+			style = sty():size(size, size):radius(theme:radius("full")):bg(colour):align("center"):justify("center")
+			pick = typeCode(colour)
+			kept.swatch[name], kept.pick[name] = style, pick
+		end
+		local swatch = div():style(style):onClick(pick)
+		if colour == state.draft then
+			swatch:children(ui.icon(ctx, { name = "check", size = theme:px(15), colour = "#0a0c08" }))
+		end
+		swatches:children(swatch)
 	end
 
-	local channelGap = theme:px(4)
-	local channelsHeight = sliderHeight * 3 + channelGap * 2
-	body:add(preview, theme:px(40))
-	body:add(square, squareHeight)
+	body:add(div():style(kept.preview):children(div():style(kept.stage):canvas(drawPreview)), theme:px(PREVIEW_HEIGHT))
+	body:add(div():style(kept.square):canvas(drawSquare):onDrag(dragSquare), theme:px(SQUARE_HEIGHT))
+	body:add(div():style(kept.hues):canvas(drawHues):onDrag(dragHue), theme:px(HUE_HEIGHT))
 	body:add(
-		div():style(sty():column():w(inner):h(channelsHeight):gap(channelGap)):children({
-			channel("Hue", "h", h, hsvColour(h, 1, 1)),
-			channel("Saturation", "s", s, hsvColour(h, s, 1)),
-			channel("Brightness", "v", v, hsvColour(h, s, v))
-		}),
-		channelsHeight
+		div():style(kept.codes):children(
+			ui.field(ctx, {
+				name = "accentCode",
+				value = state.code,
+				placeholder = "#c9f45b",
+				oninput = typeCode,
+				onsubmit = submitCode,
+				width = theme:px(CODE_WIDTH)
+			}),
+			swatches
+		),
+		theme:px(FIELD_HEIGHT)
 	)
+	-- The line is there whatever it says, so the panel does not jump while a colour is dragged.
+	local adjusted = drawing.accent ~= state.draft
+	local note = adjusted and "Adjusted on this theme so it stays visible" or "Shown as this theme draws it"
+	body:add(text(note):style(kept.note), theme:type("sm"))
+
 	return body:view({
-		title = "Custom accent",
+		title = "Accent color",
 		z = 110,
 		dismiss = false,
 		actions = {

@@ -11,8 +11,9 @@ local TEXT_FONT = require("beat-ui.font")
 ---@field new fun(name: string?, accent: string?, scale: number?, fontFamily: string?): beat.Theme
 ---@field names fun(): string[]
 ---@field accents fun(): string[]
----@field accentColour fun(name: string): string
----@field accentInk fun(name: string): string
+---@field accentColour fun(name: string, paletteName: string): string
+---@field accentInk fun(name: string, paletteName: string): string
+---@field pickedColour fun(name: string): string
 local theme = {}
 
 local THEMES = {
@@ -107,26 +108,6 @@ local function accentDefinition(value)
 	return nil, false
 end
 
--- How tall a line of each kind is, which is a fifth more than its letters. Every step is one an eye
--- can tell from the next, and what each is for:
---   xs    a count, a clock, a badge
---   sm    what is said about something: an artist, a description, a control's label
---   base  the thing itself: a title in a list, what is typed in a field
---   md    a lead line
---   lg    the heading of a section, a dialog or a menu
---   xl, xxl, hero  the title of a page
-local TYPE = { xs = 16, sm = 17, base = 19, md = 21, lg = 25, xl = 30, xxl = 38, hero = 58 }
-
--- The largest size a theme works out ahead of time. Every fixed size a view asks for is well
--- under this; a size beyond it -- a width, a count -- is worked out on the spot.
-local MAX_CACHED_PX = 1200
-
--- Below this, hinted grayscale text loses its counters and even spacing: a 90% UI scale would
--- otherwise bake the smallest token below the size its strokes stay apart at.
-local MIN_PIXEL_HEIGHT = 15
-
-local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
-
 ---@param value string
 local function parse(value)
 	local hex = value:match("^#(%x+)$")
@@ -149,6 +130,80 @@ local function hex(r, g, b, a)
 		math.floor(a + 0.5)
 	)
 end
+
+--- How bright a colour is to the eye, from nought to one.
+---@param r number
+---@param g number
+---@param b number
+---@return number
+local function luminance(r, g, b)
+	local function linear(channel)
+		local share = channel / 255
+		return share <= 0.04045 and share / 12.92 or ((share + 0.055) / 1.055) ^ 2.4
+	end
+	return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+end
+
+---@param first number
+---@param second number
+---@return number # From one, for the same brightness, to twenty-one
+local function contrast(first, second)
+	return (math.max(first, second) + 0.05) / (math.min(first, second) + 0.05)
+end
+
+-- The least an accent stands out from what it is drawn on. It is what the play button, the playhead
+-- and a chosen tab are filled in, and what some words are written in.
+local ACCENT_CONTRAST = 3
+
+--- An accent as a palette draws it. One too close to the palette's surfaces to be seen -- white on
+--- the day theme, black on the night one -- is taken away from them until it can be, in its own hue;
+--- one with no hue to keep is the colour the palette writes in.
+---@param palette table<string, string>
+---@param chosen { colour: string, ink: string }
+---@return { colour: string, ink: string }
+local function visibleAccent(palette, chosen)
+	local sr, sg, sb = parse(assert(palette.surface))
+	local r, g, b = parse(chosen.colour)
+	local ground = luminance(sr, sg, sb)
+	if contrast(luminance(r, g, b), ground) >= ACCENT_CONTRAST then return chosen end
+
+	local toward = ground > 0.5 and 0 or 255
+	if math.max(r, g, b) - math.min(r, g, b) < 24 then
+		r, g, b = parse(assert(palette.text))
+	else
+		local from = { r, g, b }
+		for step = 1, 40 do
+			local share = step / 40
+			r, g, b = from[1] + (toward - from[1]) * share, from[2] + (toward - from[2]) * share, from[3] + (toward - from[3]) * share
+			if contrast(luminance(r, g, b), ground) >= ACCENT_CONTRAST then break end
+		end
+	end
+
+	local bright = luminance(r, g, b)
+	local dark, light = "#0a0c08", "#f7f7fa"
+	local ink = contrast(bright, luminance(parse(dark))) >= contrast(bright, luminance(parse(light))) and dark or light
+	return { colour = hex(r, g, b, 255):sub(1, 7), ink = ink }
+end
+
+-- How tall a line of each kind is, which is a fifth more than its letters. Every step is one an eye
+-- can tell from the next, and what each is for:
+--   xs    a count, a clock, a badge
+--   sm    what is said about something: an artist, a description, a control's label
+--   base  the thing itself: a title in a list, what is typed in a field
+--   md    a lead line
+--   lg    the heading of a section, a dialog or a menu
+--   xl, xxl, hero  the title of a page
+local TYPE = { xs = 16, sm = 17, base = 19, md = 21, lg = 25, xl = 30, xxl = 38, hero = 58 }
+
+-- The largest size a theme works out ahead of time. Every fixed size a view asks for is well
+-- under this; a size beyond it -- a width, a count -- is worked out on the spot.
+local MAX_CACHED_PX = 1200
+
+-- Below this, hinted grayscale text loses its counters and even spacing: a 90% UI scale would
+-- otherwise bake the smallest token below the size its strokes stay apart at.
+local MIN_PIXEL_HEIGHT = 15
+
+local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
 ---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
@@ -218,10 +273,11 @@ function theme.new(name, accent, scale, fontFamily)
 	local palette = THEMES[name] or THEMES.night
 	local chosen, custom = accentDefinition(accent)
 	if chosen == nil then chosen = ACCENTS.lime end
+	local drawn = visibleAccent(palette, chosen)
 	local colours = {}
 	for key, value in pairs(palette) do colours[key] = value end
-	colours.accent = chosen.colour
-	colours.accentInk = chosen.ink
+	colours.accent = drawn.colour
+	colours.accentInk = drawn.ink
 
 	-- The scaled pixel sizes and type heights of this theme, worked out once: a view asks for the
 	-- same numbers on every frame, and a size that is a table read is small enough to sit in the
@@ -247,8 +303,8 @@ function theme.new(name, accent, scale, fontFamily)
 		colors = colours,
 		fromColors = nil,
 		mix = 1,
-		accentColour = chosen.colour,
-		accentInk = chosen.ink,
+		accentColour = drawn.colour,
+		accentInk = drawn.ink,
 		fontFamily = fontFamily or TEXT_FONT,
 		scale = ratio,
 		pixels = pixels,
@@ -430,18 +486,26 @@ function theme.accents()
 	return list
 end
 
+--- The colour an accent is, whatever it is drawn on.
 ---@param name string
 ---@return string
-function theme.accentColour(name)
-	local chosen = accentDefinition(name)
-	return chosen?.colour or ACCENTS.lime.colour
+function theme.pickedColour(name)
+	return (accentDefinition(name) or ACCENTS.lime).colour
+end
+
+--- What an accent looks like on a palette, which is not always the colour that was picked.
+---@param name string
+---@param paletteName string
+---@return string
+function theme.accentColour(name, paletteName)
+	return visibleAccent(THEMES[paletteName] or THEMES.night, accentDefinition(name) or ACCENTS.lime).colour
 end
 
 ---@param name string
+---@param paletteName string
 ---@return string
-function theme.accentInk(name)
-	local chosen = accentDefinition(name)
-	return chosen?.ink or ACCENTS.lime.ink
+function theme.accentInk(name, paletteName)
+	return visibleAccent(THEMES[paletteName] or THEMES.night, accentDefinition(name) or ACCENTS.lime).ink
 end
 
 return theme

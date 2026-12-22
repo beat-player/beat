@@ -1844,7 +1844,7 @@ test.it("drops the sidebar tooltip on the next message that is not a hover", fun
 	App.services.playback.player:close()
 end)
 
-test.skipIf(not canRender)("shows a sidebar playlist name only in its hover tooltip", function()
+test.skipIf(not canRender)("shows a sidebar playlist's name, and in a tooltip where its row has no room for it", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.settings.values.sidebarWidth = 264
@@ -1886,11 +1886,17 @@ test.skipIf(not canRender)("shows a sidebar playlist name only in its hover tool
 	end
 
 	screen:draw()
-	test.falsy(hasText("Night Mix"), "the row itself keeps the name hidden")
+	test.truthy(hasText("Night Mix"), "the row says which playlist it is")
+
+	App.services.motion.clock.reduce = true
+	App.services.settings.values.sidebarCollapsed = true
+	App:refresh()
+	screen:draw()
+	test.falsy(hasText("Night Mix"), "the narrow rail has no room for it")
 
 	local message
 	for y = 100, 500, 4 do
-		local candidate = asMessage(screen:event({ name = "mouseMove", window = screen.window, x = 60, y = y }))
+		local candidate = asMessage(screen:event({ name = "mouseMove", window = screen.window, x = 38, y = y }))
 		if candidate ~= nil and candidate.type == "hoverPlaylist" and candidate.id == playlist.id then
 			message = candidate
 			break
@@ -2462,6 +2468,12 @@ test.it("opens and confirms a custom accent colour", function()
 	App:act({ type = "pickHsv", s = 0.5 })
 	App:act({ type = "pickHsv", v = 1 })
 	test.equal(assert(App:overlay("accent_picker")).state.draft, "#bfff80", "choosing a hue, saturation and brightness only changes the draft")
+
+	App:act({ type = "pickAccent", value = "f7" })
+	test.equal(assert(App:overlay("accent_picker")).state.draft, "#bfff80", "half a code is not a colour yet")
+	App:act({ type = "pickAccent", value = "f76" })
+	test.equal(assert(App:overlay("accent_picker")).state.draft, "#ff7766", "and a short one is")
+	App:act({ type = "pickAccent", value = "BFFF80" })
 
 	App:act({ type = "confirmAccent" })
 	test.equal(App.services.settings.values.accent, "#bfff80")

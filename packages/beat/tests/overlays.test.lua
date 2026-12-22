@@ -252,6 +252,11 @@ end)
 test.skipIf(not canRender)("the page under an open overlay is not hovered or wheeled", function()
 	local screen, library, previousLayout = openApp()
 
+	-- The narrow rail, where a playlist's row has a tooltip.
+	App.services.motion.clock.reduce = true
+	App.services.settings.values.sidebarCollapsed = true
+	App:refresh()
+	screen:draw()
 	local row = assert(centreOf(screen, playlistRow), "the sidebar has a playlist row to point at")
 
 	-- Without an overlay the row answers the pointer, which is the control for what follows.

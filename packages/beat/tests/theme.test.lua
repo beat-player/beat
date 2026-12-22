@@ -71,6 +71,23 @@ test.it("accepts a custom accent colour and gives it a readable ink", function()
 	test.equal(light.accentInk, "#0a0c08", "a pale custom colour takes the dark ink")
 end)
 
+test.it("draws an accent that is lost on its theme as one that is not", function()
+	local white = appearance("day", "#ffffff", 1)
+	test.equal(white.theme.accentColour, white.theme.colors.text, "white on white is what the theme writes in")
+	test.equal(white.theme.accentInk, "#f7f7fa")
+	test.equal(white:pickedColour("#ffffff"), "#ffffff", "and what was picked is still what was picked")
+	test.equal(appearance("night", "#ffffff", 1).theme.accentColour, "#ffffff", "it is itself where it can be seen")
+
+	local black = appearance("night", "#000000", 1).theme
+	test.equal(black.accentColour, black.colors.text)
+
+	local lime = appearance("day", "lime", 1).theme
+	local r, g, b = lime.accentColour:match("^#(%x%x)(%x%x)(%x%x)$")
+	local red, green, blue = tonumber(r, 16) or 0, tonumber(g, 16) or 0, tonumber(b, 16) or 0
+	test.truthy(green > red and red > blue, "a colour keeps its hue")
+	test.less(green, 180, "and is darker")
+end)
+
 test.it("follows the clock while the theme is auto", function()
 	-- `auto` is resolved when the theme is made, so the test gives the service a clock it can move
 	-- instead of waiting half a day for the real one.

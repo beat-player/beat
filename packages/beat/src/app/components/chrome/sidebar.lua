@@ -163,6 +163,23 @@ local function countTextStyle(ctx, alpha, width)
 end
 
 ---@param ctx beat.ui.Context
+---@param alpha number
+---@param width number
+---@return wonderland.StyleBuilder
+local function playlistNameStyle(ctx, alpha, width)
+	return ctx:s():w(width):text(ctx:type("sm")):weight("semibold"):fg(ctx:color("text", alpha)):ellipsis()
+end
+
+--- The box a playlist's name and its count are stacked in, beside its artwork.
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function playlistTextStyle(ctx, width, height)
+	return sty():column():w(width):h(height):justify("center"):gap(ctx:px(1))
+end
+
+---@param ctx beat.ui.Context
 ---@param rowHeight number
 ---@param artSize number
 ---@param alpha number
@@ -392,6 +409,7 @@ end
 ---@field navSource beat.NavEntry[]? # The registry's cached list the rows were built from
 ---@field recent beat.Playlist[]? # The playlists under the header, until the taxonomy changes
 ---@field recentTaxonomy beat.Taxonomy? # The taxonomy that list was asked of
+---@field unnamed boolean[] # Which rows do not show the whole of their playlist's name, and so have a tooltip
 ---@field recentRevision number? # The taxonomy revision they were asked at
 ---@field hover (fun(x: number?, relY: number): beat.Message?)?
 ---@field resize (fun(size: number): beat.Message)?
@@ -415,7 +433,7 @@ local playlistRows = setmetatable({}, { __mode = "k" })
 local function stateOf(app)
 	local state = geometry[app]
 	if state == nil then
-		state = { listTop = 0, rowStep = 1, rowHeight = 0, artSize = 0, artX = 0 }
+		state = { listTop = 0, rowStep = 1, rowHeight = 0, artSize = 0, artX = 0, unnamed = {} }
 		geometry[app] = state
 	end
 	return state
@@ -481,7 +499,7 @@ local function hoverMessage(app, relY)
 	if offset >= 0 then
 		local index = math.floor(offset / rowStep) + 1
 		local within = offset - (index - 1) * rowStep
-		if index <= #playlists and within < rowHeight then
+		if index <= #playlists and within < rowHeight and state.unnamed[index] then
 			local rowTop = listTop + (index - 1) * rowStep
 			hovered = {
 				id = playlists[index].id,
@@ -745,6 +763,9 @@ local function buildSidebar()
 	local rows = {}
 	local countMeasure = cache.of(ctx, countMeasureStyle, "sidebarCountMeasure") --[[@as wonderland.StyleBuilder]]
 
+	local createMeasure = cache.of(ctx, createMeasureStyle, "sidebarCreateMeasure") --[[@as wonderland.StyleBuilder]]
+	local unnamed = state.unnamed
+
 	local playlistCount = #playlists
 	for at = 1, playlistCount do
 		local playlist = playlists[at]
@@ -764,19 +785,23 @@ local function buildSidebar()
 		local rowChildren = kept.children
 		rowChildren[1] = PlaylistArt.view(app, artProps)
 		local used = 1
+		-- The two lines come and go together, once there is room for the count and a name as long: a
+		-- longer name is cut to the row, and the tooltip has the whole of it.
 		local count = format.count(#tracks, "track")
-		local ink = inkWidth(app, count, countMeasure, smallInk, smallLatin)
-		local alpha = labelAlpha(playRoom, artSize + playGap + ink)
+		local countInk = inkWidth(app, count, countMeasure, types.xs, smallLatin)
+		local nameInk = inkWidth(app, playlist.name, createMeasure, smallInk, smallLatin)
+		local textRoom = playRoom - artSize - playGap
+		local alpha = labelAlpha(playRoom, artSize + playGap + countInk)
 		if alpha > 0 then
-			local width = math.min(playRoom - artSize - playGap, ink)
-			local countStyle = cache.of(ctx, countTextStyle, "sidebarCount", alpha, width) --[[@as wonderland.StyleBuilder]]
+			local nameStyle = cache.of(ctx, playlistNameStyle, "sidebarPlaylistName", alpha, textRoom) --[[@as wonderland.StyleBuilder]]
+			local countStyle = cache.of(ctx, countTextStyle, "sidebarCount", alpha, textRoom) --[[@as wonderland.StyleBuilder]]
+			local textStyle = cache.of(ctx, playlistTextStyle, "sidebarPlaylistText", textRoom, rowHeight) --[[@as wonderland.StyleBuilder]]
 			used = 2
-			rowChildren[2] = text(count):style(countStyle)
+			rowChildren[2] = div():style(textStyle):children(text(playlist.name):style(nameStyle), text(count):style(countStyle))
 		end
+		unnamed[at] = alpha <= 0 or nameInk > textRoom
 		for index = used + 1, #rowChildren do rowChildren[index] = nil end
 
-		-- A row that is not being pointed at says nothing; the tooltip is where a playlist gets
-		-- its name back. The list's own hit test is what knows which row the pointer is over.
 		local rowProps = kept.row
 		if rowProps == nil then
 			rowProps = { height = rowHeight }
@@ -785,7 +810,7 @@ local function buildSidebar()
 		rowProps.height, rowProps.gap = rowHeight, playGap
 		-- The same inset as the navigation and create rows: the artwork lines up with
 		-- their icons instead of sitting flush against the rail's own padding.
-		rowProps.padding, rowProps.justify, rowProps.active = playPad, "space-between", active
+		rowProps.padding, rowProps.active = playPad, active
 		rowProps.key, rowProps.onClick, rowProps.children = playlistKey(playlist.id), playlistMessage(playlist), rowChildren
 		local row = ui.listRow(ctx, rowProps)
 		-- A tag's automatic playlist is removed with its tag rather than from its row.
@@ -795,7 +820,6 @@ local function buildSidebar()
 
 	-- The create row's geometry is the playlist rows' height and artwork, so the two read as one
 	-- list: one record of builders per size and label opacity the rail comes to.
-	local createMeasure = cache.of(ctx, createMeasureStyle, "sidebarCreateMeasure") --[[@as wonderland.StyleBuilder]]
 	local createInk = inkWidth(app, "New playlist", createMeasure, types.sm, smallLatin)
 	local createAlpha = labelAlpha(playRoom, artSize + playGap + createInk)
 	local createWidth = math.min(playRoom - artSize - playGap, createInk)
@@ -1079,7 +1103,7 @@ function sidebar.view(app, props)
 	return memo("sidebar", version, buildSidebar)
 end
 
---- The name a sidebar playlist hides until it is pointed at. It is drawn over the page rather
+--- The name of a sidebar playlist whose row has no room for it. It is drawn over the page rather
 --- than inside the narrow sidebar, and clamped so the last row's label stays on screen.
 ---@class beat.components.chrome.SidebarTooltipProps
 ---@field width number # The window's width

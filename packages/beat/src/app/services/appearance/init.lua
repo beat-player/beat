@@ -107,14 +107,21 @@ end
 ---@param name string
 ---@return string
 function Appearance:accentColour(name)
-	return theme.accentColour(name)
+	return theme.accentColour(name, self.theme.name)
+end
+
+--- The colour that was picked, which on a theme it would be lost against is not the one drawn.
+---@param name string
+---@return string
+function Appearance:pickedColour(name)
+	return theme.pickedColour(name)
 end
 
 --- The ink that reads on `name`'s colour.
 ---@param name string
 ---@return string
 function Appearance:accentInk(name)
-	return theme.accentInk(name)
+	return theme.accentInk(name, self.theme.name)
 end
 
 ---@param animate boolean? # False for a live picker, whose turns should not trail the pointer
