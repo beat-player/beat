@@ -44,6 +44,45 @@ local REPEAT = { type = "repeat" }
 local NEXT = { type = "next" }
 ---@type beat.PreviousMessage
 local PREVIOUS = { type = "previous" }
+---@type beat.ToggleVolumeMessage
+local TOGGLE_VOLUME = { type = "toggleVolume" }
+
+-- The meter behind the screen, the same on every build.
+local SPECTRUM = { intensity = 0.7, reach = 0.8, bold = true }
+
+-- What the tap buttons, the glyphs, the cover and the progress bar are asked for, written again
+-- for each one: each reads its props and keeps nothing, and the screen is built again every
+-- second a track plays.
+---@type beat.components.TapButtonProps
+local tapProps = { name = "", size = 0, hit = 0, onClick = NEXT }
+---@type beat.ui.IconProps
+local iconProps = { name = "", size = 0, colour = "" }
+---@type beat.components.CoverProps
+local coverProps = { album = nil --[[@as beat.Album]], size = 0, radius = 0, glow = true }
+---@type beat.components.ProgressProps
+local progressProps = { track = nil --[[@as beat.Track]], player = nil --[[@as beat.Player]], width = 0, mobile = false }
+
+---@param ctx beat.ui.Context
+---@param name string
+---@param size number
+---@param hit number
+---@param onClick beat.Message
+---@param active boolean?
+---@return wonderland.Element
+local function tap(ctx, name, size, hit, onClick, active)
+	tapProps.name, tapProps.size, tapProps.hit, tapProps.onClick, tapProps.active = name, size, hit, onClick, active
+	return tapButton.view(ctx, tapProps)
+end
+
+---@param ctx beat.ui.Context
+---@param name string
+---@param size number
+---@param colour string
+---@return wonderland.Element
+local function glyph(ctx, name, size, colour)
+	iconProps.name, iconProps.size, iconProps.colour = name, size, colour
+	return ui.icon(ctx, iconProps)
+end
 
 -- The glyph on the shuffle button's corner badge: the kind of shuffle that is on. A plain track
 -- shuffle has no badge, so the button looks as it always has.
@@ -94,13 +133,7 @@ end
 ---@param hit number
 local function volumeButton(app, ctx, size, hit)
 	local muted = app.services.settings.values.isMuted
-	return tapButton.view(ctx, {
-		name = muted ? "mute" : "volume",
-		size = size,
-		hit = hit,
-		onClick = { type = "toggleVolume" },
-		active = app:overlay("volume") ~= nil
-	})
+	return tap(ctx, muted ? "mute" : "volume", size, hit, TOGGLE_VOLUME, app:overlay("volume") ~= nil)
 end
 
 --- Three dots, drawn rather than taken from the icon face: the face has no ellipsis, and a
@@ -150,7 +183,7 @@ end
 local function shuffleButton(app, ctx, size, hit, mode)
 	local badge = SHUFFLE_BADGES[mode]
 	if badge == nil then
-		return tapButton.view(ctx, { name = "shuffle", size = size, hit = hit, onClick = SHUFFLE, active = mode ~= "off" })
+		return tap(ctx, "shuffle", size, hit, SHUFFLE, mode ~= "off")
 	end
 
 	local theme = app.services.appearance.theme
@@ -655,15 +688,13 @@ function nowPlaying.view(app, overlay, window)
 	local stageGap = compact ? (theme:px(6)) : (theme:px(10))
 
 	local screen = screenStyles(theme, mobile)
-	local header = div():style(screen.header):children({
-		tapButton.view(ctx, {
-			name = "chevronDown",
-			size = theme:px(34),
-			hit = mobile and theme:px(48) or theme:px(34),
-			onClick = EXPAND
-		})
-	})
-	local contentChildren = {}
+	local header = div():style(screen.header):children(
+		tap(ctx, "chevronDown", theme:px(34), mobile and theme:px(48) or theme:px(34), EXPAND)
+	)
+	-- The FFT belongs to the window, not to the padded content: the content's gutter only
+	-- positions the controls, while the background bars run to every edge.
+	local root = div():style(screen.screen):children(spectrumBackground.view(app, SPECTRUM))
+	local content = div():style(contentStyle(theme, margin + topInset, margin))
 
 	if track ~= nil and album ~= nil then
 		local coverSize
@@ -722,12 +753,13 @@ function nowPlaying.view(app, overlay, window)
 			topInset
 		)
 
+		coverProps.album, coverProps.size, coverProps.radius = album, coverSize, theme:radius("lg")
 		local coverFrame = div():style(stage.cover):onClick(navigateAlbum(album)):onContextMenu(albumCard.actions(album).menu):children(
-			cover.view(app, { album = album, size = coverSize, radius = theme:radius("lg"), glow = true })
+			cover.view(app, coverProps)
 		)
-		local textRows = {
+		local textColumn = div():style(stage.textColumn):children(
 			text(track.title):style(section.title),
-			div():style(section.line):children({
+			div():style(section.line):children(
 				text(album.title)
 					:style(section.album)
 					:hover(section.albumHover)
@@ -738,8 +770,8 @@ function nowPlaying.view(app, overlay, window)
 					:style(section.artist)
 					:hover(section.artistHover)
 					:onClick(navigateArtist(track.artistId))
-			})
-		}
+			)
+		)
 		local queue = app.services.playback.player.queue
 		local repeatIcon = queue?.repeatMode == "one" ? "repeatOne" : "repeat"
 		local repeatActive = queue ~= nil and queue.repeatMode ~= "off"
@@ -747,50 +779,31 @@ function nowPlaying.view(app, overlay, window)
 		local toolHit = screen.toolHit
 		local toolGap = screen.toolGap
 		local toolGroupWidth = screen.toolGroupWidth
-		local toolChildren = {
-			div():style(screen.toolGroup):children({
-				tapButton.view(ctx, {
-					name = "queue",
-					size = toolSize,
-					hit = toolHit,
-					onClick = TOGGLE_QUEUE,
-					active = app:overlay("queue") ~= nil
-				}),
+		local toolRow = div():style(screen.toolRow):children(
+			div():style(screen.toolGroup):children(
+				tap(ctx, "queue", toolSize, toolHit, TOGGLE_QUEUE, app:overlay("queue") ~= nil),
 				moreButton(app, ctx, toolSize, toolHit, TOGGLE_MORE, app:overlay("more") ~= nil)
-			})
-		}
+			)
+		)
 		-- The rating sits between the two groups where the row has room for it; a narrow stage
 		-- still has it at the top of the three dots' menu.
 		local starSize = theme:px(16)
 		local starGap = theme:px(2)
 		if app.registry:hasPlugin("ratings") and progressWidth - toolGroupWidth * 2 >= starSize * 5 + starGap * 4 + theme:px(24) then
-			toolChildren[#toolChildren + 1] = ui.rating(ctx, {
+			toolRow:children(ui.rating(ctx, {
 				value = app.services.collections.taxonomy:rating(names.trackKey(track)),
 				onRate = rateFor(track),
 				size = starSize,
 				gap = starGap
-			})
+			}))
 		end
 		local shuffleMode = queue ~= nil and queue.shuffleMode or "off"
 		local shuffle = shuffleButton(app, ctx, toolSize, toolHit, shuffleMode)
 		shuffle:onContextMenu(SHUFFLE_MENU)
-		toolChildren[#toolChildren + 1] = div():style(screen.toolGroup):children({
-			shuffle,
-			tapButton.view(ctx, {
-				name = repeatIcon,
-				size = toolSize,
-				hit = toolHit,
-				onClick = REPEAT,
-				active = repeatActive
-			})
-		})
-		textRows[#textRows + 1] = div():style(screen.toolRow):children(toolChildren)
-		textRows[#textRows + 1] = progress.view(app, {
-			track = track,
-			player = app.services.playback.player,
-			width = progressWidth,
-			mobile = mobile
-		})
+		toolRow:children(div():style(screen.toolGroup):children(shuffle, tap(ctx, repeatIcon, toolSize, toolHit, REPEAT, repeatActive)))
+		progressProps.track, progressProps.player = track, app.services.playback.player
+		progressProps.width, progressProps.mobile = progressWidth, mobile
+		textColumn:children(toolRow, progress.view(app, progressProps))
 
 		-- The transport is centred by a spacer either side rather than by spreading the row: the
 		-- panels below are boxes offset from the row, and a spread row still counts them among the
@@ -799,20 +812,21 @@ function nowPlaying.view(app, overlay, window)
 		local playing = app.services.playback.player:isPlaying()
 		local playMark = app.services.playback.player:isLoading()
 				and spinner.view(app, theme:px(24 * transport), theme.accentInk)
-			or ui.icon(ctx, { name = playing ? "pause" : "play", size = theme:px(24 * transport), colour = theme.accentInk })
-		local nextButton = tapButton.view(ctx, { name = "next", size = skipSize, hit = skipHit, onClick = NEXT })
+			or glyph(ctx, playing ? "pause" : "play", theme:px(24 * transport), theme.accentInk)
+		local previousButton = tap(ctx, "previous", skipSize, skipHit, PREVIOUS)
+		local nextButton = tap(ctx, "next", skipSize, skipHit, NEXT)
 		nextButton:onContextMenu(SKIP_MENU)
-		local controlChildren = {
+		local controls = div():style(stage.controls):children(
 			volumeButton(app, ctx, theme:px(28 * transport), sideHit),
 			div():style(stage.spacer),
-			div():style(stage.playGroup):children({
-				tapButton.view(ctx, { name = "previous", size = skipSize, hit = skipHit, onClick = PREVIOUS }),
+			div():style(stage.playGroup):children(
+				previousButton,
 				div():style(stage.playCircle):onClick(TOGGLE_PLAY):children(playMark),
 				nextButton
-			}),
+			),
 			div():style(stage.spacer),
 			equalizerButton(app, ctx, theme:px(28 * transport), sideHit, TOGGLE_EQUALIZER, app:overlay("equalizer") ~= nil)
-		}
+		)
 
 		-- The panels opened from the tool row are placed from the row's place and the room around
 		-- it. Their anchor records live on this screen's state rather than being made per frame;
@@ -827,9 +841,7 @@ function nowPlaying.view(app, overlay, window)
 		volumeAnchor.height = panelHeight
 		volumeAnchor.y = compact and (-panelHeight - theme:px(8)) or (controlHeight + theme:px(8))
 		local volumePanel = anchored(app, "volume", volumeAnchor, window)
-		if volumePanel ~= nil then
-			controlChildren[#controlChildren + 1] = volumePanel
-		end
+		if volumePanel ~= nil then controls:children(volumePanel) end
 
 		local lead = stacked and (coverSize + stackGap) or 0
 		local rowTop = margin + mainPad + (availableHeight - mainPad * 2 - lead - textHeight) / 2 + lead + titleSize + subtitleType + stageGap * 2
@@ -851,9 +863,7 @@ function nowPlaying.view(app, overlay, window)
 		queueAnchor.toolWidth = progressWidth
 		queueAnchor.room = room
 		local queuePanel = anchored(app, "queue", queueAnchor, window)
-		if queuePanel ~= nil then
-			controlChildren[#controlChildren + 1] = queuePanel
-		end
+		if queuePanel ~= nil then controls:children(queuePanel) end
 		local menuAnchor = state.menuAnchor
 		if menuAnchor == nil then
 			menuAnchor = { room = room }
@@ -863,25 +873,14 @@ function nowPlaying.view(app, overlay, window)
 		menuAnchor.room = room
 		menuAnchor.x = toolHit + toolGap
 		local menu = anchored(app, "more", menuAnchor, window)
-		if menu ~= nil then
-			controlChildren[#controlChildren + 1] = menu
-		end
-		textRows[#textRows + 1] = div():style(stage.controls):children(controlChildren)
+		if menu ~= nil then controls:children(menu) end
+		textColumn:children(controls)
 
-		contentChildren[#contentChildren + 1] = div():style(stage.main):children({
-			coverFrame,
-			div():style(stage.textColumn):children(textRows)
-		})
+		content:children(div():style(stage.main):children(coverFrame, textColumn))
 	end
-	contentChildren[#contentChildren + 1] = header
+	content:children(header)
 
-	-- The FFT belongs to the window, not to the padded content: the content's gutter only
-	-- positions the controls, while the background bars run to every edge.
-	local content = div():style(contentStyle(theme, margin + topInset, margin)):children(contentChildren)
-
-	local children = { spectrumBackground.view(app, { intensity = 0.7, reach = 0.8, bold = true }), content }
-
-	return div():style(screen.screen):children(children)
+	return root:children(content)
 end
 
 return nowPlaying

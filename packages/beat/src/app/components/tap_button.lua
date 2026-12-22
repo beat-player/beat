@@ -9,6 +9,10 @@ local tapButton = {}
 ---@type beat.ui.IconButtonProps?
 local buttonProps
 
+-- The glyph's props, written again for each button the same way.
+---@type beat.ui.IconProps
+local iconProps = { name = "", size = 0, colour = "" }
+
 ---@class beat.components.TapButtonProps
 ---@field name string # The icon face's name
 ---@field size number # The mark's size: the glyph is drawn at a share of it
@@ -23,7 +27,8 @@ local buttonProps
 function tapButton.view(ctx, props)
 	local colour = props.active ? (ctx:color("text")) : (ctx:color("muted"))
 	local glyphSize = math.max(18, math.floor(props.size * 0.8 + 0.5))
-	local content = ui.icon(ctx, { name = props.name, size = glyphSize, colour = colour })
+	iconProps.name, iconProps.size, iconProps.colour = props.name, glyphSize, colour
+	local content = ui.icon(ctx, iconProps)
 	local built = buttonProps
 	if built == nil then
 		built = { size = props.hit, onClick = props.onClick, key = props.key, content = content }
