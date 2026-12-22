@@ -12,6 +12,7 @@ local names = require("beat.music.names")
 local artwork = require("beat.music.artwork")
 local audio = require("treble.audio")
 local time = require("wonderland.time")
+local rows = require("beat.app.services.library.rows")
 
 local Inspect = {}
 
@@ -79,9 +80,9 @@ local function inspectOne(state, entry)
 
 	local record = state.known[entry.path]
 	if record ~= nil then
-		local cover = record.coverCache
+		local cover = record[rows.COVER_CACHE]
 		-- A cover the cache no longer holds is made again, so a rescan restores a cleaned cache.
-		if record.modified == fileEntry.modifyTime
+		if record[rows.MODIFIED] == fileEntry.modifyTime
 			and (cover == nil or (type(cover) == "string" and fs.isfile(cover))) then
 			if type(cover) == "string" then state.usedCovers[cover] = true end
 			state.tracks += 1

@@ -315,11 +315,45 @@ test.it("hands a scan records for the tracks a cache could vouch for", function(
 	service.outdated = nil
 	local records = assert(service:records())
 	test.equal(#records, 1, "a current library hands every track to the scan")
-	test.equal(assert(records[1]).path, entry.path)
-	test.equal(assert(records[1]).title, "01 - Heard Em Say")
+	local record = rows.unpack(assert(records[1]), {})
+	test.equal(record.path, entry.path)
+	test.equal(record.title, "01 - Heard Em Say")
 
 	service.outdated = { entry.path }
 	test.equal(#assert(service:records()), 0, "a track an older cache could not vouch for is read again")
+end)
+
+test.it("hands a rescan its records in a few hundred bytes a track", function()
+	---@type table
+	local deps = {
+		settings = { values = { root = ROOT } },
+		options = { scan = false },
+		emit = function() end
+	}
+	---@cast deps { settings: beat.SettingsService, options: { scan: boolean? }, emit: fun(message: table) }
+	local service = LibraryService.new(deps)
+	local library = Library.new(ROOT)
+	local count = 500
+	for i = 1, count do
+		local info, entry = file(string.format("%03d - Song", i), "Kanye West")
+		info.tags.genre = "Hip-Hop"
+		info.fingerprint = string.format("%016d", i)
+		library:add(info, entry, nil, "/cache/cover.jpg")
+	end
+	library:finish()
+	service.current = library
+
+	collectgarbage()
+	collectgarbage()
+	local before = collectgarbage("count")
+	local records = assert(service:records())
+	collectgarbage()
+	collectgarbage()
+	local perRecord = (collectgarbage("count") - before) * 1024 / count
+	test.equal(#records, count)
+	-- The scan holds every one of these while it runs. A row is an array of the track's values,
+	-- about 230 bytes; a record keyed by name was a hash of 32 slots and over 900.
+	test.truthy(perRecord < 400, string.format("%.0f bytes a record", perRecord))
 end)
 
 test.it("pours a cache through a channel as rows the window reads back whole and cheaply", function()

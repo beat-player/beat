@@ -7,6 +7,7 @@ local Picker = require("beat.app.services.scan.picker")
 -- that only browses the cached library never needs it.
 local function scanJob() return require("beat.app.services.scan.job") end
 local path = require("path")
+local rows = require("beat.app.services.library.rows")
 local time = require("wonderland.time")
 local Log = require("beat.log")
 local platform = require("beat.platform")
@@ -249,10 +250,10 @@ end
 ---@field cover string?
 ---@field coverCache string?
 
---- A file the scan did not open: the record the library cache already holds.
+--- A file the scan did not open: the library's row for it (`beat.app.services.library.rows`).
 ---@class beat.ScanReusedEvent
 ---@field type "reused"
----@field record beat.CachedTrack
+---@field record table<number, unknown>
 
 ---@param value unknown
 ---@return value is beat.ScanTrackEvent
@@ -266,8 +267,12 @@ end
 local function isReusedEvent(value)
 	if type(value) ~= "table" or value.type ~= "reused" then return false end
 	local record = value.record
-	return type(record) == "table" and type(record.path) == "string"
+	return type(record) == "table" and type(record[rows.PATH]) == "string"
 end
+
+-- The named record a reused row is read into, one row at a time: `addCached` keeps none of it.
+---@type table<string, unknown>
+local reusedRecord = {}
 
 --- The tracks a job has produced, into the library, until the tick's share of a frame is spent.
 --- The inspectors may have pushed them long ago: what bounds a tick is the reading and the adding,
@@ -290,13 +295,13 @@ function Scan:ingest(job, errors)
 			elseif isReusedEvent(event) and library.current ~= nil then
 				-- A file the scan did not open: the library's own record for it, which a cache
 				-- stored and the scan carried forward.
-				local ok, err = pcall(library.addCached, library, event.record)
+				local ok, err = pcall(library.addCached, library, rows.unpack(event.record, reusedRecord))
 				if not ok then
 					self.toasts:show("Could not read a scanned track", "error")
 					if errors ~= nil then
 						local record = event.record
 						errors[#errors + 1] = {
-							path = tostring(record.path),
+							path = tostring(record[rows.PATH]),
 							message = tostring(err)
 						}
 					end

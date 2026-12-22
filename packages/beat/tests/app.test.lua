@@ -13,6 +13,7 @@ local App = require("beat.app")
 
 ---@class AppTest.PageState: beat.PageState
 local TagStore = require("beat.app.services.collections.store")
+local rows = require("beat.app.services.library.rows")
 local fs = require("fs")
 local style = require("wonderland.style")
 local treble = require("treble")
@@ -2312,7 +2313,8 @@ test.it("adds a reused track from a background scan without reading it", functio
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.library.current = Library.new("/beat-fixtures")
 
-	local job = scriptedJob({ { type = "reused", record = { path = "/beat-fixtures/2.wav", key = "single\0/beat-fixtures/2.wav", title = "Second", artist = "Artist", album = "Second", albumArtist = "Artist", duration = 180, format = "WAV", sampleRate = 44100, channels = 2, hasPicture = false, modified = 0 } } }, { phase = "inspect", files = 1, inspected = 1, tracks = 1, skipped = 0, errors = {}, current = "/beat-fixtures/2.wav" })
+	local row = rows.of({ path = "/beat-fixtures/2.wav", key = "single\0/beat-fixtures/2.wav", title = "Second", artist = "Artist", album = "Second", albumArtist = "Artist", duration = 180, format = "WAV", sampleRate = 44100, channels = 2, hasPicture = false, modified = 0 })
+	local job = scriptedJob({ { type = "reused", record = row } }, { phase = "inspect", files = 1, inspected = 1, tracks = 1, skipped = 0, errors = {}, current = "/beat-fixtures/2.wav" })
 	job.changed = true
 
 	test.truthy(App.services.scan:ingest(job, nil), "the reused record changed the library")

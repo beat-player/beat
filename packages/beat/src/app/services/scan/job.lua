@@ -15,6 +15,7 @@ local Log = require("beat.log")
 local Scanner = require("beat.music.scan")
 local artworkCache = require("beat.music.artwork_cache")
 local time = require("wonderland.time")
+local rows = require("beat.app.services.library.rows")
 
 -- Inspectors reading shards at once. Several are what matters on a mount where each read is a
 -- round trip, so more in flight is more of the network busy at the same time.
@@ -324,7 +325,7 @@ function ScanJob.new(root)
 	)
 end
 
----@param records table[]? # Records from the library already loaded, for files a scan can skip
+---@param records table[]? # Rows from the library already loaded, for files a scan can skip
 ---@return table<string, table>
 local function knownByPath(records)
 	local known = {}
@@ -333,7 +334,10 @@ local function knownByPath(records)
 	for _, record in ipairs(records) do
 		-- A record that cannot travel is left out, and its file is read again: one bad tag must
 		-- not stop a scan from starting.
-		if type(record) == "table" and type(record.path) == "string" then known[record.path] = record end
+		if type(record) == "table" then
+			local file = record[rows.PATH]
+			if type(file) == "string" then known[file] = record end
+		end
 	end
 	return known
 end
@@ -341,7 +345,7 @@ end
 --- A scan of `root` on threads of this process. The folder walk and the file inspections run on
 --- threads of their own; the polls that follow take what they send a batch at a time.
 ---@param root string
----@param known table[]? # Records from the library already loaded, for files a scan can skip
+---@param known table[]? # Rows from the library already loaded, for files a scan can skip
 ---@return beat.ScanJob
 function ScanJob.start(root, known)
 	reap()

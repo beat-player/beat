@@ -517,8 +517,10 @@ function LibraryService:add(info, entry, cover, coverCache)
 	return track, gainedCover
 end
 
---- The records a scan can take from what is already loaded instead of reading the files again.
---- Tracks an older cache could not vouch for are left out, so the scan reads those again.
+--- The records a scan can take from what is already loaded instead of reading the files again,
+--- as rows (`beat.app.services.library.rows`): the scan holds all of them, and hands each
+--- inspector its share, for as long as it runs. Tracks an older cache could not vouch for are
+--- left out, so the scan reads those again.
 ---@return table[]?
 function LibraryService:records()
 	local library = self.current
@@ -534,7 +536,7 @@ function LibraryService:records()
 	for _, track in ipairs(library.tracks) do
 		if skip == nil or not skip[track.path] then
 			local album = library:album(track.albumId)
-			records[#records + 1] = LibraryCache.pack(track, album?.key)
+			records[#records + 1] = rows.pack(track, album?.key)
 		end
 	end
 	return records

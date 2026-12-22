@@ -8,6 +8,7 @@ local fs = require("fs")
 local path = require("path")
 local threading = require("threading")
 local ScanJob = require("beat.app.services.scan.job")
+local rows = require("beat.app.services.library.rows")
 local time = require("wonderland.time")
 
 local TONE = assert(fs.read("tests/fixtures/tone.wav"))
@@ -210,13 +211,13 @@ test.it("takes a file whose modification time has not changed from the records i
 		modified = assert(stat.modifyTime)
 	}
 
-	local job = ScanJob.start(root, { record })
+	local job = ScanJob.start(root, { rows.of(record) })
 	local reused, scanned = 0, 0
 	local reusedTitle = nil
 	for _, event in ipairs(drain(job)) do
 		if event.type == "reused" then
 			reused += 1
-			reusedTitle = event.record and event.record.title
+			reusedTitle = event.record and rows.unpack(event.record, {}).title
 		elseif event.type == "track" then
 			scanned += 1
 		end
