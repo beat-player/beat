@@ -405,3 +405,99 @@ test.it("pours a cache through a channel as rows the window reads back whole and
 	test.truthy(perRecord < 400, string.format("%.0f bytes a record", perRecord))
 	fs.delete(paths.file("library.json"))
 end)
+
+--- Saves a cache of `count` tracks, and answers the library it was made from.
+---@param count number
+---@return beat.Library
+local function saveTracks(count)
+	local library = Library.new(ROOT)
+	for i = 1, count do library:add(file(string.format("%04d - Song", i), "Kanye West")) end
+	library:finish()
+	test.equal(LibraryCache.save(library), true)
+	return library
+end
+
+---@param options { scan: boolean? }?
+---@return beat.LibraryService
+local function loadingService(options)
+	---@type table
+	local deps = { settings = { values = { root = ROOT } }, options = options or {}, emit = function() end }
+	---@cast deps { settings: beat.SettingsService, options: { scan: boolean? }, emit: fun(message: table) }
+	return LibraryService.new(deps)
+end
+
+test.it("keeps the loading thread from filling the channel with the whole cache", function()
+	local threading = require("threading")
+	local count = 600
+	saveTracks(count)
+	local cacheFile = LibraryCache.file()
+	local events, credits = threading.channel(), threading.channel()
+	local reader = threading.spawn(function()
+		require("beat.app.services.library.cache").pour(cacheFile, "/music", events, 2, credits)
+	end)
+
+	for _ = 1, 1000 do
+		if events:count() >= LibraryCache.AHEAD then break end
+		threading.sleep(5)
+	end
+	-- Time enough for a thread that was not going to wait to have read the rest.
+	threading.sleep(100)
+	test.equal(events:count(), LibraryCache.AHEAD, "the thread waits for the window")
+
+	local taken, messages = 0, 0
+	while events:wait(5000) do
+		local message = events:pop() --[[@as { kind: string, records: unknown[]? }]]
+		if message.kind == "done" then break end
+		taken += #assert(message.records)
+		messages += 1
+		if messages % LibraryCache.CREDIT == 0 then credits:push(true) end
+	end
+	reader:join()
+	test.equal(taken, count, "and goes on to the end once it is told to")
+	fs.delete(cacheFile)
+end)
+
+test.it("finishes a load asked for while its thread is still waiting for the window", function()
+	local count = (LibraryCache.AHEAD + LibraryCache.CREDIT) * 16 + 5
+	saveTracks(count)
+	local service = loadingService()
+	service:startLoad()
+	test.equal(#assert(service:load()).tracks, count)
+	test.falsy(service:isLoading())
+	fs.delete(LibraryCache.file())
+end)
+
+test.it("lets a loading thread go when the load is cancelled while it waits", function()
+	local threading = require("threading")
+	saveTracks((LibraryCache.AHEAD + LibraryCache.CREDIT) * 16)
+	local service = loadingService()
+	service:startLoad()
+	local handle = assert(service.loadHandle)
+	local events = assert(service.loadEvents)
+	for _ = 1, 1000 do
+		if events:count() >= LibraryCache.AHEAD then break end
+		threading.sleep(5)
+	end
+	-- Closed without `cancelLoad` letting go of the thread, so that its end can be seen here.
+	service.loadHandle = nil
+	service:cancelLoad()
+	for _ = 1, 1000 do
+		if handle:done() then break end
+		threading.sleep(5)
+	end
+	test.truthy(handle:done(), "the thread ended")
+	fs.delete(LibraryCache.file())
+end)
+
+test.it("takes a cache cut short for no cache, not for the part of it that is there", function()
+	saveTracks(200)
+	local cache = LibraryCache.file()
+	local whole = assert(fs.read(cache))
+	assert(fs.write(cache, whole:sub(1, math.floor(#whole / 2))))
+	test.equal(LibraryCache.load(ROOT), nil)
+
+	local service = loadingService()
+	service:startLoad()
+	test.equal(service:load(), nil)
+	fs.delete(cache)
+end)

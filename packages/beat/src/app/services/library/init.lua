@@ -62,6 +62,8 @@ local SAVE_TICK = 0.03
 ---@field loadStarted boolean # Whether the read was started, by a tick or by `load`
 ---@field loadHandle threading.Handle? # The thread reading the cache, while it runs
 ---@field loadEvents threading.Channel? # Its messages, until the library is complete
+---@field loadCredits threading.Channel? # Where the thread is told how many of them were taken
+---@field loadTaken number? # The messages of records taken so far
 ---@field finishing boolean # Whether the sort that closes the load or scan is still running
 ---@field changeAt number? # When the loading library last asked the app for a frame
 ---@field sortedAt number? # When the album order `sortedAlbums` was computed
@@ -104,6 +106,8 @@ function LibraryService.new(deps)
 		changeAt = nil,
 		loadHandle = nil,
 		loadEvents = nil,
+		loadCredits = nil,
+		loadTaken = 0,
 		saving = nil,
 		saveWaiters = nil,
 		settings = deps.settings,
@@ -145,14 +149,15 @@ function LibraryService:startLoad()
 	end
 	self.loadStarted = true
 
-	local events = threading.channel()
+	local events, credits = threading.channel(), threading.channel()
 	local file = LibraryCache.file()
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH)
+		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH, credits)
 	end)
 	if not ok then
 		Log.write("error", "the library cache could not be read on a thread: " .. tostring(handle))
 		events:close()
+		credits:close()
 		self.loading = false
 		self.loaded:fire(nil)
 		return
@@ -160,6 +165,8 @@ function LibraryService:startLoad()
 
 	self.loadHandle = handle --[[@as threading.Handle]]
 	self.loadEvents = events
+	self.loadCredits = credits
+	self.loadTaken = 0
 end
 
 --- The records a loading thread's message carries: dropped whole when one is not a table, so a
@@ -229,9 +236,11 @@ function LibraryService:completeLoad(outdated, valid)
 		library = Library.new(assert(self.root))
 		self.current = library
 	end
-	local events = self.loadEvents
+	local events, credits = self.loadEvents, self.loadCredits
 	self.loading = false
-	self.loadEvents = nil
+	self.loadEvents, self.loadCredits = nil, nil
+	-- Closed before the join: a thread still waiting for a credit would never end.
+	if credits ~= nil then credits:close() end
 	if self.loadHandle ~= nil then
 		pcall(self.loadHandle.join, self.loadHandle)
 		self.loadHandle = nil
@@ -266,6 +275,10 @@ function LibraryService:pumpLoad(deadline)
 			local records = recordBatch(message.records)
 			if records == nil then break end
 			changed = self:addRecords(records) or changed
+			local taken = (self.loadTaken or 0) + 1
+			self.loadTaken = taken
+			local credits = self.loadCredits
+			if credits ~= nil and taken % LibraryCache.CREDIT == 0 then credits:push(true) end
 			if time.now() >= deadline then break end
 		elseif kind == "done" then
 			-- The records are all in, but the sort that closes them has not run: the page is built
@@ -385,12 +398,17 @@ function LibraryService:load()
 		return library
 	end
 
-	if self.loadHandle ~= nil then
-		pcall(self.loadHandle.join, self.loadHandle)
-		self.loadHandle = nil
+	-- The thread sends no more than it is given credit for, so what it has sent is taken until it
+	-- ends rather than after it has.
+	while self.loading do
+		self:pumpLoad(math.huge)
+		local events, handle = self.loadEvents, self.loadHandle
+		if self.loading and (events == nil or (handle ~= nil and handle:done() and events:count() == 0)) then
+			self:completeLoad(nil, false)
+		elseif events ~= nil then
+			events:wait(50)
+		end
 	end
-	if self.loadEvents ~= nil then self:pumpLoad(math.huge) end
-	if self.loading then self:completeLoad(nil, false) end
 	while self.finishing do self:finishStep(math.huge) end
 	return self.current
 end
@@ -399,13 +417,14 @@ end
 --- the cache is still being read. The thread is told by the closed channel at its next push, and
 --- let go rather than holding a frame or a restart still.
 function LibraryService:cancelLoad()
-	local events, handle = self.loadEvents, self.loadHandle
-	self.loadEvents, self.loadHandle = nil, nil
+	local events, credits, handle = self.loadEvents, self.loadCredits, self.loadHandle
+	self.loadEvents, self.loadCredits, self.loadHandle = nil, nil, nil
 	self.loading = false
 	self.loadStarted = false
 	self.finishing = false
 	self.changeAt = nil
 	if events ~= nil then events:close() end
+	if credits ~= nil then credits:close() end
 	if handle ~= nil then
 		if handle:done() then
 			pcall(handle.join, handle)
