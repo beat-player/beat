@@ -218,6 +218,14 @@ local worker = nil
 -- did before there was a worker, rather than never running at all.
 local canSpawn = true
 
+-- How long the worker is kept with nothing to do. Its thread has a Lua state of its own, more than a
+-- megabyte with the modules in it, and most of a session asks for no file at all.
+local WORKER_IDLE = 10
+
+-- The streams opened and not yet committed or discarded, by path.
+---@type table<string, true>
+local open = {}
+
 ---@type beat.FileJob[]
 local queue = {}
 -- Jobs handed to the worker whose answers have not been read.
@@ -400,6 +408,7 @@ end
 ---@param file string
 ---@param header string
 function files.open(file, header)
+	open[file] = true
 	submit({ op = "open", path = file, data = header })
 end
 
@@ -413,11 +422,13 @@ end
 ---@param to string
 ---@param onDone beat.FileCallback
 function files.commit(file, to, onDone)
+	open[file] = nil
 	submit({ op = "commit", path = file, to = to }, onDone)
 end
 
 ---@param file string
 function files.discard(file)
+	open[file] = nil
 	submit({ op = "discard", path = file })
 end
 
@@ -467,6 +478,28 @@ end
 ---@return boolean
 function files.idle()
 	return sent == 0 and #queue == 0
+end
+
+--- Whether there is a worker, busy or not.
+---@return boolean
+function files.working()
+	return worker ~= nil
+end
+
+-- The newest job when `rest` last looked, and when it was first seen to be the newest.
+local restJob, restSince = 0, 0
+
+--- Lets the worker go once nothing has been asked of it for `WORKER_IDLE` seconds; the next job
+--- starts another. Called on each tick that has no job outstanding. A worker with a stream open is
+--- kept however slowly its pieces come, because the stream is its own.
+---@param now number
+function files.rest(now)
+	if worker == nil or not files.idle() then return end
+	if restJob ~= nextId then
+		restJob, restSince = nextId, now
+	elseif now - restSince >= WORKER_IDLE and next(open) == nil then
+		files.release(0)
+	end
 end
 
 --- Waits, for at most `milliseconds`, until every job is done and its callback has run, including
