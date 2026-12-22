@@ -9,6 +9,7 @@
 local wonderland = require("wonderland")
 local theme = require("beat.app.services.appearance.theme")
 local files = require("beat.app.services.appearance.files")
+local system = require("beat.app.services.appearance.system")
 local links = require("beat.app.services.system.links")
 local platform = require("beat.platform")
 
@@ -16,36 +17,67 @@ local time = wonderland.time
 
 local FADE_TIME = 0.22
 
--- How often an automatic theme looks at the clock. The hour turns once, so a check every few
--- seconds would only be arithmetic; half a minute also lets the turn land soon after it happens.
+-- How often an automatic theme looks at the clock, and at the desktop, which someone turns by hand
+-- and watches for.
 local AUTO_CHECK = 30
+local SYSTEM_CHECK = 5
 
 -- How often the folder of theme files is read while the app is open. They are a few short files, and
 -- a second is soon enough to see what a save did.
 local FILES_CHECK = 1
 
-local DAY_START = 7
-local NIGHT_START = 19
+-- How long after the last change to a theme its file is written: a width that is dragged is one
+-- change, not one for each pixel.
+local SAVE_DELAY = 0.4
 
---- The palette a theme setting means. `auto` follows the clock, so it is resolved here rather
---- than in the file: a launch at noon and the same launch at midnight read the same setting and
---- still get the light or the dark screen they should.
----@param name string
----@return string
-local function resolveName(name)
-	if name ~= "auto" then return name end
-	local hour = os.date("*t") --[[@as osdate]].hour
-	return hour >= DAY_START and hour < NIGHT_START and "day" or "night"
+--- Whether an automatic theme is the dark one now.
+---@param values beat.Settings
+---@return boolean
+local function isDarkNow(values)
+	if values.autoBy == "system" then
+		local dark = system.dark()
+		if dark ~= nil then return dark end
+	end
+	local now = os.date("*t") --[[@as osdate]]
+	local minute = now.hour * 60 + now.min
+	local from, to = values.autoFrom, values.autoTo
+	-- A day can run past midnight, for someone whose day does.
+	local day = from <= to and (minute >= from and minute < to) or from > to and (minute >= from or minute < to)
+	return not day
 end
 
---- The theme for the settings: the listener's UI scale, times the screen's density, so a phone at
---- 2.6 pixels a point draws the same physical sizes a desktop draws at 1.
+--- The theme a setting means. `auto` is resolved here rather than in the file: a launch at noon and
+--- the same launch at midnight read the same setting and still get the screen they should.
 ---@param values beat.Settings
+---@param list beat.ThemeFile[]
+---@return string name
+---@return beat.ThemeFile? file # When it is one a person made
+local function resolve(values, list)
+	local name = values.theme
+	local dark = true
+	if name == "auto" then
+		dark = isDarkNow(values)
+		name = dark and values.autoDark or values.autoLight
+	end
+	for _, file in ipairs(list) do
+		if file.id == name then return name, file end
+	end
+	if theme.has(name) then return name, nil end
+	return dark and "night" or "day", nil
+end
+
+--- The theme for the settings: its scale, times the screen's density, so a phone at 2.6 pixels a
+--- point draws the same physical sizes a desktop draws at 1.
+---@param values beat.Settings
+---@param list beat.ThemeFile[]
 ---@param albumColour string? # What the cover of the track that is on is remembered by
 ---@return beat.Theme
-local function themeFor(values, albumColour)
-	local accent = values.accent == "album" and (albumColour or "#ffffff") or values.accent
-	return theme.new(resolveName(values.theme), accent, values.uiScale * platform.screen().density, values)
+---@return beat.ThemeFile?
+local function themeFor(values, list, albumColour)
+	local name, file = resolve(values, list)
+	local accent = file?.accent or values.accent
+	if accent == "album" then accent = albumColour or "#ffffff" end
+	return theme.new(name, accent, (file?.scale or values.uiScale) * platform.screen().density, values), file
 end
 
 --- The messages this service answers, each with the handler that takes it.
@@ -56,6 +88,11 @@ end
 ---@field roundness fun(self: beat.AppearanceService, message: beat.RoundnessMessage)
 ---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
+---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
+---@field sidebarWidth fun(self: beat.AppearanceService, message: beat.SidebarWidthMessage)
+---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
+---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
+---@field themeAuto fun(self: beat.AppearanceService, message: beat.ThemeAutoMessage)
 ---@field createTheme fun(self: beat.AppearanceService)
 ---@field openThemes fun(self: beat.AppearanceService)
 
@@ -64,6 +101,11 @@ end
 ---@field settings beat.SettingsService
 ---@field motion beat.MotionService
 ---@field theme beat.Theme
+---@field file beat.ThemeFile? # The file the theme is from, when it is one a person made
+---@field edits beat.ThemeEdit[] # What was changed in that file and is not written to it yet
+---@field edited beat.ThemeFile? # Which file those are for
+---@field saveAt number? # When they are written
+---@field opening boolean? # A drag has just opened the sidebar, and not reached its edge yet
 ---@field autoResolved string # the palette `auto` resolved to, so a turn of the clock can be noticed
 ---@field checkedAt number? # when an automatic theme last looked at the clock
 ---@field fade { start: number }?
@@ -83,12 +125,14 @@ function Appearance.new(deps)
 	local read, from = files.read(nil)
 	list, bytes = read or {}, from
 	theme.setFiles(list)
-	local current = themeFor(values)
+	local current, file = themeFor(values, list)
 	return setmetatable(
 		{
 			settings = deps.settings,
 			motion = deps.motion,
 			theme = current,
+			file = file,
+			edits = {},
 			autoResolved = current.name,
 			checkedAt = nil,
 			fade = nil,
@@ -99,26 +143,6 @@ function Appearance.new(deps)
 		},
 		Appearance
 	)
-end
-
--- The theme names the settings screen offers, in the order it shows them. `auto` is a choice
--- rather than a palette, so it is put in front here and never reaches the palette module.
----@return string[]
--- The page's own list, made once: the theme names are fixed, so an "auto" in front of them is
--- the same list on every frame.
----@type string[]?
-local namesWithAuto
-
-function Appearance:names()
-	local list = namesWithAuto
-	if list == nil then
-		local names = theme.names()
-		list = { "auto" }
-		for at = 1, #names do list[#list + 1] = names[at] end
-		namesWithAuto = list
-	end
-	---@cast list string[]
-	return list
 end
 
 -- The preset accents, before a custom colour is added to the picker by hand.
@@ -140,7 +164,6 @@ end
 ---@return string
 function Appearance:pickedColour(name)
 	if name == "album" then return self.albumColour or "#ffffff" end
-	if name == "theme" then return self.theme.accentColour end
 	return theme.pickedColour(name)
 end
 
@@ -150,7 +173,7 @@ end
 function Appearance:setAlbumColour(colour)
 	if self.albumColour == colour then return false end
 	self.albumColour = colour
-	if self.settings.values.accent ~= "album" then return false end
+	if self:accentChoice() ~= "album" then return false end
 	self:screenChanged()
 	return true
 end
@@ -166,7 +189,7 @@ end
 function Appearance:change(animate)
 	local previous = self.theme
 	local values = self.settings.values
-	self.theme = themeFor(values, self.albumColour)
+	self.theme, self.file = themeFor(values, self.files, self.albumColour)
 	self.autoResolved = self.theme.name
 
 	if animate ~= false and previous ~= nil and not self.motion.clock.reduce then
@@ -183,69 +206,180 @@ end
 --- The screen's density or its bars are not what the theme was made for. Every measure kept against
 --- the theme is worked out again from the new one; no setting changed, so nothing is saved.
 function Appearance:screenChanged()
-	self.theme = themeFor(self.settings.values, self.albumColour)
+	self.theme, self.file = themeFor(self.settings.values, self.files, self.albumColour)
 	self.autoResolved = self.theme.name
 	self.fade = nil
 end
 
---- The settings screen's appearance controls. Each writes its key and then remakes the theme, so
---- the screen turns as the control is used.
+--- The accent as it was chosen: a preset's name, a color, or "album".
+---@return string
+function Appearance:accentChoice()
+	return self.file?.accent or self.settings.values.accent
+end
+
+--- The scale as it was chosen, without the screen's density.
+---@return number
+function Appearance:scaleChoice()
+	return self.file?.scale or self.settings.values.uiScale
+end
+
+--- Changes one thing about the theme that is on. One a person made keeps it in its own file; the ones
+--- beat comes with keep it in the settings, together, so that day and night are the same app.
+---@param setting string # Its key in the settings
+---@param key string # And in a theme's file
+---@param value string|number|boolean
+---@param quiet boolean? # The caller puts it on the theme itself, which is not made again for it
+function Appearance:set(setting, key, value, quiet)
+	local file = self.file
+	if file == nil then
+		self.settings.values[setting] = value
+		self.settings:changed()
+	else
+		self:edit(file, { within = key == "accent" and "colors" or nil, key = key, value = value })
+		file[key] = value
+	end
+	if not quiet then self:screenChanged() end
+end
+
+--- Keeps a change for the theme's file.
+---@param file beat.ThemeFile
+---@param edit beat.ThemeEdit
+function Appearance:edit(file, edit)
+	if self.edited ~= nil and self.edited ~= file then self:flush() end
+	self.edited = file
+	for at, known in ipairs(self.edits) do
+		if known.within == edit.within and known.key == edit.key then
+			self.edits[at] = edit
+			self.saveAt = time.now() + SAVE_DELAY
+			return
+		end
+	end
+	self.edits[#self.edits + 1] = edit
+	self.saveAt = time.now() + SAVE_DELAY
+end
+
+--- Writes what was changed to the theme's file.
+function Appearance:flush()
+	local file = self.edited
+	if file == nil then return end
+	files.change(file.file, self.edits)
+	self.edits, self.edited, self.saveAt = {}, nil, nil
+	self:readFiles()
+end
+
+local CORNER_SIZES = { square = 0, soft = 1, round = 2 }
+
+--- What the themes page asks for. Each changes the theme that is on and the screen with it.
 Appearance.on = {
 	---@param self beat.AppearanceService
 	---@param message beat.ThemeMessage
 	theme = function(self, message)
-		local values = self.settings.values
-		values.theme = message.name
-		-- A theme that comes with an accent is drawn in it, until another one is picked. One that
-		-- does not has none to be drawn in.
-		local file = self:fileFor(message.name)
-		if file?.accent ~= nil then values.accent = "theme" elseif values.accent == "theme" then values.accent = "lime" end
-		if file?.corners ~= nil then values.roundness = "theme" elseif values.roundness == "theme" then values.roundness = "soft" end
+		self:flush()
+		self.settings.values.theme = message.name
+		self.checkedAt = nil
 		self:change()
 	end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.AccentMessage
 	accent = function(self, message)
-		self.settings.values.accent = message.name
-		self:change()
+		-- A preset's name is beat's own word for it, so a file is given the color.
+		local value = message.name
+		if self.file ~= nil and value ~= "album" then value = theme.pickedColour(value) end
+		self:set("accent", "accent", value)
 	end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.UiScaleMessage
-	uiScale = function(self, message)
-		self.settings.values.uiScale = message.value
-		self:change()
-	end,
+	uiScale = function(self, message) self:set("uiScale", "scale", message.value) end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.RoundnessMessage
 	roundness = function(self, message)
-		self.settings.values.roundness = message.value
-		self:change(false)
+		self:set("roundness", "corners", self.file ~= nil and assert(CORNER_SIZES[message.value]) or message.value)
+	end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.BorderMessage
+	border = function(self, message) self:set("border", "border", message.value) end,
+
+	--- Dragging the sidebar's edge. One that was collapsed is opened by it.
+	---@param self beat.AppearanceService
+	---@param message beat.SidebarWidthMessage
+	sidebarWidth = function(self, message)
+		local width = math.floor(math.max(200, math.min(360, message.width or 264)) + 0.5)
+		local values = self.settings.values
+		if values.sidebarCollapsed then
+			values.sidebarCollapsed = false
+			self.settings:changed()
+			self.opening = true
+		end
+		-- It opens as wide as it was. The drag began at the narrow rail, so what it says is the least
+		-- there is until the pointer is out where the edge is.
+		if self.opening and width <= 200 then return end
+		self.opening = false
+		if width == self.theme.sidebar then return end
+		-- Nothing else is measured from it, and a theme for each step of a drag is every style again.
+		self.theme.sidebar = width
+		self:set("sidebarWidth", "sidebar", width, true)
 	end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.CoverPlayMessage
-	coverPlay = function(self, message)
-		self.settings.values.coverPlay = message.value
-		self:change(false)
-	end,
+	coverPlay = function(self, message) self:set("coverPlay", "playButtons", message.value) end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.RoundArtistsMessage
-	roundArtists = function(self, message)
-		self.settings.values.roundArtists = message.value
-		self:change(false)
+	roundArtists = function(self, message) self:set("roundArtists", "roundArtists", message.value) end,
+
+	--- Only a theme a person made has colors to change.
+	---@param self beat.AppearanceService
+	---@param message beat.ThemeColorMessage
+	themeColor = function(self, message)
+		local file = self.file
+		if file == nil then return end
+		file.palette[message.token] = message.value
+		self:edit(file, { within = "colors", key = message.token, value = message.value })
+		self:screenChanged()
+	end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.ThemeNameMessage
+	themeName = function(self, message)
+		local file = self.file
+		if file == nil or not message.value:match("%S") then return end
+		file.name = message.value
+		self:edit(file, { key = "name", value = message.value })
+	end,
+
+	--- When the theme turns by itself, and between which two.
+	---@param self beat.AppearanceService
+	---@param message beat.ThemeAutoMessage
+	themeAuto = function(self, message)
+		self:flush()
+		local values = self.settings.values
+		if message.off then
+			values.theme = self.theme.name
+		else
+			values.theme = "auto"
+			values.autoBy = message.by or values.autoBy
+			values.autoLight = message.light or values.autoLight
+			values.autoDark = message.dark or values.autoDark
+			values.autoFrom = message.from or values.autoFrom
+			values.autoTo = message.to or values.autoTo
+		end
+		self.checkedAt = nil
+		self:change()
 	end,
 
 	---@param self beat.AppearanceService
 	createTheme = function(self)
-		local name = files.create(self.theme)
+		self:flush()
+		local accent = self:accentChoice()
+		local name = files.create(self.theme, accent == "album" and accent or theme.pickedColour(accent), self:scaleChoice())
 		if name == nil then return end
 		self:readFiles()
 		assert(self.on).theme(self, { type = "theme", name = "file:" .. name:gsub("%.json$", "") })
-		links.openFolder(files.folder())
 	end,
 
 	openThemes = function()
@@ -263,23 +397,15 @@ function Appearance:fileFor(id)
 	return nil
 end
 
---- Reads the theme files again where one of them is not what it was. The accent and the corners can
---- be set beside the theme as well as in it, and what was changed last is what is drawn: a file saved
---- with another one takes them back.
+--- Reads the theme files again where one of them is not what it was.
 ---@return boolean changed
 function Appearance:readFiles()
 	local list, bytes = files.read(self.filesBytes)
 	self.filesBytes = bytes
 	if list == nil then return false end
-	local values = self.settings.values
-	local before = self:fileFor(values.theme)
 	self.files = list
 	theme.setFiles(list)
-	local after = self:fileFor(values.theme)
-	if before ~= nil and after ~= nil then
-		if after.accent ~= before.accent and after.accent ~= nil then values.accent = "theme" end
-		if after.corners ~= before.corners and after.corners ~= nil then values.roundness = "theme" end
-	end
+	self.file = self:fileFor(self.theme.name)
 	return true
 end
 
@@ -287,22 +413,28 @@ function Appearance:step(now)
 	-- An automatic theme is remade when the clock reaches the other side of the day, and checked
 	-- at an interval rather than every tick: the hour is not something to read sixty times a second.
 	local changed = false
-	if platform.themeFiles and (self.filesAt == nil or now - self.filesAt >= FILES_CHECK) then
+	if self.saveAt ~= nil and now >= self.saveAt then
+		self:flush()
+		changed = true
+	end
+	if platform.themeFiles and self.saveAt == nil and (self.filesAt == nil or now - self.filesAt >= FILES_CHECK) then
 		self.filesAt = now
 		if self:readFiles() then
-			if self.settings.values.theme:sub(1, 5) == "file:" then self:screenChanged() end
+			self:screenChanged()
 			changed = true
 		end
 	end
-	if self.settings.values.theme == "auto" and (self.checkedAt == nil or now - self.checkedAt >= AUTO_CHECK) then
+	local values = self.settings.values
+	local every = values.autoBy == "system" and SYSTEM_CHECK or AUTO_CHECK
+	if values.theme == "auto" and (self.checkedAt == nil or now - self.checkedAt >= every) then
 		self.checkedAt = now
-		if resolveName("auto") ~= self.autoResolved then
+		if (resolve(values, self.files)) ~= self.autoResolved then
 			self:change()
 			changed = true
 		end
 	end
 
-	if self.fade == nil then return changed, false end
+	if self.fade == nil then return changed, self.saveAt ~= nil and SAVE_DELAY or false end
 	local progress = self.motion:progress(self.fade.start, FADE_TIME, now, self.motion.ease.inOutCubic)
 	-- Quantised so the crossfade reuses styles rather than interning a colour a frame.
 	self.theme.mix = math.floor(progress * 32 + 0.5) / 32
@@ -311,6 +443,11 @@ function Appearance:step(now)
 		self.fade = nil
 	end
 	return true, self.fade ~= nil
+end
+
+function Appearance:close()
+	self:flush()
+	system.close()
 end
 
 return Appearance

@@ -49,7 +49,7 @@ local function styleOf(el)
 	return style.at(el.baseStyle)
 end
 
-test.it("a clickable row's hover covers the padding the row owns", function()
+test.it("a clickable row's highlight stands clear of the lines around it", function()
 	element.beginFrame()
 	local instance = app()
 	local theme = instance.services.appearance.theme
@@ -57,23 +57,25 @@ test.it("a clickable row's hover covers the padding the row owns", function()
 	---@type beat.KeepMessage
 	local click = { type = "keep" }
 	local item = settingsList.row(instance, { label = "Plugins", width = width, onClick = click })
-	local base = styleOf(item.element)
-	local hover = style.at(item.element.hoverStyle)
+	local around = styleOf(item.element)
+	local row = childAt(item.element, 1)
+	local base = styleOf(row)
+	local hover = style.at(row.hoverStyle)
 
 	test.equal(base.widthUnit, style.REL, "the row fills the card")
 	test.equal(base.wantWidth, 1.0, "without a width of its own")
-	test.equal(base.paddingLeft, theme:px(16), "its own left inset")
-	test.equal(base.paddingRight, theme:px(16), "and right inset")
-	test.equal(base.heightUnit, style.ABS, "the row height is the shape's")
-	test.equal(base.wantHeight, item.height, "and is exactly that")
-	test.equal(base.radius, theme:radius("md"), "the highlight meets the card's rounded corners")
-
-	test.equal(hover.paddingLeft, theme:px(16), "the hover box keeps the same left inset")
-	test.equal(hover.paddingRight, theme:px(16), "and right inset")
+	-- The highlight is clear of the card's edge and of the lines between the rows, and the words
+	-- are where they are in a row that is not pressed.
+	test.equal(around.paddingLeft + base.paddingLeft, theme:px(16), "the words keep the row's inset")
+	test.equal(around.paddingRight + base.paddingRight, theme:px(16))
+	test.truthy(around.paddingTop > 0 and around.paddingLeft > 0)
+	test.equal(around.wantHeight, item.height, "the row height is the shape's")
+	test.equal(base.wantHeight + around.paddingTop + around.paddingBottom, item.height)
+	test.equal(hover.paddingLeft, base.paddingLeft, "the hover is the same box")
 	test.truthy(hover.paint ~= 0, "the hover box is filled")
 	test.truthy(hover.bgA > 0, "with a visible colour")
 
-	local content = childAt(item.element, 1)
+	local content = childAt(row, 1)
 	test.equal(styleOf(content).wantWidth, width - theme:px(16) * 2 - theme:stroke() * 2, "content fits inside the padding")
 end)
 
@@ -107,71 +109,4 @@ test.it("the card leaves the horizontal padding to its rows", function()
 	test.equal(line.widthUnit, style.REL, "the hairline takes the card's width")
 	test.equal(line.marginLeft, theme:px(16), "stopping short of the left edge")
 	test.equal(line.marginRight, theme:px(16), "and the right one")
-end)
-
--- The sidebar width choice: the page writes which option is chosen into the option list the
--- segmented control reads. A width is only chosen while the sidebar is open, and while it is
--- collapsed the Collapse option is the one chosen; exactly one option is the accent in every state.
--- The page is built here rather than the option list being rebuilt by the test, so the mapping the
--- bug lived in is the one under test.
-test.it("marks exactly the sidebar width option in force as chosen", function()
-	local App = require("beat.app")
-	local page = require("beat.app.pages.settings")
-	App:init({ scan = false })
-	local values = App.services.settings.values
-	values.batteryProfile = "performance" -- the battery profile's Balanced option shares a label
-	local window = { width = 1200, height = 720 }
-	---@type table<string, boolean>
-	local labels = { ["Narrow"] = true, ["Balanced"] = true, ["Wide"] = true, ["Collapse"] = true }
-	---@type { width: number, collapsed: boolean, chosen: string }[]
-	local cases = {
-		{ width = 220, collapsed = false, chosen = "Narrow" },
-		{ width = 264, collapsed = false, chosen = "Balanced" },
-		{ width = 320, collapsed = false, chosen = "Wide" },
-		-- Collapsing keeps the width for the next expansion: the width option must not stay lit.
-		{ width = 264, collapsed = true, chosen = "Collapse" },
-		{ width = 220, collapsed = true, chosen = "Collapse" }
-	}
-
-	---@class SettingsListTest.PageState: beat.PageState
-	local settingsState = {}
-	---@type beat.PageInstance<SettingsListTest.PageState>
-	local settingsPage = { kind = "settings", state = settingsState }
-	for _, case in ipairs(cases) do
-		values.sidebarWidth, values.sidebarCollapsed = case.width, case.collapsed
-		element.beginFrame()
-		local root = page.view(App, settingsPage, window)
-		---@type table<string, boolean>
-		local seen = {}
-		---@type table<string, boolean>
-		local active = {}
-		local activeCount = 0
-		local function walk(node, parent)
-			local label = element.textOf(node)
-			if label ~= nil and labels[label] then
-				seen[label] = true
-				-- The chosen option's cell is filled in the accent; the others are transparent.
-				if parent ~= nil and style.at(parent.baseStyle).bgA > 0 then
-					active[label] = true
-					activeCount += 1
-				end
-			end
-			local child = node.childFirst
-			while child ~= 0 do
-				local next = element.at(child)
-				walk(next, node)
-				child = next.nextSibling
-			end
-		end
-		walk(root, nil)
-
-		---@type string[]
-		local labelList = { "Narrow", "Balanced", "Wide", "Collapse" }
-		for _, label in ipairs(labelList) do
-			test.truthy(seen[label], "the " .. label .. " option is on the page")
-		end
-		test.equal(activeCount, 1, "one option is the accent when collapsed is " .. tostring(case.collapsed))
-		test.truthy(active[case.chosen], case.chosen .. " is the chosen option")
-	end
-	App.services.playback.player:close()
 end)

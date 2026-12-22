@@ -1,0 +1,161 @@
+-- A theme as a small picture of the app wearing it: the sidebar, a shelf of covers and the bar, in its
+-- own colors, corners and lines. The themes page and the settings both choose from these.
+local wonderland = require("wonderland")
+local themeModule = require("beat.app.services.appearance.theme")
+
+local div, sty = wonderland.div, wonderland.sty
+
+local themePicture = {}
+
+--- What a picture of a theme is drawn from.
+---@class beat.components.ThemeLook
+---@field palette table<string, string>
+---@field accent string
+---@field corners number
+---@field border number
+
+---@param palette table<string, string>
+---@param name string
+---@return string
+local function tone(palette, name)
+	return palette[name] or "#808080"
+end
+
+--- Draws the app in small: the sidebar, a shelf of covers and the bar, in the theme's own colors
+--- and corners.
+---@param look beat.components.ThemeLook
+---@return fun(canvas: wonderland.Canvas)
+local function painter(look)
+	return function(c)
+		local p = look.palette
+		local unit = c.width / 100
+		local w, h = c.width, c.height
+		local edge = 5 * unit
+		local side = 24 * unit
+		c:rect(0, 0, w, h, tone(p, "bg"), edge)
+		c:rect(0, 0, side, h, tone(p, "surface"), edge)
+		c:rect(edge, 0, side - edge, h, tone(p, "surface"))
+		-- The sidebar: one entry is the page that is open.
+		for at = 0, 3 do
+			local y = (7 + at * 7) * unit
+			if at == 0 then c:rect(3 * unit, y - 2 * unit, side - 6 * unit, 6 * unit, tone(p, "active"), 2 * unit * look.corners) end
+			c:rect(6 * unit, y, 2 * unit, 2 * unit, at == 0 and look.accent or tone(p, "faint"), unit)
+			c:rect(10 * unit, y, (at % 2 == 0 and 8 or 6) * unit, 2 * unit, at == 0 and tone(p, "text") or tone(p, "muted"), unit)
+		end
+		c:rect(side + 6 * unit, 7 * unit, 22 * unit, 3 * unit, tone(p, "text"), 1.5 * unit)
+		local art = 19 * unit
+		for at = 0, 2 do
+			local x = side + (6 + at * 23) * unit
+			c:rect(x, 15 * unit, art, art, at == 0 and tone(p, "active") or tone(p, "elevated"), math.min(2.5 * look.corners * unit, art / 2))
+			c:rect(x, 36 * unit, 13 * unit, 1.8 * unit, tone(p, "muted"), unit)
+		end
+		-- The bar along the bottom, off the edges so that it needs no corners cut.
+		local bar = h - 14 * unit
+		if look.border > 0 then
+			local line = math.max(1, look.border * 0.25 * unit)
+			c:rect(3 * unit - line, bar - line, w - 6 * unit + line * 2, 11 * unit + line * 2, tone(p, "border"), 3 * look.corners * unit)
+		end
+		c:rect(3 * unit, bar, w - 6 * unit, 11 * unit, tone(p, "elevated"), 3 * look.corners * unit)
+		c:rect(7 * unit, bar + 4.5 * unit, 14 * unit, 2 * unit, tone(p, "text"), unit)
+		c:rect(w / 2 - 3.5 * unit, bar + 2 * unit, 7 * unit, 7 * unit, look.accent, 3.5 * unit)
+		c:rect(w - 24 * unit, bar + 4.75 * unit, 17 * unit, 1.5 * unit, tone(p, "active"), 0.75 * unit)
+		c:rect(w - 24 * unit, bar + 4.75 * unit, 10 * unit, 1.5 * unit, look.accent, 0.75 * unit)
+	end
+end
+
+-- One per palette, which a theme that is read again has a new one of.
+---@type table<table, { look: beat.components.ThemeLook, paint: fun(canvas: wonderland.Canvas) }>
+local painters = setmetatable({}, { __mode = "k" })
+
+---@param look beat.components.ThemeLook
+---@return fun(canvas: wonderland.Canvas)
+local function painterFor(look)
+	local kept = painters[look.palette]
+	if kept == nil then
+		kept = { look = look, paint = painter(look) }
+		painters[look.palette] = kept
+	end
+	kept.look.accent, kept.look.corners, kept.look.border = look.accent, look.corners, look.border
+	return kept.paint
+end
+
+--- An automatic theme: one half of a page by day and the other by night.
+---@param c wonderland.Canvas
+local function paintAuto(c)
+	local w, h = c.width, c.height
+	local edge = w * 0.05
+	local day, night = themeModule.paletteNamed("day"), themeModule.paletteNamed("night")
+	c:rect(0, 0, w, h, tone(day, "bg"), edge)
+	c:rect(w / 2, 0, w / 2, h, tone(night, "bg"), edge)
+	c:rect(w / 2, 0, edge, h, tone(night, "bg"))
+	local size = h * 0.36
+	c:rect(w * 0.25 - size / 2, (h - size) / 2, size, size, "#ffc857", size / 2)
+	local moon = w * 0.75
+	c:rect(moon - size / 2, (h - size) / 2, size, size, "#dfe5f2", size / 2)
+	c:rect(moon - size * 0.18, (h - size) / 2 - size * 0.12, size, size, tone(night, "bg"), size / 2)
+end
+
+--- One theme there is to choose.
+---@class beat.components.ThemeChoice
+---@field id string
+---@field name string
+---@field look beat.components.ThemeLook? # Nothing for the automatic one
+---@field note string? # What is wrong with it
+---@field own boolean? # A person made it, so it can be taken out
+
+--- Every theme there is, the ones beat comes with first.
+---@param app beat.App
+---@return beat.components.ThemeChoice[]
+function themePicture.choices(app)
+	local appearance = app.services.appearance
+	local theme, values = appearance.theme, app.services.settings.values
+	-- The built-in ones are drawn in the look they share, whichever theme is on.
+	local accent = appearance:accentColour(values.accent)
+	local corners = values.roundness == "square" and 0 or values.roundness == "round" and 2 or 1
+	---@type beat.components.ThemeChoice[]
+	local list = {}
+	for _, name in ipairs(themeModule.builtIn()) do
+		list[#list + 1] = {
+			id = name,
+			name = name:sub(1, 1):upper() .. name:sub(2),
+			look = { palette = themeModule.paletteNamed(name), accent = accent, corners = corners, border = values.border }
+		}
+	end
+	for _, file in ipairs(appearance.files) do
+		local own = file.accent or values.accent
+		list[#list + 1] = {
+			id = file.id,
+			name = file.name,
+			look = {
+				palette = file.palette,
+				accent = own == "album" and theme.accentColour or appearance:pickedColour(own),
+				corners = file.corners or corners,
+				border = file.border or values.border
+			},
+			note = file.problem,
+			own = true
+		}
+	end
+	return list
+end
+
+--- The picture, in a frame that is a ring in the accent while the theme is the one that is on.
+---@param theme beat.Theme
+---@param look beat.components.ThemeLook?
+---@param width number
+---@param on boolean
+---@return wonderland.Element
+---@return number height
+function themePicture.view(theme, look, width, on)
+	local ring = math.max(2, theme:px(3))
+	-- The one that is on is drawn a little smaller, inside its ring.
+	local inset = on and ring * 2 or 0
+	local height = math.floor(width * 0.62)
+	local frame = sty():size(width, height):pad(on and ring or 0):radius(width * 0.05)
+	if on then frame:border(ring, theme:color("accent")) end
+	return div():style(frame):children(
+		div():style(sty():size(width - inset * 2, height - inset * 2)):canvas(look ~= nil and painterFor(look) or paintAuto)
+	), height
+end
+
+return themePicture

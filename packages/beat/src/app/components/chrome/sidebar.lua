@@ -919,7 +919,7 @@ function sidebar.view(app, props)
 	local railPad = theme:px(16)
 	local rowPad = theme:px(10)
 	local collapsedWidth = theme:px(76)
-	local expandedWidth = theme:px(values.sidebarWidth or 264)
+	local expandedWidth = theme:px(theme.sidebar)
 	if expandedWidth <= collapsedWidth then expandedWidth = collapsedWidth + 1 end
 	local open = openShare(side, collapsedWidth, expandedWidth)
 	local inner = side - railPad * 2
@@ -1029,7 +1029,7 @@ function sidebar.view(app, props)
 		and version.revision == taxonomy.revision
 		and version.library == library
 		and version.libraryVersion == libraryVersion
-		and version.settingWidth == values.sidebarWidth
+		and version.settingWidth == theme.sidebar
 		and version.collapsed == values.sidebarCollapsed
 		and version.settingsRevision == settings.revision
 		and version.playlists == playlists
@@ -1079,7 +1079,7 @@ function sidebar.view(app, props)
 			revision = taxonomy.revision,
 			library = library,
 			libraryVersion = libraryVersion,
-			settingWidth = values.sidebarWidth,
+			settingWidth = theme.sidebar,
 			collapsed = values.sidebarCollapsed,
 			settingsRevision = settings.revision,
 			playlists = playlists,

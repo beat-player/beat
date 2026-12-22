@@ -55,14 +55,14 @@ local function sizesFor(app, width)
 	local values = app.services.settings.values
 	local theme = app.services.appearance.theme
 	local memo = sizes[app]
-	if memo == nil or memo.window ~= width or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= values.sidebarWidth then
+	if memo == nil or memo.window ~= width or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar then
 		local mobile = width ~= nil and width < theme:px(760)
 		local sidebar = 0
 		if width ~= nil and not mobile then
 			if values.sidebarCollapsed or width < theme:px(1040) then
 				sidebar = theme:px(76)
 			else
-				sidebar = theme:px(values.sidebarWidth)
+				sidebar = theme:px(theme.sidebar)
 			end
 		end
 		local pad = mobile and theme:space(16) or theme:space(32)
@@ -70,7 +70,7 @@ local function sizesFor(app, width)
 			window = width,
 			theme = theme,
 			collapsed = values.sidebarCollapsed,
-			settingWidth = values.sidebarWidth,
+			settingWidth = theme.sidebar,
 			mobile = mobile,
 			pad = pad,
 			sidebar = sidebar,

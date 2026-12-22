@@ -118,6 +118,13 @@ function theme.builtIn()
 	return BUILT_IN
 end
 
+--- Whether beat comes with a theme by this name.
+---@param name string
+---@return boolean
+function theme.has(name)
+	return THEMES[name] ~= nil
+end
+
 ---@param name string
 ---@return table<string, string>
 function theme.paletteNamed(name)
@@ -272,7 +279,9 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
----@field roundness string? # "theme" for what the theme file says
+---@field roundness string?
+---@field border number?
+---@field sidebarWidth number?
 ---@field coverPlay boolean?
 ---@field roundArtists boolean?
 
@@ -324,6 +333,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field types beat.Theme.Types # And each type height
 ---@field corners number # What every corner is multiplied by
 ---@field border number # How thick a line is, before the scale
+---@field sidebar number # How wide the sidebar is while it is open, before the scale
 ---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
@@ -347,12 +357,12 @@ Theme.__index = Theme
 ---@return beat.Theme
 function theme.new(name, accent, scale, look)
 	local palette, file, paletteName = paletteOf(name)
-	-- A theme of someone's own can come with an accent, which is what "theme" picks.
-	if accent == "theme" then accent = file ~= nil and file.accent or nil end
 	local chosen, custom = accentDefinition(accent)
 	if chosen == nil then chosen = ACCENTS.lime end
-	local corners = ROUNDNESS[look?.roundness or "soft"] or 1
-	if look?.roundness == "theme" and file ~= nil and file.corners ~= nil then corners = file.corners end
+	-- What the theme's own file says comes first, and the settings answer for the rest.
+	local coverPlay, roundArtists = look?.coverPlay ~= false, look?.roundArtists ~= false
+	if file?.playButtons ~= nil then coverPlay = file?.playButtons == true end
+	if file?.roundArtists ~= nil then roundArtists = file?.roundArtists == true end
 	local drawn = visibleAccent(palette, chosen)
 	local colours = {}
 	for key, value in pairs(palette) do colours[key] = value end
@@ -386,10 +396,11 @@ function theme.new(name, accent, scale, look)
 		accentColour = drawn.colour,
 		accentInk = drawn.ink,
 		fontFamily = file ~= nil and file.font or TEXT_FONT,
-		corners = corners,
-		border = file ~= nil and file.border or 2,
-		coverPlay = look?.coverPlay ~= false,
-		roundArtists = look?.roundArtists ~= false,
+		corners = file?.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
+		border = file?.border or look?.border or 2,
+		sidebar = file?.sidebar or look?.sidebarWidth or 264,
+		coverPlay = coverPlay,
+		roundArtists = roundArtists,
 		scale = ratio,
 		pixels = pixels,
 		types = types

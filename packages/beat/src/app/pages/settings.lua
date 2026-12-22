@@ -11,6 +11,7 @@ local volume = require("beat.app.components.volume")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local settingsList = require("beat.app.components.settings_list")
+local themePicture = require("beat.app.components.theme_picture")
 local styles = require("beat.app.components.helpers.styles")
 local version = require("beat.version")
 local edition = require("beat.edition")
@@ -27,8 +28,6 @@ local GITHUB = "https://github.com/bycruz/beat"
 ---@field channel string?
 
 ---@alias beat.pages.SettingsChoices beat.pages.SettingsChoice[]
-
-local THEME_OPTIONS = {} --[[@as beat.pages.SettingsChoices]]
 
 -- The record each row fills, one per row of this page, kept across frames: a row is built again
 -- on every scroll step, and neither it nor the props it was built from is worth making again.
@@ -48,26 +47,6 @@ end
 
 -- The choices the page offers, with their messages: the words never change, and a message is the
 -- same table every frame. Only which of them is chosen is written again.
-local THEME_LABELS = {}
-local THEME_OPTION_NAMES = {}
-local SCALE_OPTIONS = {
-	{ label = "90%", message = { type = "uiScale", value = 0.9 } },
-	{ label = "100%", message = { type = "uiScale", value = 1 } },
-	{ label = "125%", message = { type = "uiScale", value = 1.25 } }
-} --[[@as beat.pages.SettingsChoices]]
-local ROUNDNESS_OPTIONS = {
-	{ label = "Square", message = { type = "roundness", value = "square" } },
-	{ label = "Soft", message = { type = "roundness", value = "soft" } },
-	{ label = "Round", message = { type = "roundness", value = "round" } }
-} --[[@as beat.pages.SettingsChoices]]
--- What each of those is, since a theme file can be what decided it.
-local ROUNDNESS_SIZES = { 0, 1, 2 }
-local SIDEBAR_OPTIONS = {
-	{ label = "Narrow", message = { type = "sidebarWidth", width = 220 }, width = 220 },
-	{ label = "Balanced", message = { type = "sidebarWidth", width = 264 }, width = 264 },
-	{ label = "Wide", message = { type = "sidebarWidth", width = 320 }, width = 320 },
-	{ label = "Collapse", message = { type = "toggleSidebar" } }
-} --[[@as beat.pages.SettingsChoices]]
 local CHANNEL_OPTIONS = {
 	{ label = "Release", message = { type = "updateChannel", value = "release" }, channel = "release" },
 	{ label = "Nightly", message = { type = "updateChannel", value = "nightly" }, channel = "nightly" }
@@ -101,8 +80,6 @@ local missingDescription = ""
 
 local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
-local OPEN_ACCENT_PICKER = { type = "open", overlay = "accent_picker" }
-local ALBUM_ACCENT = { type = "accent", name = "album" }
 ---@type beat.NavigateMessage
 local OPEN_THEMES = { type = "navigate", page = { kind = "themes" } }
 ---@type beat.NavigateMessage
@@ -137,76 +114,77 @@ local function segmentedControl(app, options, stacked, inner)
 	return element, width
 end
 
--- What a theme's swatches are drawn in, written again per page: the icon reads it and keeps
--- nothing, and the swatches are built on every frame.
----@type beat.ui.IconProps
-local swatchIconProps = { name = "check", size = 0, colour = "" }
-
---- The accent swatches as one control. The loop is its own function so it compiles even while
---- the page around it is still being interpreted; the swatches themselves are kept per size.
----@param app beat.App
----@param ctx beat.ui.Context
----@param theme beat.Theme
----@param names string[]
----@param values beat.Settings
----@param size number
----@return wonderland.Element[]
-local function buildAccents(app, ctx, theme, names, values, size)
-	local swatches = styles.of(theme, "settingsSwatches", size) --[[@as table<string, wonderland.StyleBuilder>]]
-	local messages = styles.of(theme, "settingsSwatchMessages") --[[@as table<string, table>]]
-	local accents = {}
-	for at = 1, #names do
-		local name = names[at]
-		local swatch = swatches[name]
-		if swatch == nil then
-			swatch = sty()
-				:size(size, size):radius(theme:radius("circle"))
-				:bg(app.services.appearance:accentColour(name)):align("center"):justify("center")
-			swatches[name] = swatch
-		end
-		local message = messages[name]
-		if message == nil then
-			message = { type = "accent", name = name }
-			messages[name] = message
-		end
-		local body
-		if values.accent == name then
-			swatchIconProps.size, swatchIconProps.colour = theme:px(14), app.services.appearance:accentInk(name)
-			body = ui.icon(ctx, swatchIconProps --[[@as beat.ui.IconProps]])
-		else
-			body = div()
-		end
-		accents[#accents + 1] = div():style(swatch):onClick(message):children(body)
-	end
-	return accents
-end
-
 ---@type beat.PageSurface
 local settings = {}
 
---- One of the two accents that are not a swatch, filled in the accent while it is the one that is on.
----@param theme beat.Theme
----@param label string
----@param message table
----@param width number
----@param on boolean
+-- About how wide a theme's picture is among the settings.
+local PICTURE_WIDTH = 116
+
+local THEMES_ITEM = {} --[[@as beat.components.SettingsItem]]
+
+-- What the pictures were last built from: they are the same ones on every frame of a scroll, so a
+-- memo keeps them, and a new one of these is what tells it that they are not.
+---@class beat.pages.SettingsThemesVersion
+---@field app beat.App
+---@field theme beat.Theme
+---@field files beat.ThemeFile[]
+---@field chosen string
+---@field column number
+---@field mix number
+local themesVersion ---@type beat.pages.SettingsThemesVersion?
+
+--- Every theme as a small picture to press, and the one that turns by itself in front of them.
 ---@return wonderland.Element
-local function accentPill(theme, label, message, width, on)
-	local kept = styles.of(theme, on and "settingsAccentOn" or "settingsAccentOff", width) --[[@as { box: wonderland.StyleBuilder?, hover: wonderland.StyleBuilder?, text: wonderland.StyleBuilder? }]]
-	if kept.box == nil then
-		---@param fill string
-		local function shape(fill)
-			return sty()
-				:row():w(width):h(theme:px(32)):radius(theme:radius("full")):bg(fill)
-				:border(theme:stroke(), theme:color("border")):align("center"):justify("center")
+local function buildThemes()
+	local version = assert(themesVersion)
+	local app, theme, chosen, column = version.app, version.theme, version.chosen, version.column
+	local padX, padY, gap = theme:px(16), theme:px(16), theme:px(12)
+	local inner = column - (padX + theme:stroke()) * 2
+	local columns = math.max(2, math.floor((inner + gap) / (theme:px(PICTURE_WIDTH) + gap)))
+	local width = math.floor((inner - gap * (columns - 1)) / columns)
+	local labelHeight = math.ceil(theme:type("sm") * 1.5)
+
+	local choices = themePicture.choices(app)
+	table.insert(choices, 1, { id = "auto", name = "Auto" })
+	local rows, height = {}, padY * 2
+	for first = 1, #choices, columns do
+		local cells, tall = {}, 0
+		for at = first, math.min(first + columns - 1, #choices) do
+			local choice = assert(choices[at]) --[[@as beat.components.ThemeChoice]]
+			local picture, pictureHeight = themePicture.view(theme, choice.look, width, choice.id == chosen)
+			tall = pictureHeight + theme:px(4) + labelHeight
+			cells[#cells + 1] = div()
+				:style(sty():column():w(width):h(tall):gap(theme:px(4))):hover(sty():column():w(width):h(tall):gap(theme:px(4)):bright(1.08))
+				:onClick({ type = "theme", name = choice.id } --[[@as beat.ThemeMessage]])
+				:children(
+					picture,
+					text(choice.name):style(
+						theme:s():w(width):h(labelHeight):text(theme:type("sm")):fg(theme:color(choice.id == chosen and "text" or "muted")):ellipsis()
+					)
+				)
 		end
-		kept.box = shape(on and theme:color("accent") or theme:color("bg"))
-		kept.hover = shape(on and theme:color("accent") or theme:color("hover"))
-		kept.text = theme:s():text(theme:type("sm")):weight("semibold"):fg(on and theme.accentInk or theme:color("text"))
+		rows[#rows + 1] = div():style(sty():row():w(inner):h(tall):gap(gap)):children(cells)
+		height = height + tall + (first > 1 and gap or 0)
 	end
-	return div()
-		:style(assert(kept.box)):hover(assert(kept.hover)):onClick(message)
-		:children(text(label):style(assert(kept.text)))
+	THEMES_ITEM.height = height
+	return div():style(sty():column():wrel(1.0):h(height):pad(padY, padX, padY, padX):gap(gap)):children(rows)
+end
+
+---@param app beat.App
+---@param column number
+---@return beat.components.SettingsItem
+local function themesItem(app, column)
+	local appearance = app.services.appearance
+	local theme, chosen = appearance.theme, app.services.settings.values.theme
+	local known = themesVersion
+	if
+		known == nil or known.app ~= app or known.theme ~= theme or known.files ~= appearance.files
+		or known.chosen ~= chosen or known.column ~= column or known.mix ~= theme.mix
+	then
+		themesVersion = { app = app, theme = theme, files = appearance.files, chosen = chosen, column = column, mix = theme.mix }
+	end
+	THEMES_ITEM.element = wonderland.memo("settings.themes", assert(themesVersion), buildThemes)
+	return THEMES_ITEM
 end
 
 ---@class beat.pages.SettingsPrivacyStyles
@@ -251,126 +229,24 @@ function settings.view(app, page, window)
 	local inner = column - theme:px(32)
 	local stacked = settingsList.stacked(app, column)
 
-	-- A segmented choice is drawn at the width its labels ask for, and fills the room the row
-	-- leaves when that is wider than the row can give it.
-	local names = app.services.appearance:names()
-	for at = 1, #names do
-		local name = names[at]
-		local option = THEME_OPTIONS[at]
-		if option == nil then
-			local label = name == "auto" ? "Auto" : (name:sub(1, 1):upper() .. name:sub(2))
-			option = { label = label, message = { type = "theme", name = name } }
-			THEME_OPTIONS[at] = option
-			THEME_LABELS[at] = label
-			THEME_OPTION_NAMES[at] = name
-		end
-		option.selected = values.theme == name
-	end
-	local themeControl, themeWidth = segmentedControl(app, THEME_OPTIONS, stacked, inner)
-
-	-- The accent swatches and the Custom button share one control, so the row can put them beside
-	-- the words or under them as a single piece.
-	local accentSize = theme:px(narrow ? 20 : 28)
-	local accentGap = theme:px(narrow ? 5 : 8)
-	local customWidth = theme:px(narrow and 74 or 92)
-	local accentNames = app.services.appearance:accents()
-	local accentWidth = #accentNames * accentSize + (#accentNames + 1) * accentGap + customWidth * 2
-	if accentWidth > inner then
-		accentSize = theme:px(18)
-		accentGap = theme:px(4)
-		accentWidth = #accentNames * accentSize + (#accentNames + 1) * accentGap + customWidth * 2
-	end
-
-	local accents = buildAccents(app, ctx, theme, accentNames, values, accentSize)
-	local preset = false
-	for _, name in ipairs(accentNames) do preset = preset or values.accent == name end
-	accents[#accents + 1] = accentPill(theme, "Album", ALBUM_ACCENT, customWidth, values.accent == "album")
-	accents[#accents + 1] = accentPill(
-		theme,
-		"Custom",
-		OPEN_ACCENT_PICKER,
-		customWidth,
-		not preset and values.accent ~= "album" and values.accent ~= "theme"
-	)
-	local accentBox = styles.of(theme, "settingsAccentBox", accentWidth) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
-	if accentBox.style == nil or accentBox.gap ~= accentGap then
-		accentBox.gap = accentGap
-		accentBox.style = sty():row():w(accentWidth):h(theme:px(32)):gap(accentGap):align("center")
-	end
-	local accentControl = div():style(assert(accentBox.style)):children(accents)
-
-	for at = 1, #SCALE_OPTIONS do
-		local choice = SCALE_OPTIONS[at]
-		choice.selected = values.uiScale == choice.message.value
-	end
-	local scaleControl, scaleWidth = segmentedControl(app, SCALE_OPTIONS, stacked, inner)
-
-	for at = 1, #ROUNDNESS_OPTIONS do
-		local choice = ROUNDNESS_OPTIONS[at]
-		choice.selected = ROUNDNESS_SIZES[at] == theme.corners
-	end
-	local roundControl, roundWidth = segmentedControl(app, ROUNDNESS_OPTIONS, stacked, inner)
-	local artistControl, artistWidth = settingsList.toggle(app, {
-		on = values.roundArtists,
-		onClick = { type = "roundArtists", value = not values.roundArtists }
-	})
-
-	local playControl, playWidth = settingsList.toggle(app, {
-		on = values.coverPlay,
-		onClick = { type = "coverPlay", value = not values.coverPlay }
-	})
-
 	local motionControl, motionWidth = settingsList.toggle(app, {
 		on = values.reduceMotion,
 		onClick = { type = "reduceMotion", value = not values.reduceMotion }
 	})
 
 	local appearanceRows = {
+		themesItem(app, column),
 		settingsList.rowAt(
 			app,
 			rowSlot(1),
 			column,
-			"Theme",
-			-- Only the automatic choice has a rule to explain; a named palette is its own answer.
-			values.theme == "auto" ? "Light from 7:00 to 19:00" : nil,
-			themeControl,
-			themeWidth,
-			theme:px(settingsList.SEGMENTED_HEIGHT)
-		),
-		settingsList.rowAt(
-			app,
-			rowSlot(28),
-			column,
-			"All themes",
-			app.services.appearance:fileFor(values.theme)?.name,
+			"Customize",
+			nil,
 			ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
 			theme:px(18),
 			theme:px(18),
 			OPEN_THEMES
 		),
-		settingsList.rowAt(
-			app,
-			rowSlot(2),
-			column,
-			"Accent",
-			values.accent == "album" and "From the cover that's playing" or nil,
-			accentControl,
-			accentWidth,
-			theme:px(32)
-		),
-		settingsList.rowAt(app, rowSlot(3), column, "Scale", nil, scaleControl, scaleWidth, theme:px(settingsList.SEGMENTED_HEIGHT)),
-		settingsList.rowAt(
-			app,
-			rowSlot(26),
-			column,
-			"Corners",
-			nil,
-			roundControl,
-			roundWidth,
-			theme:px(settingsList.SEGMENTED_HEIGHT)
-		),
-		settingsList.rowAt(app, rowSlot(27), column, "Round artist pictures", nil, artistControl, artistWidth, theme:px(26)),
-		settingsList.rowAt(app, rowSlot(29), column, "Play buttons on covers", nil, playControl, playWidth, theme:px(26)),
 		settingsList.rowAt(
 			app,
 			rowSlot(4),
@@ -383,31 +259,6 @@ function settings.view(app, page, window)
 		)
 	}
 	local appearance, appearanceHeight = settingsList.group(app, { title = "Appearance", rows = appearanceRows, width = column })
-
-	-- The phone shell has bottom tabs, so a sidebar width means nothing there.
-	local sidebar, sidebarHeight
-	if not ctx.mobile then
-		-- A width is the option in force only while the sidebar is open: collapsing keeps the
-		-- chosen width for the next expansion, but the Collapse option is then the one shown as
-		-- chosen. (A single `and/or` here cannot say that: `or collapsed` makes every width
-		-- option chosen as well once the sidebar is collapsed.)
-		for at = 1, #SIDEBAR_OPTIONS do
-			local choice = SIDEBAR_OPTIONS[at]
-			if choice.width ~= nil then
-				choice.selected = values.sidebarCollapsed ~= true and values.sidebarWidth == choice.width
-			else
-				choice.selected = values.sidebarCollapsed == true
-			end
-		end
-		local sidebarControl, sidebarControlWidth = segmentedControl(app, SIDEBAR_OPTIONS, stacked, inner)
-		sidebar, sidebarHeight = settingsList.group(app, {
-			title = "Sidebar",
-			rows = {
-				settingsList.rowAt(app, rowSlot(5), column, "Width", nil, sidebarControl, sidebarControlWidth, theme:px(settingsList.SEGMENTED_HEIGHT))
-			},
-			width = column
-		})
-	end
 
 	-- Hiding the window keeps its loop, media keys and audio alive, so only a backend that can put
 	-- an icon in the notification area offers it.
@@ -872,10 +723,6 @@ function settings.view(app, page, window)
 
 	local groupElements = { appearance }
 	local groupHeights = { appearanceHeight }
-	if sidebar ~= nil then
-		groupElements[#groupElements + 1] = sidebar
-		groupHeights[#groupHeights + 1] = sidebarHeight
-	end
 	if windowGroup ~= nil then
 		groupElements[#groupElements + 1] = windowGroup
 		groupHeights[#groupHeights + 1] = windowHeight

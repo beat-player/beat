@@ -97,7 +97,7 @@ test.it("follows the clock while the theme is auto", function()
 	---@return string|osdate
 	local function fakeDate(format)
 		if format == "*t" then
-			local raw = { hour = hour }
+			local raw = { hour = hour, min = 0 }
 			return (raw --[[@as osdate]])
 		end
 		return ""
@@ -106,7 +106,6 @@ test.it("follows the clock while the theme is auto", function()
 
 	local ok, err = pcall(function()
 		local service = appearance("auto", "lime", 1)
-		test.equal(service:names()[1], "auto", "the automatic choice comes first")
 		test.equal(service.theme.name, "day")
 		test.equal(service.theme:color("bg"), "#f6f7f9")
 
@@ -121,6 +120,21 @@ test.it("follows the clock while the theme is auto", function()
 		test.truthy(service:step(startedAt + 31), "a turn of the clock remakes the theme")
 		test.equal(service.theme.name, "night", "the resolved name is kept on the service")
 		test.equal(service.theme:color("bg"), "#0b0c10", "the background is the night palette")
+
+		-- Its hours and its two themes are the listener's, and a day may run past midnight.
+		local on = assert(service.on)
+		on.themeAuto(service, { type = "themeAuto", dark = "amoled" })
+		test.equal(service.theme.name, "amoled")
+		on.themeAuto(service, { type = "themeAuto", from = 18 * 60, to = 2 * 60 })
+		test.equal(service.theme.name, "day")
+		hour = 2
+		on.themeAuto(service, { type = "themeAuto", light = "file:gone" })
+		test.equal(service.theme.name, "amoled")
+		hour = 1
+		test.truthy((service:step(startedAt + 100)))
+		test.equal(service.theme.name, "day", "a theme that is gone is the one beat has for the time of day")
+		on.themeAuto(service, { type = "themeAuto", off = true })
+		test.equal(service.settings.values.theme, "day", "and it stops where it is")
 	end)
 
 	os.date = realDate
@@ -171,7 +185,7 @@ test.it("follows a theme file as it is saved", function()
 	fs.mkdirAll(folder .. "/themes")
 	fs.write(folder .. "/themes/sea.json", [[{ "colors": { "bg": "#112233", "accent": "#ff8800" } }]])
 
-	local service = appearance("file:sea", "theme", 1)
+	local service = appearance("file:sea", "lime", 1)
 	test.equal(service.theme.colors.bg, "#112233")
 	test.equal(service.theme.accentColour, "#ff8800", "in its own accent")
 	service:step(100)
@@ -183,28 +197,67 @@ test.it("follows a theme file as it is saved", function()
 	test.equal(service.theme.name, "night", "and one that is gone is the night theme")
 
 	local files = require("beat.app.services.appearance.files")
-	local name = assert(files.create(service.theme))
+	local name = assert(files.create(service.theme, "album", 1.25))
 	service:step(106)
 	test.equal(assert(service.files[1]).file, name)
 	test.equal(assert(service.files[1]).problem, nil, "the one it writes to start from has nothing wrong with it")
 
-	-- Corners are set in the file and in the settings: the last one to change is what is drawn.
+	test.equal(assert(service.files[1]).accent, "album")
+	test.equal(assert(service.files[1]).scale, 1.25)
+
+	-- A theme answers for its own look, and what is changed about it is kept in its file, around
+	-- everything else that is there.
 	local values, on = service.settings.values, assert(service.on)
-	fs.write(folder .. "/themes/reef.json", [[{ "corners": "round" }]])
+	local reef = folder .. "/themes/reef.json"
+	fs.write(reef, [[{
+  "name": "Reef", "author": "someone",
+  "corners": "round",
+  "colors": { "border": "#223344" }
+}]])
 	service:step(108)
 	on.theme(service, { type = "theme", name = "file:reef" })
 	test.equal(service.theme.corners, 2)
 	on.roundness(service, { type = "roundness", value = "square" })
-	test.equal(service.theme.corners, 0, "the setting is not held back by the file")
-	fs.write(folder .. "/themes/reef.json", [[{ "corners": "round", "border": 2 }]])
-	service:step(110)
-	test.equal(service.theme.corners, 0, "nor by the file being saved for something else")
-	fs.write(folder .. "/themes/reef.json", [[{ "corners": 3 }]])
-	service:step(112)
-	test.equal(service.theme.corners, 3)
+	on.border(service, { type = "border", value = 4 })
+	on.accent(service, { type = "accent", name = "blue" })
+	on.uiScale(service, { type = "uiScale", value = 0.9 })
+	on.themeColor(service, { type = "themeColor", token = "bg", value = "#101112" })
+	on.themeName(service, { type = "themeName", value = 'The "Reef"' })
+	values.sidebarCollapsed = true
+	on.sidebarWidth(service, { type = "sidebarWidth", width = 200 })
+	on.sidebarWidth(service, { type = "sidebarWidth", width = 200 })
+	test.equal(service.theme.sidebar, 264, "a collapsed sidebar opens as wide as it was")
+	for width = 201, 300 do on.sidebarWidth(service, { type = "sidebarWidth", width = width }) end
+	test.equal(service.theme.corners, 0, "the screen has it at once")
+	test.equal(service.theme.sidebar, 300)
+	test.falsy(values.sidebarCollapsed, "dragging a collapsed sidebar opens it")
+	test.equal(values.roundness, "soft", "the look of the built-in ones is not touched")
+	test.equal(values.sidebarWidth, 264)
+	service:flush()
+	local written = files.parse("reef.json", assert(fs.read(reef)))
+	test.equal(written.problem, nil)
+	test.equal(written.name, 'The "Reef"')
+	test.equal(written.corners, 0)
+	test.equal(written.border, 4)
+	test.equal(written.scale, 0.9)
+	test.equal(written.sidebar, 300)
+	test.equal(written.accent, "#6ea8ff")
+	test.equal(written.palette.bg, "#101112")
+	test.equal(written.palette.border, "#223344", "the color by the same name as a setting is its own")
+	test.truthy(assert(fs.read(reef)):find('"author": "someone"', 1, true))
 	on.theme(service, { type = "theme", name = "night" })
 	test.equal(service.theme.corners, 1)
-	test.equal(values.roundness, "soft")
+	test.equal(service.theme.sidebar, 264)
+
+	for before_, after in pairs({
+		["{}"] = '{"colors": {"bg": "#111111"}}',
+		['{ "name": "colors", "font": "a\\"{" }'] = "kept",
+		['{ "colors": { "text": "#ffffff" } }'] = "kept"
+	}) do
+		local made = files.edited(before_, { within = "colors", key = "bg", value = "#111111" })
+		test.equal(files.parse("x.json", made).problem, nil, made)
+		test.equal(files.parse("x.json", made).palette.bg, "#111111", made .. after)
+	end
 
 	-- One from a link, one that is not a theme, and taking one out while it is on.
 	local ThemeInstall = require("beat.app.services.appearance.theme_install")
@@ -248,4 +301,13 @@ test.it("takes the accent of the cover that is playing, when that is what was as
 	test.equal(service.theme.accentColour, "#ff8866")
 	test.falsy(service:setAlbumColour("#ff8866"))
 	test.falsy(appearance("night", "lime", 1):setAlbumColour("#ff8866"), "and not otherwise")
+end)
+
+test.it("reads what the desktop says about light and dark", function()
+	local system = require("beat.app.services.appearance.system")
+	if require("jit").os == "OSX" then return end
+	test.equal(system.parse("(<<uint32 1>>,)\n"), true)
+	test.equal(system.parse("(<<uint32 2>>,)\n"), false)
+	test.equal(system.parse("(<<uint32 0>>,)\n"), false, "no preference is light, as it is elsewhere")
+	test.equal(system.parse(""), nil)
 end)

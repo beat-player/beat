@@ -222,10 +222,8 @@ test.it("counts every settings change so a memoized view redraws for it", functi
 	test.equal(settings.revision, 1, "a direct change is counted")
 
 	local on = assert(SettingsService.on)
-	---@type beat.SidebarWidthMessage
-	local message = { type = "sidebarWidth", width = 300 }
-	on.sidebarWidth(settings, message)
-	test.equal(settings.values.sidebarWidth, 300)
+	on.toggleSidebar(settings, { type = "toggleSidebar" })
+	test.truthy(settings.values.sidebarCollapsed)
 	test.equal(settings.revision, 2, "a message that changes a value counts too")
 	fs.rmdir(dir)
 end)

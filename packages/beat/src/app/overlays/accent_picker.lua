@@ -100,6 +100,9 @@ local function codeColour(value)
 end
 
 ---@class beat.AccentPickerState: beat.OverlayState
+---@field token string? # The color of the theme that is being picked, when it is not the accent
+---@field label string? # What that is called
+---@field alpha string # How much of it there is, which stays as it was
 ---@field h number # Hue, from nought to one
 ---@field s number # Saturation, from nought to one
 ---@field v number # Brightness, from nought to one
@@ -111,12 +114,14 @@ local accentPicker = {}
 
 --- Opens on the accent the settings hold now, as it was picked rather than as this theme draws it.
 ---@param app beat.App
-function accentPicker.new(app)
-	local accent = app.services.settings.values.accent
-	local colour = app.services.appearance:pickedColour(type(accent) == "string" and accent or "lime")
+function accentPicker.new(app, params)
+	local appearance = app.services.appearance
+	local token = type(params.token) == "string" and params.token or nil
+	local whole = token ~= nil and appearance.theme.colors[token] or appearance:pickedColour(appearance:accentChoice())
+	local colour, alpha = whole:sub(1, 7), whole:sub(8)
 	local h, s, v = rgbToHsv(colour)
 	---@type beat.AccentPickerState
-	return { h = h, s = s, v = v, draft = colour, code = colour }
+	return { h = h, s = s, v = v, draft = colour, code = colour, token = token, label = type(params.label) == "string" and params.label or nil, alpha = alpha }
 end
 
 --- Moves the square and the bar to a colour. One with no hue leaves the bar where it was, so a grey
@@ -151,13 +156,17 @@ function accentPicker.update(app, overlay, message)
 			app:refresh()
 		end
 	elseif message.type == "confirmAccent" then
+		if state.token ~= nil then
+			app:act({ type = "themeColor", token = state.token, value = state.draft .. state.alpha })
+			app:close(overlay)
+			return true
+		end
 		-- A preset is kept by its name, which is what says it is the one chosen in the settings.
 		local picked = state.draft
 		for _, name in ipairs(app.services.appearance:accents()) do
 			if app.services.appearance:pickedColour(name) == state.draft then picked = name end
 		end
-		app.services.settings.values.accent = picked
-		app.services.appearance:change(false)
+		app:act({ type = "accent", name = picked })
 		app:close(overlay)
 	else
 		return false
@@ -282,6 +291,13 @@ local function drawPreview(canvas)
 	canvas:rect(canvas.width - tall + inset, middle - tall / 2 + inset, tall - inset * 2, tall - inset * 2, drawing.ink, tall / 2 - inset)
 end
 
+--- A color of the theme, which is more than one thing in the app, as itself.
+---@param canvas wonderland.Canvas
+local function drawPlain(canvas)
+	local inset = 12 * drawing.scale
+	canvas:rect(0, inset, canvas.width, canvas.height - inset * 2, drawing.draft, 6 * drawing.scale)
+end
+
 ---@param x number
 ---@param y number
 ---@param width number
@@ -377,7 +393,7 @@ function accentPicker.view(app, overlay, window)
 		swatches:children(swatch)
 	end
 
-	body:add(div():style(kept.preview):children(div():style(kept.stage):canvas(drawPreview)), theme:px(PREVIEW_HEIGHT))
+	body:add(div():style(kept.preview):children(div():style(kept.stage):canvas(state.token ~= nil and drawPlain or drawPreview)), theme:px(PREVIEW_HEIGHT))
 	body:add(div():style(kept.square):canvas(drawSquare):onDrag(dragSquare), theme:px(SQUARE_HEIGHT))
 	body:add(div():style(kept.hues):canvas(drawHues):onDrag(dragHue), theme:px(HUE_HEIGHT))
 	body:add(
@@ -396,11 +412,11 @@ function accentPicker.view(app, overlay, window)
 	)
 	-- The line is there whatever it says, so the panel does not jump while a colour is dragged.
 	local adjusted = drawing.accent ~= state.draft
-	local note = adjusted and "Adjusted on this theme so it stays visible" or "Shown as this theme draws it"
+	local note = state.token ~= nil and "Changes this theme only" or adjusted and "Adjusted on this theme so it stays visible" or "Shown as this theme draws it"
 	body:add(text(note):style(kept.note), theme:type("sm"))
 
 	return body:view({
-		title = "Accent color",
+		title = state.label or "Accent color",
 		z = 110,
 		dismiss = false,
 		actions = {

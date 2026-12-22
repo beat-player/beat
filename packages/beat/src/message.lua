@@ -225,6 +225,24 @@
 ---@class beat.RoundArtistsMessage: beat.MessageFields
 ---@field const type "roundArtists"
 ---@field value boolean
+---@class beat.BorderMessage: beat.MessageFields
+---@field const type "border"
+---@field value number
+---@class beat.ThemeColorMessage: beat.MessageFields
+---@field const type "themeColor"
+---@field token string
+---@field value string
+---@class beat.ThemeNameMessage: beat.MessageFields
+---@field const type "themeName"
+---@field value string
+---@class beat.ThemeAutoMessage: beat.MessageFields
+---@field const type "themeAuto"
+---@field off boolean? # Stop turning, and stay as it is
+---@field by string?
+---@field light string?
+---@field dark string?
+---@field from number?
+---@field to number?
 ---@class beat.CoverPlayMessage: beat.MessageFields
 ---@field const type "coverPlay"
 ---@field value boolean
@@ -652,6 +670,10 @@
 --- | beat.UiScaleMessage
 --- | beat.RoundnessMessage
 --- | beat.RoundArtistsMessage
+--- | beat.BorderMessage
+--- | beat.ThemeColorMessage
+--- | beat.ThemeNameMessage
+--- | beat.ThemeAutoMessage
 --- | beat.CoverPlayMessage
 --- | beat.ThemeInstallMessage
 --- | beat.ThemePickMessage

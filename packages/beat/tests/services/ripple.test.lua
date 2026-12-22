@@ -32,7 +32,7 @@ local function settingsValues(reduceMotion)
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true, coverPlay = true,
+		roundArtists = true, coverPlay = true, border = 2, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
 		reduceMotion = reduceMotion,
 		minimizeToTray = false,
 		checkUpdates = false,

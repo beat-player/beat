@@ -23,8 +23,14 @@ local settings = {}
 ---@field sidebarWidth number
 ---@field sidebarCollapsed boolean
 ---@field uiScale number
----@field roundness string # "square", "soft", "round", or "theme" for what the theme file says
+---@field roundness string # "square", "soft" or "round"
+---@field border number # How thick lines are
 ---@field coverPlay boolean # A play button on every cover
+---@field autoBy string # What an automatic theme follows: "time" or "system"
+---@field autoLight string # The theme it is by day, or while the system is light
+---@field autoDark string # And by night
+---@field autoFrom number # When day starts, in minutes past midnight
+---@field autoTo number # And ends
 ---@field roundArtists boolean # Artists' pictures are circles
 ---@field reduceMotion boolean
 ---@field minimizeToTray boolean # Minimizing sends the window to the tray instead of the taskbar
@@ -66,7 +72,13 @@ local DEFAULTS = {
 	sidebarCollapsed = false,
 	uiScale = 1,
 	roundness = "soft",
+	border = 2,
 	coverPlay = true,
+	autoBy = "time",
+	autoLight = "day",
+	autoDark = "night",
+	autoFrom = 420,
+	autoTo = 1140,
 	roundArtists = true,
 	reduceMotion = false,
 	minimizeToTray = false,
@@ -233,7 +245,7 @@ function settings.load(dir)
 	local loaded = {
 		root = type(data.root) == "string" and data.root or nil,
 		theme = type(data.theme) == "string" and data.theme or DEFAULTS.theme,
-		accent = type(data.accent) == "string" and data.accent or DEFAULTS.accent,
+		accent = type(data.accent) == "string" and data.accent ~= "theme" and data.accent or DEFAULTS.accent,
 		volume = math.max(0, math.min(1, number(data.volume, DEFAULTS.volume))),
 		isMuted = data.isMuted == true,
 		-- A file written before the key existed, or by hand with anything but false, keeps pausing.
@@ -245,8 +257,14 @@ function settings.load(dir)
 		sidebarWidth = math.max(200, math.min(360, number(data.sidebarWidth, DEFAULTS.sidebarWidth))),
 		sidebarCollapsed = data.sidebarCollapsed == true,
 		uiScale = math.max(0.75, math.min(1.5, number(data.uiScale, DEFAULTS.uiScale))),
-		roundness = (data.roundness == "square" or data.roundness == "round" or data.roundness == "theme") and data.roundness or DEFAULTS.roundness,
+		roundness = (data.roundness == "square" or data.roundness == "round") and data.roundness or DEFAULTS.roundness,
+		border = math.max(0, math.min(6, number(data.border, DEFAULTS.border))),
 		coverPlay = data.coverPlay ~= false,
+		autoBy = data.autoBy == "system" and "system" or DEFAULTS.autoBy,
+		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,
+		autoDark = type(data.autoDark) == "string" and data.autoDark or DEFAULTS.autoDark,
+		autoFrom = math.max(0, math.min(1439, number(data.autoFrom, DEFAULTS.autoFrom))),
+		autoTo = math.max(0, math.min(1439, number(data.autoTo, DEFAULTS.autoTo))),
 		roundArtists = data.roundArtists ~= false,
 		reduceMotion = data.reduceMotion == true,
 		minimizeToTray = data.minimizeToTray == true,

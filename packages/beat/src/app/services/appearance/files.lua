@@ -13,10 +13,14 @@ local theme = require("beat.app.services.appearance.theme")
 ---@field name string # What it is called
 ---@field file string # The name of the file
 ---@field palette table<string, string>
----@field accent string?
+---@field accent string? # A color, or "album" for the cover that is playing
 ---@field font string?
 ---@field corners number?
 ---@field border number?
+---@field scale number?
+---@field sidebar number?
+---@field roundArtists boolean?
+---@field playButtons boolean?
 ---@field problem string? # The first thing wrong with it
 
 local files = {}
@@ -79,7 +83,9 @@ function files.parse(file, bytes)
 		table.sort(tokens)
 		for _, token in ipairs(tokens) do
 			local value = colour(data.colors[token])
-			if token ~= "accent" and palette[token] == nil then
+			if token == "accent" and data.colors[token] == "album" then
+				made.accent = "album"
+			elseif token ~= "accent" and palette[token] == nil then
 				wrong('No color called "' .. token .. '"')
 			elseif value == nil then
 				wrong('"' .. token .. '" is not a color like #1b1e24')
@@ -104,7 +110,105 @@ function files.parse(file, bytes)
 		made.border = within(data.border, 0, 6)
 		if made.border == nil then wrong('"border" should be a number') end
 	end
+	if data.scale ~= nil then
+		made.scale = within(data.scale, 0.75, 1.5)
+		if made.scale == nil then wrong('"scale" should be a number') end
+	end
+	if data.sidebar ~= nil then
+		made.sidebar = within(data.sidebar, 200, 360)
+		if made.sidebar == nil then wrong('"sidebar" should be a number') end
+	end
+	for _, key in ipairs({ "roundArtists", "playButtons" }) do
+		local value = data[key]
+		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
+	end
 	return made
+end
+
+--- One value to change in a theme's file.
+---@class beat.ThemeEdit
+---@field within string? # "colors", or nothing for the file itself
+---@field key string
+---@field value string|number|boolean
+
+--- Where a string that starts here ends.
+---@param bytes string
+---@param from number
+---@return number
+local function stringEnd(bytes, from)
+	local at = from + 1
+	while at <= #bytes do
+		local byte = bytes:sub(at, at)
+		if byte == "\\" then at = at + 1 elseif byte == '"' then return at end
+		at = at + 1
+	end
+	return #bytes
+end
+
+--- A theme's file with one value changed, and everything else in it as the person who wrote it left
+--- it: what order it is in, how it is indented, and what beat does not know about.
+---@param bytes string
+---@param edit beat.ThemeEdit
+---@return string
+function files.edited(bytes, edit)
+	local value = type(edit.value) == "string" and json.encode(edit.value) or tostring(edit.value)
+	---@type (string|false)[]
+	local parents = {}
+	local key ---@type string?
+	local at, inside = 1, nil ---@type number, number?
+	while at <= #bytes do
+		local byte = bytes:sub(at, at)
+		if byte == "{" or byte == "[" then
+			parents[#parents + 1] = byte == "{" and (key or "") or false
+			key = nil
+			if (#parents == 1 and edit.within == nil) or (#parents == 2 and parents[2] == edit.within) then inside = at end
+		elseif byte == "}" or byte == "]" then
+			parents[#parents] = nil
+			key = nil
+		elseif byte == "," then
+			key = nil
+		elseif byte:match("[%w%-\"]") then
+			local last = byte == '"' and stringEnd(bytes, at) or (bytes:find("[^%w%-%+%.]", at) or #bytes + 1) - 1
+			local here = (edit.within == nil and #parents == 1) or (#parents == 2 and parents[2] == edit.within)
+			if key ~= nil then
+				if here and key == edit.key then return bytes:sub(1, at - 1) .. value .. bytes:sub(last + 1) end
+			elseif byte == '"' and bytes:match("^%s*:", last + 1) then
+				key = bytes:sub(at + 1, last - 1)
+			end
+			at = last
+		end
+		at = at + 1
+	end
+
+	if inside == nil then
+		if edit.within == nil then return bytes end
+		return files.edited(files.withColors(bytes), edit)
+	end
+	local rest = bytes:sub(inside + 1)
+	local indent = rest:match("^%s*\n([ \t]*)") or (edit.within ~= nil and "\t\t" or "\t")
+	local comma = rest:match("^%s*}") and "" or ","
+	return bytes:sub(1, inside) .. "\n" .. indent .. '"' .. edit.key .. '": ' .. value .. comma .. rest
+end
+
+--- A file that says nothing of colors, with an empty list of them to put one in.
+---@param bytes string
+---@return string
+function files.withColors(bytes)
+	local first = bytes:find("{", 1, true) or #bytes
+	local comma = bytes:match("^%s*}", first + 1) and "" or ","
+	return bytes:sub(1, first) .. '\n\t"colors": {}' .. comma .. bytes:sub(first + 1)
+end
+
+--- Writes changes to a theme's file.
+---@param file string # Its name
+---@param edits beat.ThemeEdit[]
+---@return boolean written
+function files.change(file, edits)
+	local at = path.join(files.folder(), file)
+	local bytes = fs.read(at)
+	if bytes == nil then return false end
+	for _, edit in ipairs(edits) do bytes = files.edited(bytes, edit) end
+	return fs.write(at, bytes) == true
 end
 
 --- The name a theme is kept under when it comes from somewhere else: the one it came with, without
@@ -159,10 +263,12 @@ function files.read(known)
 	return list, bytes
 end
 
---- Writes a theme to start from: the one that is on, with every colour there is to change in it.
+--- Writes a theme to start from: the one that is on, with everything there is to change in it.
 ---@param from beat.Theme
+---@param accent string # As it was chosen: a color, or "album"
+---@param scale number # Without the screen's density, which is not the theme's
 ---@return string? file # Its name
-function files.create(from)
+function files.create(from, accent, scale)
 	local folder = files.folder()
 	fs.mkdirAll(folder)
 	local name, number = "my-theme.json", 1
@@ -178,8 +284,14 @@ function files.create(from)
 		"{",
 		'	"name": "My theme' .. (number > 1 and " " .. number or "") .. '",',
 		'	"base": "' .. (from.isDark and "night" or "day") .. '",',
+		'	"corners": ' .. from.corners .. ",",
+		'	"border": ' .. from.border .. ",",
+		'	"scale": ' .. scale .. ",",
+		'	"sidebar": ' .. from.sidebar .. ",",
+		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",
+		'	"playButtons": ' .. tostring(from.coverPlay) .. ",",
 		'	"colors": {',
-		'		"accent": "' .. from.accentColour .. '",'
+		'		"accent": "' .. accent .. '",'
 	}
 	for at, token in ipairs(tokens) do
 		lines[#lines + 1] = '		"' .. token .. '": "' .. assert(from.colors[token]) .. '"' .. (at < #tokens and "," or "")

@@ -14,7 +14,6 @@ local SAVE_DELAY = 0.6
 
 --- The messages this service answers, each with the handler that takes it.
 ---@class beat.SettingsHandlers
----@field sidebarWidth fun(self: beat.SettingsService, message: beat.SidebarWidthMessage)
 ---@field toggleSidebar fun(self: beat.SettingsService, message: beat.ToggleSidebarMessage)
 ---@field minimizeToTray fun(self: beat.SettingsService, message: beat.MinimizeToTrayMessage)
 ---@field batteryProfile fun(self: beat.SettingsService, message: beat.BatteryProfileMessage)
@@ -93,13 +92,6 @@ end
 -- The settings screen's controls: each value is saved once the changes settle, and the message that
 -- carried it is what redraws the screen.
 Settings.on = {
-	---@param self beat.SettingsService
-	---@param message beat.SidebarWidthMessage
-	sidebarWidth = function(self, message)
-		self.values.sidebarWidth = math.max(200, math.min(360, message.width or 264))
-		self:changed()
-	end,
-
 	---@param self beat.SettingsService
 	---@param message beat.ToggleSidebarMessage
 	toggleSidebar = function(self, message)

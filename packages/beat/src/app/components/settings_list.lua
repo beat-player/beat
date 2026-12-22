@@ -39,6 +39,7 @@ settingsList.SEGMENTED_HEIGHT = 36
 ---@field words wonderland.StyleBuilder
 ---@field element wonderland.StyleBuilder
 ---@field content wonderland.StyleBuilder
+---@field around wonderland.StyleBuilder? # A clickable row, whose highlight is smaller than it is
 ---@field row wonderland.StyleBuilder?
 ---@field hover wonderland.StyleBuilder?
 
@@ -233,6 +234,7 @@ local function buildRow(app, props, item)
 	end
 	local s = byHeight[controlHeight]
 	if s == nil then
+		local lift = theme:px(5)
 		local textWidth = stacked and inner or math.max(theme:px(80), inner - (controlWidth > 0 and (controlWidth + gap) or 0))
 		local labelColour = props.dim and theme:color("muted") or theme:color("text")
 		local descriptionColour = props.dim and theme:color("faint") or theme:color("muted")
@@ -251,18 +253,19 @@ local function buildRow(app, props, item)
 			element = stacked
 					and (sty():column():wrel(1.0):h(height):pad(padY, theme:px(16), padY, theme:px(16)):gap(theme:px(10)))
 				or (sty():row():wrel(1.0):h(height):pad(0, theme:px(16), 0, theme:px(16)):gap(gap):align("center"):justify("space-between")),
-			-- A row that can be clicked puts the same inset inside a box as wide as the card's
-			-- inside, so hovering or pressing lights the padding as well as the words. Its radius
-			-- is the card's: a row's highlight runs into the rounded corners it meets.
 			content = stacked
-					and (sty():column():w(inner):h(height):pad(padY, 0, padY, 0):gap(theme:px(10)))
-				or (sty():row():w(inner):h(height):gap(gap):align("center"):justify("space-between")),
+					and (sty():column():w(inner):h(height - lift * 2):pad(padY - lift, 0, padY - lift, 0):gap(theme:px(10)))
+				or (sty():row():w(inner):h(height - lift * 2):gap(gap):align("center"):justify("space-between")),
+			-- The highlight is a box of its own inside the row, clear of the lines above and below it
+			-- and of the card's edge.
+			around = props.onClick ~= nil and sty():wrel(1.0):h(height):pad(lift) or nil,
 			row = props.onClick ~= nil
-					and (sty():wrel(1.0):h(height):pad(0, theme:px(16), 0, theme:px(16)):radius(theme:radius("md")))
+					and (sty():wrel(1.0):h(height - lift * 2):pad(0, theme:px(16) - lift, 0, theme:px(16) - lift)
+						:align("center"):radius(theme:radius("sm")))
 				or nil,
 			hover = props.onClick ~= nil
-					and (sty():wrel(1.0):h(height):pad(0, theme:px(16), 0, theme:px(16)):radius(theme:radius("md"))
-						:bg(theme:color("hover", 0.5)))
+					and (sty():wrel(1.0):h(height - lift * 2):pad(0, theme:px(16) - lift, 0, theme:px(16) - lift)
+						:align("center"):radius(theme:radius("sm")):bg(theme:color("hover", 0.7)))
 				or nil
 		}
 		byHeight[controlHeight] = s
@@ -305,11 +308,11 @@ local function buildRow(app, props, item)
 	if props.onClick ~= nil then
 		local content = div():style(s.content):children(words)
 		if control ~= nil then content:children(control) end
-		element = ui.ripple(
+		element = div():style(assert(s.around)):children(ui.ripple(
 			div():style(assert(s.row)):hover(assert(s.hover)):onClick(props.onClick):children(content),
 			nil,
 			theme:color("text")
-		)
+		))
 	else
 		local plain = div():style(s.element):children(words)
 		if control ~= nil then plain:children(control) end
