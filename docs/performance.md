@@ -91,6 +91,19 @@ own should do the same. `beat.memory.returnLargeBlocks`, called first thing in `
 glibc from holding on to the megabyte buffers that decoding covers takes and frees; a block of
 256 KiB or more goes back to the system when it is freed.
 
+A track is four names in a table; its numbers are a row in C memory (`beat.music.track_numbers`) and
+the rest are columns. A fifth field in the table doubles what every track's table takes, so put a new
+one in the row or in a column. Memory that is only needed to get to a screen is given back by
+`beat.app.rest` once nothing has changed for a while: upload staging and the driver's shader compiler
+after two seconds, the C heap's empty rooms after twenty-five, and the traces and garbage of a window
+that has been hidden for forty. Code that runs once a launch is not worth compiling -- the compiler is
+off until the first frame is up, and the library's ingest is `jit.off` -- because a trace stays in the
+heap whether or not anything runs it again.
+
+On an NVIDIA desktop a window and a Vulkan device that draws one triangle through hood is 83 MB
+resident and 17 MB anonymous; nothing in beat can go below that except by letting go of the driver's
+own clean pages, as `Device:releaseCompiler` does.
+
 ## In the background
 
 A hidden window draws nothing, so nothing may run at the display's rate while it is hidden:
