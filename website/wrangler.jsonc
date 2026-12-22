@@ -3,5 +3,5 @@
 	"name": "beat-website",
 	"compatibility_date": "2026-04-13",
 	"assets": { "directory": "./dist" },
-	"routes": [{ "pattern": "beat.bycruz.dev", "custom_domain": true }]
+	"routes": [{ "pattern": "beat.rocks", "custom_domain": true }]
 }
