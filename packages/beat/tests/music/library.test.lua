@@ -95,8 +95,56 @@ test.it("keeps a track to the fields its rows read, and answers the rest from a 
 
 	local own = 0
 	for _ in pairs(assert(library.tracks[1])) do own += 1 end
-	test.equal(own, 8, "a track's own table holds what a row reads; the rest is a column")
+	test.truthy(own <= 4, "a fifth field doubles what every track's table takes")
 	test.truthy(assert(library.columns.fingerprint)[assert(library.tracks[1]).id], "the fingerprint is in a column")
+end)
+
+test.it("answers a track's numbers as they were given, whatever they are", function()
+	local library = Library.new(ROOT)
+	-- Enough tracks for the rows to be moved to a bigger block more than once.
+	for at = 1, 700 do
+		library:addCached({ path = ROOT .. "/a/" .. at .. ".flac", key = "k", title = "t" .. at, artist = "a", album = "b",
+			albumArtist = "a", number = at, disc = at % 3, duration = at + 0.25, modified = 1.7e9 + at, sampleRate = 192000,
+			channels = 2, hasPicture = at % 2 == 0, year = at % 5 == 0 and 1970 + at % 50 or nil })
+	end
+	library:finish()
+	for at = 1, 700 do
+		local track = assert(library.trackById[at])
+		test.equal(track.number, at)
+		test.equal(track.disc, at % 3)
+		test.equal(track.duration, at + 0.25)
+		test.equal(track.modified, 1.7e9 + at)
+		test.equal(track.sampleRate, 192000)
+		test.equal(track.hasPicture, at % 2 == 0)
+		test.equal(track.year, at % 5 == 0 and 1970 + at % 50 or nil)
+	end
+
+	-- What a field has no room for is still what the tag said.
+	local track = assert(library.trackById[7])
+	for _, value in ipairs({ 1.5, 40000, -40000, 2 ^ 40, -32768 }) do
+		track.number = value
+		test.equal(track.number, value)
+	end
+	track.number = 3
+	test.equal(track.number, 3)
+	track.number = nil
+	test.equal(track.number, nil)
+end)
+
+test.it("leaves a removed track what a queue still holding it reads", function()
+	local library = Library.new(ROOT)
+	addTrack(library, 1)
+	addTrack(library, 2)
+	library:finish()
+	local track = assert(library.tracks[1])
+	local file, albumId, duration, number = track.path, track.albumId, track.duration, track.number
+
+	test.equal(library:removeTracks({ track.id }), true)
+	test.equal(track.path, file)
+	test.equal(track.albumId, albumId)
+	test.equal(track.duration, duration)
+	test.equal(track.number, number)
+	test.equal(track.modified, nil, "what nothing reads after that is given back")
 end)
 
 test.it("computes an album's length and count from its tracks", function()
@@ -400,7 +448,6 @@ test.it("sorts in slices to what one finish gives", function()
 	test.deepEqual(closedShape(sliced), closedShape(whole))
 	test.truthy(sliced.ready)
 	test.equal(sliced.finishing, nil, "nothing is left of the sort")
-	test.equal(next(sliced.strings), nil, "the interning table is let go when the sort closes")
 end)
 
 test.it("drops a sliced sort a track arrives in the middle of, then closes it again", function()
@@ -446,16 +493,16 @@ test.it("holds a finished library's columns and indexes at their exact size", fu
 	for at = 1, count do addTrack(library, at) end
 	library:finish()
 
-	-- Columns of values that are not strings of their own, so dropping them frees the slots alone.
-	local numeric = { "disc", "sampleRate", "channels", "modified", "artistId", "hasPicture" }
+	-- Columns of a value every track shares, so dropping them frees the slots alone.
+	local shared = { "albumArtist", "genre", "format" }
 	collectgarbage()
 	collectgarbage()
 	local before = collectgarbage("count")
-	for _, key in ipairs(numeric) do library.columns[key] = {} end
+	for _, key in ipairs(shared) do library.columns[key] = {} end
 	library.tracks, library.trackById = {}, {}
 	collectgarbage()
 	collectgarbage()
-	local perSlot = (before - collectgarbage("count")) * 1024 / ((#numeric + 2) * count)
+	local perSlot = (before - collectgarbage("count")) * 1024 / ((#shared + 2) * count)
 	-- Eight bytes a slot, with a little room; a list rounded up to 2,048 slots costs nearly 15.
 	test.truthy(perSlot < 10, string.format("%.1f bytes a slot", perSlot))
 end)
