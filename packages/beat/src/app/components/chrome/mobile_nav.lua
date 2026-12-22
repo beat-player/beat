@@ -88,9 +88,15 @@ local OWN_ITEMS = {
 	{ kind = "more", icon = "more", label = "More", message = OPEN_MORE, key = "mobileNav.more" }
 }
 
+-- The box a tab's icon is in, in unscaled pixels: the pill is this for the tab that is showing.
+local MARK_WIDTH = 54
+local MARK_HEIGHT = 28
+
 ---@class beat.components.chrome.MobileTabStyles
 ---@field tab wonderland.StyleBuilder
 ---@field hover wonderland.StyleBuilder
+---@field mark wonderland.StyleBuilder
+---@field markActive wonderland.StyleBuilder # The pill behind the icon of the tab that is showing
 
 ---@param ctx beat.ui.Context
 ---@param tabWidth number
@@ -98,7 +104,11 @@ local OWN_ITEMS = {
 local function tabStyles(ctx, tabWidth)
 	return {
 		tab = sty():w(tabWidth):hrel(1.0):column():align("center"):justify("center"):gap(2),
-		hover = sty():w(tabWidth):hrel(1.0):column():align("center"):justify("center"):gap(2):bg(ctx:color("hover"))
+		hover = sty():w(tabWidth):hrel(1.0):column():align("center"):justify("center"):gap(2):bg(ctx:color("hover")),
+		mark = sty():size(ctx:px(MARK_WIDTH), ctx:px(MARK_HEIGHT)):align("center"):justify("center"),
+		markActive = sty()
+			:size(ctx:px(MARK_WIDTH), ctx:px(MARK_HEIGHT)):align("center"):justify("center"):radius(ctx:radius("full"))
+			:bg(ctx:color("accent", 0.16))
 	}
 end
 
@@ -157,7 +167,10 @@ local function tabElement(app, ctx, theme, set, item)
 	-- Search already showing asks for its field rather than for the page again.
 	local action = item.kind == "search" and app.page.kind == "search" and FOCUS_SEARCH or item.message
 	return ui.ripple(
-		div():style(set.tab):hover(set.hover):onClick(action):children(mark, text(item.label):style(labelStyle)),
+		div():style(set.tab):hover(set.hover):onClick(action):children(
+			div():style(active and set.markActive or set.mark):children(mark),
+			text(item.label):style(labelStyle)
+		),
 		item.key,
 		colour
 	)
