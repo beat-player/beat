@@ -29,6 +29,14 @@ local LOAD_BATCH = 16
 -- closes it across the ticks that follow rather than in the one that finished the last batch.
 local FINISH_BUDGET = 0.004
 
+-- How much of a frame one tick of the collection that follows that sort may take, and how many times
+-- the collector goes round. Building a library leaves behind every message and row it was built
+-- from, and the lists the sort replaced; the app then sits still, makes next to no garbage, and
+-- the collector would not run again for as long as it does. The round already under way when this
+-- starts only frees what was dropped before it began, so a second one frees the rest.
+local COLLECT_BUDGET = 0.002
+local COLLECT_ROUNDS = 2
+
 -- How many times a second the frames behind the shell are rebuilt while the cache is taken in.
 -- Every batch would be one: a present is the view, the layout and the draw of the page, which is
 -- more than the batches themselves cost, and a page showing songs every eighth of a second looks
@@ -65,6 +73,7 @@ local SAVE_TICK = 0.03
 ---@field loadCredits threading.Channel? # Where the thread is told how many of them were taken
 ---@field loadTaken number? # The messages of records taken so far
 ---@field finishing boolean # Whether the sort that closes the load or scan is still running
+---@field collecting number? # Rounds of the collector left to run after a load or a scan
 ---@field changeAt number? # When the loading library last asked the app for a frame
 ---@field sortedAt number? # When the album order `sortedAlbums` was computed
 ---@field saving beat.LibraryCacheWriter? # The cache being written, a slice a tick
@@ -103,6 +112,7 @@ function LibraryService.new(deps)
 		loading = false,
 		loadStarted = false,
 		finishing = false,
+		collecting = nil,
 		changeAt = nil,
 		loadHandle = nil,
 		loadEvents = nil,
@@ -323,6 +333,10 @@ function LibraryService:libraryStep(now)
 		if done then return true end
 		return false, true
 	end
+	if self.collecting ~= nil then
+		self:collectStep(now + COLLECT_BUDGET)
+		return false, self.collecting ~= nil
+	end
 	if not self.loading then return end
 	if not self.loadStarted then
 		self:startLoad()
@@ -348,6 +362,23 @@ function LibraryService:libraryStep(now)
 	return changed
 end
 
+--- Runs the collector until the tick's share of a frame is spent or its rounds are done.
+---@param deadline number
+function LibraryService:collectStep(deadline)
+	local left = self.collecting or 0
+	while left > 0 do
+		-- One step is a few microseconds of work, less than asking the time is worth.
+		for _ = 1, 16 do
+			if collectgarbage("step") then
+				left -= 1
+				break
+			end
+		end
+		if time.now() >= deadline then break end
+	end
+	self.collecting = left > 0 and left or nil
+end
+
 --- Whether the loading library may ask for a frame now, at most `LOAD_CHANGES_PER_SECOND` times.
 ---@param now number
 ---@return boolean
@@ -371,6 +402,7 @@ function LibraryService:finishStep(deadline)
 	end
 	if not library:finishStep(deadline) then return false end
 	self.finishing = false
+	self.collecting = COLLECT_ROUNDS
 	self.outdated = nil
 	dropSorted(self)
 	self.changed:fire()
@@ -466,6 +498,7 @@ end
 function LibraryService:replace(root)
 	if self.loading then self:cancelLoad() end
 	self.finishing = false
+	self.collecting = nil
 	self.current = Library.new(root)
 	self.outdated = nil
 	dropSorted(self)

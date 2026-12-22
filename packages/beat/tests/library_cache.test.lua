@@ -501,3 +501,27 @@ test.it("takes a cache cut short for no cache, not for the part of it that is th
 	test.equal(service:load(), nil)
 	fs.delete(cache)
 end)
+
+test.it("collects what a load left behind before the app goes quiet", function()
+	saveTracks(300)
+	local service = loadingService()
+	---@type table<string, unknown>
+	local dropped = setmetatable({}, { __mode = "v" })
+	service.finished:connect(function() dropped.garbage = { "made while the library was built" } end)
+
+	-- Stopped, so that nothing but the service itself can be what collects it.
+	collectgarbage("stop")
+	local now = require("wonderland.time").now
+	local busy
+	for _ = 1, 5000 do
+		local _, asked = service:step(now())
+		busy = asked
+		if not busy then break end
+		require("threading").sleep(1)
+	end
+	collectgarbage("restart")
+	test.falsy(busy, "the load ends")
+	test.equal(#assert(service.current).tracks, 300)
+	test.equal(dropped.garbage, nil)
+	fs.delete(LibraryCache.file())
+end)
