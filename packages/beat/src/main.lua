@@ -1,3 +1,5 @@
+-- Before anything else runs; the app's first tick, which follows its first frame, turns it on.
+require("beat.interp").hold()
 require("beat.memory").returnLargeBlocks()
 
 local platform = require("beat.platform")

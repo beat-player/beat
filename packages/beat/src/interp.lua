@@ -18,4 +18,23 @@ if interp.enabled then
 	jit.flush()
 end
 
+local held = false
+
+--- Leaves the compiler off until `release`. A launch runs each thing it does once -- modules, the font
+--- scan, the first view -- and what the compiler makes of it takes longer than it saves and stays in the
+--- heap: two hundred traces that nothing runs again.
+function interp.hold()
+	-- Off already, and not for this to turn on: BEAT_INTERP, or a system that allows no compiler.
+	if not jit.status() then return end
+	held = true
+	jit.off()
+end
+
+--- Turns the compiler back on once the launch is over. Asked on every tick, and does it once.
+function interp.release()
+	if not held then return end
+	held = false
+	jit.on()
+end
+
 return interp

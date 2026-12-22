@@ -17,7 +17,7 @@
 --
 -- A LuaJIT built without the compiler (iOS) has no `jit.opt`; `BEAT_INTERP=1` turns the compiler
 -- off to run as such a build does (see `beat.interp`).
-require("beat.interp")
+local interp = require("beat.interp")
 if jit.opt ~= nil then jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunroll=6") end
 
 -- What the collector lets the heap grow to before it runs again: 120% of what was live, rather than
@@ -1510,6 +1510,7 @@ local IDLE_TICK = 1
 ---@param window wonderland.RenderWindow
 ---@return number
 function App:tick(now, window)
+	interp.release()
 	self.window = window
 	if self.instance ~= nil and self.instance:poll() then
 		---@cast window wonderland.RenderWindow & beat.WindowCalls
