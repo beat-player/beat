@@ -95,3 +95,7 @@ lde test -C packages/beat     # run the tests
 ## Status
 
 beat is early software and only nightly builds are available, so behavior can change between builds. Report bugs and ideas in [Issues](https://github.com/bycruz/beat/issues).
+
+## License
+
+[MIT](LICENSE). The text font is [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily), under the SIL Open Font License, and the icons are [Phosphor](https://phosphoricons.com), under MIT.
