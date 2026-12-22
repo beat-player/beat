@@ -422,3 +422,40 @@ test.it("drops a sliced sort a track arrives in the middle of, then closes it ag
 	end
 	test.equal(library.finishing, nil)
 end)
+
+test.it("lets a library that is no longer held go once it is finished", function()
+	local held = setmetatable({}, { __mode = "v" })
+	;(function()
+		local library = Library.new(ROOT)
+		addTrack(library, 1)
+		addTrack(library, 2)
+		library:finish()
+		held[1] = library
+		held[2] = library.albums[1]
+	end)()
+	collectgarbage()
+	collectgarbage()
+	test.equal(held[1], nil, "the closing sort's maps must not keep the library alive")
+	test.equal(held[2], nil, "nor its albums")
+end)
+
+test.it("holds a finished library's columns and indexes at their exact size", function()
+	-- Just past a power of two, where a column grown one track at a time has twice the slots it uses.
+	local count = 1100
+	local library = Library.new(ROOT)
+	for at = 1, count do addTrack(library, at) end
+	library:finish()
+
+	-- Columns of values that are not strings of their own, so dropping them frees the slots alone.
+	local numeric = { "disc", "sampleRate", "channels", "modified", "artistId", "hasPicture" }
+	collectgarbage()
+	collectgarbage()
+	local before = collectgarbage("count")
+	for _, key in ipairs(numeric) do library.columns[key] = {} end
+	library.tracks, library.trackById = {}, {}
+	collectgarbage()
+	collectgarbage()
+	local perSlot = (before - collectgarbage("count")) * 1024 / ((#numeric + 2) * count)
+	-- Eight bytes a slot, with a little room; a list rounded up to 2,048 slots costs nearly 15.
+	test.truthy(perSlot < 10, string.format("%.1f bytes a slot", perSlot))
+end)

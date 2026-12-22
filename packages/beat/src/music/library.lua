@@ -9,6 +9,7 @@ local time = require("wonderland.time")
 local names = require("beat.music.names")
 local searchFold = require("beat.music.search_fold")
 local searchMatch = require("beat.music.search_match")
+local tableNew = require("table.new")
 
 -- Track and album records keep only the fields a page reads for every row. The rest -- the audio
 -- details a scan writes and a plugin reads once, a cover path, a fingerprint -- live in columns on
@@ -929,6 +930,8 @@ local finishTitles = {}
 local finishArtists = {}
 ---@type table<beat.Artist, string>
 local finishArtistNames = {}
+-- What the maps point at between sorts; never written.
+local EMPTY_NAMES = {}
 
 local function byFinishName(a, b)
 	local at, bt = finishTitles[a], finishTitles[b]
@@ -938,6 +941,21 @@ end
 
 local function byFinishArtist(a, b)
 	return finishArtistNames[a] < finishArtistNames[b]
+end
+
+--- `list`'s entries 1 to `size` in a table whose array part is exactly that long. A column too
+--- sparse for an array (a genre few files name) is left in its hash.
+---@generic T
+---@param list table<number, T>
+---@param size number
+---@return table<number, T>
+local function exactly(list, size)
+	local count = 0
+	for _ in pairs(list) do count += 1 end
+	if count * 3 < size then return list end
+	local copy = tableNew(size, 0)
+	for at = 1, size do copy[at] = list[at] end
+	return copy
 end
 
 --- What a `finishStep` has left to do: the phase it stopped in, the index it stopped at, and what
@@ -950,6 +968,7 @@ end
 ---@field orderedAlbums beat.Album[]
 ---@field orderedArtists beat.Artist[]
 ---@field artistNames table<beat.Artist, string>
+---@field columnKeys string[]? # The track columns the compact phase copies, in the order it does
 
 --- Closes the scan a share of a frame at a time: sorts what was found and fills in the values a
 --- screen reads for an album -- the first track that carries a picture, the first that names a
@@ -1045,9 +1064,36 @@ function Library:finishStep(deadline)
 		state.phase = "artistOrder"
 	end
 
-	finishArtistNames = state.artistNames
-	table.sort(state.orderedArtists, byFinishArtist)
-	self.artists = state.orderedArtists
+	if state.phase == "artistOrder" then
+		finishArtistNames = state.artistNames
+		table.sort(state.orderedArtists, byFinishArtist)
+		self.artists = state.orderedArtists
+		state.phase = "compact"
+		state.at = 1
+		local keys = {}
+		for key in pairs(self.columns) do keys[#keys + 1] = key end
+		state.columnKeys = keys
+		if time.now() >= deadline then return false end
+	end
+
+	-- A list grown one record at a time ends in an array part rounded up to the next power of two,
+	-- nearly half of it empty: a library of 4,177 tracks pays for 8,192 slots in every column and
+	-- index. The library is settled now, so each is copied once into a table of its exact size.
+	local keys, columns, size = state.columnKeys, self.columns, self.nextTrackId - 1
+	for at = state.at, #keys + 2 do
+		if at <= #keys then
+			local column = columns[keys[at]]
+			if column ~= nil then columns[keys[at]] = exactly(column, size) end
+		elseif at == #keys + 1 then
+			self.tracks = exactly(self.tracks, #self.tracks)
+		else
+			self.trackById = exactly(self.trackById, size)
+		end
+		if time.now() >= deadline then
+			state.at = at + 1
+			return false
+		end
+	end
 
 	self.ready = true
 	self.sweep = nil
@@ -1058,6 +1104,9 @@ function Library:finishStep(deadline)
 	-- fills it again, from the folder it adds, which is the only strings it has to dedupe.
 	self.strings = {}
 	self.finishing = nil
+	-- The comparators' maps are keyed by this library's albums and artists, and an album holds its
+	-- tracks: left in place they would keep a library that has since been replaced alive whole.
+	finishTitles, finishArtists, finishArtistNames = EMPTY_NAMES, EMPTY_NAMES, EMPTY_NAMES
 	return true
 end
 
