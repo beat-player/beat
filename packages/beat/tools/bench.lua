@@ -10,12 +10,15 @@
 -- BEAT_BENCH_CONFIG names the config directory to copy (default: the real one).
 --
 -- BEAT_BENCH_MODE runs one scenario only, at a phone's geometry unless told otherwise, and prints
--- the bytes each frame allocates (`collectgarbage("count")` with the collector stopped) and the
--- frame time's mean, p95, p99 and worst:
+-- the bytes each frame allocates (`collectgarbage("count")` with the collector stopped), the frame
+-- time's mean, p95, p99 and worst, and how many of the frames built the view and how many drew:
 --
 --   BEAT_BENCH_MODE=scroll BEAT_BENCH_PAGE=home lde run tools/bench.lua
---   BEAT_BENCH_MODE=idle|scroll|playing   what the frames do: a page standing still, the page
---                                         scrolled by 40 px a frame, or a track playing
+--   BEAT_BENCH_MODE=idle|redraw|scroll|playing|now-playing
+--                                         what the frames do: a page standing still, the same one
+--                                         drawn again every frame, the page scrolled by 40 px a
+--                                         frame, a track playing, or one playing under the
+--                                         now-playing screen
 --   BEAT_BENCH_PAGE=home|library|library-list|album|artist|playlists|search|settings
 --   BEAT_BENCH_WIDTH / HEIGHT / DENSITY   window geometry (default a Pixel 7: 1080×2400 at 2.625)
 --   BEAT_BENCH_FRAMES=240                 how many measured frames
@@ -45,8 +48,10 @@ local wonderlandStyle = require("wonderland.style")
 local now = wonderland.time.now
 
 local source = os.getenv("BEAT_BENCH_CONFIG") or paths.directory()
-local config = os.tmpname() .. "-beat-bench"
-os.remove(config)
+-- The name asked for is a file by the time it is answered, and the directory is beside it.
+local reserved = os.tmpname()
+local config = reserved .. "-beat-bench"
+os.remove(reserved)
 fs.mkdirAll(config)
 for _, name in ipairs({ "library.json", "settings.json", "tags.json", "session.json", "plugin_files.json" }) do
 	local bytes = fs.read(path.join(source, name))
@@ -82,7 +87,8 @@ local benchHeight = tonumber(os.getenv("BEAT_BENCH_HEIGHT") or "") or (phone and
 if phone then
 	local density = tonumber(os.getenv("BEAT_BENCH_DENSITY") or "") or 2.625
 	local inset = math.floor(24 * density + 0.5)
-	require("beat.platform").screen = function() return { density = density, top = inset, bottom = inset } end
+	local display = { density = density, top = inset, bottom = inset }
+	require("beat.platform").screen = function() return display end
 end
 
 local results = {}
@@ -99,6 +105,9 @@ local function snapshot(label)
 end
 
 local viewTime = 0
+-- How many times the view was built and a frame was drawn: a page that is standing still should do
+-- neither, and one that only repaints should not do the first.
+local views, draws = 0, 0
 -- What the view function alone allocated, when `BEAT_BENCH_SPLIT=1`: the frame's tables and
 -- styles, without the layout solve and the draw a window also does.
 local viewKiB = 0
@@ -149,6 +158,7 @@ screen = wonderland.headless.new(function(window, assets)
 	local element = require("beat.app.shell").view(App, window)
 	if splitView then viewKiB = viewKiB + (collectgarbage("count") - before) end
 	viewTime = viewTime + (now() - at)
+	views = views + 1
 	return element
 end, { width = benchWidth, height = benchHeight })
 local screenMs = (now() - screenAt) * 1000
@@ -157,6 +167,16 @@ App.uiPlugin = screen.plugins.ui
 App.window = screen.window
 
 local ui = screen.plugins.ui
+local render = screen.plugins.render
+local drawFrame = render.draw
+
+---@param self wonderland.plugin.Render<unknown>
+---@param ctx wonderland.plugin.Render.Context
+---@return boolean
+function render.draw(self, ctx)
+	draws = draws + 1
+	return drawFrame(self, ctx)
+end
 
 -- A frame as the window loop makes one after an event: the screen is owed a frame, and the frame
 -- is built, solved, walked and drawn.
@@ -407,6 +427,7 @@ if mode then
 		for at = 1, count do times[at] = 0 end
 		collectgarbage()
 		if not gcRuns then collectgarbage("stop") end
+		views, draws = 0, 0
 		local startKiB = collectgarbage("count")
 		for at = 1, count do
 			if before ~= nil then before(at) end
@@ -431,6 +452,7 @@ if mode then
 			end
 		end
 		local allocated = collectgarbage("count") - startKiB
+		local built, drawn = views, draws
 		collectgarbage("restart")
 		collectgarbage()
 		local mean, p95, worst, p99 = percentiles(times)
@@ -447,7 +469,14 @@ if mode then
 		if splitView then print(string.format("%-28s view only %7.2f KiB/frame", "", viewKiB / count)) end
 		-- How big the tree a frame builds is, and how many distinct styles have been interned: a
 		-- frame that interns a new style each time is a frame building a style from a value.
-		print(string.format("%-28s %d elements, %d styles interned", "", wonderlandElement.count(), wonderlandStyle.count()))
+		print(string.format(
+			"%-28s %d elements, %d styles interned, %d views built, %d frames drawn",
+			"",
+			wonderlandElement.count(),
+			wonderlandStyle.count(),
+			built,
+			drawn
+		))
 	end
 
 	---@type wonderland.RenderWindow
@@ -456,12 +485,22 @@ if mode then
 	-- Warm the frame before measuring it: the first runs of a font, a style and a cover are made
 	-- once and kept, and a steady-state measurement must not charge them to every frame. The cover
 	-- decodes finish on their workers while these frames are drawn.
+	--
+	-- What the page came in with is waited for as well: a slide or a fade that is still going is a
+	-- view built every frame, which is not what a page at rest costs.
+	local motion = App.services.motion
 	local function warm(count)
 		for _ = 1, count do
 			App:tick(now(), window)
 			draw()
 		end
 		settleCovers()
+
+		local deadline = now() + 5
+		while (motion.pageSlide ~= nil or motion.clock:isActive()) and now() < deadline do
+			App:tick(now(), window)
+			draw()
+		end
 	end
 
 	warm(120)
@@ -474,12 +513,16 @@ if mode then
 		end, draw)
 	elseif mode == "redraw" then
 		run("redraw " .. pageName, frames, nil, draw)
-	elseif mode == "playing" then
+	elseif mode == "playing" or mode == "now-playing" then
 		local state = installPlayer(assert(library.albums[1]))
 		local spectrum = App.services.playback.spectrum
 		App.page = App:pageFor(route)
+		if mode == "now-playing" then
+			App:open("now_playing")
+			App.services.motion.clock:set("nowPlaying", 1)
+		end
 		warm(120)
-		run("playing " .. pageName, frames, function(at)
+		run(mode .. " " .. pageName, frames, function(at)
 			state.at = 30 + at / 60
 			for band = 1, #spectrum.levels do spectrum.levels[band] = 0.5 + 0.4 * math.sin(at / 7 + band) end
 		end, function()
