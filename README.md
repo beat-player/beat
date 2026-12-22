@@ -24,6 +24,7 @@
 - **Fast scans.** Covers and tracks show up while the library is still scanning, even on network drives.
 - **Tags and smart playlists.** Tag tracks, build playlists from rules, or add tracks by hand.
 - **Five-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
+- **Make it yours.** Pick any accent or take it from the cover that's playing, round or square the corners, or write a whole theme in one file. See [docs/themes.md](docs/themes.md).
 - **Last.fm scrobbling.**
 - **Plugins** in Lua: install a bundle from a URL or drop it in the plugins folder. See [docs/plugins.md](docs/plugins.md).
 - **Updates itself.** Choose release or nightly builds in Settings.
@@ -54,7 +55,7 @@ Grab your platform's file from [Releases](https://github.com/beat-player/beat/re
 | Linux    | `.AppImage`, `.flatpak`, or `beat-linux-*.zip` |
 | Android  | `beat-android-*.apk`                           |
 
-beat needs a Vulkan driver. Builds are unsigned: on macOS, right-click → Open the first time; on Windows, click past SmartScreen.
+beat needs a Vulkan driver. Builds are unsigned: on macOS, open it once and then allow it in System Settings → Privacy & Security; on Windows, click past SmartScreen.
 
 Flatpak: `flatpak install --user beat-linux-x86-64.flatpak`. It updates by installing a newer bundle.
 
@@ -98,4 +99,4 @@ beat is early software and only nightly builds are available, so behavior can ch
 
 ## License
 
-[MIT](LICENSE). The text font is [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily), under the SIL Open Font License, and the icons are [Phosphor](https://phosphoricons.com), under MIT.
+[MIT](LICENSE). The text font is [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily), under the SIL Open Font License, and the icons are [Phosphor](https://phosphoricons.com), under MIT, and [Material Symbols](https://fonts.google.com/icons), under Apache 2.0.
