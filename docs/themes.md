@@ -45,6 +45,7 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `base` | `night`, `day` or `amoled`. Colors you leave out come from it. |
 | `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. |
 | `border` | How thick lines are, from 0 to 6. The default is 2. |
+| `glass` | How see-through the sidebar and the player bar are, from 0 to 100, with the desktop blurred behind them. The page is about a third of that. It needs KDE Plasma, macOS or Windows 11; anywhere else the window is solid. |
 | `scale` | How big everything is, from 0.75 to 1.5. |
 | `sidebar` | How wide the sidebar is, from 200 to 360. |
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |

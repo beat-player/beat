@@ -157,7 +157,9 @@ local TRAY_MESSAGES = {
 
 ---@interface beat.WindowCalls
 ---@field setIcon (fun(self: wonderland.RenderWindow, width: number, height: number, rgba: string))?
+---@field hasAlpha boolean?
 ---@field setGlass (fun(self: wonderland.RenderWindow, on: boolean): boolean)?
+---@field setDark (fun(self: wonderland.RenderWindow, dark: boolean))?
 ---@field captureMediaKeys (fun(self: wonderland.RenderWindow): string[])?
 ---@field setNowPlaying (fun(self: wonderland.RenderWindow, playing: winit.NowPlaying?))? # iOS: what the lock screen and Control Center show
 ---@field hide (fun(self: wonderland.RenderWindow))? # Off the screen and the taskbar; the loop and its media keys keep working
@@ -171,6 +173,7 @@ local TRAY_MESSAGES = {
 ---@field window (wonderland.RenderWindow & beat.WindowCalls)?
 ---@field assets wonderland.Assets?
 ---@field glass boolean? # Whether the window was last asked to be see-through
+---@field darkTitle boolean? # And its title bar dark
 ---@field page beat.PageInstance
 ---@field history beat.PageInstance[]
 ---@field future beat.PageInstance[]
@@ -440,10 +443,16 @@ function App:setIcon(window)
 end
 
 --- Asks for the desktop behind the window when the theme that is on is see-through, and gives it back
---- when it is not. The theme is drawn solid where there is none to be had.
+--- when it is not. The theme is drawn solid where there is none to be had. The title bar is the system's,
+--- and is asked to be as dark or as light as the theme under it.
 ---@param window wonderland.RenderWindow & beat.WindowCalls
 function App:setGlass(window)
-	local wanted = self.services.appearance.theme.glass > 0
+	local theme = self.services.appearance.theme
+	if self.darkTitle ~= theme.isDark and window.setDark ~= nil then
+		self.darkTitle = theme.isDark
+		window:setDark(theme.isDark)
+	end
+	local wanted = theme.glass > 0
 	if self.glass == wanted or window.setGlass == nil then return end
 	self.glass = wanted
 	Theme.seesThrough = window:setGlass(wanted)

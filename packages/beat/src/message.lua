@@ -228,6 +228,9 @@
 ---@class beat.BorderMessage: beat.MessageFields
 ---@field const type "border"
 ---@field value number
+---@class beat.GlassMessage: beat.MessageFields
+---@field const type "glass"
+---@field value number
 ---@class beat.ThemeColorMessage: beat.MessageFields
 ---@field const type "themeColor"
 ---@field token string
@@ -677,6 +680,7 @@
 --- | beat.RoundnessMessage
 --- | beat.RoundArtistsMessage
 --- | beat.BorderMessage
+--- | beat.GlassMessage
 --- | beat.ThemeColorMessage
 --- | beat.PickToneMessage
 --- | beat.ConfirmRemoveThemeMessage

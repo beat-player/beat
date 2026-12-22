@@ -80,6 +80,7 @@ local function themeFor(values, list)
 	local made = theme.new(name, accent, (file?.scale or values.uiScale) * platform.screen().density, {
 		roundness = values.roundness,
 		border = values.border,
+		glass = values.glass,
 		sidebarWidth = values.sidebarWidth,
 		coverPlay = values.coverPlay,
 		roundArtists = values.roundArtists
@@ -108,6 +109,7 @@ end
 ---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
+---@field glass fun(self: beat.AppearanceService, message: beat.GlassMessage)
 ---@field sidebarWidth fun(self: beat.AppearanceService, message: beat.SidebarWidthMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
@@ -342,6 +344,9 @@ Appearance.on = {
 	---@param self beat.AppearanceService
 	---@param message beat.BorderMessage
 	border = function(self, message) self:set("border", "border", message.value) end,
+	---@param self beat.AppearanceService
+	---@param message beat.GlassMessage
+	glass = function(self, message) self:set("glass", "glass", message.value) end,
 
 	--- Dragging the sidebar's edge. One that was collapsed is opened by it.
 	---@param self beat.AppearanceService

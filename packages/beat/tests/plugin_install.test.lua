@@ -280,7 +280,9 @@ end
 ---@param file string
 ---@param seconds number
 local function stamp(file, seconds)
-	test.truthy(os.execute("touch -d @" .. tostring(seconds) .. " '" .. file .. "'"), "the file time was set")
+	-- The one way of saying a time that every system's touch takes, and quotes that every shell does.
+	local done = os.execute("touch -t " .. os.date("%Y%m%d%H%M.%S", seconds) .. ' "' .. file .. '"')
+	test.equal(done, 0, "the file time was set")
 end
 
 ---@param url string

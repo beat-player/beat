@@ -47,6 +47,13 @@ local LINES = {
 	{ label = "Thick", value = 4, message = { type = "border", value = 4 } }
 }
 ---@type beat.pages.ThemesChoice[]
+local GLASS = {
+	{ label = "Off", value = 0, message = { type = "glass", value = 0 } },
+	{ label = "A little", value = 0.15, message = { type = "glass", value = 15 } },
+	{ label = "More", value = 0.3, message = { type = "glass", value = 30 } },
+	{ label = "Most", value = 0.45, message = { type = "glass", value = 45 } }
+}
+---@type beat.pages.ThemesChoice[]
 local SCALES = {
 	{ label = "90%", value = 0.9, message = { type = "uiScale", value = 0.9 } },
 	{ label = "100%", value = 1, message = { type = "uiScale", value = 1 } },
@@ -483,6 +490,8 @@ local function customize(kit, page)
 	rows[#rows + 1] = accentRow(kit)
 	rows[#rows + 1] = chooseRow(kit, "Corners", CORNERS, theme.corners)
 	rows[#rows + 1] = chooseRow(kit, "Lines", LINES, theme.border)
+	-- Only where the system can blur what is behind a window.
+	if app.window?.hasAlpha then rows[#rows + 1] = chooseRow(kit, "See-through window", GLASS, theme.glass) end
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
 	if not kit.ctx.mobile then rows[#rows + 1] = chooseRow(kit, "Sidebar", WIDTHS, theme.sidebar) end
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })

@@ -302,6 +302,7 @@ function files.create(from, accent, scale, said)
 		'	"base": "' .. (from.isDark and "night" or "day") .. '",',
 		'	"corners": ' .. from.corners .. ",",
 		'	"border": ' .. from.border .. ",",
+		'	"glass": ' .. math.floor(from.glass * 100 + 0.5) .. ",",
 		'	"scale": ' .. scale .. ",",
 		'	"sidebar": ' .. from.sidebar .. ",",
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",

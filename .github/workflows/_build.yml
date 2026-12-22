@@ -95,19 +95,19 @@ jobs:
           key: glslang-16.6.0-windows-x86_64
 
       # The suite draws screens headless and needs a Vulkan device for that: lavapipe draws on the
-      # CPU on Linux, MoltenVK on Apple silicon. Where no device can be made (a Windows runner and
-      # the Intel Mac have none), the drawing tests skip themselves and everything else still runs.
+      # CPU on Linux, and a Mac has the MoltenVK that vkapi builds in. Where no device can be made (a
+      # Windows runner has none), the drawing tests skip themselves and everything else still runs.
       - name: Install shader compiler and test driver (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y glslang-tools mesa-vulkan-drivers libvulkan1
 
       - name: Install shader compiler and test driver (macOS)
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        run: brew install glslang molten-vk vulkan-loader
+        run: brew install glslang
 
-      # Homebrew has no Intel bottles for glslang and vulkan-loader, so it builds them -- and CMake
-      # before them -- from source, which runs past the job's timeout. Khronos' universal release
-      # is the compiler alone; the Intel Mac tests without a Vulkan driver.
+      # Homebrew has no Intel bottle for glslang, so it builds it -- and CMake
+      # before it -- from source, which runs past the job's timeout. Khronos' universal release
+      # is the compiler alone.
       - name: Install shader compiler (macOS Intel)
         if: runner.os == 'macOS' && runner.arch == 'X64'
         shell: bash

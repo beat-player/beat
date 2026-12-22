@@ -335,6 +335,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
 ---@field roundness string?
+---@field glass number? # How much of the desktop is seen through the bars, in percent
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
@@ -462,7 +463,7 @@ function theme.new(name, accent, scale, look)
 		corners = file?.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
 		border = file?.border or look?.border or 2,
 		sidebar = file?.sidebar or look?.sidebarWidth or 264,
-		glass = (file?.glass or 0) / 100,
+		glass = (file?.glass or look?.glass or 0) / 100,
 		coverPlay = coverPlay,
 		roundArtists = roundArtists,
 		scale = ratio,

@@ -55,7 +55,7 @@ Grab your platform's file from [Releases](https://github.com/beat-player/beat/re
 | Linux    | `.AppImage`, `.flatpak`, or `beat-linux-*.zip` |
 | Android  | `beat-android-*.apk`                           |
 
-beat needs a Vulkan driver. Builds are unsigned: on macOS, open it once and then allow it in System Settings → Privacy & Security; on Windows, click past SmartScreen.
+beat needs a Vulkan driver, except on macOS, where it brings its own. Builds are unsigned: on macOS, open it once and then allow it in System Settings → Privacy & Security; on Windows, click past SmartScreen.
 
 Flatpak: `flatpak install --user beat-linux-x86-64.flatpak`. It updates by installing a newer bundle.
 
