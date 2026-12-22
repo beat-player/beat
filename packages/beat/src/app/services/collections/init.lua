@@ -168,14 +168,14 @@ end
 ---@param value beat.Album|beat.Track
 ---@return value is beat.Album
 local function isAlbumItem(value)
-	return type(value.tracks) == "table"
+	return type((value --[[@as beat.Album]]).tracks) == "table"
 end
 
 --- Whether an item of the library is a track: it is filed under an album id.
 ---@param value beat.Album|beat.Track
 ---@return value is beat.Track
 local function isTrackItem(value)
-	return type(value.albumId) == "number"
+	return type((value --[[@as beat.Track]]).albumId) == "number"
 end
 
 --- The tags an item carries, as a set read from the taxonomy once per revision: an album's set is
