@@ -4,10 +4,12 @@
 -- the window that ends at the frame being heard right now. The meter moves with what is heard, rather
 -- than jumping a fifth of a second early whenever a chunk is decoded.
 --
--- The FFT is iterative Cooley-Tukey. Its buffers, the window and the twiddles are ffi double arrays
--- made once, and the bit-reversal permutation is folded into two module-level swap lists, so a step
--- neither allocates nor re-derives what the previous step already knew. The meter is analysed at
--- 30 Hz and only eased in between: the FFT is not what the eye needs at 60 Hz.
+-- The samples are real, so the thousand of them are transformed as half as many complex numbers and
+-- the two halves told apart afterwards: half the work of a transform that carries an imaginary part
+-- of noughts. Its buffers, the window, the twiddles and the order the samples are read in are ffi
+-- arrays made once, so a step neither allocates nor re-derives what the previous step already knew.
+-- The meter is analysed at 30 Hz and only eased in between: the FFT is not what the eye needs at
+-- 60 Hz.
 local ffi = require("ffi")
 local bit = require("bit")
 local PcmRing = require("beat.app.services.playback.pcm")
@@ -54,49 +56,67 @@ local FLOAT = ffi.typeof("float[?]")
 local WINDOW = ffi.new(DOUBLE, N)
 for at = 0, N - 1 do WINDOW[at] = 0.5 - 0.5 * math.cos(2 * math.pi * at / (N - 1)) end
 
--- The twiddles of every stage of the FFT: stage `size` reads index `at * N / size`, and no stage
--- needs more than `N / 2` of them. Precomputing also stops the recurrence's rounding drift.
+-- The twiddles: the turns of a circle cut in `N`, three quarters of the way round, which is as far
+-- as a stage that takes four at a time reaches. Precomputing them also stops the rounding drift of
+-- working each out from the last.
+local TURNS = N * 3 / 4
 ---@type ffi.ptr<ffi.double>
-local TWIDDLE_COS = ffi.new(DOUBLE, HALF)
+local COS = ffi.new(DOUBLE, TURNS)
 ---@type ffi.ptr<ffi.double>
-local TWIDDLE_SIN = ffi.new(DOUBLE, HALF)
-for at = 0, HALF - 1 do
+local SIN = ffi.new(DOUBLE, TURNS)
+for at = 0, TURNS - 1 do
 	local angle = -2 * math.pi * at / N
-	TWIDDLE_COS[at] = math.cos(angle)
-	TWIDDLE_SIN[at] = math.sin(angle)
+	COS[at] = math.cos(angle)
+	SIN[at] = math.sin(angle)
 end
 
--- The bit-reversal permutation as the swaps it comes to: a pair of indices per swap, made once
--- per FFT size rather than reversed per element on every analysis.
+-- Where each complex number of the first stage is read from: its index with the bits the other way
+-- round, doubled, because one is two samples beside each other.
 ---@type ffi.ptr<ffi.uint16_t>
-local SWAP_FROM = ffi.new("uint16_t[?]", N)
----@type ffi.ptr<ffi.uint16_t>
-local SWAP_TO = ffi.new("uint16_t[?]", N)
-local SWAP_COUNT = 0
-do
-	---@type number[]
-	local reversed = {}
-	for at = 0, N - 1 do
-		local value, out = at, 0
-		for _ = 1, 10 do
-			out = out * 2 + bit.band(value, 1)
-			value = bit.rshift(value, 1)
-		end
-		reversed[at] = out
+local ORDER = ffi.new("uint16_t[?]", HALF)
+for at = 0, HALF - 1 do
+	local value, out = at, 0
+	for _ = 1, 9 do
+		out = out * 2 + bit.band(value, 1)
+		value = bit.rshift(value, 1)
 	end
-	for at = 0, N - 1 do
-		local to = reversed[at]
-		if to > at then
-			SWAP_FROM[SWAP_COUNT] = at
-			SWAP_TO[SWAP_COUNT] = to
-			SWAP_COUNT = SWAP_COUNT + 1
-		end
+	ORDER[at] = out * 2
+end
+
+-- The transform's numbers while it runs, and then the power of each bin. One set serves every
+-- spectrum: each analysis writes all of it before it reads any.
+---@type ffi.ptr<ffi.double>
+local REAL = ffi.new(DOUBLE, HALF)
+---@type ffi.ptr<ffi.double>
+local IMAG = ffi.new(DOUBLE, HALF)
+---@type ffi.ptr<ffi.double>
+local POWER = ffi.new(DOUBLE, HALF)
+
+-- Which band each bin is in. The edges are logarithmic, which is what makes a bass note and a
+-- cymbal both visible instead of one filling half the strip, and every band has a bin of its own.
+---@type ffi.ptr<ffi.uint8_t>
+local BAND_OF = ffi.new("uint8_t[?]", HALF)
+-- The loudest bin of each band, as a power.
+---@type ffi.ptr<ffi.double>
+local LOUDEST = ffi.new(DOUBLE, BANDS + 1)
+-- What a band's amplitude is multiplied by. FFT bins are scaled by the window length, so a bin is
+-- brought back to the amplitude of the signal and the meter's scale is the same at every FFT size.
+-- On top of it is a pink-ish tilt: a mix has far less energy at 10 kHz than at 100 Hz, so without it
+-- the right half of the strip is almost always dark. The boost is gentle and bounded.
+---@type ffi.ptr<ffi.double>
+local BAND_SCALE = ffi.new(DOUBLE, BANDS + 1)
+do
+	local first = 1
+	for band = 1, BANDS do
+		local last = math.max(first, math.floor(HALF ^ (band / BANDS) + 0.5))
+		if band == BANDS then last = HALF - 1 end
+		for bin = first, last do BAND_OF[bin] = band end
+		first = last + 1
+		BAND_SCALE[band] = 2 / N * (1 + 5 * ((band - 1) / (BANDS - 1)) ^ 1.3)
 	end
 end
 
 ---@class beat.Spectrum
----@field real ffi.ptr<ffi.double> # double[N], the FFT's real part
----@field imag ffi.ptr<ffi.double> # double[N], the FFT's imaginary part
 ---@field ring ffi.ptr<ffi.float> # Mono samples, indexed by device frame modulo RING
 ---@field written number # The device frame after the last one the tap wrote
 ---@field floor number # The first frame of the current timeline: earlier ones are not this track's
@@ -121,8 +141,6 @@ function Spectrum.new(ring)
 	for at = 1, BANDS do levels[at], display[at], peaks[at] = 0, 0, 0 end
 
 	return setmetatable({
-		real = ffi.new(DOUBLE, N),
-		imag = ffi.new(DOUBLE, N),
 		ring = ring or ffi.new(FLOAT, RING),
 		written = 0,
 		floor = 0,
@@ -138,39 +156,117 @@ function Spectrum.new(ring)
 	}, Spectrum)
 end
 
----@param real ffi.ptr<ffi.double>
----@param imag ffi.ptr<ffi.double>
-local function fft(real, imag)
-	local from, to = SWAP_FROM, SWAP_TO
-	for at = 0, SWAP_COUNT - 1 do
-		local even, odd = from[at], to[at]
-		local tr, ti = real[even], imag[even]
-		real[even], imag[even] = real[odd], imag[odd]
-		real[odd], imag[odd] = tr, ti
-	end
+--- Reads a window of the ring that starts at `from`, in the order the transform wants it, and takes
+--- the first four of a kind together: that stage turns nothing, so it is only additions. A frame from
+--- before `oldest` is not this track's audio, and is silence.
+---@param ring ffi.ptr<ffi.float>
+---@param from number
+---@param oldest number
+local function firstStage(ring, from, oldest)
+	local real, imag, order, window, mask = REAL, IMAG, ORDER, WINDOW, RING_MASK
+	-- An index into the window rather than a frame of the ring: what is before it reads as nought.
+	local start = math.max(0, oldest - from)
 
-	local cosines, sines = TWIDDLE_COS, TWIDDLE_SIN
-	local size = 2
-	while size <= N do
-		local half = size / 2
-		local step = N / size
-		for start = 0, N - 1, size do
-			local index = 0
-			for at = 0, half - 1 do
-				local even = start + at
-				local odd = even + half
-				local wr, wi = cosines[index], sines[index]
-				local tr = wr * real[odd] - wi * imag[odd]
-				local ti = wr * imag[odd] + wi * real[odd]
-				real[odd] = real[even] - tr
-				imag[odd] = imag[even] - ti
-				real[even] = real[even] + tr
-				imag[even] = imag[even] + ti
-				index = index + step
-			end
-		end
-		size = size * 2
+	for at = 0, HALF - 1, 4 do
+		local a, b, c, d = order[at], order[at + 1], order[at + 2], order[at + 3]
+		local ar, ai, br, bi, cr, ci, dr, di = 0, 0, 0, 0, 0, 0, 0, 0
+		if a >= start then ar = ring[bit.band(from + a, mask)] * window[a] end
+		if a + 1 >= start then ai = ring[bit.band(from + a + 1, mask)] * window[a + 1] end
+		if b >= start then br = ring[bit.band(from + b, mask)] * window[b] end
+		if b + 1 >= start then bi = ring[bit.band(from + b + 1, mask)] * window[b + 1] end
+		if c >= start then cr = ring[bit.band(from + c, mask)] * window[c] end
+		if c + 1 >= start then ci = ring[bit.band(from + c + 1, mask)] * window[c + 1] end
+		if d >= start then dr = ring[bit.band(from + d, mask)] * window[d] end
+		if d + 1 >= start then di = ring[bit.band(from + d + 1, mask)] * window[d + 1] end
+
+		local sr, si, tr, ti = ar + br, ai + bi, ar - br, ai - bi
+		local ur, ui, vr, vi = cr + dr, ci + di, cr - dr, ci - di
+		real[at], imag[at] = sr + ur, si + ui
+		real[at + 1], imag[at + 1] = tr + vi, ti - vr
+		real[at + 2], imag[at + 2] = sr - ur, si - ui
+		real[at + 3], imag[at + 3] = tr - vi, ti + vr
 	end
+end
+
+--- One stage of the transform: four runs of `width` numbers beside each other made into one of four
+--- times that. It is one flat loop over the stage's butterflies rather than one over the runs with
+--- another inside it, which is what the trace compiler can follow.
+---@param width number # A power of two
+local function stage(width)
+	local real, imag, cosines, sines = REAL, IMAG, COS, SIN
+	local low, turn = width - 1, N / (width * 4)
+
+	for butterfly = 0, HALF / 4 - 1 do
+		local offset = bit.band(butterfly, low)
+		local a = (butterfly - offset) * 4 + offset
+		local b = a + width
+		local c = b + width
+		local d = c + width
+		local k = offset * turn
+
+		local wr, wi, xr, xi = cosines[k * 2], sines[k * 2], real[b], imag[b]
+		local br, bi = wr * xr - wi * xi, wr * xi + wi * xr
+		wr, wi, xr, xi = cosines[k], sines[k], real[c], imag[c]
+		local cr, ci = wr * xr - wi * xi, wr * xi + wi * xr
+		wr, wi, xr, xi = cosines[k * 3], sines[k * 3], real[d], imag[d]
+		local dr, di = wr * xr - wi * xi, wr * xi + wi * xr
+
+		local ar, ai = real[a], imag[a]
+		local sr, si, tr, ti = ar + br, ai + bi, ar - br, ai - bi
+		local ur, ui, vr, vi = cr + dr, ci + di, cr - dr, ci - di
+		real[a], imag[a] = sr + ur, si + ui
+		real[b], imag[b] = tr + vi, ti - vr
+		real[c], imag[c] = sr - ur, si - ui
+		real[d], imag[d] = tr - vi, ti + vr
+	end
+end
+
+--- The last stage, which takes two at a time: the runs were an odd number of twos long.
+local function lastStage()
+	local real, imag, cosines, sines = REAL, IMAG, COS, SIN
+	local half = HALF / 2
+
+	for even = 0, half - 1 do
+		local odd = even + half
+		local wr, wi, xr, xi = cosines[even * 2], sines[even * 2], real[odd], imag[odd]
+		local tr, ti = wr * xr - wi * xi, wr * xi + wi * xr
+		local ar, ai = real[even], imag[even]
+		real[even], imag[even] = ar + tr, ai + ti
+		real[odd], imag[odd] = ar - tr, ai - ti
+	end
+end
+
+--- The power of every bin but the first, which is the level the window sits at and no band's. The
+--- transform was of the even samples and the odd ones as one complex number, and what it came to for
+--- a bin and for its mirror is enough to tell the two apart and put them together.
+local function powers()
+	local real, imag, power, cosines, sines = REAL, IMAG, POWER, COS, SIN
+
+	for bin = 1, HALF / 2 do
+		local mirror = HALF - bin
+		local ar, ai, br, bi = real[bin], imag[bin], real[mirror], imag[mirror]
+		local er, ei = (ar + br) * 0.5, (ai - bi) * 0.5
+		local xr, xi = (ai + bi) * 0.5, (br - ar) * 0.5
+		local wr, wi = cosines[bin], sines[bin]
+		local tr, ti = wr * xr - wi * xi, wr * xi + wi * xr
+		local r, i = er + tr, ei + ti
+		power[bin] = r * r + i * i
+		r, i = er - tr, ei - ti
+		power[mirror] = r * r + i * i
+	end
+end
+
+--- Puts the power of each bin of the window that starts at `from` into `POWER`.
+---@param ring ffi.ptr<ffi.float>
+---@param from number
+---@param oldest number
+local function analyse(ring, from, oldest)
+	firstStage(ring, from, oldest)
+	stage(4)
+	stage(16)
+	stage(64)
+	lastStage()
+	powers()
 end
 
 --- Writes a decoded chunk into the ring, mixed to mono, at the device frames it will be heard at.
@@ -260,38 +356,23 @@ function Spectrum:resume(now)
 	self.heardAt = now
 end
 
---- Turns the magnitudes into bands. The band edges are logarithmic, which is what makes a bass note
---- and a cymbal both visible instead of one filling half the strip.
+--- Turns the powers into bands: each is its loudest bin.
 ---@param self beat.Spectrum
 ---@param elapsed number # Seconds since the last analysis, which is what the reference falls by
 local function bandsInto(self, elapsed)
-	local real, imag, levels, peaks = self.real, self.imag, self.levels, self.peaks
-	local half = N / 2
-	local last = 1
+	local levels, peaks = self.levels, self.peaks
+	local power, loudest, bandOf, scale = POWER, LOUDEST, BAND_OF, BAND_SCALE
 	local top = 0
 
+	for band = 1, BANDS do loudest[band] = 0 end
+	for bin = 1, HALF - 1 do
+		local band = bandOf[bin]
+		loudest[band] = math.max(loudest[band], power[bin])
+	end
 	for band = 1, BANDS do
-		local first = math.max(1, last)
-		local lastBin = math.floor(half ^ (band / BANDS) + 0.5)
-		if lastBin < first then lastBin = first end
-		if band == BANDS then lastBin = half - 1 end
-
-		local peak = 0
-		for bin = first, lastBin do
-			-- FFT bins are scaled by the window length; bring a bin back to the amplitude of
-			-- the signal so the meter's scale is the same at every FFT size.
-			local magnitude = math.sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) * 2 / N
-			if magnitude > peak then peak = magnitude end
-		end
-
-		-- Pink-ish tilt: a mix has far less energy at 10 kHz than at 100 Hz, so without it the
-		-- right half of the strip is almost always dark. The boost is gentle and bounded.
-		local fraction = (band - 1) / (BANDS - 1)
-		peak *= 1 + 5 * fraction ^ 1.3
-
+		local peak = math.sqrt(loudest[band]) * scale[band]
 		peaks[band] = peak
-		if peak > top then top = peak end
-		last = lastBin + 1
+		top = math.max(top, peak)
 	end
 
 	-- The reference is the loudest band lately, falling slowly, and never so low that the noise
@@ -364,20 +445,7 @@ function Spectrum:step(now, heard)
 			self.analysedAt = finish
 			self.heardAt = now
 
-			local real, imag, window, ring = self.real, self.imag, WINDOW, self.ring
-			local oldest = math.max(self.floor, self.written - RING)
-			local from = finish - N
-			for at = 0, N - 1 do
-				local frame = from + at
-				if frame >= oldest then
-					real[at] = ring[bit.band(frame, RING_MASK)] * window[at]
-				else
-					real[at] = 0
-				end
-				imag[at] = 0
-			end
-
-			fft(real, imag)
+			analyse(self.ring, finish - N, math.max(self.floor, self.written - RING))
 			bandsInto(self, sinceAnalysis)
 			-- The FFT changes the targets, not what is on screen yet: the easing loop below is
 			-- what says whether the shown bars moved, so a silent window does not ask for a

@@ -129,3 +129,42 @@ test.it("asks for no repaint when the shown bars are at rest", function()
 	test.falsy(easing, "and nothing needs easing")
 	for _, value in ipairs(spectrum:values()) do test.equal(value, 0) end
 end)
+
+test.it("reads each band as the loudest bin a plain transform gives it", function()
+	-- The transform is worked out the long way here, a sum for each bin, against samples with
+	-- something in every band and a window the track's start cuts into.
+	local N, BANDS, HALF = 1024, 48, 512
+	local samples = ffi.new("int16_t[?]", N)
+	local seed = 7
+	for at = 0, N - 1 do
+		seed = (seed * 1103515245 + 12345) % 2147483648
+		samples[at] = math.floor(9000 * math.sin(at * 0.11) + 5000 * math.cos(at * 1.9) + seed / 2147483648 * 4000)
+	end
+
+	for _, frames in ipairs({ N, 700, 333 }) do
+		local spectrum = Spectrum.new()
+		spectrum:feed(samples, frames, 1)
+		spectrum:step(1)
+
+		local first = 1
+		for band = 1, BANDS do
+			local last = math.max(first, math.floor(HALF ^ (band / BANDS) + 0.5))
+			if band == BANDS then last = HALF - 1 end
+			local loudest = 0
+			for bin = first, last do
+				local real, imag = 0, 0
+				for at = 0, frames - 1 do
+					local place = N - frames + at
+					local value = samples[at] / 32768 * (0.5 - 0.5 * math.cos(2 * math.pi * place / (N - 1)))
+					local angle = -2 * math.pi * (bin * place % N) / N
+					real = real + value * math.cos(angle)
+					imag = imag + value * math.sin(angle)
+				end
+				loudest = math.max(loudest, math.sqrt(real * real + imag * imag) * 2 / N)
+			end
+			local expected = loudest * (1 + 5 * ((band - 1) / (BANDS - 1)) ^ 1.3)
+			test.truthy(math.abs(assert(spectrum.peaks[band]) - expected) < 1e-9, "band " .. band .. " of " .. frames)
+			first = last + 1
+		end
+	end
+end)
