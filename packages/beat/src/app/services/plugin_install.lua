@@ -377,6 +377,8 @@ function PluginInstall:step()
 		self.pick = nil
 		if status == "no-picker" then
 			self.toasts:show("No file picker is available on this device", "error")
+		elseif status == "failed" then
+			self.toasts:show("Could not read that file", "error")
 		end
 		return true, false
 	end

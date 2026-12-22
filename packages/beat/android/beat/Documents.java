@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -22,8 +23,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Files a person keeps outside the app: a backup saved where the Files app shows it, and one picked
- * back from anywhere the system's document picker reaches.
+ * Files a person keeps outside the app: a backup saved where the Files app shows it, and a backup,
+ * plugin, theme, cover or equalizer profile picked from anywhere the system's document picker reaches.
  *
  * Scoped storage lets an app write into the shared Download folder only through MediaStore, and
  * read a file it did not create itself -- a backup from an install that is gone, or one copied in
@@ -66,8 +67,9 @@ public final class Documents implements Consumer<Object>, Supplier<String> {
 		if (parts[0].equals("open")) {
 			Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
 			intent.addCategory(Intent.CATEGORY_OPENABLE);
-			// Files apps name a zip by more than one type, and one copied from a computer can
-			// be plain bytes: anything is offered, and the app checks what it was given.
+			// Files apps name a zip by more than one type, have none for a Lua file, and one copied
+			// from a computer can be plain bytes: anything is offered, and the app checks what it
+			// was given.
 			intent.setType("*/*");
 			ask(intent, OPEN);
 		} else if (parts[0].equals("save") && parts.length >= 3) {
@@ -130,7 +132,7 @@ public final class Documents implements Consumer<Object>, Supplier<String> {
 		new Thread(() -> {
 			try {
 				if (request == OPEN) {
-					File out = new File(cache, "beat-import.zip");
+					File out = emptied(new File(cache, "beat-import"), nameOf(resolver, uri));
 					try (InputStream in = resolver.openInputStream(uri); OutputStream copy = new FileOutputStream(out)) {
 						if (in == null) throw new IOException("the document could not be opened");
 						pipe(in, copy);
@@ -147,6 +149,27 @@ public final class Documents implements Consumer<Object>, Supplier<String> {
 				answer("error\n" + failure.getMessage());
 			}
 		}, "beat-document-copy").start();
+	}
+
+	/** The name the document goes by, which is what a plugin or theme is installed as. */
+	private static String nameOf(ContentResolver resolver, Uri uri) {
+		String name = null;
+		try (Cursor cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+			if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
+		}
+		if (name == null) name = uri.getLastPathSegment();
+		if (name == null) return "document";
+		// The provider is another app, so its name is kept from being a path.
+		name = name.replaceAll("[/\\\\\\p{Cntrl}]", "_");
+		return name.isEmpty() || name.equals(".") || name.equals("..") ? "document" : name;
+	}
+
+	/** A file in a folder that holds one import at a time: the last one has been read by now. */
+	private static File emptied(File folder, String name) throws IOException {
+		File[] old = folder.listFiles();
+		if (old != null) for (File file : old) file.delete();
+		if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("the cache could not be written");
+		return new File(folder, name);
 	}
 
 	static void pipe(InputStream in, OutputStream out) throws IOException {

@@ -2,6 +2,7 @@
 -- commands are the same ones the Last.fm authorization page uses; only http(s) is accepted so a
 -- message cannot reach a shell otherwise.
 local fs = require("fs")
+local paths = require("beat.paths")
 local AndroidApi = require("beat.app.services.system.android_api")
 
 local links = {}
@@ -30,6 +31,34 @@ local function openAndroid(url)
 		return true
 	end)
 
+	return started == true
+end
+
+--- Shows the plugins folder in the phone's Files app. It is in the app's private storage, where no
+--- file manager reaches it by its path: android/beat/PluginsProvider.java serves it as a document,
+--- and Android throws when the build's manifest has no such provider or nothing handles a folder.
+local function openAndroidPlugins()
+	local android = AndroidApi.load()
+	if android == nil then return false end
+
+	local jni = android.jni
+	local activity = android.activity()
+	if activity == nil then return false end
+
+	local started, err = jni.frame(function()
+		local package = jni.tostring(
+			jni.call(activity.clazz, "android/content/Context", "getPackageName", "()Ljava/lang/String;", "object")
+		)
+		local uri = jni.callStatic("android/provider/DocumentsContract", "buildDocumentUri",
+			"(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;", jni.string(package .. ".documents"), jni.string("plugins"))
+		local intent = jni.new("android/content/Intent", "(Ljava/lang/String;)V",
+			jni.string("android.intent.action.VIEW"))
+		jni.call(intent, "android/content/Intent", "setDataAndType",
+			"(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;", "object", uri, jni.string("vnd.android.document/directory"))
+		jni.call(activity.clazz, "android/app/Activity", "startActivity", "(Landroid/content/Intent;)V", "void", intent)
+		return true
+	end)
+	if err ~= nil then require("beat.log").write("warn", "could not show the plugins folder: " .. tostring(err)) end
 	return started == true
 end
 
@@ -102,6 +131,8 @@ end
 function links.openFolder(dir)
 	-- An iOS app cannot run another program, and no app opens a folder it is handed.
 	if isIos or type(dir) ~= "string" or not fs.isdir(dir) then return false end
+	-- Of the app's own folders Android is only shown the plugins.
+	if isAndroid then return dir == paths.file("plugins") and openAndroidPlugins() end
 
 	local target = quote(dir)
 	local osName = jit.os or ""

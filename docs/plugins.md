@@ -553,7 +553,7 @@ field.
 ## Installing plugins
 
 - **From the folder:** open Settings → Plugins → **Open folder** and drop the `.lua` bundle into
-  the plugins folder (on Linux `~/.config/beat/plugins`, on macOS `~/Library/Application
+  the plugins folder (on Android the Files app opens it, on Linux it is `~/.config/beat/plugins`, on macOS `~/Library/Application
   Support/beat/plugins`, on Windows `%APPDATA%\beat\plugins`). Restart beat, or use the page's
   Restart button after a change. Every `*.lua` file directly in that folder is a plugin; files
   are loaded in file-name order. A file that raises or does not return a plugin is listed as

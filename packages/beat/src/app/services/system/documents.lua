@@ -1,8 +1,8 @@
--- The phone's side of saving and picking a backup: android/beat/Documents.java saves a file into the
--- shared Download folder through MediaStore and opens one through the system's document picker,
--- copying it into the app's cache. Scoped storage gives an app no other way to read a file it did
--- not write itself, which a backup from a previous install is. Off Android, or in a build without
--- the class, `load` answers nil and the backup service keeps to the desktop's dialogs.
+-- The phone's side of saving and picking files: android/beat/Documents.java saves a backup into the
+-- shared Download folder through MediaStore and opens any file through the system's document picker,
+-- copying it into the app's cache under its own name. Scoped storage gives an app no other way to
+-- read a file it did not write itself. Off Android, or in a build without the class, `load` answers
+-- nil and the caller keeps to the desktop's dialogs.
 local AndroidApi = require("beat.app.services.system.android_api")
 local dex = require("beat.app.services.system.dex")
 
@@ -16,10 +16,16 @@ Bridge.__index = Bridge
 
 local documents = {}
 
+-- One bridge for the whole process: the picker answers to the last one made, so a second would take
+-- the first one's answers.
+---@type beat.DocumentsBridge?
+local shared
+
 --- Loads Documents out of the app's dex and attaches the activity to it.
 ---@return beat.DocumentsBridge? bridge
 ---@return string? err
 function documents.load()
+	if shared ~= nil then return shared end
 	local android = AndroidApi.load()
 	if android == nil then return nil, "androidapi is not installed" end
 	local jni = android.jni
@@ -36,6 +42,7 @@ function documents.load()
 		local value = jni.call(instance, "java/util/function/Supplier", "get", "()Ljava/lang/Object;", "object")
 		if value ~= nil then bridge.entry = jni.tostring(value) end
 	end
+	shared = bridge
 	return bridge
 end
 
@@ -52,6 +59,8 @@ end
 --- Shows the system's document picker; its answer comes back through `poll`.
 ---@return string? err
 function Bridge:open()
+	-- An answer nobody waited for, from a picker its page was closed under, is not this one's.
+	while self:poll() ~= nil do end
 	return self:send("open")
 end
 
