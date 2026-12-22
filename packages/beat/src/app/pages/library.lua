@@ -23,13 +23,6 @@ local memo = wonderland.memo
 ---@field count wonderland.StyleBuilder
 ---@field duration wonderland.StyleBuilder
 
---- The mark a view toggle draws, and the style of the box it is drawn in: one per theme and view.
----@class beat.LibraryViewMark
----@field inner number
----@field colour string
----@field mark wonderland.StyleBuilder
----@field paint fun(canvas: wonderland.Canvas)
-
 --- The header's boxes at one width, kept per stack and width.
 ---@class beat.LibraryHeaderStyles
 ---@field titleWidth number
@@ -137,58 +130,15 @@ local SORT_LABELS = {
 local TOGGLE_VIEW = { type = "toggleView" }
 local OPEN_SORT = { type = "open", overlay = "sort_menu" }
 
--- The mark's draw, made where the theme it is for is built rather than in the view: a closure
--- declared in the view's own block closes its upvalues every frame, which is a block the trace
--- compiler leaves the frame for, and a frame that draws the button then runs interpreted.
----@param grid boolean
----@param inner number
----@param colour string
----@param gap number
----@return fun(canvas: wonderland.Canvas)
-local function markPaint(grid, inner, colour, gap)
-	return function(canvas)
-		if grid then
-			local tile = math.floor((canvas.width - gap) / 2)
-			for at = 0, 3 do
-				canvas:rect((at % 2) * (tile + gap), math.floor(at / 2) * (tile + gap), tile, tile, colour, math.max(1, math.floor(tile * 0.25)))
-			end
-		else
-			local line = math.max(2, math.floor(inner * 0.14))
-			local step = math.floor((canvas.height - line) / 2)
-			for at = 0, 2 do
-				local y = at * step
-				canvas:rect(0, y, line, line, colour, line / 2)
-				canvas:rect(line + gap, y, canvas.width - line - gap, line, colour, line / 2)
-			end
-		end
-	end
-end
-
---- The view the shelf would switch to, drawn rather than taken from the icon face: the face has
---- no grid, and a list from it next to a drawn grid would not match it in weight.
----@param app beat.App
+--- The button for the view the shelf would switch to.
 ---@param ctx beat.ui.Context
 ---@param size number
----@param grid boolean # Four tiles; otherwise three rows
-local function viewButton(app, ctx, size, grid)
-	local theme = app.services.appearance.theme
-	local colour = theme:color("muted")
-	local inner = math.max(12, math.floor(size * 0.5 + 0.5))
-
-	-- The mark is a style and the function that draws it, both the same for every frame of a
-	-- theme at this size: kept rather than made again on every scroll step.
-	local kept = styles.of(theme, "libraryViewMark", grid and 1 or 0) --[[@as beat.LibraryViewMark]]
-	if kept.inner ~= inner or kept.colour ~= colour then
-		local mark = sty():size(inner, inner)
-		local gap = math.max(2, math.floor(inner * 0.16))
-		kept.inner, kept.colour, kept.mark = inner, colour, mark
-		kept.paint = markPaint(grid, inner, colour, gap)
-	end
-
+---@param grid boolean # Tiles; otherwise rows
+local function viewButton(ctx, size, grid)
 	return ui.iconButton(ctx, {
+		name = grid and "viewGrid" or "viewList",
 		size = size,
 		onClick = TOGGLE_VIEW,
-		content = div():style(kept.mark):canvas(kept.paint),
 		key = "library.view"
 	})
 end
@@ -228,7 +178,7 @@ local function buildHeader()
 				key = "library.sort"
 			}
 		),
-		viewButton(s.app, s.ctx, s.viewWidth, s.list)
+		viewButton(s.ctx, s.viewWidth, s.list)
 	)
 	return div():style(s.header):children(titleBlock, controls)
 end

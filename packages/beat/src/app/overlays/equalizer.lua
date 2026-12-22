@@ -68,10 +68,10 @@ local KEEP = { type = "keep" }
 
 ---@type beat.EqualizerImportEntry[]
 local IMPORT_ENTRIES = platform.android and {
-	{ icon = "pencil", label = "Paste from clipboard", action = IMPORT_PASTE }
+	{ icon = "edit", label = "Paste from clipboard", action = IMPORT_PASTE }
 } or {
 	{ icon = "folder", label = "Choose file…", action = IMPORT_FILE },
-	{ icon = "pencil", label = "Paste from clipboard", action = IMPORT_PASTE }
+	{ icon = "edit", label = "Paste from clipboard", action = IMPORT_PASTE }
 }
 
 ---@return beat.EqualizerOverlayState
