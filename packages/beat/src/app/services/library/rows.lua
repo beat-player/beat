@@ -33,8 +33,34 @@ local COUNT = #FIELDS
 
 -- Where the fields something other than a library reads sit in a row.
 rows.PATH = 1
+rows.ARTIST = 4
+rows.ALBUM = 5
 rows.COVER_CACHE = 17
 rows.MODIFIED = 18
+
+--- The slot each named field has in a row, for a reader that fills one straight from a document.
+---@type table<string, number>
+rows.SLOTS = {}
+for at = 1, COUNT do rows.SLOTS[FIELDS[at] --[[@as string]]] = at end
+
+--- A row with nothing in it, sized for every field.
+---@return table<number, unknown>
+function rows.new()
+	return tableNew(COUNT, 0)
+end
+
+--- Copies every field of one row into another.
+---@param from table<number, unknown>
+---@param into table<number, unknown>
+function rows.copy(from, into)
+	for at = 1, COUNT do into[at] = from[at] end
+end
+
+--- Empties a row so that it can be filled again.
+---@param row table<number, unknown>
+function rows.clear(row)
+	for at = 1, COUNT do row[at] = nil end
+end
 
 --- A row of the named fields of `record`. Sized up front so a missing value stays a hole in the
 --- array rather than moving the fields after it into a hash.

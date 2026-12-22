@@ -29,6 +29,14 @@ local LOAD_BATCH = 16
 -- closes it across the ticks that follow rather than in the one that finished the last batch.
 local FINISH_BUDGET = 0.004
 
+-- How much of a frame one tick of the collection that follows that sort may take, and how many times
+-- the collector goes round. Building a library leaves behind every message and row it was built
+-- from, and the lists the sort replaced; the app then sits still, makes next to no garbage, and
+-- the collector would not run again for as long as it does. The round already under way when this
+-- starts only frees what was dropped before it began, so a second one frees the rest.
+local COLLECT_BUDGET = 0.002
+local COLLECT_ROUNDS = 2
+
 -- How many times a second the frames behind the shell are rebuilt while the cache is taken in.
 -- Every batch would be one: a present is the view, the layout and the draw of the page, which is
 -- more than the batches themselves cost, and a page showing songs every eighth of a second looks
@@ -62,7 +70,10 @@ local SAVE_TICK = 0.03
 ---@field loadStarted boolean # Whether the read was started, by a tick or by `load`
 ---@field loadHandle threading.Handle? # The thread reading the cache, while it runs
 ---@field loadEvents threading.Channel? # Its messages, until the library is complete
+---@field loadCredits threading.Channel? # Where the thread is told how many of them were taken
+---@field loadTaken number? # The messages of records taken so far
 ---@field finishing boolean # Whether the sort that closes the load or scan is still running
+---@field collecting number? # Rounds of the collector left to run after a load or a scan
 ---@field changeAt number? # When the loading library last asked the app for a frame
 ---@field sortedAt number? # When the album order `sortedAlbums` was computed
 ---@field saving beat.LibraryCacheWriter? # The cache being written, a slice a tick
@@ -101,9 +112,12 @@ function LibraryService.new(deps)
 		loading = false,
 		loadStarted = false,
 		finishing = false,
+		collecting = nil,
 		changeAt = nil,
 		loadHandle = nil,
 		loadEvents = nil,
+		loadCredits = nil,
+		loadTaken = 0,
 		saving = nil,
 		saveWaiters = nil,
 		settings = deps.settings,
@@ -145,14 +159,15 @@ function LibraryService:startLoad()
 	end
 	self.loadStarted = true
 
-	local events = threading.channel()
+	local events, credits = threading.channel(), threading.channel()
 	local file = LibraryCache.file()
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH)
+		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH, credits)
 	end)
 	if not ok then
 		Log.write("error", "the library cache could not be read on a thread: " .. tostring(handle))
 		events:close()
+		credits:close()
 		self.loading = false
 		self.loaded:fire(nil)
 		return
@@ -160,6 +175,8 @@ function LibraryService:startLoad()
 
 	self.loadHandle = handle --[[@as threading.Handle]]
 	self.loadEvents = events
+	self.loadCredits = credits
+	self.loadTaken = 0
 end
 
 --- The records a loading thread's message carries: dropped whole when one is not a table, so a
@@ -229,9 +246,11 @@ function LibraryService:completeLoad(outdated, valid)
 		library = Library.new(assert(self.root))
 		self.current = library
 	end
-	local events = self.loadEvents
+	local events, credits = self.loadEvents, self.loadCredits
 	self.loading = false
-	self.loadEvents = nil
+	self.loadEvents, self.loadCredits = nil, nil
+	-- Closed before the join: a thread still waiting for a credit would never end.
+	if credits ~= nil then credits:close() end
 	if self.loadHandle ~= nil then
 		pcall(self.loadHandle.join, self.loadHandle)
 		self.loadHandle = nil
@@ -266,6 +285,10 @@ function LibraryService:pumpLoad(deadline)
 			local records = recordBatch(message.records)
 			if records == nil then break end
 			changed = self:addRecords(records) or changed
+			local taken = (self.loadTaken or 0) + 1
+			self.loadTaken = taken
+			local credits = self.loadCredits
+			if credits ~= nil and taken % LibraryCache.CREDIT == 0 then credits:push(true) end
 			if time.now() >= deadline then break end
 		elseif kind == "done" then
 			-- The records are all in, but the sort that closes them has not run: the page is built
@@ -310,6 +333,10 @@ function LibraryService:libraryStep(now)
 		if done then return true end
 		return false, true
 	end
+	if self.collecting ~= nil then
+		self:collectStep(now + COLLECT_BUDGET)
+		return false, self.collecting ~= nil
+	end
 	if not self.loading then return end
 	if not self.loadStarted then
 		self:startLoad()
@@ -335,6 +362,23 @@ function LibraryService:libraryStep(now)
 	return changed
 end
 
+--- Runs the collector until the tick's share of a frame is spent or its rounds are done.
+---@param deadline number
+function LibraryService:collectStep(deadline)
+	local left = self.collecting or 0
+	while left > 0 do
+		-- One step is a few microseconds of work, less than asking the time is worth.
+		for _ = 1, 16 do
+			if collectgarbage("step") then
+				left -= 1
+				break
+			end
+		end
+		if time.now() >= deadline then break end
+	end
+	self.collecting = left > 0 and left or nil
+end
+
 --- Whether the loading library may ask for a frame now, at most `LOAD_CHANGES_PER_SECOND` times.
 ---@param now number
 ---@return boolean
@@ -358,6 +402,7 @@ function LibraryService:finishStep(deadline)
 	end
 	if not library:finishStep(deadline) then return false end
 	self.finishing = false
+	self.collecting = COLLECT_ROUNDS
 	self.outdated = nil
 	dropSorted(self)
 	self.changed:fire()
@@ -385,12 +430,17 @@ function LibraryService:load()
 		return library
 	end
 
-	if self.loadHandle ~= nil then
-		pcall(self.loadHandle.join, self.loadHandle)
-		self.loadHandle = nil
+	-- The thread sends no more than it is given credit for, so what it has sent is taken until it
+	-- ends rather than after it has.
+	while self.loading do
+		self:pumpLoad(math.huge)
+		local events, handle = self.loadEvents, self.loadHandle
+		if self.loading and (events == nil or (handle ~= nil and handle:done() and events:count() == 0)) then
+			self:completeLoad(nil, false)
+		elseif events ~= nil then
+			events:wait(50)
+		end
 	end
-	if self.loadEvents ~= nil then self:pumpLoad(math.huge) end
-	if self.loading then self:completeLoad(nil, false) end
 	while self.finishing do self:finishStep(math.huge) end
 	return self.current
 end
@@ -399,13 +449,14 @@ end
 --- the cache is still being read. The thread is told by the closed channel at its next push, and
 --- let go rather than holding a frame or a restart still.
 function LibraryService:cancelLoad()
-	local events, handle = self.loadEvents, self.loadHandle
-	self.loadEvents, self.loadHandle = nil, nil
+	local events, credits, handle = self.loadEvents, self.loadCredits, self.loadHandle
+	self.loadEvents, self.loadCredits, self.loadHandle = nil, nil, nil
 	self.loading = false
 	self.loadStarted = false
 	self.finishing = false
 	self.changeAt = nil
 	if events ~= nil then events:close() end
+	if credits ~= nil then credits:close() end
 	if handle ~= nil then
 		if handle:done() then
 			pcall(handle.join, handle)
@@ -447,6 +498,7 @@ end
 function LibraryService:replace(root)
 	if self.loading then self:cancelLoad() end
 	self.finishing = false
+	self.collecting = nil
 	self.current = Library.new(root)
 	self.outdated = nil
 	dropSorted(self)

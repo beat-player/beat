@@ -34,13 +34,11 @@ local PREVIOUS = 6
 --- the same album, key and artist for a file whose tags named them. A record whose album is its
 --- folder's name, or whose artist is its folder's parent's name, may be either, and nothing in
 --- the record says which, so it is left out of what the cache loads and read again instead.
----@param record table<string, unknown>
+---@param row table<number, unknown>
 ---@return boolean
-local function sameGrouping(record)
-	local file = record.path
-	if type(file) ~= "string" then return false end
-	local dir = path.dirname(file)
-	return record.album ~= path.basename(dir) and record.artist ~= path.basename(path.dirname(dir))
+local function sameGrouping(row)
+	local dir = path.dirname(row[rows.PATH] --[[@as string]])
+	return row[rows.ALBUM] ~= path.basename(dir) and row[rows.ARTIST] ~= path.basename(path.dirname(dir))
 end
 
 local function cacheFile()
@@ -240,74 +238,6 @@ function LibraryCache.save(library)
 	end
 end
 
---- A field of a decoded value, or nil when the document does not have it. `json.Value:get` raises
---- for a missing key unless it is given a default, and a default of nil means "no default".
-local MISSING = {}
-
----@param value json.Value
----@param key string
----@return unknown
-local function field(value, key)
-	local got = value:get(key, MISSING)
-	if got == MISSING then return nil end
-	---@cast got json.Value
-	return got:val()
-end
-
---- The track records a decoded cache holds for this root, or nothing for one written for another
---- root or version. The header is checked once here so that the two ways the records are taken --
---- into a Library built on this thread, or a batch at a time out of a loading thread -- agree
---- about what they will read.
----@param decoded json.Value
----@param root string
----@return json.Value? tracks
----@return number? version
-local function tracksOf(decoded, root)
-	if decoded:type() ~= "object" or field(decoded, "root") ~= root then return nil end
-
-	local versionValue = field(decoded, "version")
-	if type(versionValue) ~= "number" then return nil end
-	local version = versionValue
-	if version ~= VERSION and version ~= PREVIOUS then return nil end
-
-	local tracks = decoded:get("tracks", MISSING)
-	if tracks == MISSING then return nil end
-	---@cast tracks json.Value
-	if not (tracks:is("array") or tracks:is("object")) then return nil end
-
-	return tracks, version
-end
-
---- The library a decoded cache says, or nothing for one written for another root or version.
---- A 6 cache is read when it groups tracks the way 7 does; the records it may have named after
---- their folder are returned instead, for the scan to read again.
----@param decoded json.Value
----@param root string
----@return beat.Library? library
----@return string[]? outdated
-local function read(decoded, root)
-	local tracks, version = tracksOf(decoded, root)
-	if tracks == nil or version == nil then return nil end
-
-	local outdated = nil
-	local library = Library.new(root)
-	for _, item in tracks:children() do
-		if item == nil or not item:is("object") then return nil end
-		local record = item:unpack()
-		---@cast record table
-		if type(record.path) ~= "string" then return nil end
-		if version == PREVIOUS and not sameGrouping(record) then
-			outdated = outdated or {}
-			outdated[#outdated + 1] = record.path
-		else
-			library:addCached(record)
-		end
-	end
-	library:finish()
-
-	return library, outdated
-end
-
 --- Where the cache file is. A thread cannot be handed the function `paths.directory` overrides,
 --- so the caller that starts a read passes this string instead.
 ---@return string
@@ -315,60 +245,152 @@ function LibraryCache.file()
 	return cacheFile()
 end
 
---- The `json` module that can read a document. A thread started under `lde run` begins with
---- lde's own tool bundle in `package.preload`, and the `json` there is not the app's: it has no
---- `Document`. The app's module is on `package.path` in a source run, so it is required again
---- with the preloaded one out of the way; a compiled program carries the app's modules in its
---- preload and this returns them as they are.
+--- The `json` module that can stream a file. A thread started under `lde run` begins with lde's
+--- own tool bundle in `package.preload`, and the `json` there is not the app's: it has no `stream`.
+--- The app's module is on `package.path` in a source run, so it is required again with the
+--- preloaded one out of the way; a compiled program carries the app's modules in its preload and
+--- this returns them as they are.
 ---@return unknown
-local function documentJson()
+local function streamingJson()
 	local found = require("json")
-	if found.Document ~= nil then return found end
+	if found.stream ~= nil then return found end
 
 	local preloaded = package.preload["json"]
 	package.preload["json"] = nil
 	package.loaded["json"] = nil
 	local ok, appJson = pcall(require, "json")
-	if ok and type(appJson) == "table" and appJson.Document ~= nil then return appJson end
+	if ok and type(appJson) == "table" and appJson.stream ~= nil then return appJson end
 
 	package.preload["json"] = preloaded
 	package.loaded["json"] = found
 	return found
 end
 
---- The `Document` a json module opens files with.
----@class beat.JsonDocumentOpener
----@field open fun(path: string, opts: json.DecodeOptions?): json.Document
-
----@param value unknown
----@return value is beat.JsonDocumentOpener
-local function isDocumentOpener(value)
-	return type(value) == "table" and type(value.open) == "function"
-end
-
---- A json module whose `Document` this file can open files with.
+--- A json module this file can read a cache with.
 ---@class beat.JsonModule
----@field Document unknown
+---@field Document { open: fun(path: string): json.Document }
+---@field stream fun(path: string, key: string): json.Stream?
 
 ---@param value unknown
 ---@return value is beat.JsonModule
 local function isJsonModule(value)
-	return type(value) == "table" and type(value.Document) == "table"
+	return type(value) == "table" and type(value.stream) == "function" and type(value.Document) == "table"
 end
 
+-- What a lookup gives for a key that is not there: a default of nil would mean "raise".
+local MISSING = {}
+
+--- Whether a cache with this header can be read for `root`: written for it, by a scan that grouped
+--- tracks the way this one does or nearly so.
+---@param version unknown
+---@param root unknown
+---@param wanted string
+---@return boolean
+local function readable(version, root, wanted)
+	return root == wanted and (version == VERSION or version == PREVIOUS)
+end
+
+--- Takes every record of a cache to `take`, in order, as a row that is emptied and filled again for
+--- the next: `take` copies what it keeps. The file is streamed, so neither its text nor a tree of
+--- it is ever in memory, only the record being read. `take` answers false to stop.
+---
+--- Raises when the file cannot be read or stops being JSON partway, with some records taken.
+---@param module beat.JsonModule
+---@param file string
+---@param root string
+---@param take fun(row: table<number, unknown>): boolean?
+---@return "done"|"rejected"|"stopped" outcome # "rejected" for a cache written for another root or version
+---@return string[]? outdated # Tracks an older cache may have grouped by folder, to read again
+local function eachRow(module, file, root, take)
+	local outdated = nil
+	local version
+	local row = rows.new()
+
+	---@param item json.Value
+	---@return "rejected"|"stopped"|nil
+	local function each(item)
+		if not item:is("object") then return "rejected" end
+		rows.clear(row)
+		item:pick(rows.SLOTS, row --[[@as table<string|integer, json.Data>]])
+		local filed = row[rows.PATH]
+		if type(filed) ~= "string" then return "rejected" end
+		if version == PREVIOUS and not sameGrouping(row) then
+			outdated = outdated or {}
+			outdated[#outdated + 1] = filed
+		elseif take(row) == false then
+			return "stopped"
+		end
+		return nil
+	end
+
+	local stream = module.stream(file, "tracks")
+	if stream ~= nil and stream.fields.version ~= nil and stream.fields.root ~= nil then
+		version = stream.fields.version
+		if not readable(version, stream.fields.root, root) then
+			stream:close()
+			return "rejected"
+		end
+		local item = stream:next()
+		while item ~= nil do
+			local ended = each(item)
+			if ended ~= nil then
+				stream:close()
+				return ended
+			end
+			item = stream:next()
+		end
+		return "done", outdated
+	end
+	if stream ~= nil then stream:close() end
+
+	-- Every cache beat writes has its header first. One that does not was put together by something
+	-- else, and what it is for is only known once all of it is read.
+	local document = module.Document.open(file)
+	local ended = "rejected"
+	local value = document:root()
+	if value:is("object") then
+		local header = value:pick({ version = 1, root = 2 }, {})
+		local tracks = value:get("tracks", MISSING)
+		version = header[1]
+		---@cast tracks json.Value
+		if readable(version, header[2], root) and tracks ~= MISSING and (tracks:is("array") or tracks:is("object")) then
+			ended = "done"
+			for _, item in tracks:children() do
+				local stopped = each(assert(item))
+				if stopped ~= nil then
+					ended = stopped
+					break
+				end
+			end
+		end
+	end
+	document:free()
+	return ended --[[@as "done"|"rejected"|"stopped"]], outdated
+end
+
+--- How many messages the loading thread may be ahead of the window. The window takes a few dozen a
+--- tick, so this keeps it fed across the frame between two of them; without it the thread, which
+--- reads far faster than the window builds a library, leaves nearly the whole cache waiting in
+--- the channel, as large in memory there as it is on disk.
+LibraryCache.AHEAD = 64
+
+--- How many messages the window answers with one credit: half of `AHEAD`, so the thread is told to
+--- go on while it still has as many again to send.
+LibraryCache.CREDIT = LibraryCache.AHEAD / 2
+
 --- Reads the cache on a thread and pushes its records through a channel, a batch at a time, for
---- the app to take into a library across frames. Nothing of the parsed document or the records
---- crosses back whole: each message is copied when it is pushed, so a large library never makes
---- one frame decode all of it, and the document is freed before the messages are read.
+--- the app to take into a library across frames. Each message is copied when it is pushed, so a
+--- large library never makes one frame decode all of it.
 ---
 --- This is the body of the loading thread; the caller that started it keeps the other end of the
---- channel. `missing`, `error` and `rejected` say why no records follow, and `done` is always the
---- last message of a cache that was read.
+--- channels. `missing`, `error` and `rejected` say why no more records follow, and `done` is always
+--- the last message of a cache that was read.
 ---@param file string
 ---@param root string
 ---@param events threading.Channel
 ---@param batch number # Records one message carries
-function LibraryCache.pour(file, root, events, batch)
+---@param credits threading.Channel? # Where the window says it has taken `CREDIT` more messages; without it nothing waits
+function LibraryCache.pour(file, root, events, batch, credits)
 	---@param kind string
 	---@param message string?
 	local function stop(kind, message)
@@ -378,70 +400,47 @@ function LibraryCache.pour(file, root, events, batch)
 
 	if not fs.isfile(file) then return stop("missing") end
 
-	local jsonModule = documentJson()
-	if not isJsonModule(jsonModule) then return stop("error", "the json module has no Document") end
-	local opener = jsonModule.Document
-	if not isDocumentOpener(opener) then return stop("error", "the json module cannot open a document") end
-	local ok, document = pcall(opener.open, file)
-	if not ok then
-		Log.write("error", "library cache could not be read: " .. tostring(document))
-		return stop("error", tostring(document))
-	end
+	local module = streamingJson()
+	if not isJsonModule(module) then return stop("error", "the json module cannot stream a file") end
 
-	---@cast document json.Document
-	local decoded = document:root()
-	local tracks, version = tracksOf(decoded, root)
-	if tracks == nil or version == nil then
-		document:free()
-		return stop("rejected")
-	end
-
+	-- The rows of one message, filled again for the next: a push copies them.
+	local held = {}
+	for at = 1, batch do held[at] = rows.new() end
 	local records, count = {}, 0
-	local outdated = nil
-	for _, item in tracks:children() do
-		if item == nil or not item:is("object") then
-			document:free()
-			return stop("rejected")
-		end
-		local record = item:unpack()
-		---@cast record table
-		if type(record.path) ~= "string" then
-			document:free()
-			return stop("rejected")
-		end
-		if version == PREVIOUS and not sameGrouping(record) then
-			outdated = outdated or {}
-			outdated[#outdated + 1] = record.path
-		else
-			-- A row rather than the named record: the window decodes every message it is sent,
-			-- and the record's hash is several times the row's array.
-			count += 1
-			records[count] = rows.of(record)
-			if count >= batch then
-				if not events:push({ kind = "records", records = records }) then
-					document:free()
-					events:close()
-					return
-				end
-				records, count = {}, 0
-			end
-		end
-	end
-	document:free()
+	local message = { kind = "records", records = records }
+	local sent = 0
 
-	if count > 0 and not events:push({ kind = "records", records = records }) then
-		events:close()
-		return
+	local ok, outcome, outdated = pcall(eachRow, module, file, root, function(row)
+		count += 1
+		local record = held[count] --[[@as table<number, unknown>]]
+		rows.copy(row, record)
+		records[count] = record
+		if count < batch then return true end
+		if not events:push(message) then return false end
+		count = 0
+		sent += 1
+		if credits ~= nil and sent >= LibraryCache.AHEAD and sent % LibraryCache.CREDIT == 0 then
+			-- Nothing to take is a window that has closed its side: the load was cancelled.
+			return credits:take() ~= nil
+		end
+		return true
+	end)
+	if not ok then
+		Log.write("error", "library cache could not be read: " .. tostring(outcome))
+		return stop("error", tostring(outcome))
+	end
+	if outcome == "rejected" then return stop("rejected") end
+	if outcome == "stopped" then return events:close() end
+
+	if count > 0 then
+		for at = count + 1, batch do records[at] = nil end
+		if not events:push(message) then return events:close() end
 	end
 	events:push({ kind = "done", outdated = outdated })
 	events:close()
 end
 
---- Reads the cache back into a library. The file is parsed by yyjson outside the Lua heap, and
---- each record is unpacked one at a time, so the read never holds a full Lua copy of the
---- decoded document and the library at once, and only the library outlives the read. The parsed
---- document is freed as soon as the records are in: left to its finalizer it is several MiB of
---- the process held until the collector happens to come round to it.
+--- Reads the cache back into a library, a record at a time: only the library outlives the read.
 ---@param root string
 ---@return beat.Library?
 ---@return string[]? outdated # Tracks an older cache may have grouped by folder, to read again
@@ -450,17 +449,19 @@ function LibraryCache.load(root)
 	if not fs.isfile(file) then return nil end
 
 	---@type unknown
-	local opener = json.Document
-	if not isDocumentOpener(opener) then return nil end
-	local ok, document = pcall(opener.open, file)
+	local module = json
+	if not isJsonModule(module) then return nil end
+	local library = Library.new(root)
+	local record = {}
+	local ok, outcome, outdated = pcall(eachRow, module, file, root, function(row)
+		library:addCached(rows.unpack(row, record))
+	end)
 	if not ok then
-		Log.write("error", "library cache could not be read: " .. tostring(document))
+		Log.write("error", "library cache could not be read: " .. tostring(outcome))
 		return nil
 	end
-
-	---@cast document json.Document
-	local library, outdated = read(document:root(), root)
-	document:free()
+	if outcome ~= "done" then return nil end
+	library:finish()
 	return library, outdated
 end
 

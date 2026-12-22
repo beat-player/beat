@@ -65,10 +65,12 @@ Android tags heap pointers above 2^53 and a double rounds them.
 
 ## Starting up
 
-The library cache is read after the first frame: a worker parses the file and pushes its records
-in batches, and the app takes a few milliseconds a tick into the library. View rebuilds while it
+The library cache is read after the first frame: a worker streams the file a record at a time and
+pushes its records in batches, never more than 64 ahead, and the app takes a few milliseconds a tick
+into the library. View rebuilds while it
 loads are held to eight a second, and the sort that closes the load runs a slice of a frame a
-tick, so the rebuild that shows the final order comes once. A scan's folder walk is a thread of
+tick, so the rebuild that shows the final order comes once. The collector then goes round twice, a slice a
+tick, because an app that sits still would keep the load's garbage for as long as it does. A scan's folder walk is a thread of
 its own sending entries back a batch at a time, and the cache a finished scan writes is encoded
 a slice a tick. Tags are written into files on a thread, so the check a toggle draws does not
 wait for the disk. Every other write, delete, copy and rename the UI thread asks for -- a deletion's
@@ -79,6 +81,15 @@ does not need, such as a folder listing or a picked file, comes back from it too
 until the person answers, which is not something a frame may do. Hover marks are built from the
 boxes the previous solve produced, so a frame where the pointer has not moved is solved once.
 Clocks are formatted once per whole second, not once per playhead position.
+
+## Memory
+
+A thread's Lua state is a megabyte or two with the modules in it, so none is kept for work that may
+not come: the cover workers and the file worker are let go after ten quiet seconds, and `threading`
+closes an idle thread's state ten seconds after that. Anything that starts a pool or a thread of its
+own should do the same. `beat.memory.returnLargeBlocks`, called first thing in `main.lua`, keeps
+glibc from holding on to the megabyte buffers that decoding covers takes and frees; a block of
+256 KiB or more goes back to the system when it is freed.
 
 ## In the background
 

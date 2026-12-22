@@ -17,11 +17,14 @@ function Files.new()
 	return setmetatable({}, Files)
 end
 
----@param _now number
+---@param now number
 ---@return boolean? changed
 ---@return number? busy
-function Files:step(_now)
-	if files.idle() then return nil end
+function Files:step(now)
+	if files.idle() then
+		files.rest(now)
+		return nil
+	end
 	local delivered = files.poll()
 	if files.idle() then return delivered end
 	return delivered, POLL_INTERVAL
