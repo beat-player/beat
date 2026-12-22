@@ -74,14 +74,16 @@ local DEVICE_BUFFER_MS = 150
 -- next fill cannot reach an empty ring. Falling below that pauses the device into buffering.
 local LOW_SECONDS = STAGING_SECONDS + DEVICE_BUFFER_MS / 1000
 
--- How long the loop sleeps between steps. While the app draws, a twentieth of a second: the
--- position and the heard frame are interpolated between snapshots, and 20 ms is often enough to
--- keep the ring and the staging buffer fed. While the app shows nothing -- in the background, the
--- screen off -- nobody watches a playhead or a meter, so the loop wakes only as often as the
--- device needs feeding: half its shortest buffer, never less than 40 ms and never more than 100.
+-- How long the loop sleeps between steps. While the app draws, one snapshot's worth: the position
+-- and the heard frame are interpolated between snapshots, so waking more often than one goes out
+-- only does the bookkeeping twice, and 40 ms is far inside the 200 ms staging buffer and the
+-- device's own 150. A command wakes the loop at once whatever the wait. While the app shows
+-- nothing -- in the background, the screen off -- nobody watches a playhead or a meter, so the
+-- loop wakes only as often as the device needs feeding: half its shortest buffer, never less than
+-- 40 ms and never more than 100.
 -- Each wake costs battery, so the slack a busy phone needs comes from AAudio's longer buffer
 -- rather than from waking more often.
-local WAIT_PLAYING = 20
+local WAIT_PLAYING = 40
 -- A hidden app sends its battery profile's wake in the `background` command; this is the fallback
 -- for a thread told nothing.
 local WAIT_BACKGROUND = math.min(100, math.max(40, math.floor(DEVICE_BUFFER_MS / 2)))
