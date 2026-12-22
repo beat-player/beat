@@ -9,7 +9,9 @@ local PlaylistArt = require("beat.app.components.playlist_art")
 local cover = require("beat.app.components.cover")
 local styles = require("beat.app.components.helpers.styles")
 
-local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local ripple = require("beat-ui.ripple")
+
+local div, text, sty, memo = wonderland.div, wonderland.text, wonderland.sty, wonderland.memo
 
 local tile = {}
 
@@ -22,6 +24,7 @@ local tile = {}
 ---@field onOpen beat.Message
 ---@field onMenu beat.Message? # The right-click menu at where it happened; built-in lists have none
 ---@field art table? # The props the initial square is built from, kept for the next frame
+---@field key string # What the tile's press mark is kept under: the tile is reused across frames, so its place in the frame is not its name
 
 ---@class beat.components.playlists.NewTileProps
 ---@field width number
@@ -136,13 +139,20 @@ local function cellAt(slot, cell, cellRadius)
 	return div():style(sty():size(cell, cell):radius(cellRadius):bg("#000000"))
 end
 
+-- The pictures the cells were given, by slot; nil where a cell has none yet.
+---@type (wonderland.Asset?)[]
+local cellAssets = {}
+
+-- How the square the last `pickCells` worked out is cut up, read by the build that follows it.
+local cellLayout = { single = true, cellSize = 0, pictures = 0 }
+
+--- Which albums the tile's cells show and the pictures they have so far, into `albumCells` and
+--- `cellAssets`. The covers are asked for here on every frame, outside the memo, so the cover
+--- service knows the tile is on screen and keeps the textures a reused tile draws.
 ---@param app beat.App
 ---@param props beat.components.playlists.TileProps
----@return wonderland.Element
-local function artView(app, props)
-	local theme = app.services.appearance.theme
+local function pickCells(app, props)
 	local size = props.width
-	local radius = theme:radius("md")
 	local library = app.services.library.current
 	local picked = PlaylistArt.mosaicTracks(props.tracks)
 	local single = #picked <= 1
@@ -150,14 +160,28 @@ local function artView(app, props)
 	local cellSize = single and size or math.floor((size - gap) / 2)
 	local slots = single and 1 or 4
 	local pictureCount = 0
-	for slot = 1, slots do
-		local track = picked[slot]
+	for slot = 1, 4 do
+		local track = slot <= slots and picked[slot] or nil
 		local album = track ~= nil and library ~= nil ? (library:album(track.albumId)) : nil
 		albumCells[slot] = album
-		if album ~= nil and app.services.covers:request(album, cellSize) ~= nil then pictureCount += 1 end
+		local asset = album ~= nil ? (app.services.covers:request(album, cellSize)) : nil
+		cellAssets[slot] = asset
+		if asset ~= nil then pictureCount += 1 end
 	end
+	cellLayout.single, cellLayout.cellSize, cellLayout.pictures = single, cellSize, pictureCount
+end
 
-	if pictureCount == 0 then
+--- The tile's square, from what the last `pickCells` found.
+---@param app beat.App
+---@param props beat.components.playlists.TileProps
+---@return wonderland.Element
+local function artView(app, props)
+	local theme = app.services.appearance.theme
+	local size = props.width
+	local radius = theme:radius("md")
+	local single, cellSize = cellLayout.single, cellLayout.cellSize
+
+	if cellLayout.pictures == 0 then
 		local art = props.art
 		if art == nil then
 			art = {}
@@ -174,6 +198,29 @@ local function artView(app, props)
 	return PlaylistArt.grid(app, cellAt, size, radius)
 end
 
+-- What the memo's builder reads, written before it is called.
+---@type { app: beat.App?, props: beat.components.playlists.TileProps?, styles: beat.components.playlists.TileStyles? }
+local tileBuild = { app = nil, props = nil, styles = nil }
+
+---@return wonderland.Element
+local function buildTile()
+	local app, props, s = assert(tileBuild.app), assert(tileBuild.props), assert(tileBuild.styles)
+	local theme = app.services.appearance.theme
+	local root = div()
+		:style(s.card):hover(s.cardHover):onClick(props.onOpen)
+		:children(
+			div():style(s.art):children(artView(app, props)),
+			div():style(s.block):children(text(props.playlist.name):style(s.name), text(trackCount(props.tracks)):style(s.meta))
+		)
+	if props.onMenu ~= nil then root:onContextMenu(props.onMenu) end
+	return ui.ripple(root, props.key, theme:color("text"))
+end
+
+--- What each tile was last built from, by its props record. A new one is made only when one of
+--- them moves, so the memo compares one table rather than the tile being built on every frame.
+---@type table<beat.components.playlists.TileProps, table>
+local versions = setmetatable({}, { __mode = "k" })
+
 ---@param app beat.App
 ---@param props beat.components.playlists.TileProps
 ---@return wonderland.Element
@@ -187,22 +234,54 @@ function tile.view(app, props)
 		for key, value in pairs(built) do s[key] = value end
 	end
 
-	local blockChildren = {
-		text(playlist.name):style(s.name),
-		text(trackCount(props.tracks)):style(s.meta)
-	}
+	pickCells(app, props)
+	local tracks = props.tracks
+	local generation = ripple.generation
+	local version = versions[props]
+	if
+		version == nil
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= theme.mix
+		or version.ui ~= props.ui
+		or version.width ~= width
+		or version.mobile ~= props.mobile
+		or version.name ~= playlist.name
+		or version.tracks ~= tracks
+		or version.count ~= #tracks
+		or version.first ~= cellAssets[1]
+		or version.second ~= cellAssets[2]
+		or version.third ~= cellAssets[3]
+		or version.fourth ~= cellAssets[4]
+		or version.generation ~= generation
+	then
+		version = {
+			app = app,
+			theme = theme,
+			mix = theme.mix,
+			ui = props.ui,
+			width = width,
+			mobile = props.mobile,
+			name = playlist.name,
+			tracks = tracks,
+			count = #tracks,
+			first = cellAssets[1],
+			second = cellAssets[2],
+			third = cellAssets[3],
+			fourth = cellAssets[4],
+			-- A press attaches or takes off its mark's draw, which only a build does.
+			generation = generation
+		}
+		versions[props] = version
+	end
 
-	local root = div()
-		:style(s.card):hover(s.cardHover):onClick(props.onOpen)
-		:children(
-			{
-				div():style(s.art):children({ artView(app, props) }),
-				div():style(s.block):children(blockChildren)
-			}
-		)
-	if props.onMenu ~= nil then root:onContextMenu(props.onMenu) end
-	return ui.ripple(root, nil, theme:color("text"))
+	tileBuild.app, tileBuild.props, tileBuild.styles = app, props, s
+	return memo(props.key, version, buildTile)
 end
+
+-- The plus the New playlist tile draws, its size and colour written again each frame.
+---@type beat.ui.IconProps
+local addIcon = { name = "add", size = 0, colour = "" }
 
 --- The first tile of the listener's own row: an empty square to fill, which opens the dialog
 --- that starts a playlist rather than a page that does not exist yet.
@@ -219,15 +298,12 @@ function tile.newPlaylist(app, props)
 		for key, value in pairs(built) do s[key] = value end
 	end
 
+	addIcon.size, addIcon.colour = theme:px(props.mobile and 40 or 32), theme:color("accent")
 	return div()
 		:style(s.card):hover(s.cardHover):onClick(props.onCreate)
 		:children(
-			{
-				div()
-					:style(s.artNew)
-					:children(ui.icon(ctx, { name = "add", size = theme:px(props.mobile and 40 or 32), colour = theme:color("accent") })),
-				div():style(s.block):children({ text("New playlist"):style(s.name) })
-			}
+			div():style(s.artNew):children(ui.icon(ctx, addIcon)),
+			div():style(s.block):children(text("New playlist"):style(s.name))
 		)
 end
 
