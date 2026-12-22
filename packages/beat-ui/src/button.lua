@@ -66,8 +66,8 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 		-- A step lighter than every panel a button sits on -- the page, a card's `surface`, a
 		-- dialog's `elevated` -- so a secondary button is a button wherever it is drawn.
 		colour = ctx:color("text")
-		background = ctx:color("hover")
-		hover = ctx:color("active")
+		background = ctx:color("button")
+		hover = ctx:color("buttonHover")
 		border = ctx:color("border")
 		hoverBorder = ctx:color("border")
 	end

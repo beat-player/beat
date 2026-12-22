@@ -19,8 +19,8 @@ works), choose a file, or drop one on the page. beat puts it in the folder above
 beat reads the folder again every second, so a change you make in an editor shows as soon as you save. If
 something in the file is wrong, the page says what, and the rest of the theme is still used.
 
-**Light and dark**, further down, switches between two themes by itself: at the times you pick, or when your
-system does.
+**Two themes**, on that page, switches between any two by itself: at the times you drag the day to, or when
+your system goes light or dark.
 
 ```json
 {
@@ -50,17 +50,59 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `playButtons` | `false` for covers without a play button on them. |
 | `font` | A font installed on your machine. |
-| `colors` | See below. `#rgb`, `#rrggbb` or `#rrggbbaa`. |
+| `colors` | See below. |
+
+## Saying a color
+
+A color is `#rgb`, `#rrggbb` or `#rrggbbaa`, or it starts from another one and says how far to go:
+
+| | |
+|---|---|
+| `"album"` | The color of the cover that's playing |
+| `"album -80"` | That, 80% of the way to black |
+| `"accent +20"` | The accent, 20% of the way to white |
+| `"#1b1e24 +10 @50"` | Lighter by 10%, and half see-through |
+| `"album -60 bass+25"` | Up to 25% lighter as the bass hits |
+
+This is a whole theme that turns with every album:
+
+```json
+{
+	"name": "Sleeve",
+	"colors": {
+		"accent": "album +10 bass+30",
+		"bg": "album -88",
+		"sidebar": "album -92",
+		"bar": "album -78",
+		"surface": "album -82",
+		"elevated": "album -76",
+		"hover": "album -68",
+		"active": "album -58",
+		"muted": "album +45"
+	}
+}
+```
+
+What a color can move with is `bass`, `mids`, `treble` or `level`, which is all of them. A minus sign makes it
+darker instead, and a color can move with more than one. Nothing moves while the music is paused, with
+**Reduce motion** on, or in the battery saver profile. [Plugins](plugins.md#handlethemedefinition) can add
+numbers of their own.
+
+In beat, the color picker makes the same ones: choose **Cover** or **Accent** instead of **Any color**.
 
 ## Colors
 
 | Name | Where it is |
 |---|---|
-| `accent` | The play button, the playhead, whatever is chosen. `album` takes it from the cover that is playing. |
+| `accent` | The play button, the playhead, whatever is chosen. It can be made from `album`, not from itself. |
 | `bg` | The page |
 | `sidebar` | The sidebar |
-| `surface` | Cards and the player bar |
-| `elevated` | Dialogs, menus and tooltips |
+| `surface` | Cards |
+| `bar` | The player bar. `surface` if you leave it out. |
+| `elevated` | Dialogs, tooltips and what a cover is before it loads |
+| `menu` | Menus and dropdowns. `elevated` if you leave it out. |
+| `button`, `buttonHover` | Buttons that aren't in the accent. `hover` and `active` if you leave them out. |
+| `field` | Text boxes. `bg` if you leave it out. |
 | `hover`, `active` | Something under the pointer, and pressed |
 | `text`, `muted`, `faint` | Text, from what matters most to least |
 | `border` | Lines |

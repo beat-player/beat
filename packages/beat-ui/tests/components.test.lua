@@ -33,7 +33,7 @@ local COLOURS = {
 	bg = "#0b0c10",
 	surface = "#14161b",
 	elevated = "#1b1e24",
-	hover = "#23272f",
+	hover = "#23272f", button = "#23272f", buttonHover = "#23272f", field = "#23272f",
 	active = "#2a2f38",
 	text = "#f4f6f9",
 	muted = "#9aa3b2",

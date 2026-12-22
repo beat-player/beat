@@ -7,13 +7,17 @@ local json = require("json")
 local path = require("path")
 local paths = require("beat.paths")
 local theme = require("beat.app.services.appearance.theme")
+local tone = require("beat.app.services.appearance.tone")
 
 ---@class beat.ThemeFile
 ---@field id string # What the settings keep: "file:" and the file's name
 ---@field name string # What it is called
 ---@field file string # The name of the file
----@field palette table<string, string>
----@field accent string? # A color, or "album" for the cover that is playing
+---@field plugin string? # The plugin it came with, when it did not come from a file
+---@field palette table<string, string> # Its colors, as they are now
+---@field tones table<string, beat.Tone> # The ones that are said in terms of another
+---@field said table<string, string> # And how each was written
+---@field accent string? # A color, or a tone of the cover that is playing
 ---@field font string?
 ---@field corners number?
 ---@field border number?
@@ -32,17 +36,6 @@ function files.folder()
 	return paths.file("themes")
 end
 
---- A colour as the app takes one: six digits or eight, or the short form of either.
----@param value unknown
----@return string?
-local function colour(value)
-	if type(value) ~= "string" then return nil end
-	local digits = value:match("^#(%x+)$")
-	if digits == nil then return nil end
-	if #digits == 3 or #digits == 4 then digits = digits:gsub("%x", "%0%0") end
-	return (#digits == 6 or #digits == 8) and "#" .. digits:lower() or nil
-end
-
 ---@param value unknown
 ---@param least number
 ---@param most number
@@ -58,14 +51,26 @@ end
 ---@return beat.ThemeFile
 function files.parse(file, bytes)
 	local stem = file:gsub("%.json$", "")
-	---@type beat.ThemeFile
-	local made = { id = "file:" .. stem, name = stem, file = file, palette = (theme.basePalette()) }
 	local ok, decoded = pcall(function() return json.decode(bytes):unpack() end)
 	local data = ok and type(decoded) == "table" and decoded --[[@as table<string, unknown>]] or nil
 	if data == nil then
-		made.problem = "Not valid JSON"
+		local made = files.from("file:" .. stem, stem, {})
+		made.file, made.problem = file, "Not valid JSON"
 		return made
 	end
+	local made = files.from("file:" .. stem, stem, data)
+	made.file = file
+	return made
+end
+
+--- One theme from what it says of itself, wherever that was read.
+---@param id string
+---@param name string # What it is called when it does not say
+---@param data table<string, unknown>
+---@return beat.ThemeFile
+function files.from(id, name, data)
+	---@type beat.ThemeFile
+	local made = { id = id, name = name, file = "", palette = (theme.basePalette()), tones = {}, said = {} }
 
 	---@param text string
 	local function wrong(text)
@@ -82,17 +87,24 @@ function files.parse(file, bytes)
 		for token in pairs(data.colors) do tokens[#tokens + 1] = tostring(token) end
 		table.sort(tokens)
 		for _, token in ipairs(tokens) do
-			local value = colour(data.colors[token])
-			if token == "accent" and data.colors[token] == "album" then
-				made.accent = "album"
-			elseif token ~= "accent" and palette[token] == nil then
+			local said = data.colors[token]
+			local value = tone.parse(said)
+			if token ~= "accent" and not theme.isToken(token) then
 				wrong('No color called "' .. token .. '"')
 			elseif value == nil then
-				wrong('"' .. token .. '" is not a color like #1b1e24')
+				wrong('"' .. token .. '" is not a color like #1b1e24 or album -80')
 			elseif token == "accent" then
-				made.accent = value:sub(1, 7)
+				if value.base == "accent" then
+					wrong("The accent can't be made from itself")
+				elseif tone.plain(value) then
+					made.accent = value.base:sub(1, 7)
+				else
+					made.accent = said --[[@as string]]
+				end
+			elseif tone.plain(value) then
+				palette[token] = tone.colour(value, "", "")
 			else
-				palette[token] = value
+				made.tones[token], made.said[token] = value, said --[[@as string]]
 			end
 		end
 	elseif data.colors ~= nil then
@@ -267,8 +279,9 @@ end
 ---@param from beat.Theme
 ---@param accent string # As it was chosen: a color, or "album"
 ---@param scale number # Without the screen's density, which is not the theme's
+---@param said table<string, string> # The colors that were said in terms of others, as they were
 ---@return string? file # Its name
-function files.create(from, accent, scale)
+function files.create(from, accent, scale, said)
 	local folder = files.folder()
 	fs.mkdirAll(folder)
 	local name, number = "my-theme.json", 1
@@ -277,9 +290,7 @@ function files.create(from, accent, scale)
 		name = "my-theme-" .. number .. ".json"
 	end
 
-	local tokens = {}
-	for token in pairs((theme.basePalette())) do tokens[#tokens + 1] = token end
-	table.sort(tokens)
+	local tokens = theme.tokens()
 	local lines = {
 		"{",
 		'	"name": "My theme' .. (number > 1 and " " .. number or "") .. '",',
@@ -294,7 +305,7 @@ function files.create(from, accent, scale)
 		'		"accent": "' .. accent .. '",'
 	}
 	for at, token in ipairs(tokens) do
-		lines[#lines + 1] = '		"' .. token .. '": "' .. assert(from.colors[token]) .. '"' .. (at < #tokens and "," or "")
+		lines[#lines + 1] = '		"' .. token .. '": "' .. (said[token] or assert(from.colors[token])) .. '"' .. (at < #tokens and "," or "")
 	end
 	lines[#lines + 1] = "	}"
 	lines[#lines + 1] = "}"

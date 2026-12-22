@@ -166,14 +166,14 @@ function mobileMenu.view(app, _overlay, window)
 		:style(
 			sty()
 				:w(width):h(height):column():pad(padding - theme:stroke()):gap(theme:px(2)):radius(theme:radius("md"))
-				:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
+				:bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(30), "#00000080")
 		):onClick({ type = "keep" })
 		:children(rows)
 
 	-- The point under the panel, over the tab: what says which control the menu belongs to.
 	local pointX = tabCentre - x
-	local colour = theme:color("elevated")
+	local colour = theme:color("menu")
 	arrowState.pointX, arrowState.point, arrowState.colour = pointX, point, colour
 	local arrow = div():style(sty():w(width):h(point)):canvas(drawArrow)
 

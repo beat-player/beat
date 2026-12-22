@@ -171,7 +171,7 @@ local opening = { app = nil, active = -1, from = {}, opened = {}, serial = 0 }
 ---@return wonderland.StyleBuilder
 local function tabBarStyle(ctx, height, inset)
 	return sty():row():wrel(1.0):h(height + inset):pad(0, ctx:px(BAR_PAD), inset, ctx:px(BAR_PAD)):justify("space-between")
-		:bg(ctx:color("surface"))
+		:bg(ctx:color("bar"))
 end
 
 ---@class beat.components.chrome.MobileNavProps

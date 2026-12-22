@@ -199,7 +199,7 @@ function more.view(app, overlay, window)
 	local panel = div()
 		:style(
 			sty()
-				:w(width):h(height):column():pad(padding - theme:stroke()):gap(gap):radius(theme:radius("md")):bg(theme:color("elevated"))
+				:w(width):h(height):column():pad(padding - theme:stroke()):gap(gap):radius(theme:radius("md")):bg(theme:color("menu"))
 				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 

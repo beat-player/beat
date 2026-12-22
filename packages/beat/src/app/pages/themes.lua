@@ -1,5 +1,5 @@
--- The themes page: every theme as a small picture of the app wearing it, what there is to change about
--- the one that is on, when it turns by itself, and the ways to get another one.
+-- The themes page: every theme as a small picture of the app wearing it, when it turns by itself, what
+-- there is to change about the one that is on, and the ways to get someone else's.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -24,8 +24,9 @@ local CUSTOM_ACCENT = { type = "open", overlay = "accent_picker" }
 -- How wide a picture is allowed to get before another column goes in beside it.
 local CARD_WIDTH = 250
 
--- How far one press moves the time a theme turns at.
-local TIME_STEP = 30
+-- How finely the time a theme turns at is dragged, and the least there is of either, in minutes.
+local TIME_STEP = 15
+local LEAST = 60
 
 ---@alias beat.pages.ThemesChoice { label: string, message: beat.AnyMessage, value: string|number }
 
@@ -67,16 +68,22 @@ end
 local TOKENS = {
 	{ "bg", "Page" },
 	{ "sidebar", "Sidebar" },
+	{ "bar", "Player bar" },
 	{ "surface", "Cards" },
-	{ "elevated", "Menus" },
+	{ "elevated", "Dialogs" },
+	{ "menu", "Menus" },
+	{ "button", "Buttons" },
+	{ "buttonHover", "Buttons, hovered" },
+	{ "field", "Text boxes" },
 	{ "hover", "Hovered" },
-	{ "active", "Pressed" },
+	{ "active", "Selected" },
 	{ "text", "Text" },
 	{ "muted", "Soft text" },
 	{ "faint", "Faint text" },
 	{ "border", "Lines" },
 	{ "danger", "Errors" },
-	{ "success", "Success" }
+	{ "success", "Success" },
+	{ "warning", "Warnings" }
 }
 
 ---@type beat.PageSurface
@@ -184,6 +191,33 @@ local function cardView(kit, card, width)
 	return element, height
 end
 
+--- The place after the last theme, where the next one goes.
+---@param kit beat.pages.ThemesKit
+---@param width number
+---@return wonderland.Element
+---@return number height
+local function newCard(kit, width)
+	local theme = kit.theme
+	local pictureHeight, rowHeight = math.floor(width * 0.62), theme:px(34)
+	local height = pictureHeight + rowHeight
+	---@param fill string
+	local function box(fill)
+		return sty():size(width, pictureHeight):row():align("center"):justify("center"):radius(width * 0.05)
+			:bg(fill):border(math.max(1, theme:px(2)), theme:color("text", 0.14))
+	end
+	return div():style(sty():column():w(width):h(height)):onClick(CREATE):children(
+		div():style(box(theme:color("text", 0.03))):hover(box(theme:color("text", 0.08))):onClick(CREATE):children(
+			ui.icon(kit.ctx, { name = "add", size = theme:px(30), colour = theme:color("muted") })
+		),
+		div():style(sty():row():w(width):h(rowHeight):align("center")):children(
+			text("New theme"):style(
+				theme:s():w(width):pad(0, 0, 0, theme:px(4)):text(theme:type("base")):weight("semibold")
+					:fg(theme:color("text")):ellipsis()
+			)
+		)
+	), height
+end
+
 --- Every theme, as many to a line as there is room for.
 ---@param kit beat.pages.ThemesKit
 ---@return wonderland.Element
@@ -195,10 +229,12 @@ local function shelf(kit)
 	local columns = math.max(2, math.ceil((width + gap) / (theme:px(CARD_WIDTH) + gap)))
 	local cardWidth = math.floor((width - gap * (columns - 1)) / columns)
 	local rows, height = {}, 0
-	for first = 1, #cards, columns do
+	for first = 1, #cards + 1, columns do
 		local row, rowHeight = {}, 0
-		for at = first, math.min(first + columns - 1, #cards) do
-			local element, tall = cardView(kit, assert(cards[at]), cardWidth)
+		for at = first, math.min(first + columns - 1, #cards + 1) do
+			local card = cards[at]
+			local element, tall
+			if card ~= nil then element, tall = cardView(kit, card, cardWidth) else element, tall = newCard(kit, cardWidth) end
 			row[#row + 1] = element
 			rowHeight = math.max(rowHeight, tall)
 		end
@@ -248,27 +284,6 @@ local function switchRow(kit, label, on, message)
 		controlWidth = width,
 		controlHeight = kit.theme:px(26)
 	})
-end
-
---- A row whose answer is gone through one at a time, back and forward.
----@param kit beat.pages.ThemesKit
----@param label string
----@param value string
----@param back beat.AnyMessage
----@param forward beat.AnyMessage
----@return beat.components.SettingsItem
-local function stepRow(kit, label, value, back, forward)
-	local theme = kit.theme
-	local size, words = theme:px(32), theme:px(120)
-	local width = size * 2 + words
-	local control = div():style(sty():row():w(width):h(size):align("center")):children(
-		ui.iconButton(kit.ctx, { name = "chevronLeft", size = size, onClick = back }),
-		div():style(sty():row():w(words):h(size):align("center"):justify("center")):children(
-			text(value):style(theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis())
-		),
-		ui.iconButton(kit.ctx, { name = "chevronRight", size = size, onClick = forward })
-	)
-	return settingsList.row(kit.app, { label = label, width = kit.column, control = control, controlWidth = width, controlHeight = size })
 end
 
 ---@param kit beat.pages.ThemesKit
@@ -349,6 +364,7 @@ local function colorsItem(kit)
 	local inner = kit.column - padX * 2 - theme:stroke() * 2
 	local cellWidth = math.floor(inner / columns)
 	local size = theme:px(24)
+	local said = kit.app.services.appearance.file?.said or {}
 	local rows, height = {}, padY * 2
 	for first = 1, #TOKENS, columns do
 		local cells = {}
@@ -363,9 +379,13 @@ local function colorsItem(kit)
 				:style(cell()):hover(cell():bg(theme:color("hover", 0.6)))
 				:onClick({ type = "open", overlay = "accent_picker", token = name, label = label .. " color" })
 				:children(
+					-- One that is made from another color has a hole in it, as a record does.
 					div():style(
-						sty():size(size, size):radius(theme:radius("circle")):bg(theme:color(name))
+						sty():size(size, size):row():align("center"):justify("center"):radius(theme:radius("circle")):bg(theme:color(name))
 							:border(math.max(1, theme:px(1)), theme:color("text", 0.25))
+					):children(
+						said[name] ~= nil and div():style(sty():size(theme:px(8), theme:px(8)):radius(theme:radius("circle")):bg("#ffffff"):border(math.max(1, theme:px(1)), "#00000080"))
+							or div()
 					),
 					text(label):style(
 						theme:s():w(cellWidth - size - theme:px(26)):text(theme:type("sm")):fg(theme:color("text")):ellipsis()
@@ -391,6 +411,10 @@ local function customize(kit, page)
 	local appearance = app.services.appearance
 	local file = appearance.file
 	local rows = {}
+	if file ~= nil and file.plugin ~= nil then
+		rows[1] = buttonRow(kit, "From the " .. file.plugin .. " plugin", "Make a copy", CREATE, "Copy it to change it")
+		return settingsList.group(app, { title = "Customize " .. file.name, rows = rows, width = kit.column })
+	end
 	if file ~= nil then
 		local handler = handlersFor(app)
 		local width = kit.stacked and kit.inner or theme:px(240)
@@ -430,26 +454,148 @@ local function clock(minutes)
 	return string.format("%d:%02d", math.floor(minutes / 60), minutes % 60)
 end
 
---- The theme before or after another in the list, round its ends.
----@param choices beat.components.ThemeChoice[]
----@param id string
----@param by number
----@return string
-local function beside(choices, id, by)
-	for at, choice in ipairs(choices) do
-		if choice.id == id then return assert(choices[(at - 1 + by) % #choices + 1]).id end
+-- What the day is drawn from, written before it is: there is one of them on the screen.
+---@class beat.pages.ThemesDay
+---@field from number
+---@field to number
+---@field now number
+---@field light beat.components.ThemeLook
+---@field dark beat.components.ThemeLook
+---@field scale number
+---@field line string
+local day = {} --[[@as beat.pages.ThemesDay]]
+
+--- The sun or the moon, in the accent of the theme it stands for.
+---@param c wonderland.Canvas
+---@param look beat.components.ThemeLook
+---@param from number # Where its part of the day is
+---@param to number
+---@param moon boolean
+local function drawSky(c, look, from, to, moon)
+	local size = 18 * day.scale
+	if to - from < size * 2 then return end
+	local x, y = (from + to - size) / 2, (c.height - size) / 2
+	c:rect(x, y, size, size, look.accent, size / 2)
+	if moon then c:rect(x + size * 0.36, y - size * 0.14, size, size, look.palette.bg or "#000000", size / 2) end
+end
+
+--- The whole day, midnight to midnight, each part of it in the page of the theme it has, with what
+--- divides them to be dragged and a mark where it is now.
+---@param c wonderland.Canvas
+local function drawDay(c)
+	local w, h, edge = c.width, c.height, 10 * day.scale
+	local first, last = math.min(day.from, day.to) / 1440 * w, math.max(day.from, day.to) / 1440 * w
+	-- A day that runs past midnight is the outside of the two times, and the night is between them.
+	local inside, outside = day.light, day.dark
+	local over = day.from > day.to
+	if over then inside, outside = outside, inside end
+	c:rect(0, 0, w, h, outside.palette.bg or "#000000", edge)
+	c:rect(first, 0, last - first, h, inside.palette.bg or "#ffffff")
+	drawSky(c, inside, first, last, over)
+	if first >= w - last then drawSky(c, outside, 0, first, not over) else drawSky(c, outside, last, w, not over) end
+
+	local dot, line = 8 * day.scale, 2 * day.scale
+	local now = math.max(dot / 2, math.min(w - dot / 2, day.now / 1440 * w))
+	c:rect(now - line / 2, 0, line, h, day.line)
+	c:rect(now - dot / 2, 0, dot, dot, day.line, dot / 2)
+
+	local grip, tall = 8 * day.scale, h * 0.62
+	for at = 1, 2 do
+		local x = math.max(grip, math.min(w - grip, at == 1 and first or last))
+		c:rect(x - grip / 2 - 1, (h - tall) / 2 - 1, grip + 2, tall + 2, "#00000066", grip / 2 + 1)
+		c:rect(x - grip / 2, (h - tall) / 2, grip, tall, "#ffffff", grip / 2)
 	end
-	return assert(choices[1]).id
+end
+
+-- Which of the two is being dragged, and when it last was: one that was let go of a moment ago is not
+-- the one the next press means.
+local held, heldAt = "from", 0
+
+---@param a number
+---@param b number
+---@return number # How far apart two times are, the shorter way round
+local function apart(a, b)
+	local away = math.abs(a - b) % 1440
+	return math.min(away, 1440 - away)
+end
+
+---@param x number
+---@param _y number
+---@param width number
+local function dragDay(x, _y, width)
+	local minute = math.floor(x / width * 1440 / TIME_STEP + 0.5) * TIME_STEP % 1440
+	local now = wonderland.time.now()
+	if now - heldAt > 0.5 then held = apart(minute, day.from) <= apart(minute, day.to) and "from" or "to" end
+	heldAt = now
+	local other = held == "from" and day.to or day.from
+	if apart(minute, other) < LEAST then return nil end
+	return held == "from" and { type = "themeAuto", from = minute } or { type = "themeAuto", to = minute }
+end
+
+--- The day, and the hours under it.
+---@param kit beat.pages.ThemesKit
+---@param light beat.components.ThemeChoice
+---@param dark beat.components.ThemeChoice
+---@return beat.components.SettingsItem
+local function dayItem(kit, light, dark)
+	local theme, values = kit.theme, kit.app.services.settings.values
+	local date = os.date("*t") --[[@as osdate]]
+	day.from, day.to, day.now = values.autoFrom, values.autoTo, date.hour * 60 + date.min
+	day.light, day.dark = assert(light.look), assert(dark.look)
+	day.scale, day.line = theme.scale, theme:color("accent")
+
+	local padX, padY = theme:px(16), theme:px(16)
+	local bar, hours = theme:px(52), math.ceil(theme:type("xs") * 1.4)
+	local height = padY * 2 + bar + theme:px(6) + hours
+	local marks = div():style(sty():row():w(kit.inner):h(hours):justify("space-between"))
+	for hour = 0, 24, 6 do
+		marks:children(text(clock(hour * 60)):style(theme:s():text(theme:type("xs")):fg(theme:color("muted"))))
+	end
+	return {
+		element = div():style(sty():column():wrel(1.0):h(height):pad(padY, padX, padY, padX):gap(theme:px(6))):children(
+			div():style(sty():w(kit.inner):h(bar):radius(10 * theme.scale):border(math.max(1, theme:px(1)), theme:color("text", 0.18)))
+				:canvas(drawDay):onDrag(dragDay),
+			marks
+		),
+		height = height
+	}
+end
+
+--- One of the two: when it is on, and which theme it is.
+---@param kit beat.pages.ThemesKit
+---@param label string
+---@param choices beat.components.ThemeChoice[]
+---@param chosen string
+---@param message fun(id: string): beat.Message
+---@return beat.components.SettingsItem
+local function sideItem(kit, label, choices, chosen, message)
+	local theme = kit.theme
+	local padX, padY, gap = theme:px(16), theme:px(14), theme:px(10)
+	local labelHeight = math.floor(theme:type("base") * 1.3)
+	local strip, stripHeight = themePicture.strip(theme, choices, chosen, kit.inner, 96, message)
+	local height = padY * 2 + labelHeight + gap + stripHeight
+	return {
+		element = div():style(sty():column():wrel(1.0):h(height):pad(padY, padX, padY, padX):gap(gap)):children(
+			text(label):style(
+				theme:s():w(kit.inner):h(labelHeight):text(theme:type("base")):weight("medium"):fg(theme:color("text")):ellipsis()
+			),
+			strip
+		),
+		height = height
+	}
 end
 
 ---@param choices beat.components.ThemeChoice[]
 ---@param id string
----@return string
-local function nameOf(choices, id)
+---@param other string # When that one is gone
+---@return beat.components.ThemeChoice
+local function choiceOf(choices, id, other)
+	local instead
 	for _, choice in ipairs(choices) do
-		if choice.id == id then return choice.name end
+		if choice.id == id then return choice end
+		if choice.id == other then instead = choice end
 	end
-	return "Gone"
+	return assert(instead)
 end
 
 --- When the theme turns by itself, and between which two.
@@ -459,31 +605,23 @@ end
 local function turning(kit)
 	local values = kit.app.services.settings.values
 	local auto = values.theme == "auto"
-	local rows = { chooseRow(kit, "Switch themes", TURNS, auto and values.autoBy or "off") }
+	local rows = { chooseRow(kit, "Switch by itself", TURNS, auto and values.autoBy or "off") }
 	if auto then
 		local choices = themePicture.choices(kit.app)
-		local light, dark = values.autoLight, values.autoDark
-		rows[#rows + 1] = stepRow(
-			kit, "Light theme", nameOf(choices, light),
-			{ type = "themeAuto", light = beside(choices, light, -1) }, { type = "themeAuto", light = beside(choices, light, 1) }
+		local light = choiceOf(choices, values.autoLight, "day")
+		local dark = choiceOf(choices, values.autoDark, "night")
+		local time = values.autoBy == "time"
+		if time then rows[#rows + 1] = dayItem(kit, light, dark) end
+		rows[#rows + 1] = sideItem(
+			kit, time and "From " .. clock(values.autoFrom) or "While the system is light", choices, light.id,
+			|id| -> { type = "themeAuto", light = id }
 		)
-		rows[#rows + 1] = stepRow(
-			kit, "Dark theme", nameOf(choices, dark),
-			{ type = "themeAuto", dark = beside(choices, dark, -1) }, { type = "themeAuto", dark = beside(choices, dark, 1) }
+		rows[#rows + 1] = sideItem(
+			kit, time and "From " .. clock(values.autoTo) or "While the system is dark", choices, dark.id,
+			|id| -> { type = "themeAuto", dark = id }
 		)
-		if values.autoBy == "time" then
-			local from, to = values.autoFrom, values.autoTo
-			rows[#rows + 1] = stepRow(
-				kit, "Light from", clock(from),
-				{ type = "themeAuto", from = (from - TIME_STEP) % 1440 }, { type = "themeAuto", from = (from + TIME_STEP) % 1440 }
-			)
-			rows[#rows + 1] = stepRow(
-				kit, "Dark from", clock(to),
-				{ type = "themeAuto", to = (to - TIME_STEP) % 1440 }, { type = "themeAuto", to = (to + TIME_STEP) % 1440 }
-			)
-		end
 	end
-	return settingsList.group(kit.app, { title = "Light and dark", rows = rows, width = kit.column })
+	return settingsList.group(kit.app, { title = "Two themes", rows = rows, width = kit.column })
 end
 
 ---@param kit beat.pages.ThemesKit
@@ -513,12 +651,11 @@ local function adding(kit, page)
 			controlWidth = fieldWidth + gap + addWidth,
 			controlHeight = theme:px(38)
 		}),
-		buttonRow(kit, "From a file", "Choose file", PICK, platform.themeFiles and "Or drop it anywhere on this page" or nil),
-		buttonRow(kit, "Your own", "New theme", CREATE, "Starts as a copy of the one you're using")
+		buttonRow(kit, "From a file", "Choose file", PICK, platform.themeFiles and "Or drop it anywhere on this page" or nil)
 	}
 	-- A phone keeps its files where nothing else can open them.
 	if platform.themeFiles then rows[#rows + 1] = buttonRow(kit, "Themes folder", "Open folder", OPEN_FOLDER) end
-	return settingsList.group(kit.app, { title = "Add a theme", rows = rows, width = kit.column })
+	return settingsList.group(kit.app, { title = "Add someone else's", rows = rows, width = kit.column })
 end
 
 ---@param app beat.App
@@ -563,8 +700,10 @@ function themes.view(app, page, window)
 		height = height + gap + elementHeight
 	end
 	add(shelf(kit))
-	add(customize(kit, page))
+	-- Above what changes with the theme: dragging the day can turn to the other one, and what is being
+	-- dragged must not move for it.
 	add(turning(kit))
+	add(customize(kit, page))
 	add(adding(kit, page))
 
 	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, height))

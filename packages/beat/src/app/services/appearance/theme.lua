@@ -6,6 +6,7 @@
 -- module is never required from outside `services/appearance/`.
 local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
+local tone = require("beat.app.services.appearance.tone")
 
 ---@class beat.ThemeModule
 ---@field new fun(name: string?, accent: string?, scale: number?, look: beat.ThemeLook?): beat.Theme
@@ -14,7 +15,7 @@ local TEXT_FONT = require("beat-ui.font")
 ---@field accents fun(): string[]
 ---@field accentColour fun(name: string, paletteName: string): string
 ---@field accentInk fun(name: string, paletteName: string): string
----@field pickedColour fun(name: string): string
+---@field pickedColour fun(name: string, signals: table<string, number>?): string
 local theme = {}
 
 local THEMES = {
@@ -77,6 +78,29 @@ local THEMES = {
 	}
 }
 
+-- Colors a theme need not say, and which of its others they are when it does not.
+local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg" }
+
+--- Whether a theme can have a color by this name.
+---@param token string
+---@return boolean
+function theme.isToken(token)
+	return THEMES.night[token] ~= nil or FOLLOWS[token] ~= nil
+end
+
+--- Every color a theme can have, in order.
+---@return string[]
+function theme.tokens()
+	local list = {}
+	for token in pairs(THEMES.night) do list[#list + 1] = token end
+	for token in pairs(FOLLOWS) do list[#list + 1] = token end
+	table.sort(list)
+	return list
+end
+
+-- What a color can be said in terms of: the cover's, and the accent of the themes that have none.
+local ALBUM, SHARED_ACCENT = "#ffffff", "#c9f45b"
+
 -- The themes a person wrote, by the name the settings keep them under: see `files.lua` beside this.
 ---@type table<string, beat.ThemeFile>
 local FILES = {}
@@ -131,10 +155,34 @@ function theme.paletteNamed(name)
 	return (paletteOf(name))
 end
 
+--- Works out the colors of a theme that says them in terms of others, with nothing moving them.
+---@param file beat.ThemeFile
+local function paint(file)
+	if next(file.tones) == nil then return end
+	local accent = file.accent ~= nil and theme.pickedColour(file.accent) or SHARED_ACCENT
+	-- A new table: what is drawn from a palette is kept by which one it is.
+	local palette = {}
+	for token, value in pairs(file.palette) do palette[token] = value end
+	for token, made in pairs(file.tones) do palette[token] = tone.colour(made, ALBUM, accent) end
+	file.palette = palette
+end
+
 ---@param files beat.ThemeFile[]
 function theme.setFiles(files)
 	FILES = {}
-	for _, file in ipairs(files) do FILES[file.id] = file end
+	for _, file in ipairs(files) do
+		FILES[file.id] = file
+		paint(file)
+	end
+end
+
+--- The colors the themes are said in terms of are others now.
+---@param album string
+---@param accent string # As it was picked: a preset, a color or a tone
+function theme.setSources(album, accent)
+	ALBUM = album
+	SHARED_ACCENT = theme.pickedColour(accent)
+	for _, file in pairs(FILES) do paint(file) end
 end
 
 local ACCENTS = {
@@ -280,6 +328,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
 ---@field roundness string?
+---@field signals table<string, number>? # What moves the colors that move
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
@@ -366,6 +415,12 @@ function theme.new(name, accent, scale, look)
 	local drawn = visibleAccent(palette, chosen)
 	local colours = {}
 	for key, value in pairs(palette) do colours[key] = value end
+	if file ~= nil then
+		for token, made in pairs(file.tones) do colours[token] = tone.colour(made, ALBUM, drawn.colour, look?.signals) end
+	end
+	for token, other in pairs(FOLLOWS) do
+		if colours[token] == nil then colours[token] = colours[other] end
+	end
 	colours.accent = drawn.colour
 	colours.accentInk = drawn.ink
 
@@ -519,8 +574,7 @@ end
 ---@return number
 function Theme:radius(name)
 	-- What is a circle by what it is -- a play button, a badge, a color to pick -- stays one. A pill
-	-- is as round
-	-- as it can be at any roundness that is round at all.
+	-- is as round as it can be at any roundness that is round at all.
 	if name == "circle" then return RADII.circle end
 	if name == "full" then return self.corners > 0 and RADII.full or 0 end
 	return math.floor((RADII[name] or RADII.md) * self.scale * self.corners + 0.5)
@@ -596,8 +650,19 @@ end
 --- The colour an accent is, whatever it is drawn on.
 ---@param name string
 ---@return string
-function theme.pickedColour(name)
+---@param signals table<string, number>?
+function theme.pickedColour(name, signals)
+	local made = ACCENTS[name] == nil and tone.parse(name) or nil
+	-- An accent cannot be said in terms of itself, and is drawn whole.
+	if made ~= nil then return tone.colour(made, ALBUM, ACCENTS.lime.colour, signals):sub(1, 7) end
 	return (accentDefinition(name) or ACCENTS.lime).colour
+end
+
+--- Whether an accent is one of beat's own, by name.
+---@param name string
+---@return boolean
+function theme.isPreset(name)
+	return ACCENTS[name] ~= nil
 end
 
 --- What an accent looks like on a palette, which is not always the colour that was picked.

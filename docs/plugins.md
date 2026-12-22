@@ -215,6 +215,49 @@ handle.nav({
 })
 ```
 
+### `handle.theme(definition)`
+
+Adds a theme. The definition is what a [theme file](themes.md) says, as a table, with every key it can have:
+
+```lua
+handle.theme({
+	name = "Late Autumn",
+	base = "night",
+	corners = "round",
+	colors = { bg = "#201008", accent = "album +10 bass+30" }
+})
+```
+
+It is listed with the others. It can't be edited in place, but anyone can copy it and change the copy. `name`
+is required and must not be one the plugin has already used.
+
+### Using the theme
+
+Draw with the theme that is on rather than with colors of your own, and your plugin looks right in all of
+them. It is `app.services.appearance.theme`, or `appearance` in a service's `needs`:
+
+| | |
+|---|---|
+| `theme:color("surface")`, `theme:color("text", 0.5)` | A color by its [name](themes.md#colors), and how opaque |
+| `theme.accentInk` | What to write on the accent |
+| `theme:px(12)`, `theme:type("sm")` | A size, and a text size, at the theme's scale |
+| `theme:radius("md")`, `theme:stroke()` | A corner, and a line's thickness |
+| `theme:s()` | A text style in the theme's font |
+
+Read it each time you draw. It is another table whenever anything about the theme changes, several times a
+second for one that moves with the music, so don't keep it, or a color from it, between frames.
+
+### Moving a theme with your own numbers
+
+A theme's color can move with any number from 0 to 1 that has a name. Set yours from a service, as often as you
+like, and prefix the name as you do everything else:
+
+```lua
+self.appearance:signal("my-plugin:energy", 0.7)
+```
+
+A theme then says `"accent": "album my-plugin:energy+40"`. A name nothing sets is 0.
+
 ### `handle.settings(definition)`
 
 Asks the Plugins page to draw a card under the **Plugin Settings** section heading. `defaults`

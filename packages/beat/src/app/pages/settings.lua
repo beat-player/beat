@@ -130,6 +130,7 @@ local THEMES_ITEM = {} --[[@as beat.components.SettingsItem]]
 ---@field files beat.ThemeFile[]
 ---@field chosen string
 ---@field column number
+---@field album string?
 ---@field mix number
 local themesVersion ---@type beat.pages.SettingsThemesVersion?
 
@@ -138,36 +139,20 @@ local themesVersion ---@type beat.pages.SettingsThemesVersion?
 local function buildThemes()
 	local version = assert(themesVersion)
 	local app, theme, chosen, column = version.app, version.theme, version.chosen, version.column
-	local padX, padY, gap = theme:px(16), theme:px(16), theme:px(12)
-	local inner = column - (padX + theme:stroke()) * 2
-	local columns = math.max(2, math.floor((inner + gap) / (theme:px(PICTURE_WIDTH) + gap)))
-	local width = math.floor((inner - gap * (columns - 1)) / columns)
-	local labelHeight = math.ceil(theme:type("sm") * 1.5)
-
+	local padX, padY = theme:px(16), theme:px(16)
 	local choices = themePicture.choices(app)
 	table.insert(choices, 1, { id = "auto", name = "Auto" })
-	local rows, height = {}, padY * 2
-	for first = 1, #choices, columns do
-		local cells, tall = {}, 0
-		for at = first, math.min(first + columns - 1, #choices) do
-			local choice = assert(choices[at]) --[[@as beat.components.ThemeChoice]]
-			local picture, pictureHeight = themePicture.view(theme, choice.look, width, choice.id == chosen)
-			tall = pictureHeight + theme:px(4) + labelHeight
-			cells[#cells + 1] = div()
-				:style(sty():column():w(width):h(tall):gap(theme:px(4))):hover(sty():column():w(width):h(tall):gap(theme:px(4)):bright(1.08))
-				:onClick({ type = "theme", name = choice.id } --[[@as beat.ThemeMessage]])
-				:children(
-					picture,
-					text(choice.name):style(
-						theme:s():w(width):h(labelHeight):text(theme:type("sm")):fg(theme:color(choice.id == chosen and "text" or "muted")):ellipsis()
-					)
-				)
-		end
-		rows[#rows + 1] = div():style(sty():row():w(inner):h(tall):gap(gap)):children(cells)
-		height = height + tall + (first > 1 and gap or 0)
-	end
+	local strip, height = themePicture.strip(
+		theme,
+		choices,
+		chosen,
+		column - (padX + theme:stroke()) * 2,
+		PICTURE_WIDTH,
+		|id| -> { type = "theme", name = id }
+	)
+	height = height + padY * 2
 	THEMES_ITEM.height = height
-	return div():style(sty():column():wrel(1.0):h(height):pad(padY, padX, padY, padX):gap(gap)):children(rows)
+	return div():style(sty():column():wrel(1.0):h(height):pad(padY, padX, padY, padX)):children(strip)
 end
 
 ---@param app beat.App
@@ -180,8 +165,9 @@ local function themesItem(app, column)
 	if
 		known == nil or known.app ~= app or known.theme ~= theme or known.files ~= appearance.files
 		or known.chosen ~= chosen or known.column ~= column or known.mix ~= theme.mix
+		or known.album ~= appearance.albumColour
 	then
-		themesVersion = { app = app, theme = theme, files = appearance.files, chosen = chosen, column = column, mix = theme.mix }
+		themesVersion = { app = app, theme = theme, files = appearance.files, chosen = chosen, column = column, mix = theme.mix, album = appearance.albumColour }
 	end
 	THEMES_ITEM.element = wonderland.memo("settings.themes", assert(themesVersion), buildThemes)
 	return THEMES_ITEM

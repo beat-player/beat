@@ -235,6 +235,25 @@ local ServiceCollection = require("beat.app.service_collection")
 
 --- What a plugin registers through: one function per kind of registration, each answering the
 --- undo that takes it out again.
+--- A theme as a plugin gives it, which is what the file of one says.
+---@class beat.ThemeDefinition
+---@field name string
+---@field base "night"|"day"|"amoled"?
+---@field colors table<string, string>?
+---@field corners "square"|"soft"|"round"|number?
+---@field border number?
+---@field scale number?
+---@field sidebar number?
+---@field roundArtists boolean?
+---@field playButtons boolean?
+---@field font string?
+
+---@class beat.ThemeEntry
+---@field id string
+---@field name string
+---@field definition beat.ThemeDefinition
+---@field plugin beat.Plugin
+
 ---@class beat.PluginHandle
 ---@field file string? # The bundle file the plugin was loaded from, when it came from the plugins folder; nil for a built-in
 ---@field settings fun(definition: beat.PluginSettingsDefinition)
@@ -243,6 +262,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field overlay fun(name: string, surface: beat.OverlaySurface|string)
 ---@field action fun(action: beat.Action)
 ---@field nav fun(entry: beat.NavEntry)
+---@field theme fun(definition: beat.ThemeDefinition) # What a theme file says, as a table
 ---@field on fun(kind: string, listener: beat.Listener)
 ---@field intercept fun(kind: string, interceptor: beat.Interceptor)
 ---@field wrap fun(name: string, fn: fun(original: unknown): unknown)
@@ -270,6 +290,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field navList beat.NavRegistration[] # Sidebar entries in registration order; sorted when a sidebar asks
 ---@field settingsList beat.PluginSettings[] # In registration order, which is the card order
 ---@field settingsByName table<string, beat.PluginSettings>
+---@field themesList beat.ThemeEntry[]
 ---@field listeners table<string, beat.ListenerEntry[]>
 ---@field interceptors table<string, beat.InterceptorEntry[]>
 ---@field reports string[] # Problems found before the toasts service could be told
@@ -299,6 +320,7 @@ function Registry.new(app)
 		handled = {},
 		actionsList = {},
 		navList = {},
+		themesList = {},
 		settingsList = {},
 		settingsByName = {},
 		listeners = {},
@@ -604,6 +626,35 @@ function Registry:addAction(action, plugin)
 			end
 		end
 	end
+end
+
+---@param definition beat.ThemeDefinition
+---@param plugin beat.Plugin
+---@return fun() undo
+function Registry:addTheme(definition, plugin)
+	if type(definition) ~= "table" then error("a theme must be a table", 0) end
+	if type(definition.name) ~= "string" or not definition.name:match("%w") then error("a theme needs a name", 0) end
+	local id = "plugin:" .. plugin.name .. ":" .. definition.name:lower():gsub("[^%w]+", "-")
+	for _, entry in ipairs(self.themesList) do
+		if entry.id == id then error("theme " .. definition.name .. " is registered twice", 0) end
+	end
+	---@type beat.ThemeEntry
+	local entry = { id = id, name = definition.name, definition = definition, plugin = plugin }
+	self.themesList[#self.themesList + 1] = entry
+	return function()
+		for at, candidate in ipairs(self.themesList) do
+			if candidate == entry then
+				table.remove(self.themesList, at)
+				return
+			end
+		end
+	end
+end
+
+--- The themes plugins came with, in the order they came.
+---@return beat.ThemeEntry[]
+function Registry:themes()
+	return self.themesList
 end
 
 ---@param entry beat.NavEntry

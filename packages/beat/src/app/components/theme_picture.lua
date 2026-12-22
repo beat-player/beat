@@ -3,7 +3,7 @@
 local wonderland = require("wonderland")
 local themeModule = require("beat.app.services.appearance.theme")
 
-local div, sty = wonderland.div, wonderland.sty
+local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local themePicture = {}
 
@@ -108,7 +108,7 @@ end
 ---@return beat.components.ThemeChoice[]
 function themePicture.choices(app)
 	local appearance = app.services.appearance
-	local theme, values = appearance.theme, app.services.settings.values
+	local values = app.services.settings.values
 	-- The built-in ones are drawn in the look they share, whichever theme is on.
 	local accent = appearance:accentColour(values.accent)
 	local corners = values.roundness == "square" and 0 or values.roundness == "round" and 2 or 1
@@ -128,12 +128,12 @@ function themePicture.choices(app)
 			name = file.name,
 			look = {
 				palette = file.palette,
-				accent = own == "album" and theme.accentColour or appearance:pickedColour(own),
+				accent = appearance:pickedColour(own),
 				corners = file.corners or corners,
 				border = file.border or values.border
 			},
 			note = file.problem,
-			own = true
+			own = file.plugin == nil
 		}
 	end
 	return list
@@ -156,6 +156,44 @@ function themePicture.view(theme, look, width, on)
 	return div():style(frame):children(
 		div():style(sty():size(width - inset * 2, height - inset * 2)):canvas(look ~= nil and painterFor(look) or paintAuto)
 	), height
+end
+
+--- Every theme in small, to press one of.
+---@param theme beat.Theme
+---@param choices beat.components.ThemeChoice[]
+---@param chosen string
+---@param width number # The room there is
+---@param about number # About how wide each is, unscaled
+---@param message fun(id: string): beat.Message # What pressing one sends
+---@return wonderland.Element
+---@return number height
+function themePicture.strip(theme, choices, chosen, width, about, message)
+	local gap = theme:px(12)
+	local columns = math.max(2, math.floor((width + gap) / (theme:px(about) + gap)))
+	local cell = math.floor((width - gap * (columns - 1)) / columns)
+	local labelHeight = math.ceil(theme:type("sm") * 1.5)
+	local rows, height = {}, 0
+	for first = 1, #choices, columns do
+		local cells, tall = {}, 0
+		for at = first, math.min(first + columns - 1, #choices) do
+			local choice = assert(choices[at])
+			local on = choice.id == chosen
+			local picture, pictureHeight = themePicture.view(theme, choice.look, cell, on)
+			tall = pictureHeight + theme:px(4) + labelHeight
+			cells[#cells + 1] = div()
+				:style(sty():column():w(cell):h(tall):gap(theme:px(4))):hover(sty():column():w(cell):h(tall):gap(theme:px(4)):bright(1.08))
+				:onClick(message(choice.id))
+				:children(
+					picture,
+					text(choice.name):style(
+						theme:s():w(cell):h(labelHeight):text(theme:type("sm")):fg(theme:color(on and "text" or "muted")):ellipsis()
+					)
+				)
+		end
+		rows[#rows + 1] = div():style(sty():row():w(width):h(tall):gap(gap)):children(cells)
+		height = height + tall + (first > 1 and gap or 0)
+	end
+	return div():style(sty():column():w(width):h(height):gap(gap)):children(rows), height
 end
 
 return themePicture

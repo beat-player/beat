@@ -110,6 +110,7 @@ end
 ---@field on beat.PlaybackHandlers?
 ---@field player beat.Player
 ---@field spectrum beat.Spectrum
+---@field levelsWanted boolean? # Whether the theme moves with the music, so the levels are worked out for it
 ---@field spectrumDrawn boolean? # Whether the last view built drew a visualiser; set by spectrum_background
 ---@field clockDrawn boolean? # Whether the last view built drew a clock; set by progress
 ---@field lastListenedTrackId number? # The track a listen has already been counted for
@@ -831,13 +832,13 @@ function Playback:step(now)
 	-- the bars stay at rest until frames of the new one are on the device. A visualiser nobody
 	-- drew, a hidden window and a profile that leaves it off need no FFT either.
 	local meterEasing = false
-	if not loading and not hidden and policy.visualiser and self.spectrumDrawn == true then
+	if not loading and not hidden and policy.visualiser and (self.spectrumDrawn == true or self.levelsWanted == true) then
 		local written, floor = self.player:pcmState()
 		if written ~= nil then self.spectrum:sync(written, floor) end
 
 		local meterChanged
 		meterChanged, meterEasing = self.spectrum:step(now, self.player:heardFrame())
-		if meterChanged then repaint = true end
+		if meterChanged and self.spectrumDrawn == true then repaint = true end
 	end
 
 	local err = self.player:takeError()

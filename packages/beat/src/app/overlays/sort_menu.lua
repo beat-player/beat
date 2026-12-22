@@ -69,7 +69,7 @@ function sortMenu.view(app, overlay, window)
 		:style(
 			sty()
 				:w(panelWidth):column():h(theme:px(#SORT_OPTIONS * 34 + 10)):pad(theme:px(6) - theme:stroke()):gap(theme:px(2))
-				:radius(theme:radius("md")):bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
+				:radius(theme:radius("md")):bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(32), "#00000070")
 		):onClick({ type = "keep" }):children(rows)
 
