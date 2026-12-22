@@ -393,7 +393,12 @@ test.skipIf(not canRender)("reuses the page-transition styles", function()
 	end, { width = 1200, height = 720 })
 
 	screen:draw()
-	local started = wonderland.time.now()
+	-- The clock stands still, so that each frame is the step of the slide it was asked for however
+	-- long the drawing takes: a slide read from a clock that runs passes the steps at other moments
+	-- the second time round, and comes to one the first did not.
+	local clock = wonderland.time.now
+	local started = clock()
+	wonderland.time.now = function() return started end
 	local function slide()
 		for step = 0, 64 do
 			App.services.motion:slide(1, started - step / 64 * 0.28)
@@ -403,6 +408,7 @@ test.skipIf(not canRender)("reuses the page-transition styles", function()
 	slide()
 	local warm = style.count()
 	slide()
+	wonderland.time.now = clock
 	test.equal(style.count(), warm, "a transition does not intern a style every frame")
 
 	screen:close()
