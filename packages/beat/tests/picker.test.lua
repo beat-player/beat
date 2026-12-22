@@ -130,3 +130,30 @@ test.it("asks for a folder answer four times a second while the dialog is open",
 	test.falsy(changed)
 	test.equal(busy, 0.25, "the open dialog is polled, not drawn for")
 end)
+
+---@param kind string?
+---@param detail string?
+---@return beat.FolderPick
+local function documentPick(kind, detail)
+	---@type table
+	local bridge = { poll = function() return kind, detail end }
+	return { file = os.tmpname() .. "-beat-picker-document", platform = "Android", kind = "file", bridge = bridge }
+end
+
+test.it("reads the answer of Android's document picker", function()
+	local path, status = picker.poll(documentPick("opened", "/cache/beat-import/my-plugin.lua"))
+	test.equal(path, "/cache/beat-import/my-plugin.lua", "the file keeps its name, which a plugin is installed as")
+	test.falsy(status)
+
+	path, status = picker.poll(documentPick(nil, nil))
+	test.falsy(path)
+	test.falsy(status, "the picker is still open")
+
+	path, status = picker.poll(documentPick("cancelled", ""))
+	test.falsy(path)
+	test.equal(status, "cancelled")
+
+	path, status = picker.poll(documentPick("error", "gone"))
+	test.falsy(path)
+	test.equal(status, "failed")
+end)

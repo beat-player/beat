@@ -334,6 +334,8 @@ function Metadata:step(now)
 						or "No file picker is available on this device",
 					"error"
 				)
+			elseif status == "failed" then
+				self.toasts:show("Could not read that file", "error")
 			end
 			changed = true
 		else

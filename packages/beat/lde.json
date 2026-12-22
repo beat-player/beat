@@ -95,6 +95,16 @@
 				"name": "beat.PlaybackService",
 				"foregroundServiceType": "mediaPlayback"
 			}
+		],
+		"providers": [
+			{
+				"name": "beat.PluginsProvider",
+				"authority": "documents",
+				"exported": true,
+				"grantUriPermissions": true,
+				"permission": "android.permission.MANAGE_DOCUMENTS",
+				"actions": ["android.content.action.DOCUMENTS_PROVIDER"]
+			}
 		]
 	},
 	"$schema": "https://raw.githubusercontent.com/lde-org/lde/master/schemas/lde.schema.json"

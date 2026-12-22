@@ -11,6 +11,7 @@ local fs = require("fs")
 local jit = require("jit")
 local threading = require("threading")
 local platform = require("beat.platform")
+local documents = require("beat.app.services.system.documents")
 local winit = require("winit")
 
 --- The winit module as it arrives on a worker thread, or nil when it could not be loaded.
@@ -34,6 +35,7 @@ local picker = {}
 ---@field file string
 ---@field platform string
 ---@field kind "folder"|"file"? # What the dialog asks for; a handle without one is a folder pick
+---@field bridge beat.DocumentsBridge? # The Android document picker, which answers here and not in the file
 ---@field thread threading.Handle? # The Linux worker showing the dialog, until its answer is read
 
 --- Whether the dialog should run away from the frame loop: only a desktop Linux build has the
@@ -133,8 +135,22 @@ function picker.start(window, opts)
 	return { file = file, platform = osName }
 end
 
+--- Asks Android's document picker for a file. It has no use for the title, and the filters name
+--- extensions where it wants types it has none of for a Lua file, so the caller checks the answer.
+---@param file string
+---@return beat.FolderPick? pick
+local function startDocument(file)
+	local bridge, err = documents.load()
+	if bridge ~= nil then err = bridge:open() end
+	if err ~= nil then
+		require("beat.log").write("warn", "could not open the document picker: " .. err)
+		return nil
+	end
+	return { file = file, platform = "Android", kind = "file", bridge = bridge }
+end
+
 --- The same dialog asking for one file. A build whose platform names no file chooser answers
---- `no-picker` rather than pretending to have asked, which is what hides the choice on a phone.
+--- `no-picker` rather than pretending to have asked.
 ---@param window winit.Window?
 ---@param opts { title: string?, filters: winit.FileFilter[]? }?
 ---@return beat.FolderPick
@@ -144,6 +160,11 @@ function picker.startFile(window, opts)
 	local dialog = winit.FileDialog
 
 	fs.delete(file)
+
+	if platform.android then
+		local pick = startDocument(file)
+		if pick ~= nil then return pick end
+	end
 
 	local pickFile = dialog ~= nil and dialog.pickFile or nil
 	if pickFile == nil then
@@ -171,12 +192,25 @@ function picker.startFile(window, opts)
 	return { file = file, platform = osName, kind = "file" }
 end
 
+---@param bridge beat.DocumentsBridge
+---@return string? path
+---@return string? status
+local function pollDocument(bridge)
+	local kind, detail = bridge:poll()
+	if kind == nil then return nil end
+	if kind == "opened" then return detail end
+	if kind == "cancelled" then return nil, "cancelled" end
+	require("beat.log").write("warn", "the picked file could not be read: " .. tostring(detail))
+	return nil, "failed"
+end
+
 --- The chosen path, or a status when the dialog was cancelled or is not available.
 ---@param pick beat.FolderPick
 ---@return string? path
----@return string? status # "cancelled", "no-picker", or nil while the dialog is still open
+---@return string? status # "cancelled", "no-picker", "failed" when the picked file could not be read, or nil while the dialog is still open
 function picker.poll(pick)
 	if pick == nil then return nil end
+	if pick.bridge ~= nil then return pollDocument(pick.bridge) end
 
 	if fs.isfile(pick.file) then
 		local value = fs.read(pick.file)

@@ -366,6 +366,8 @@ function Equalizer:step(_now)
 		self.pick = nil
 		if status == "no-picker" then
 			self.toasts:show("No system file dialog is available on this machine", "error")
+		elseif status == "failed" then
+			self.toasts:show("Could not read that file", "error")
 		end
 		return true
 	end
