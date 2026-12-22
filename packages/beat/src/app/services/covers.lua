@@ -56,6 +56,13 @@ local WORKERS = 2
 
 local olderFirst = |a, b| -> a.seen < b.seen
 
+-- The lists `sweep` makes on every frame of a scroll, kept with their records and refilled in
+-- place: a frame that left covers behind would otherwise make a table per album it walked.
+---@type { albumId: number, size: number }[]
+local superseded = {}
+---@type { albumId: number, seen: number }[]
+local stale = {}
+
 --- The part of a scroll service a cover tick asks about.
 ---@interface beat.CoverScroll
 ---@field isMoving fun(self: beat.CoverScroll, now: number): boolean
@@ -202,11 +209,7 @@ function Covers:sweep()
 	-- first. A tier of a visible album that this frame did not ask for is a picture that has
 	-- already been swapped out -- the box grew and the bigger decode arrived -- so it goes now
 	-- rather than waiting for space to run out.
-	---@type { albumId: number, size: number }[]
-	local superseded = {}
 	local supersededCount = 0
-	---@type { albumId: number, seen: number }[]
-	local stale = {}
 	local staleCount = 0
 	for albumId, byTier in pairs(self.entries) do
 		local visible = false
@@ -222,18 +225,32 @@ function Covers:sweep()
 			for tier, entry in pairs(byTier) do
 				if entry.seen ~= self.frame then
 					supersededCount += 1
-					superseded[supersededCount] = { albumId = albumId, size = tier }
+					local item = superseded[supersededCount]
+					if item == nil then
+						superseded[supersededCount] = { albumId = albumId, size = tier }
+					else
+						item.albumId, item.size = albumId, tier
+					end
 				end
 			end
 		else
 			staleCount += 1
-			stale[staleCount] = { albumId = albumId, seen = newest }
+			local item = stale[staleCount]
+			if item == nil then
+				stale[staleCount] = { albumId = albumId, seen = newest }
+			else
+				item.albumId, item.seen = albumId, newest
+			end
 		end
 	end
+	-- Records past this frame's count are spares from a busier frame; the sort and the walks
+	-- below must not see them, so they are moved out of the list rather than left at its end.
+	for at = #stale, staleCount + 1, -1 do stale[at] = nil end
 
 	local assets = self.assets
-	for at = 1, #superseded do
+	for at = 1, supersededCount do
 		local item = superseded[at]
+		if item == nil then error("a superseded cover is missing") end
 		local byTier = self.entries[item.albumId]
 		if byTier ~= nil then
 			local entry = byTier[item.size]

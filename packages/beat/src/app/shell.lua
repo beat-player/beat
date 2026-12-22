@@ -256,7 +256,11 @@ end
 ---@param ctx beat.ui.Context
 ---@return wonderland.StyleBuilder
 local function rootStyle(ctx)
-	return sty():fill():column():bg(ctx:color("bg")):fg(ctx:color("text")):font(ctx.theme.fontFamily)
+	local style = sty():fill():column():fg(ctx:color("text")):font(ctx.theme.fontFamily)
+	-- Where the window is glass each part of it paints its own ground: one under them all is one that none
+	-- of them can be seen through.
+	if (ctx.theme.glass or 0) == 0 then style:bg(ctx:color("bg")) end
+	return style
 end
 
 ---@param ctx beat.ui.Context
@@ -293,6 +297,7 @@ end
 ---@return wonderland.StyleBuilder
 local function mainStyle(ctx, pageHeight, rightWidth, topInset)
 	local style = sty():column():w(rightWidth):h(pageHeight)
+	if (ctx.theme.glass or 0) > 0 then style:bg(ctx:ground("bg")) end
 	if topInset > 0 then style:pad(topInset, 0, 0, 0) end
 	return style
 end

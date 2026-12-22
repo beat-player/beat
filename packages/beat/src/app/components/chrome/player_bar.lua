@@ -331,7 +331,7 @@ local function barStyles(theme, width)
 		artist = theme:s():w(infoWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		right = sty():row():w(rightWidth):h("auto"):gap(theme:px(RIGHT_GAP)):align("center"):justify("end"),
 		volumeSlot = sty():size(volumeSize, volumeSize),
-		bar = sty():row():wrel(1.0):h(theme:px(BAR_HEIGHT)):bg(theme:color("bar")),
+		bar = sty():row():wrel(1.0):h(theme:px(BAR_HEIGHT)):bg(theme:ground("bar")),
 		row = sty()
 			:row():wrel(1.0):hrel(1.0):pad(0, margin, 0, margin):gap(gap):align("center"):justify("space-between")
 	}
@@ -800,7 +800,7 @@ local function mobileStyles(theme, width)
 		empty = empty,
 		-- The bar's background is a box of its own so the meter, a layer behind the row, is not
 		-- inset by the row's padding: the same shape as the desktop bar.
-		bar = sty():row():wrel(1.0):h(theme:px(MOBILE_BAR_HEIGHT)):bg(theme:color("bar")),
+		bar = sty():row():wrel(1.0):h(theme:px(MOBILE_BAR_HEIGHT)):bg(theme:ground("bar")),
 		row = sty():row():wrel(1.0):hrel(1.0):pad(0, pad, 0, pad):gap(gap):align("center"),
 		info = sty():column():w(textWidth):hrel(1.0):justify("center"):gap(MOBILE_INFO_GAP),
 		title = theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),

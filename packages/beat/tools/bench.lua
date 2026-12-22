@@ -11,7 +11,7 @@
 --
 -- BEAT_BENCH_MODE runs one scenario only, at a phone's geometry unless told otherwise, and prints
 -- the bytes each frame allocates (`collectgarbage("count")` with the collector stopped) and the
--- frame time's mean, p95 and worst:
+-- frame time's mean, p95, p99 and worst:
 --
 --   BEAT_BENCH_MODE=scroll BEAT_BENCH_PAGE=home lde run tools/bench.lua
 --   BEAT_BENCH_MODE=idle|scroll|playing   what the frames do: a page standing still, the page
@@ -23,6 +23,10 @@
 --   BEAT_BENCH_COVERS=1                   also step the cover service every eighth frame, as the
 --                                         ticker does; off by default so the numbers are the
 --                                         frame's own allocations rather than image decoding
+--   BEAT_BENCH_SLOW=<ms>                  lists each frame slower than this, with its trace events,
+--                                         styles interned, heap growth and time in text, glyphs,
+--                                         uploads and the cover sweep
+--   BEAT_BENCH_GC=1                       leaves the collector running, as the app does
 --   BEAT_BENCH_WL=<dir>                    run against a wonderland tree at <dir>/wonderland
 --                                         instead of the published copy under target, for
 --                                         measuring a fix before it is synced
@@ -327,7 +331,66 @@ if mode then
 		local ordered = {}
 		for at = 1, count do ordered[at] = times[at] end
 		table.sort(ordered)
-		return total / count, ordered[math.max(1, math.ceil(count * 0.95))], ordered[count]
+		return total / count, ordered[math.max(1, math.ceil(count * 0.95))], ordered[count], ordered[math.max(1, math.ceil(count * 0.99))]
+	end
+
+	-- BEAT_BENCH_SLOW=<ms> lists every frame slower than that with what was going on in it: the
+	-- JIT's trace events, the styles interned, the heap it grew or the collector shrank, and the
+	-- time spent shaping text, rasterizing and packing glyphs and making and uploading pictures,
+	-- which are the first-time costs of a row that comes into view. BEAT_BENCH_GC=1 leaves the
+	-- collector running, as the app does, instead of stopping it to count bytes.
+	local slowMs = tonumber(os.getenv("BEAT_BENCH_SLOW") or "")
+	local gcRuns = os.getenv("BEAT_BENCH_GC") == "1"
+	-- Counted rather than read with `#`: the JIT reports when it gets round to it, which can be in
+	-- the middle of the list being cleared.
+	local traceEvents, traceNoted = 0, 0
+	local traceNotes = {}
+	local spentMs = {} --[[@as table<string, number>]]
+	local spentCalls = {} --[[@as table<string, number>]]
+	if slowMs ~= nil then
+		-- An abort names where it happened; `lde run --jit` says why.
+		require("jit").attach(function(what, trace, func, pc)
+			traceEvents = traceEvents + 1
+			if what == "abort" then
+				traceNoted = traceNoted + 1
+				traceNotes[traceNoted] = "abort " .. tostring(require("jit.util").funcinfo(func, pc).loc)
+			elseif what == "stop" then
+				traceNoted = traceNoted + 1
+				traceNotes[traceNoted] = "trace " .. tostring(trace)
+			end
+		end, "trace")
+
+		--- Times every outermost call of `owner[name]` into `spentMs[label]`.
+		---@param owner table
+		---@param name string
+		---@param label string
+		local function timed(owner, name, label)
+			local original = assert(owner[name]) --[[@as fun(a: unknown, b: unknown, c: unknown, d: unknown, e: unknown, f: unknown): unknown, unknown, unknown, unknown]]
+			local depth = 0
+			spentMs[label], spentCalls[label] = 0, 0
+			owner[name] = function(a, b, c, d, e, f)
+				depth = depth + 1
+				local began = now()
+				local r1, r2, r3, r4 = original(a, b, c, d, e, f)
+				depth = depth - 1
+				if depth == 0 then
+					spentMs[label] = (spentMs[label] or 0) + (now() - began) * 1000
+					spentCalls[label] = (spentCalls[label] or 0) + 1
+				end
+				return r1, r2, r3, r4
+			end
+		end
+		local Font = require("wonderland.font.font")
+		local Atlas = require("wonderland.font.atlas")
+		local TextureManager = require("wonderland.util.texture_manager")
+		timed(Font, "getRun", "text")
+		timed(Atlas, "glyph", "raster")
+		timed(Atlas, "byGlyph", "raster")
+		timed(TextureManager, "upload", "upload")
+		timed(TextureManager, "growSlots", "slots")
+		timed(TextureManager, "flush", "flush")
+		timed(wonderlandStyle, "intern", "intern")
+		timed(App.services.covers, "sweep", "covers")
 	end
 
 	--- The allocations of `frame` over `count` frames, with the collector stopped so every byte
@@ -343,25 +406,42 @@ if mode then
 		local times = {}
 		for at = 1, count do times[at] = 0 end
 		collectgarbage()
-		collectgarbage("stop")
+		if not gcRuns then collectgarbage("stop") end
 		local startKiB = collectgarbage("count")
 		for at = 1, count do
 			if before ~= nil then before(at) end
+			local styles, heap = wonderlandStyle.count(), collectgarbage("count")
+			for label in pairs(spentMs) do spentMs[label], spentCalls[label] = 0, 0 end
+			traceEvents, traceNoted = 0, 0
 			local began = now()
 			frame(at)
 			times[at] = (now() - began) * 1000
+			if slowMs ~= nil and times[at] > slowMs then
+				local after = collectgarbage("count")
+				print(string.format(
+					"  slow frame %4d %6.2f ms  styles +%d  heap %+8.1f KiB%s  jit %d %s",
+					at, times[at], wonderlandStyle.count() - styles, after - heap,
+					after < heap and " (gc)" or "", traceEvents, table.concat(traceNotes, "; ", 1, traceNoted):sub(1, 120)
+				))
+				local parts = {}
+				for label, ms in pairs(spentMs) do
+					if ms > 0.05 then parts[#parts + 1] = string.format("%s %.2f ms/%d", label, ms, spentCalls[label]) end
+				end
+				if #parts > 0 then print("      " .. table.concat(parts, "  ")) end
+			end
 		end
 		local allocated = collectgarbage("count") - startKiB
 		collectgarbage("restart")
 		collectgarbage()
-		local mean, p95, worst = percentiles(times)
+		local mean, p95, worst, p99 = percentiles(times)
 		print(string.format(
-			"%-28s %5d frames  %7.2f KiB/frame  mean %6.2f ms  p95 %6.2f ms  worst %6.2f ms",
+			"%-28s %5d frames  %7.2f KiB/frame  mean %6.2f ms  p95 %6.2f ms  p99 %6.2f ms  worst %6.2f ms",
 			label,
 			count,
 			allocated / count,
 			mean,
 			p95,
+			p99,
 			worst
 		))
 		if splitView then print(string.format("%-28s view only %7.2f KiB/frame", "", viewKiB / count)) end

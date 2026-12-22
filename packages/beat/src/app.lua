@@ -42,6 +42,7 @@ local settingsModel = require("beat.app.services.settings.model")
 local ServiceCollection = require("beat.app.service_collection")
 local Signal = require("beat.app.signal")
 local platform = require("beat.platform")
+local Theme = require("beat.app.services.appearance.theme")
 local files = require("beat.files")
 
 -- How long a closing app waits for the file worker to write what was queued. Long enough for a
@@ -156,6 +157,7 @@ local TRAY_MESSAGES = {
 
 ---@interface beat.WindowCalls
 ---@field setIcon (fun(self: wonderland.RenderWindow, width: number, height: number, rgba: string))?
+---@field setGlass (fun(self: wonderland.RenderWindow, on: boolean): boolean)?
 ---@field captureMediaKeys (fun(self: wonderland.RenderWindow): string[])?
 ---@field setNowPlaying (fun(self: wonderland.RenderWindow, playing: winit.NowPlaying?))? # iOS: what the lock screen and Control Center show
 ---@field hide (fun(self: wonderland.RenderWindow))? # Off the screen and the taskbar; the loop and its media keys keep working
@@ -168,6 +170,7 @@ local TRAY_MESSAGES = {
 ---@class beat.App: wonderland.App
 ---@field window (wonderland.RenderWindow & beat.WindowCalls)?
 ---@field assets wonderland.Assets?
+---@field glass boolean? # Whether the window was last asked to be see-through
 ---@field page beat.PageInstance
 ---@field history beat.PageInstance[]
 ---@field future beat.PageInstance[]
@@ -434,6 +437,16 @@ function App:setIcon(window)
 
 	window:setIcon(icon.width, icon.height, icon.rgba)
 	self.iconSet = true
+end
+
+--- Asks for the desktop behind the window when the theme that is on is see-through, and gives it back
+--- when it is not. The theme is drawn solid where there is none to be had.
+---@param window wonderland.RenderWindow & beat.WindowCalls
+function App:setGlass(window)
+	local wanted = self.services.appearance.theme.glass > 0
+	if self.glass == wanted or window.setGlass == nil then return end
+	self.glass = wanted
+	Theme.seesThrough = window:setGlass(wanted)
 end
 
 --- The window calls the media keys answer. Not every backend has them, so they are asked for
@@ -1461,9 +1474,14 @@ end
 
 -- How long the ticker sleeps: a service's `step` returns its next wake-up as the second value.
 -- `true` means the display's rate, a positive number asks for a tick that many seconds away, and
--- false or nil asks for nothing. The smallest request wins, never faster than a frame; nothing is
--- drawn while the window is hidden, so a hidden tick is at least a second apart, and with no
--- request at all the ticker sleeps a second.
+-- false or nil asks for nothing. The smallest request wins. The display's rate is asked as half a
+-- frame of the window's display: the frame after a tick waits for the display to hand it an image
+-- and calls the ticker once it has one (see wonderland's `UI:frame`), so ticks land one a refresh,
+-- each just after the wait. A whole frame from a tick that came a little late lands every tick a
+-- little after the refresh it was for and loses a refresh every few; a fixed sixtieth of a second
+-- moved a scroll on a 144 Hz screen on two frames out of five. Nothing is drawn while the window is
+-- hidden, so a hidden tick is at least a second apart, and with no request at all the ticker sleeps
+-- a second.
 local FRAME_TICK = 1 / 60
 local HIDDEN_TICK = 1
 local IDLE_TICK = 1
@@ -1529,7 +1547,7 @@ function App:tick(now, window)
 				repaint = true
 			end
 			if stepBusy == true then
-				want = math.min(want, FRAME_TICK)
+				want = 0
 			elseif type(stepBusy) == "number" and stepBusy > 0 then
 				want = math.min(want, stepBusy)
 			end
@@ -1571,7 +1589,7 @@ function App:tick(now, window)
 		return math.max(want, HIDDEN_TICK)
 	end
 	if want == math.huge then return IDLE_TICK end
-	return math.max(want, FRAME_TICK)
+	return math.max(want, self:frameInterval(window) / 2)
 end
 
 ---@param window wonderland.RenderWindow
@@ -1581,6 +1599,7 @@ function App:view(window, assets)
 	self.window = window
 	if platform.followWindow(window) then self.services.appearance:screenChanged() end
 	self:setIcon(window)
+	self:setGlass(window)
 	self:takeMediaKeys(window)
 	self:takeBack(window)
 	-- The shell always hands a view its own wonderland.Assets; the interface is only what a

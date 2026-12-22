@@ -13,6 +13,21 @@ local time = wonderland.time
 -- turns in steps, and the ease that follows is what `animating` covers.
 local MOVING_AFTER = 0.12
 
+-- How stiff the spring a wheel's offset follows its target on is, per second. The offset and its
+-- speed are a critically damped spring, so a notch that comes while the list is still moving adds
+-- to where it is going without a jump in how fast it gets there -- a wheel turned steadily is a
+-- steady glide rather than a burst after each notch. 32 settles a notch in about 0.2 s.
+local STIFFNESS = 32
+
+-- A spring starting from rest begins slowly, which would be a frame or two of nothing after the
+-- first notch. That notch starts it moving at half of the speed a plain exponential ease would,
+-- which shows on the first frame as much as that ease did; the notches that follow add no speed.
+local START_KICK = 0.5
+
+-- Close enough to stop: under a quarter of a pixel from the target, moving slower than this many
+-- pixels a second.
+local REST_SPEED = 15
+
 --- The messages this service answers, each with the handler that takes it.
 ---@class beat.ScrollHandlers
 ---@field scroll fun(self: beat.ScrollService, message: beat.ScrollMessage)
@@ -23,6 +38,7 @@ local MOVING_AFTER = 0.12
 ---@field offsets table<string, number>
 ---@field targets table<string, number>
 ---@field limits table<string, number>
+---@field velocities table<string, number> # How fast each eased offset is moving, pixels a second
 ---@field animating boolean
 ---@field movingAt number # When a scroll message last arrived
 ---@field lastAt number # The easing clock's last tick
@@ -39,6 +55,7 @@ function Scroll.new(deps)
 			offsets = {},
 			targets = {},
 			limits = {},
+			velocities = {},
 			animating = false,
 			movingAt = -math.huge,
 			lastAt = time.now()
@@ -73,6 +90,7 @@ end
 function Scroll:reset(key)
 	self.offsets[key] = 0
 	self.targets[key] = nil
+	self.velocities[key] = nil
 end
 
 --- A box that scrolls by itself names itself; anything else is the page, and the shell names it
@@ -101,16 +119,35 @@ local function applyScroll(self, message)
 		offset = clampScroll(to)
 		self.offsets[key] = offset
 		self.targets[key] = offset
+		self.velocities[key] = nil
 		self.animating = false
-	else
-		self.offsets[key] = offset
-		self.targets[key] = clampScroll(
-			(self.targets[key] or offset) + (tonumber(message.by) or 0) * self.appearance.theme:px(60)
-		)
-		self.animating = true
-		-- Start the easing clock now, then let the next frame ease away from here instead of the
-		-- frame after the next idle interval.
+		return
+	end
+
+	local by = tonumber(message.by) or 0
+	local distance = by * self.appearance.theme:px(60)
+	local target = self.targets[key] or offset
+
+	if by % 1 ~= 0 then
+		-- A touchpad or a fine wheel says how far it moved in fractions of a notch, many times a
+		-- second: that is already a smooth motion, and easing it would only make it trail the
+		-- fingers. The offset goes there at once, and an ease still running moves with it.
+		self.offsets[key] = clampScroll(offset + distance)
+		self.targets[key] = clampScroll(target + distance)
+		return
+	end
+
+	self.offsets[key] = offset
+	self.targets[key] = clampScroll(target + distance)
+	if target == offset then
+		self.velocities[key] = START_KICK * STIFFNESS * (self.targets[key] - offset)
+	end
+	if not self.animating then
+		-- The easing clock starts now, so the next frame eases from here instead of from the
+		-- frame after the last idle interval. While something is easing it keeps running: setting
+		-- it back would take the time since the last frame out of the next step.
 		self.lastAt = time.now()
+		self.animating = true
 	end
 end
 
@@ -135,15 +172,24 @@ function Scroll:step(now)
 	self.lastAt = now
 	if not self.animating then return false, false end
 
+	-- The spring is solved exactly over the step, so the path it takes does not depend on how
+	-- long the frames are or how evenly they come.
+	local decay = math.exp(-STIFFNESS * dt)
 	local moving = false
+	local velocities = self.velocities
 	for key, target in pairs(self.targets) do
-		local offset = self.offsets[key] or 0
-		local delta = target - offset
-		if math.abs(delta) > 0.25 then
-			self.offsets[key] = offset + delta * math.min(1, 18 * dt)
+		local gap = (self.offsets[key] or 0) - target
+		local velocity = velocities[key] or 0
+		local push = (velocity + STIFFNESS * gap) * dt
+		gap = (gap + push) * decay
+		velocity = (velocity - STIFFNESS * push) * decay
+		if math.abs(gap) > 0.25 or math.abs(velocity) > REST_SPEED then
+			self.offsets[key] = target + gap
+			velocities[key] = velocity
 			moving = true
 		else
 			self.offsets[key] = target
+			velocities[key] = 0
 		end
 	end
 	self.animating = moving

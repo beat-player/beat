@@ -50,13 +50,11 @@ local memo = wonderland.memo
 
 --- The boxes around the drawn rows, kept with the slice and content height they were made for.
 ---@class beat.LibraryFrameStyles
----@field top number?
----@field firstPad wonderland.StyleBuilder
+---@field padRowHeight number?
+---@field pads table<number, wonderland.StyleBuilder>
 ---@field rowHeight number?
 ---@field gap number?
 ---@field gridRow wonderland.StyleBuilder
----@field bottomPadHeight number?
----@field bottomPad wonderland.StyleBuilder
 ---@field columnHeight number?
 ---@field column wonderland.StyleBuilder
 ---@field contentHeight number?
@@ -114,6 +112,29 @@ end
 -- keeps nothing, and the list is built again on every frame it is scrolled.
 ---@type beat.components.CoverProps?
 local listCoverProps
+
+-- The space above the drawn rows is made of two boxes, a multiple of this many rows and the rest:
+-- a box as tall as the space itself would intern a new style for every row the list scrolls past,
+-- thousands over a long library, where these heights repeat and stay a few hundred at most.
+local PAD_ROWS = 64
+
+--- The style of a box `rows` rows tall, kept with the row height it was made for.
+---@param frameStyles beat.LibraryFrameStyles
+---@param rows number
+---@param rowHeight number
+---@return wonderland.StyleBuilder
+local function padStyle(frameStyles, rows, rowHeight)
+	if frameStyles.padRowHeight ~= rowHeight then
+		frameStyles.padRowHeight = rowHeight
+		frameStyles.pads = {}
+	end
+	local pad = frameStyles.pads[rows]
+	if pad == nil then
+		pad = sty():h(rows * rowHeight)
+		frameStyles.pads[rows] = pad
+	end
+	return pad
+end
 
 ---@type beat.PageSurface
 local libraryPage = {}
@@ -344,17 +365,23 @@ function libraryPage.view(app, page, window)
 		math.max(0, scroll - listStart),
 		viewport
 	)
-	local children = {}
-
-	-- The padding above and below the drawn rows and the boxes around them depend on the slice and
-	-- the content, which are the same for a run of scroll frames: kept rather than made again.
+	-- The boxes around the drawn rows depend on the content, which is the same for a run of scroll
+	-- frames: kept rather than made again. The column is as tall as every row, so nothing is needed
+	-- below the drawn ones; the space above them is padded in whole rows.
 	local frameStyles = styles.of(theme, "libraryFrame") --[[@as beat.LibraryFrameStyles]]
+	local columnHeight = totalRows * rowHeight
+	if frameStyles.columnHeight ~= columnHeight then
+		frameStyles.columnHeight = columnHeight
+		frameStyles.column = sty():column():wrel(1.0):h(columnHeight):gap(0)
+	end
+	local column = div():style(frameStyles.column)
 	if top > 0 then
-		if frameStyles.top ~= top then
-			frameStyles.top = top
-			frameStyles.firstPad = sty():h(top)
+		local rowsAbove = math.floor(top / rowHeight + 0.5)
+		local rest = rowsAbove % PAD_ROWS
+		if rowsAbove >= PAD_ROWS then
+			column:children(div():style(padStyle(frameStyles, rowsAbove - rest, rowHeight)))
 		end
-		children[#children + 1] = div():style(frameStyles.firstPad)
+		if rest > 0 then column:children(div():style(padStyle(frameStyles, rest, rowHeight))) end
 	end
 
 	if list then
@@ -406,7 +433,7 @@ function libraryPage.view(app, page, window)
 				if not mobile then
 					row:children(text(words.count):style(s.count), text(words.duration):style(s.duration))
 				end
-				children[#children + 1] = row
+				column:children(row)
 			end
 		end
 	else
@@ -415,34 +442,21 @@ function libraryPage.view(app, page, window)
 			frameStyles.gridRow = sty():row():wrel(1.0):h(rowHeight):gap(gap)
 		end
 		local gridRow = frameStyles.gridRow
-		local row = {}
+		-- Each card goes into its row as it is made, the row into the column when it starts:
+		-- `first` is the first album of a row, so a row starts every `columns` albums from it.
+		local row = column
 		for at = first, last do
 			local album = albums[at]
 			if album ~= nil then
-				row[#row + 1] = albumCard.view(app, album, cardWidth, ctx)
-				if #row == columns or at == last then
-					children[#children + 1] = div():style(gridRow):children(row)
-					row = {}
+				if (at - first) % columns == 0 then
+					row = div():style(gridRow)
+					column:children(row)
 				end
+				row:children(albumCard.view(app, album, cardWidth, ctx))
 			end
 		end
 	end
 
-	local usedRows = last - first + 1
-	local bottomPad = math.max(0, (totalRows - (first - 1) - usedRows) * rowHeight)
-	if bottomPad > 0 then
-		if frameStyles.bottomPadHeight ~= bottomPad then
-			frameStyles.bottomPadHeight = bottomPad
-			frameStyles.bottomPad = sty():h(bottomPad)
-		end
-		children[#children + 1] = div():style(frameStyles.bottomPad)
-	end
-
-	local columnHeight = totalRows * rowHeight
-	if frameStyles.columnHeight ~= columnHeight then
-		frameStyles.columnHeight = columnHeight
-		frameStyles.column = sty():column():wrel(1.0):h(columnHeight):gap(0)
-	end
 	if frameStyles.contentHeight ~= contentHeight then
 		frameStyles.contentHeight = contentHeight
 		frameStyles.content = sty():column():wrel(1.0):h(contentHeight):gap(theme:space(18))
@@ -450,7 +464,7 @@ function libraryPage.view(app, page, window)
 
 	return div()
 		:style(frameStyles.content)
-		:children(header, div():style(frameStyles.column):children(children))
+		:children(header, column)
 end
 
 return libraryPage

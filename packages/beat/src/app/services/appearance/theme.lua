@@ -390,6 +390,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field border number # How thick a line is, before the scale
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
 ---@field coverPlay boolean # Whether a cover has a play button on it
+---@field glass number # How see-through the bars are, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
@@ -400,6 +401,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field type fun(self: beat.Theme, name: string): number
 ---@field radius fun(self: beat.Theme, name: string): number
 ---@field artistRadius fun(self: beat.Theme, name: string): number
+---@field ground fun(self: beat.Theme, token: string): string
 ---@field s fun(self: beat.Theme): wonderland.StyleBuilder
 ---@field cache fun(self: beat.Theme): beat.ThemeCache
 local Theme = {}
@@ -460,12 +462,25 @@ function theme.new(name, accent, scale, look)
 		corners = file?.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
 		border = file?.border or look?.border or 2,
 		sidebar = file?.sidebar or look?.sidebarWidth or 264,
+		glass = (file?.glass or 0) / 100,
 		coverPlay = coverPlay,
 		roundArtists = roundArtists,
 		scale = ratio,
 		pixels = pixels,
 		types = types
 	}, Theme)
+end
+
+-- How see-through the page is beside the bars: it is what is read, and is kept close to solid.
+local PAGE_GLASS = 0.3
+
+--- What a part of the window's own ground is painted, see-through where the theme is glass and the
+--- window can be. Everything that lies on it is painted as it always is.
+---@param token string
+---@return string
+function Theme:ground(token)
+	if self.glass == 0 or not theme.seesThrough then return self:color(token) end
+	return self:color(token, 1 - self.glass * (token == "bg" and PAGE_GLASS or 1))
 end
 
 ---@param token string

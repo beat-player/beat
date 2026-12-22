@@ -25,6 +25,8 @@
 ---@field space fun(self: beat.ui.Theme, value: number): number
 ---@field type fun(self: beat.ui.Theme, name: string): number
 ---@field radius fun(self: beat.ui.Theme, name: string): number
+---@field glass number? # How see-through the bars are, from nought to one
+---@field ground (fun(self: beat.ui.Theme, token: string): string)? # What a part of the window's own ground is painted
 ---@field stroke (fun(self: beat.ui.Theme): number)? # How thick a line is; two pixels where it says nothing
 ---@field s fun(self: beat.ui.Theme): wonderland.StyleBuilder
 ---@field pixels table<number, number>? # Scaled pixel sizes by their unscaled value, when the theme keeps them
@@ -56,6 +58,7 @@
 ---@field focusedId string?
 ---@field accentInk string # Text that reads on the accent colour
 ---@field color fun(self: beat.ui.Context, token: string, alpha: number?): string
+---@field ground fun(self: beat.ui.Context, token: string): string
 ---@field px fun(self: beat.ui.Context, value: number): number
 ---@field space fun(self: beat.ui.Context, value: number): number
 ---@field stroke fun(self: beat.ui.Context): number
@@ -89,6 +92,14 @@ function Context.new(values)
 		focusedId = values.focusedId,
 		accentInk = values.theme.accentInk
 	}, Context)
+end
+
+--- What a part of the window's own ground is painted: see-through in a theme that is glass, a color otherwise.
+---@param token string
+---@return string
+function Context:ground(token)
+	local ground = self.theme.ground
+	return ground ~= nil and ground(self.theme, token) or self.theme:color(token)
 end
 
 ---@param token string # A colour token, or a colour literal the theme passes through

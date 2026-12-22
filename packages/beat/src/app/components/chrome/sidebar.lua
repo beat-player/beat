@@ -281,7 +281,7 @@ end
 ---@param side number
 ---@return wonderland.StyleBuilder
 local function railStyle(ctx, side)
-	return sty():w(side):hrel(1.0):column():pad(0, ctx:px(16), 0, ctx:px(16)):gap(ctx:px(4)):bg(ctx:color("sidebar"))
+	return sty():w(side):hrel(1.0):column():pad(0, ctx:px(16), 0, ctx:px(16)):gap(ctx:px(4)):bg(ctx:ground("sidebar"))
 end
 
 ---@param ctx beat.ui.Context

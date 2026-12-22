@@ -547,7 +547,8 @@ test.it("ticks at the smallest rate a service asks for", function()
 	test.equal(App:tick(10, window), 0.1, "a service's wait in seconds is the tick's own wait")
 
 	App.serviceOrder = { { step = function() return false, true, false end } }
-	test.equal(App:tick(11, window), 1 / 60, "true asks for the display's rate")
+	test.equal(App:tick(11, window), App:frameInterval(window) / 2,
+		"true asks for the display's rate, as half a frame the frame's own wait for the display paces")
 
 	App.serviceOrder = { { step = function() return false, 2, false end }, { step = function() return false, 0.25, false end } }
 	test.equal(App:tick(12, window), 0.25, "the smallest request wins")
@@ -2455,6 +2456,27 @@ test.it("stops a page at the scroll limit it was given", function()
 
 	App:act({ type = "scroll", key = App:pageKey(), to = 999 })
 	test.equal(App.services.scroll.offsets[key], 200, "and the bar cannot either")
+	App.services.playback.player:close()
+end)
+
+test.it("keeps easing through a wheel notch that lands mid-scroll", function()
+	App:init({ scan = false })
+	local key = App:pageKey()
+	local scroll = App.services.scroll
+	scroll:setLimit(key, 100000)
+
+	App:act({ type = "scroll", key = key, by = 1 })
+	local started = scroll.lastAt
+	scroll:step(started + 1 / 144)
+	local first = scroll:offset(key)
+	test.truthy(first > 0, "the first frame after a notch moves the list")
+
+	-- Another notch while the list is still easing keeps the clock the frames step it on: the next
+	-- frame moves a frame's worth, not the sliver between the notch and that frame.
+	App:act({ type = "scroll", key = key, by = 1 })
+	test.equal(scroll.lastAt, started + 1 / 144, "a notch mid-scroll does not restart the easing clock")
+	scroll:step(started + 2 / 144)
+	test.truthy(scroll:offset(key) - first > first * 0.5, "the frame after a second notch still moves a frame's worth")
 	App.services.playback.player:close()
 end)
 

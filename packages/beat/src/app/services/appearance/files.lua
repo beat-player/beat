@@ -23,6 +23,7 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field border number?
 ---@field scale number?
 ---@field sidebar number?
+---@field glass number? # How much of the desktop is seen through the bars, in percent
 ---@field roundArtists boolean?
 ---@field playButtons boolean?
 ---@field problem string? # The first thing wrong with it
@@ -129,6 +130,10 @@ function files.from(id, name, data)
 	if data.sidebar ~= nil then
 		made.sidebar = within(data.sidebar, 200, 360)
 		if made.sidebar == nil then wrong('"sidebar" should be a number') end
+	end
+	if data.glass ~= nil then
+		made.glass = within(data.glass, 0, 100)
+		if made.glass == nil then wrong('"glass" should be a number') end
 	end
 	for _, key in ipairs({ "roundArtists", "playButtons" }) do
 		local value = data[key]

@@ -59,15 +59,15 @@ local function readAndroidScreen()
 	return values --[[@as beat.platform.Screen]]
 end
 
---- Takes the density and the bars from the window, which is where iOS says them: they are not known
---- before it exists, and turning the phone moves the bars. Asked before every view, so it answers
+--- Takes the density and the bars from the window, which is where iOS and macOS say them: they are
+--- not known before it exists, and turning the phone, or another screen, changes them. Asked before every view, so it answers
 --- from three comparisons when nothing changed.
 ---@param window { scale: number?, insets: { top: number, bottom: number }? }
 ---@return boolean changed
 function platform.followWindow(window)
-	if not platform.ios then return false end
-	local density, insets = window.scale, window.insets
-	if density == nil or insets == nil then return false end
+	if jit.os ~= "OSX" and not platform.ios then return false end
+	local density, insets = window.scale, window.insets or NEUTRAL
+	if density == nil then return false end
 	local known = screen
 	if known ~= nil and known.density == density and known.top == insets.top and known.bottom == insets.bottom then
 		return false
