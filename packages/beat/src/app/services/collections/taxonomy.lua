@@ -9,6 +9,9 @@
 local names = require("beat.music.names")
 local Smart = require("beat.app.services.collections.smart")
 
+-- What a key filed under a track's path starts with, rather than with a fingerprint.
+local PATH_PREFIX = names.pathKey("")
+
 ---@class beat.Tag
 ---@field id number
 ---@field name string
@@ -613,10 +616,6 @@ function Taxonomy:adopt(library)
 	local legacy = self.legacy
 	local moved = false
 
-	---@type table<string, beat.Track>
-	local byPath = {}
-	for _, track in ipairs(library.tracks) do byPath[track.path] = track end
-
 	-- Every version-1 path, sorted, so that two found to be the same track resolve the same way
 	-- every launch: the first path's rating wins where two disagree.
 	---@type table<string, true>
@@ -627,6 +626,27 @@ function Taxonomy:adopt(library)
 	collect(legacy.byPath)
 	collect(legacy.ratings)
 	collect(legacy.metrics)
+
+	-- The paths entries are filed under while their track has no fingerprint. Nearly every track
+	-- has one, so these are few, and the walk below asks about a track only when its path is here
+	-- rather than building every track's path key to find out.
+	---@type table<string, true>
+	local pathKeyed = {}
+	---@param map table<string, unknown>
+	local function collectKeyed(map)
+		for key in pairs(map) do
+			if key:sub(1, #PATH_PREFIX) == PATH_PREFIX then pathKeyed[key:sub(#PATH_PREFIX + 1)] = true end
+		end
+	end
+	collectKeyed(self.byKey)
+	collectKeyed(self.ratings)
+	collectKeyed(self.metrics.tracks)
+	if next(paths) == nil and next(pathKeyed) == nil then return false end
+
+	---@type table<string, beat.Track>
+	local byPath = {}
+	for _, track in ipairs(library.tracks) do byPath[track.path] = track end
+
 	for _, path in ipairs(sortedKeys(paths)) do
 		local track = byPath[path]
 		if track ~= nil then
@@ -637,6 +657,7 @@ function Taxonomy:adopt(library)
 	end
 
 	for _, track in ipairs(library.tracks) do
+		if not pathKeyed[track.path] then goto continue end
 		local key = names.trackKey(track)
 		local old = names.pathKey(track.path)
 		if key ~= old and (self.byKey[old] ~= nil or self.ratings[old] ~= nil or self.metrics.tracks[old] ~= nil) then
@@ -644,6 +665,7 @@ function Taxonomy:adopt(library)
 			self.byKey[old], self.ratings[old], self.metrics.tracks[old] = nil, nil, nil
 			moved = true
 		end
+		::continue::
 	end
 
 	if moved then

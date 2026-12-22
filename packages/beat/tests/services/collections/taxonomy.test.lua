@@ -533,3 +533,37 @@ test.it("moves what was filed under a path to the fingerprint the track later ge
 	test.equal(taxonomy:rating(pathKey), 0)
 	test.falsy(taxonomy:adopt(after), "and a second pass finds nothing to move")
 end)
+
+test.it("adopts a library with nothing filed by path without a string per track", function()
+	local count = 2000
+	local lib = Library.new("/music")
+	for at = 1, count do
+		lib:add(
+			{
+				format = "FLAC",
+				sampleRate = 44100,
+				channels = 2,
+				duration = 180,
+				hasPicture = false,
+				fingerprint = "fp" .. at,
+				tags = { title = "Song " .. at, artist = "artist", album = "album", albumArtist = "artist" }
+			},
+			{ path = "/music/song " .. at .. ".flac", dir = "/music", name = "song.flac", ext = "flac" },
+			nil
+		)
+	end
+	lib:finish()
+	local taxonomy = Taxonomy.new()
+	local tag = assert(taxonomy:addTag("Favourite"))
+	taxonomy:setTag("fp1", tag.id, true)
+	taxonomy:setRating("fp2", 5)
+
+	collectgarbage()
+	collectgarbage("stop")
+	local before = collectgarbage("count")
+	test.falsy(taxonomy:adopt(lib), "nothing is filed by path, so nothing moves")
+	local grew = collectgarbage("count") - before
+	collectgarbage("restart")
+	-- A path key and an index entry per track was well over 100 KiB for these 2,000.
+	test.truthy(grew < 16, string.format("adopting allocated %.1f KiB", grew))
+end)
