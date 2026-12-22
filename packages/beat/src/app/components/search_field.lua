@@ -92,6 +92,13 @@ end
 ---@field height number? # The pill's height; default px(48) on a phone, px(34) otherwise
 ---@field clearMessage beat.Message? # What the clear mark sends; default a search that empties the query
 
+-- What the input is told, written again for each field: wonderland reads it and keeps nothing.
+---@type wonderland.InputOpts<unknown>
+local inputOpts = { name = "", value = "", oninput = typed, onsubmit = submitNothing }
+
+-- What the clear mark sends when the caller names nothing else.
+local CLEAR = { type = "search", value = "" }
+
 ---@param ctx beat.ui.Context
 ---@param props beat.components.SearchFieldProps
 ---@return wonderland.Element
@@ -104,12 +111,8 @@ function searchField.view(ctx, props)
 	local shown = hasClear and query or (focused and " " or props.placeholder)
 	local colour = hasClear ? (ctx:color("text")) : focused and (ctx:color("text")) or (ctx:color("faint"))
 
-	local input = div():style(styles.input):input({
-		name = props.name,
-		value = query,
-		oninput = typed,
-		onsubmit = submitNothing
-	})
+	inputOpts.name, inputOpts.value = props.name, query
+	local input = div():style(styles.input):input(inputOpts)
 	-- The line takes the colour of the state it is in, and there are a handful of those: one style
 	-- per colour, kept with the rest of what the field built.
 	local shownStyles = styles.shown
@@ -128,12 +131,12 @@ function searchField.view(ctx, props)
 	field:children(div():style(styles.area):children(input))
 
 	if hasClear then
-		field:children(div():style(styles.clearBox):onClick(props.clearMessage or { type = "search", value = "" }):canvas(
+		field:children(div():style(styles.clearBox):onClick(props.clearMessage or CLEAR):canvas(
 			styles.clearDraw
 		))
 	end
 
-	local pill = div():style(styles.pill):children({ field })
+	local pill = div():style(styles.pill):children(field)
 	if focused then pill:children(div():style(styles.ring)) end
 	return pill
 end
