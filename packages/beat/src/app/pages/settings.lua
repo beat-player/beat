@@ -481,7 +481,7 @@ function settings.view(app, page, window)
 				rowSlot(22),
 				column,
 				"Battery profile",
-				"Reduce extra background and visual work (playback stays smooth)",
+				"Balanced and saver do less in the background",
 				batteryControl,
 				batteryWidth,
 				theme:px(32)

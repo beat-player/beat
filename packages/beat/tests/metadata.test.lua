@@ -116,16 +116,16 @@ local function childAt(parent, at)
 end
 
 --- The field rows of an open editor, as the view builds them: the dialog's panel holds the heading
---- first, then one row per field. The element arena is a frame, so this is asked once per frame.
+--- first, then a column of one row per field. The element arena is a frame, so this is asked once per frame.
 ---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
 ---@return wonderland.Element[], beat.Theme
 local function fieldRows(overlay)
 	local editor = require("beat.app.overlays.metadata_editor")
 	element.beginFrame()
 	local root = editor.view(App, overlay, { width = 1200, height = 720 })
-	local panel = childAt(root, 1)
+	local column = childAt(childAt(root, 1), 2)
 	local rows = {}
-	for at = 1, #overlay.state.fields do rows[at] = childAt(panel, at + 1) end
+	for at = 1, #overlay.state.fields do rows[at] = childAt(column, at) end
 	return rows, App.services.appearance.theme
 end
 
@@ -179,7 +179,7 @@ test.it("each track field leads with a glyph in one fixed column", function()
 		test.equal(box.wantHeight, theme:px(16))
 
 		local label = style.at(childAt(row, 2).baseStyle)
-		test.equal(label.wantWidth, theme:px(96), "the label column is the same on every row")
+		test.equal(label.wantWidth, theme:px(104), "the label column is the same on every row")
 
 		local inputWidth = style.at(childAt(row, 3).baseStyle).wantWidth
 		if fieldWidth == nil then

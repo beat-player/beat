@@ -145,7 +145,7 @@ function settingsList.group(app, props)
 	addRows(box, props.rows, separator)
 	if props.title == nil then return box, boxHeight end
 
-	local headingHeight = math.floor(theme:type("sm") * 1.4)
+	local headingHeight = math.floor(theme:type("lg") * 1.3)
 	local gap = theme:px(8)
 	local height = headingHeight + gap + boxHeight
 	local titledMap = kept.titled
@@ -159,7 +159,7 @@ function settingsList.group(app, props)
 	if titled == nil then
 		titled = {
 			height = height,
-			heading = theme:s():w(width):h(headingHeight):text(theme:type("sm")):weight("semibold"):fg(theme:color("muted")):ellipsis(),
+			heading = theme:s():w(width):h(headingHeight):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis(),
 			outer = sty():column():w(width):h(height):gap(gap)
 		}
 		titledMap[height] = titled

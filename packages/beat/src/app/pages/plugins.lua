@@ -301,10 +301,10 @@ end
 ---@return number
 local function sectionHeading(app, title, width)
 	local theme = app.services.appearance.theme
-	local headingHeight = math.floor(theme:type("sm") * 1.4)
+	local headingHeight = math.floor(theme:type("lg") * 1.3)
 	local kept = styles.of(theme, "pluginsSectionHeading", width) --[[@as { style: wonderland.StyleBuilder? }]]
 	if kept.style == nil then
-		kept.style = theme:s():w(width):h(headingHeight):text(theme:type("sm")):weight("semibold"):fg(theme:color("muted")):ellipsis()
+		kept.style = theme:s():w(width):h(headingHeight):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()
 	end
 	return text(title):style(assert(kept.style)), headingHeight
 end

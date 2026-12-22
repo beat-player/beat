@@ -107,7 +107,7 @@ Every component is a function `ui.<name>(ctx, props)` returning a `wonderland.El
 ui.button(ctx, {
 	label = "Play",
 	onClick = { type = "togglePlay" },
-	variant = "primary", -- or "secondary" (default), "quiet"
+	variant = "primary", -- or "secondary" (default), "quiet", "danger"
 	width = ctx:px(120), -- optional; the label's own width when absent
 	height = ctx:px(36),  -- optional
 	icon = "play",        -- optional glyph before the label

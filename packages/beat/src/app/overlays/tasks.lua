@@ -101,7 +101,7 @@ local function taskRow(app, ctx, task, width, height)
 		:children(
 			{
 				text(task.title):style(theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis()),
-				text(detail):style(theme:s():w(textWidth):text(theme:type("xs")):fg(theme:color(textTone)):ellipsis()),
+				text(detail):style(theme:s():w(textWidth):text(theme:type("sm")):fg(theme:color(textTone)):ellipsis()),
 				ui.progressBar(
 					ctx,
 					{
@@ -136,7 +136,7 @@ function tasksPanel.view(app, overlay, window)
 	local width = math.max(theme:px(160), math.min(theme:px(360), window.width - right - margin))
 	local padding = theme:px(12)
 	local gap = theme:px(8)
-	local headerHeight = theme:px(24)
+	local headerHeight = theme:px(28)
 	local rowHeight = theme:px(76)
 	local rowStep = rowHeight + theme:px(6)
 	local inner = width - padding * 2
@@ -154,7 +154,7 @@ function tasksPanel.view(app, overlay, window)
 		:style(sty():row():wrel(1.0):h(headerHeight):align("center"):justify("space-between"))
 		:children(
 			{
-				text("Tasks"):style(theme:s():text(theme:type("md")):weight("bold"):fg(theme:color("text"))),
+				text("Tasks"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text"))),
 				text(format.count(#tasks, "task")):style(theme:s():text(theme:type("xs")):fg(theme:color("muted")))
 			}
 		)

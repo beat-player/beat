@@ -439,7 +439,7 @@ function queuePanel.view(app, overlay, window)
 	local count = queue ~= nil and queue:upcomingCount() or 0
 	local rowHeight = theme:px(48)
 	local padding = theme:px(10)
-	local headerHeight = theme:px(24)
+	local headerHeight = theme:px(28)
 	local gap = theme:px(4)
 	local width = math.min(theme:px(340), toolWidth)
 	local inner = width - padding * 2
@@ -491,7 +491,7 @@ function queuePanel.view(app, overlay, window)
 		:style(heading.row)
 		:children(
 			{
-				text("QUEUE"):style(heading.title),
+				text("Queue"):style(heading.title),
 				text(state.countLabel or ""):style(heading.count)
 			}
 		)

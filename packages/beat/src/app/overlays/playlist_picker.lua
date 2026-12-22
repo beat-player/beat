@@ -3,8 +3,8 @@
 -- the listener came here to file something away, so the empty panel is the place to do it.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local format = require("beat.app.components.helpers.format")
-local metrics = require("beat.app.components.helpers.metrics")
 local names = require("beat.music.names")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -14,8 +14,6 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field id number
 
 ---@class beat.PlaylistPickerStyles
----@field header wonderland.StyleBuilder
----@field title wonderland.StyleBuilder
 ---@field rowHeight number
 ---@field rowPadding number
 ---@field rowGap number
@@ -46,7 +44,7 @@ local function pickerStyles(theme, content)
 	end
 	local styles = byContent[content]
 	if styles == nil then
-		local rowHeight = theme:px(38)
+		local rowHeight = theme:px(44)
 		local rowPadding = theme:px(10)
 		local rowGap = theme:px(8)
 		local inner = content - rowPadding * 2 - rowGap
@@ -56,17 +54,14 @@ local function pickerStyles(theme, content)
 		local nameWidth = math.max(theme:px(1), inner - countWidth)
 		local badgeSize = theme:px(24)
 		styles = {
-			header = sty():row():wrel(1.0):h(theme:px(28)):gap(rowGap):align("center"):justify("space-between"),
-			title = theme:s()
-				:w(content - theme:px(28) - rowGap):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis(),
 			rowHeight = rowHeight,
 			rowPadding = rowPadding,
 			rowGap = rowGap,
-			name = theme:s():w(nameWidth):text(theme:type("sm")):fg(theme:color("text")):ellipsis(),
+			name = theme:s():w(nameWidth):text(theme:type("base")):fg(theme:color("text")):ellipsis(),
 			createName = theme:s()
-				:w(math.max(theme:px(1), inner - badgeSize)):text(theme:type("sm")):weight("semibold"):fg(theme:color("text"))
+				:w(math.max(theme:px(1), inner - badgeSize)):text(theme:type("base")):weight("semibold"):fg(theme:color("text"))
 				:ellipsis(),
-			count = theme:s():w(countWidth):text(theme:type("xs")):fg(theme:color("muted")):align("end"),
+			count = theme:s():w(countWidth):text(theme:type("sm")):fg(theme:color("muted")):align("end"),
 			badge = sty()
 				:size(badgeSize, badgeSize):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
 				:justify("center"),
@@ -74,7 +69,7 @@ local function pickerStyles(theme, content)
 			emptyIcon = sty()
 				:size(theme:px(56), theme:px(56)):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
 				:justify("center"),
-			emptyTitle = theme:s():text(theme:type("lg")):weight("semibold"):fg(theme:color("text")),
+			emptyTitle = theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")),
 			emptyCopy = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 		}
 		byContent[content] = styles
@@ -224,13 +219,6 @@ local function pickerRow(app, ctx, playlist, count, styles)
 	)
 end
 
---- How tall one line of text stands, close enough that the panel is cut to it before layout runs.
----@param size number
----@return number
-local function lineHeight(size)
-	return math.floor(size * 1.35)
-end
-
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.PlaylistPickerState>
 ---@param window wonderland.RenderWindow
@@ -239,13 +227,8 @@ function playlistPicker.view(app, overlay, window)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local taxonomy = app.services.collections.taxonomy
-	local sheet = ctx.mobile
-
-	local width = sheet and window.width or ctx:panelWidth(360)
-	local pad = theme:px(sheet and 20 or 16)
-	local gap = theme:px(sheet and 16 or 14)
-	local content = width - pad * 2
-	local headerHeight = theme:px(28)
+	local panel = dialog.new(app, window, 400, true)
+	local content = panel.inner
 	local styles = pickerStyles(theme, content)
 
 	local count = #taxonomy.playlists
@@ -261,76 +244,33 @@ function playlistPicker.view(app, overlay, window)
 		end
 	end
 
-	---@type wonderland.Element[]
-	local children = {
-		div()
-			:style(styles.header)
-			:children(
-				{
-					text(state.kind == "album" ? "Add album to playlist" : "Add track to playlist"):style(styles.title),
-					ui.iconButton(ctx, { name = "close", size = theme:px(28), onClick = { type = "dismiss" } })
-				}
-			)
-	}
-
-	local height = pad * 2 + headerHeight
 	if count == 0 then
-		local copy = state.kind == "album" and "Create one and this album goes straight in." or "Create one and this track goes straight in."
-		local titleSize = theme:type("lg")
-		local copySize = theme:type("sm")
-		local innerGap = theme:px(14)
-		local blockHeight = theme:px(56) + lineHeight(titleSize) + lineHeight(copySize) + theme:px(36) + innerGap * 3
-		height += gap + blockHeight
-		children[#children + 1] = div()
-			:style(sty():column():wrel(1.0):gap(innerGap):align("center"))
-			:children(
-				{
-					div()
-						:style(styles.emptyIcon)
-						:children({ ui.icon(ctx, { name = "playlists", size = theme:px(26), colour = theme:color("text") }) }),
-					text("No playlists yet"):style(styles.emptyTitle),
-					text(copy):style(styles.emptyCopy),
-					ui.button(
-						ctx,
-						{
-							label = "New playlist",
-							icon = "add",
-							onClick = { type = "newPlaylistWithItem" },
-							variant = "primary",
-							height = theme:px(36),
-							width = theme:px(160)
-						}
-					)
-				}
-			)
+		local gap = theme:px(12)
+		local titleHeight, copyHeight = math.floor(theme:type("base") * 1.25), math.floor(theme:type("sm") * 1.25)
+		local height = theme:px(56) + titleHeight + copyHeight + theme:px(38) + gap * 3
+		panel:add(
+			div():style(sty():column():w(content):h(height):gap(gap):align("center")):children({
+				div()
+					:style(styles.emptyIcon)
+					:children({ ui.icon(ctx, { name = "playlists", size = theme:px(26), colour = theme:color("text") }) }),
+				text("No playlists yet"):style(styles.emptyTitle),
+				text(state.kind == "album" and "Create one and this album goes straight in." or "Create one and this track goes straight in."):style(styles.emptyCopy),
+				dialog.button(app, ctx, "New playlist", { type = "newPlaylistWithItem" }, "primary", "add")
+			}),
+			height
+		)
 	else
-		local rowHeight = theme:px(38)
-		local itemGap = theme:px(2)
-		local listHeight = rowHeight + theme:px(13) + count * rowHeight + (count + 1) * itemGap
-		height += gap + listHeight
-		children[#children + 1] = div():style(sty():column():wrel(1.0):h(listHeight):gap(itemGap)):children(rows)
+		-- The create row, the line under it, and a row for each of the rest.
+		local gap = theme:px(2)
+		local height = (count + 1) * styles.rowHeight + theme:px(13) + (count + 1) * gap
+		panel:add(div():style(sty():column():w(content):h(height):gap(gap)):children(rows), height)
 	end
 
-	-- On a phone the panel is a sheet that rises from the bottom edge, its lower corners pushed past
-	-- the screen and its foot clearing the gesture bar, as the equalizer's sheet does.
-	local _, inset = metrics.insets()
-	local radius = theme:radius("lg")
-	local under = sheet and (inset + radius) or 0
-	local panel = div()
-		:style(
-			sty()
-				:w(width):h(height + under):column():pad(pad, pad, pad + under, pad):gap(gap):radius(radius)
-				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-				:shadow(0, theme:px(12), theme:px(30), "#00000080")
-		):onClick({ type = "keep" }):children(children)
-	if sheet then panel = div():style(sty():w(width):h(height + inset)):children({ panel }) end
-
-	return div()
-		:style(
-			sty()
-				:size(window.width, window.height):offset(0, 0):z(121):column():align("center"):justify(sheet ? "end" : "center")
-				:bg(theme:color("overlay"))
-		):onClick({ type = "dismiss" }):children({ panel })
+	return panel:view({
+		title = state.kind == "album" and "Add album to playlist" or "Add track to playlist",
+		closable = true,
+		z = 121
+	})
 end
 
 return playlistPicker

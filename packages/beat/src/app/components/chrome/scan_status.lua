@@ -210,7 +210,7 @@ local function islandStyles(ctx)
 		titleRow = sty():row():h(ctx:px(22)):gap(ctx:px(8)):align("center"),
 		title = ctx:s():text(ctx:type("sm")):weight("semibold"):fg(ctx:color("text")),
 		detailRow = sty():row():wrel(1.0):h(ctx:px(16)):align("center"):justify("space-between"),
-		detail = ctx:s():text(ctx:type("xs")):fg(ctx:color("muted")),
+		detail = ctx:s():text(ctx:type("sm")):fg(ctx:color("muted")),
 		current = ctx:s():wrel(1.0):text(ctx:type("xs")):fg(ctx:color("faint")):ellipsis(),
 		empty = sty():h(ctx:px(0))
 	}

@@ -200,6 +200,8 @@ function measure.wrap(app, value, style, size, width, most)
 		lines[most] = trimmed(last) .. "…"
 	end
 
+	-- Lines broken before the font is there were broken by a guess, which is not worth keeping.
+	if app.layoutPlugin == nil then return lines end
 	if wrapCached >= 64 then wrapCache, wrapCached = {}, 0 end
 	wrapCache[key], wrapCached = lines, wrapCached + 1
 	return lines

@@ -90,7 +90,7 @@ local function build(theme, width, height, mobile)
 		swipe = rowStyle():bg(theme:color("danger", 0.2)),
 		info = sty():column():w(infoWidth):h(height):justify("center"),
 		title = theme:s():w(infoWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
-		artist = theme:s():w(infoWidth):text(theme:type("xs")):fg(theme:color("muted")):ellipsis(),
+		artist = theme:s():w(infoWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		clockBox = sty():row():w(clockWidth):h(height):align("center"):justify("end"),
 		clock = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
 		-- A press target as tall as the row and as wide as the icon needs, so the remove button is
@@ -230,9 +230,9 @@ function queueRow.heading(theme)
 	local heading = cache.queueHeading
 	if heading == nil then
 		heading = {
-			row = sty():row():wrel(1.0):h(theme:px(24)):align("center"):justify("space-between"),
+			row = sty():row():wrel(1.0):h(theme:px(28)):align("center"):justify("space-between"),
 			emptyRow = sty():row():wrel(1.0):h(theme:px(48)):align("center"),
-			title = theme:s():text(theme:type("xs")):weight("bold"):fg(theme:color("muted")),
+			title = theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text")),
 			count = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
 			empty = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 		}

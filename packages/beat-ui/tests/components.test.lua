@@ -156,7 +156,7 @@ test.skipIf(not canRender)("a button sizes to its label when it has no width", f
 	local root = assert(findNamed(laid, rootIndex, "button"), "the button was laid out")
 	test.truthy(findText(laid, rootIndex, "Save") ~= nil, "the label was laid out")
 	local measure = require("beat-ui.measure")
-	local expected = measure.estimate("Save", 13, 0.48) + 32
+	local expected = measure.estimate("Save", 13, 0.5) + 32
 	test.equal(root.width, expected, "the width is the label estimate plus the horizontal padding")
 	test.equal(root.height, 36, "the default height is px(36)")
 	screen:close()

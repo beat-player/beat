@@ -1,5 +1,5 @@
 -- The beat brand mark: the B on its staff from the app icon, without the tile behind it. It is a
--- picture rather than an Ionicons glyph so the shell's logo is the artwork itself; the picture is
+-- picture rather than an icon-font glyph so the shell's logo is the artwork itself; the picture is
 -- white on nothing, and the box's colour is what it is drawn in.
 local wonderland = require("wonderland")
 

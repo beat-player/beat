@@ -249,23 +249,6 @@ test.skipIf(not canRender)("a press beside an open overlay closes it and leaves 
 	App.services.playback.player:close()
 end)
 
-test.skipIf(not canRender)("a press on an open overlay's panel works, and does not close it", function()
-	local screen, library, previousLayout = openApp()
-
-	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = assert(library.albums[1]).id })
-	screen:draw()
-	test.truthy(App:overlay("playlist_picker") ~= nil, "the picker is open")
-
-	-- The left padding of the panel is inside it and outside every row: nothing there sends a
-	-- message, so it is the panel's own `keep` that answers, and the overlay stays.
-	screen:click(425, 360)
-	test.truthy(App:overlay("playlist_picker") ~= nil, "a press in the panel keeps the overlay open")
-
-	screen:close()
-	App.layoutPlugin = previousLayout
-	App.services.playback.player:close()
-end)
-
 test.skipIf(not canRender)("the page under an open overlay is not hovered or wheeled", function()
 	local screen, library, previousLayout = openApp()
 
@@ -735,6 +718,24 @@ test.skipIf(not canRender)("the hovered menu row follows the pointer", function(
 	App.layoutPlugin = previousLayout
 end)
 
+test.skipIf(not canRender)("a press on an open overlay's panel works, and does not close it", function()
+	local screen, library, previousLayout = openApp()
+
+	App:act({ type = "open", overlay = "playlist_picker", kind = "album", id = assert(library.albums[1]).id })
+	screen:draw()
+	test.truthy(App:overlay("playlist_picker") ~= nil, "the picker is open")
+
+	-- The left padding of the panel is inside it and outside every row: nothing there sends a
+	-- message, so it is the panel's own `keep` that answers, and the overlay stays.
+	local row = assert(findRow(screen, function(message) return message.type == "newPlaylistWithItem" end), "the create row is drawn")
+	screen:click(row.x - 8, row.y + row.node.height / 2)
+	test.truthy(App:overlay("playlist_picker") ~= nil, "a press in the panel keeps the overlay open")
+
+	screen:close()
+	App.layoutPlugin = previousLayout
+	App.services.playback.player:close()
+end)
+
 -- The picker's rows are the panel's own width, not the width of their words: a row's fill is what
 -- shows the pointer where the press will land, so it has to cover the whole line, and the create
 -- row's '+' has to be inside it rather than beside it.
@@ -1029,6 +1030,43 @@ test.skipIf(not canRender)("the playlist page menu deletes the playlist and leav
 	test.equal(App.page.kind, "playlists", "the open playlist page navigates away")
 
 	App.services.playback.player:close()
+	screen:close()
+	App.layoutPlugin = previousLayout
+end)
+
+test.skipIf(not canRender)("a point on the equalizer's curve is dragged up for more and down for less", function()
+	local screen, _, previousLayout = openApp()
+	App:act({ type = "open", overlay = "equalizer" })
+	screen:draw()
+
+	-- The first column of the stage: the box a slider is on, furthest left.
+	local tree, root = frameTree(screen)
+	---@type { x: number, y: number, width: number, height: number }?
+	local stage
+	local function walk(index, ox, oy)
+		local node = tree:node(index)
+		local x, y = ox + node.x, oy + node.y
+		local element = elements.pointers[node.element]
+		if stage == nil and element ~= nil and bit.band(element.flags, elements.SLIDE) ~= 0 and node.height > 100 then
+			stage = { x = x, y = y, width = node.width, height = node.height }
+		end
+		for child = 0, node.childCount - 1 do
+			local nextIndex = tree.childIndices[node.firstChild + child - 1]
+			if nextIndex ~= nil then walk(nextIndex, x, y) end
+		end
+	end
+	walk(root, 0, 0)
+	stage = assert(stage, "the first band has a column")
+
+	screen:click(stage.x + stage.width / 2, stage.y + stage.height * 0.1)
+	local raised = assert(App.services.equalizer:gains()[1])
+	test.truthy(raised > 6, "a press near the top is a boost, not a cut: " .. raised)
+	screen:click(stage.x + stage.width / 2, stage.y + stage.height * 0.9)
+	local lowered = assert(App.services.equalizer:gains()[1])
+	test.truthy(lowered < -6, "and one near the bottom is a cut: " .. lowered)
+	test.equal(App.services.equalizer:gains()[2], 0, "the band beside it is left alone")
+	App:act({ type = "equalizerPreset", id = "flat" })
+
 	screen:close()
 	App.layoutPlugin = previousLayout
 end)

@@ -4,8 +4,7 @@
 -- panel itself does not.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
-local metrics = require("beat.app.components.helpers.metrics")
-local styleCache = require("beat.app.components.helpers.styles")
+local dialog = require("beat.app.components.dialog")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -15,8 +14,6 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field newTag table # The message that opens the new-tag dialog for this item
 
 ---@class beat.TagPickerStyles
----@field header wonderland.StyleBuilder
----@field title wonderland.StyleBuilder
 ---@field rowHeight number
 ---@field rowPadding number
 ---@field rowGap number
@@ -49,26 +46,23 @@ local function pickerStyles(theme, content)
 	end
 	local styles = byContent[content]
 	if styles == nil then
-		local rowHeight = theme:px(38)
+		local rowHeight = theme:px(44)
 		local rowPadding = theme:px(10)
 		local rowGap = theme:px(8)
 		local badgeSize = theme:px(24)
 		local check = theme:px(16)
 		local inner = content - rowPadding * 2
 		styles = {
-			header = sty():row():wrel(1.0):h(theme:px(28)):gap(rowGap):align("center"):justify("space-between"),
-			title = theme:s()
-				:w(content - theme:px(28) - rowGap):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis(),
 			rowHeight = rowHeight,
 			rowPadding = rowPadding,
 			rowGap = rowGap,
 			-- A tag row's three boxes sit inside the row's padding with a gap between each, so the
 			-- name keeps clear of the trailing check even when it is the longest word in the panel.
 			name = theme:s()
-				:w(math.max(theme:px(1), inner - badgeSize - check - rowGap * 2)):text(theme:type("sm")):fg(theme:color("text"))
+				:w(math.max(theme:px(1), inner - badgeSize - check - rowGap * 2)):text(theme:type("base")):fg(theme:color("text"))
 				:ellipsis(),
 			createName = theme:s()
-				:w(math.max(theme:px(1), inner - badgeSize - rowGap)):text(theme:type("sm")):weight("semibold")
+				:w(math.max(theme:px(1), inner - badgeSize - rowGap)):text(theme:type("base")):weight("semibold")
 				:fg(theme:color("text")):ellipsis(),
 			badge = sty()
 				:size(badgeSize, badgeSize):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
@@ -79,7 +73,7 @@ local function pickerStyles(theme, content)
 			emptyIcon = sty()
 				:size(theme:px(56), theme:px(56)):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
 				:justify("center"),
-			emptyTitle = theme:s():text(theme:type("lg")):weight("semibold"):fg(theme:color("text")),
+			emptyTitle = theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")),
 			emptyCopy = theme:s():text(theme:type("sm")):fg(theme:color("muted")),
 			check = check
 		}
@@ -204,90 +198,6 @@ local function pickerRow(app, ctx, tag, checked, newTag, styles)
 	)
 end
 
---- How tall one line of text stands, close enough that the panel is cut to it before layout runs.
----@param size number
----@return number
-local function lineHeight(size)
-	return math.floor(size * 1.35)
-end
-
---- The panel's boxes, kept for the size they were built at: the dialog is rebuilt on every frame it
---- is open, and only the number of tags, the window and the sheet change any of them.
----@class beat.TagPickerFrame
----@field width number
----@field height number
----@field under number
----@field inset number
----@field sheet boolean
----@field windowWidth number
----@field windowHeight number
----@field listHeight number
----@field itemGap number
----@field emptyGap number
----@field list wonderland.StyleBuilder
----@field emptyBlock wonderland.StyleBuilder
----@field panel wonderland.StyleBuilder
----@field sheetBox wonderland.StyleBuilder
----@field overlay wonderland.StyleBuilder
-
----@param theme beat.Theme
----@param width number
----@param height number
----@param under number
----@param inset number
----@param sheet boolean
----@param listHeight number? # nil when the panel lists no tags
----@param itemGap number
----@param emptyGap number
----@param pad number
----@param gap number
----@param window wonderland.RenderWindow
----@return beat.TagPickerFrame
-local function pickerFrame(theme, width, height, under, inset, sheet, listHeight, itemGap, emptyGap, pad, gap, window)
-	local byKey = styleCache.of(theme, "tagPickerFrame", width)
-	local frame = byKey[0] --[[@as beat.TagPickerFrame?]]
-	if
-		frame ~= nil
-		and frame.height == height
-		and frame.under == under
-		and frame.inset == inset
-		and frame.sheet == sheet
-		and frame.listHeight == listHeight
-		and frame.itemGap == itemGap
-		and frame.emptyGap == emptyGap
-		and frame.windowWidth == window.width
-		and frame.windowHeight == window.height
-	then
-		return frame
-	end
-
-	local radius = theme:radius("lg")
-	frame = {
-		width = width,
-		height = height,
-		under = under,
-		inset = inset,
-		sheet = sheet,
-		listHeight = listHeight,
-		itemGap = itemGap,
-		emptyGap = emptyGap,
-		windowWidth = window.width,
-		windowHeight = window.height,
-		list = sty():column():wrel(1.0):h(listHeight or 0):gap(itemGap),
-		emptyBlock = sty():column():wrel(1.0):gap(emptyGap):align("center"),
-		panel = sty()
-			:w(width):h(height + under):column():pad(pad, pad, pad + under, pad):gap(gap):radius(radius)
-			:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-			:shadow(0, theme:px(12), theme:px(30), "#00000080"),
-		sheetBox = sty():w(width):h(height + inset),
-		overlay = sty()
-			:size(window.width, window.height):offset(0, 0):z(121):column():align("center")
-			:justify(sheet ? "end" : "center"):bg(theme:color("overlay"))
-	}
-	byKey[0] = frame
-	return frame
-end
-
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.TagPickerState>
 ---@param window wonderland.RenderWindow
@@ -296,13 +206,8 @@ function tagPicker.view(app, overlay, window)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local tags = visibleTags(app.services.collections.taxonomy)
-	local sheet = ctx.mobile
-
-	local width = sheet and window.width or ctx:panelWidth(360)
-	local pad = theme:px(sheet and 20 or 16)
-	local gap = theme:px(sheet and 16 or 14)
-	local content = width - pad * 2
-	local headerHeight = theme:px(28)
+	local panel = dialog.new(app, window, 400, true)
+	local content = panel.inner
 	local styles = pickerStyles(theme, content)
 
 	local count = #tags
@@ -322,71 +227,33 @@ function tagPicker.view(app, overlay, window)
 		end
 	end
 
-	---@type wonderland.Element[]
-	local children = {
-		div()
-			:style(styles.header)
-			:children(
-				{
-					text(state.kind == "album" ? "Tag album" : "Tag track"):style(styles.title),
-					ui.iconButton(ctx, { name = "close", size = theme:px(28), onClick = { type = "dismiss" } })
-				}
-			)
-	}
-
-	local height = pad * 2 + headerHeight
-	local itemGap = theme:px(2)
-	local emptyGap = theme:px(14)
-	local listHeight, emptyCopy
 	if count == 0 then
-		emptyCopy = state.kind == "album" and "Create one and this album is tagged straight away." or "Create one and this track is tagged straight away."
-		local titleSize = theme:type("lg")
-		local copySize = theme:type("sm")
-		local blockHeight = theme:px(56) + lineHeight(titleSize) + lineHeight(copySize) + theme:px(36) + emptyGap * 3
-		height += gap + blockHeight
+		local gap = theme:px(12)
+		local titleHeight, copyHeight = math.floor(theme:type("base") * 1.25), math.floor(theme:type("sm") * 1.25)
+		local height = theme:px(56) + titleHeight + copyHeight + theme:px(38) + gap * 3
+		panel:add(
+			div():style(sty():column():w(content):h(height):gap(gap):align("center")):children({
+				div()
+					:style(styles.emptyIcon)
+					:children({ ui.icon(ctx, { name = "tag", size = theme:px(26), colour = theme:color("accent") }) }),
+				text("No tags yet"):style(styles.emptyTitle),
+				text(state.kind == "album" and "Create one and this album is tagged straight away." or "Create one and this track is tagged straight away."):style(styles.emptyCopy),
+				dialog.button(app, ctx, "New tag", state.newTag, "primary", "add")
+			}),
+			height
+		)
 	else
-		listHeight = (count + 1) * styles.rowHeight + theme:px(13) + (count + 1) * itemGap
-		height += gap + listHeight
+		-- The create row, the line under it, and a row for each of the rest.
+		local gap = theme:px(2)
+		local height = (count + 1) * styles.rowHeight + theme:px(13) + (count + 1) * gap
+		panel:add(div():style(sty():column():w(content):h(height):gap(gap)):children(rows), height)
 	end
 
-	-- On a phone the panel is a sheet that rises from the bottom edge, its lower corners pushed past
-	-- the screen and its foot clearing the gesture bar, as the playlist picker's sheet does.
-	local _, inset = metrics.insets()
-	local radius = theme:radius("lg")
-	local under = sheet and (inset + radius) or 0
-	local frame = pickerFrame(theme, width, height, under, inset, sheet, listHeight, itemGap, emptyGap, pad, gap, window)
-
-	if count == 0 then
-		children[#children + 1] = div()
-			:style(frame.emptyBlock)
-			:children(
-				{
-					div()
-						:style(styles.emptyIcon)
-						:children({ ui.icon(ctx, { name = "tag", size = theme:px(26), colour = theme:color("accent") }) }),
-					text("No tags yet"):style(styles.emptyTitle),
-					text(assert(emptyCopy)):style(styles.emptyCopy),
-					ui.button(
-						ctx,
-						{
-							label = "New tag",
-							icon = "add",
-							onClick = state.newTag,
-							variant = "primary",
-							height = theme:px(36),
-							width = theme:px(160)
-						}
-					)
-				}
-			)
-	else
-		children[#children + 1] = div():style(frame.list):children(rows)
-	end
-
-	local panel = div():style(frame.panel):onClick({ type = "keep" }):children(children)
-	if sheet then panel = div():style(frame.sheetBox):children({ panel }) end
-
-	return div():style(frame.overlay):onClick({ type = "dismiss" }):children({ panel })
+	return panel:view({
+		title = state.kind == "album" and "Tag album" or "Tag track",
+		closable = true,
+		z = 121
+	})
 end
 
 return tagPicker

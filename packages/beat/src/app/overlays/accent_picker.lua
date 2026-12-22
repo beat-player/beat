@@ -1,7 +1,7 @@
 -- A custom accent picker: a saturation and brightness square over hue, saturation and brightness
 -- sliders, opened by the Appearance section's Custom button.
 local wonderland = require("wonderland")
-local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local slider = require("beat.app.components.slider")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -201,19 +201,14 @@ function accentPicker.view(app, overlay, window)
 	local ctx = app:ui(window)
 	local h, s, v = state.h, state.s, state.v
 	local draft = state.draft
-	local pad = theme:px(18)
 	local gap = theme:px(12)
-	local titleHeight = theme:px(26)
-	local previewHeight = theme:px(40)
 	local squareHeight = theme:px(160)
 	local sliderHeight = theme:px(28)
-	local footerHeight = theme:px(32)
-	local panelWidth = math.min(theme:px(360), window.width - theme:px(24))
-	local inner = math.max(0, panelWidth - pad * 2)
-	local labelWidth = theme:px(80)
+	local body = dialog.new(app, window, 380)
+	local inner = body.inner
+	local labelWidth = theme:px(88)
 	local rowGap = theme:px(10)
 	local sliderWidth = math.max(0, inner - labelWidth - rowGap)
-	local panelHeight = pad * 2 + titleHeight + previewHeight + squareHeight + sliderHeight * 3 + footerHeight + gap * 6
 
 	-- The square is a grid of small rectangles rather than a shader: the canvas has no gradient, and
 	-- a hue carried by the colour of each cell is what a saturation and brightness plane is.
@@ -258,101 +253,39 @@ function accentPicker.view(app, overlay, window)
 			end
 		)
 
-	local titleRow = div()
-		:style(sty():row():h(titleHeight):align("center"))
-		:children(
-			{ text("Custom accent"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text"))) }
-		)
-	local previewRow = div()
-		:style(sty():row():h(previewHeight):gap(theme:px(12)):align("center"))
-		:children(
-			{
-				div()
-					:style(
-						sty()
-							:size(theme:px(40), theme:px(40)):radius(theme:radius("full")):bg(draft)
-							:border(theme:px(1), theme:color("border"))
-					),
-				text(draft:upper()):style(
-					theme:s():text(theme:type("base")):weight("semibold"):fg(theme:color("text"))
-				)
-			}
-		)
+	local preview = div()
+		:style(sty():row():w(inner):h(theme:px(40)):gap(gap):align("center"))
+		:children({
+			div():style(
+				sty():size(theme:px(40), theme:px(40)):radius(theme:radius("full")):bg(draft):border(theme:px(1), theme:color("border"))
+			),
+			text(draft:upper()):style(theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")))
+		})
+	local function channel(label, field, value, fill)
+		return channelRow(app, theme, label, field, value, fill, sliderWidth, labelWidth, sliderHeight, rowGap)
+	end
 
-	local panel = div()
-		:style(
-			sty()
-				:w(panelWidth):h(panelHeight):column():pad(pad):gap(gap):radius(theme:radius("lg"))
-				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-				:shadow(0, theme:px(16), theme:px(42), "#00000080")
-		):onClick({ type = "keep" })
-		:children(
-			{
-				titleRow,
-				previewRow,
-				square,
-				channelRow(
-					app,
-					theme,
-					"Hue",
-					"h",
-					h,
-					hsvColour(h, 1, 1),
-					sliderWidth,
-					labelWidth,
-					sliderHeight,
-					rowGap
-				),
-				channelRow(
-					app,
-					theme,
-					"Saturation",
-					"s",
-					s,
-					hsvColour(h, s, 1),
-					sliderWidth,
-					labelWidth,
-					sliderHeight,
-					rowGap
-				),
-				channelRow(
-					app,
-					theme,
-					"Brightness",
-					"v",
-					v,
-					hsvColour(h, s, v),
-					sliderWidth,
-					labelWidth,
-					sliderHeight,
-					rowGap
-				),
-				div()
-					:style(sty():row():h(footerHeight):gap(theme:px(8)):align("center"):justify("end"))
-					:children(
-						{
-							ui.button(
-								ctx,
-								{ label = "Cancel", onClick = { type = "dismiss" }, height = theme:px(32), width = theme:px(82) }
-							),
-							div()
-								:style(
-									sty()
-										:row():w(theme:px(112)):h(theme:px(32)):radius(theme:radius("full")):bg(draft):align("center")
-										:justify("center")
-								):onClick({ type = "confirmAccent" })
-								:children(
-									text("Use colour")
-										:style(theme:s():text(theme:type("sm")):weight("semibold"):fg(app.services.appearance:accentInk(draft)))
-								)
-						}
-					)
-			}
-		)
-
-	return div()
-		:style(sty():fill():offset(0, 0):z(110):column():align("center"):justify("center"):bg(theme:color("overlay")))
-		:children({ panel })
+	local channelGap = theme:px(4)
+	local channelsHeight = sliderHeight * 3 + channelGap * 2
+	body:add(preview, theme:px(40))
+	body:add(square, squareHeight)
+	body:add(
+		div():style(sty():column():w(inner):h(channelsHeight):gap(channelGap)):children({
+			channel("Hue", "h", h, hsvColour(h, 1, 1)),
+			channel("Saturation", "s", s, hsvColour(h, s, 1)),
+			channel("Brightness", "v", v, hsvColour(h, s, v))
+		}),
+		channelsHeight
+	)
+	return body:view({
+		title = "Custom accent",
+		z = 110,
+		dismiss = false,
+		actions = {
+			dialog.button(app, ctx, "Cancel", { type = "dismiss" }),
+			dialog.button(app, ctx, "Use color", { type = "confirmAccent" }, "primary")
+		}
+	})
 end
 
 return accentPicker

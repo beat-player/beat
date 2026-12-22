@@ -4,7 +4,7 @@
 -- The variant decides how the button sits on the surface under it. `primary` is the accent-filled
 -- action a screen offers once; `secondary` keeps the raised fill and adds a hairline border, so it
 -- reads on a page, a card and the elevated panel of a dialog alike; `quiet` has no fill until the
--- pointer is over it and is for a third, less important action.
+-- pointer is over it and is for a third, less important action; `danger` is what cannot be undone.
 local wonderland = require("wonderland")
 local icon = require("beat-ui.icon")
 local cache = require("beat-ui.cache")
@@ -18,7 +18,7 @@ local button = {}
 ---@class beat.ui.ButtonProps
 ---@field label string # What the button says
 ---@field onClick beat.ui.Click # The message a click sends
----@field variant "primary"|"secondary"|"quiet"? # Default "secondary"
+---@field variant "primary"|"secondary"|"quiet"|"danger"? # Default "secondary"
 ---@field width number? # A fixed width; default the label's own width
 ---@field height number? # Default px(36)
 ---@field icon string? # An icon name drawn before the label
@@ -34,7 +34,7 @@ local button = {}
 --- say, so a button that says the same thing in every frame is one record of builders handed over
 --- again.
 ---@param ctx beat.ui.Context
----@param variant "primary"|"secondary"|"quiet"
+---@param variant "primary"|"secondary"|"quiet"|"danger"
 ---@param height number
 ---@param width number
 ---@param gap number
@@ -55,6 +55,10 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 		colour = ctx.accentInk
 		background = ctx:color("accent")
 		hover = ctx:color("accent", 0.86)
+	elseif variant == "danger" then
+		colour = ctx:color("bg")
+		background = ctx:color("danger")
+		hover = ctx:color("danger", 0.86)
 	elseif variant == "quiet" then
 		colour = ctx:color("muted")
 		hover = ctx:color("hover")
@@ -83,7 +87,7 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 	return {
 		base = base,
 		hover = hoverStyle,
-		label = ctx:s():text(ctx:type("sm")):weight("semibold"):fg(colour),
+		label = ctx:s():text(ctx:type("sm")):weight("bold"):fg(colour),
 		colour = colour
 	}
 end
@@ -94,9 +98,9 @@ end
 function button.view(ctx, props)
 	local height = props.height or ctx:px(36)
 	local variant = props.variant or "secondary"
-	if variant ~= "primary" and variant ~= "quiet" then variant = "secondary" end
+	if variant ~= "primary" and variant ~= "quiet" and variant ~= "danger" then variant = "secondary" end
 	local gap = ctx:px(6)
-	local labelWidth = measure.estimate(props.label, ctx:type("sm"), 0.48)
+	local labelWidth = measure.estimate(props.label, ctx:type("sm"), 0.5)
 	local autoWidth = labelWidth + ctx:px(16) * 2 + (props.icon ~= nil and (ctx:px(16) + gap) or 0)
 	local width = props.width or autoWidth
 
@@ -108,7 +112,7 @@ function button.view(ctx, props)
 
 	-- The press mark is the ink of what the button says, except on the filled action, where the
 	-- accent is the fill and its ink is the only thing a mark can be seen in.
-	local tint = variant == "primary" and ctx.accentInk or ctx:color("text")
+	local tint = (variant == "primary" or variant == "danger") and styles.colour or ctx:color("text")
 	ripple.attach(element, props.key, tint)
 
 	if props.icon ~= nil then

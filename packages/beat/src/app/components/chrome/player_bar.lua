@@ -804,7 +804,7 @@ local function mobileStyles(theme, width)
 		row = sty():row():wrel(1.0):hrel(1.0):pad(0, pad, 0, pad):gap(gap):align("center"),
 		info = sty():column():w(textWidth):hrel(1.0):justify("center"):gap(MOBILE_INFO_GAP),
 		title = theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
-		artist = theme:s():w(textWidth):text(theme:type("xs")):fg(theme:color("muted")):ellipsis(),
+		artist = theme:s():w(textWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		play = sty()
 			:size(playSize, playSize):radius(theme:radius("full")):bg(theme:color("accent")):align("center"):justify("center"),
 		-- The transparent box the play control's circle is centred in, so the circle stays 40 and

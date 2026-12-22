@@ -3,6 +3,7 @@
 -- answer arrives here as a message like every other choice.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local path = require("path")
 local artwork = require("beat.music.artwork")
 local platform = require("beat.platform")
@@ -177,10 +178,8 @@ function coverPicker.view(app, overlay, window)
 	local state = overlay.state
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
-	local panelWidth = ctx:panelWidth(440)
-	local padding = theme:px(20)
-	local gap = theme:px(14)
-	local content = panelWidth - padding * 2
+	local body = dialog.new(app, window, 440)
+	local content = body.inner
 	local previewSide = math.min(theme:px(220), content)
 	local asset = previewFor(app, state, previewSide)
 
@@ -201,69 +200,33 @@ function coverPicker.view(app, overlay, window)
 			):children({
 				ui.icon(ctx, { name = "disc", size = theme:px(42), colour = theme:color("muted") }),
 				text(label):style(
-					theme:s():wrel(1.0):text(theme:type("xs")):fg(theme:color("muted")):ellipsis():align("center")
+					theme:s():text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
 				)
 			})
 	end
 
 	local fileName = state.path ~= nil and path.basename(state.path) or "Choose a JPEG or PNG image."
-	local dialog = winit.FileDialog
-	local noPicker = platform.android and (dialog == nil or dialog.pickFile == nil)
-	local lines = {
-		text(state.heading):style(theme:s():wrel(1.0):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()),
-		text(state.detail):style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()),
-		div():style(sty():row():wrel(1.0):justify("center")):children({ preview }),
-		text(fileName):style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("text")):ellipsis())
-	}
-	local height = padding * 2 + theme:px(26) + theme:px(18) + previewSide + theme:px(20) + theme:px(32) + gap * 5
-	if state.error ~= nil then
-		lines[#lines + 1] = text(state.error):style(
-			theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("danger")):ellipsis()
-		)
-		height += theme:px(18) + gap
-	end
-	if noPicker then
-		lines[#lines + 1] = text("No document picker is available on this device."):style(
-			theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
-		)
-		height += theme:px(18) + gap
-	end
-	local buttons = {}
+	local picker = winit.FileDialog
+	local noPicker = platform.android and (picker == nil or picker.pickFile == nil)
+	body:copy(state.detail)
+	body:add(div():style(sty():row():w(content):h(previewSide):justify("center")):children({ preview }), previewSide)
+	body:copy(fileName)
+	if state.error ~= nil then body:copy(state.error, "danger") end
+	if noPicker then body:copy("No document picker is available on this device.") end
+
+	local actions = {}
 	if not noPicker then
-		buttons[#buttons + 1] = ui.button(ctx, {
-			label = "Choose image…",
-			onClick = PICK,
-			icon = "folder",
-			height = theme:px(30)
-		})
+		actions[1] = dialog.button(app, ctx, "Choose image…", PICK, "secondary", "folder")
 	end
-	buttons[#buttons + 1] = ui.button(ctx, {
-		label = "Cancel",
-		onClick = DISMISS,
-		variant = "quiet",
-		height = theme:px(30),
-		width = theme:px(80)
-	})
-	buttons[#buttons + 1] = ui.button(ctx, {
-		label = "Save",
-		onClick = state.path ~= nil and SAVE or KEEP,
-		variant = state.path ~= nil and "primary" or "secondary",
-		height = theme:px(30),
-		width = theme:px(74)
-	})
-	lines[#lines + 1] = div():style(sty():row():wrel(1.0):h(theme:px(32)):gap(theme:px(8)):align("center"):justify("end")):children(buttons)
+	actions[#actions + 1] = dialog.button(app, ctx, "Cancel", DISMISS)
+	local chosen = state.path ~= nil
+	actions[#actions + 1] = dialog.button(app, ctx, "Save", chosen and SAVE or KEEP, chosen and "primary" or "secondary")
 
-	local panel = div()
-		:style(
-			sty()
-				:w(panelWidth):h(height):column():pad(padding):gap(gap):radius(theme:radius("lg"))
-				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-				:shadow(0, theme:px(16), theme:px(42), "#00000099")
-		):onClick(KEEP):children(lines)
-
-	return div()
-		:style(sty():fill():offset(0, 0):z(132):column():align("center"):justify("center"):bg(theme:color("overlay")))
-		:onClick(DISMISS):children({ panel })
+	return body:view({
+		title = state.heading,
+		z = 132,
+		actions = actions
+	})
 end
 
 return coverPicker

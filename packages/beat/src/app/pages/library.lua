@@ -22,7 +22,6 @@ local memo = wonderland.memo
 ---@field artist wonderland.StyleBuilder
 ---@field count wonderland.StyleBuilder
 ---@field duration wonderland.StyleBuilder
----@field none wonderland.StyleBuilder
 
 --- The mark a view toggle draws, and the style of the box it is drawn in: one per theme and view.
 ---@class beat.LibraryViewMark
@@ -420,12 +419,15 @@ function libraryPage.view(app, page, window)
 			s.coverRadius = theme:radius("sm")
 			-- As tall as the cover and laid from its top, so the title starts level with the
 			-- picture's top edge rather than with the row's.
-			s.names = sty():column():w(content - (theme:px(mobile ? 80 : 190))):h(s.coverSize):gap(theme:px(2))
-			s.title = theme:s():wrel(1.0):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
-			s.artist = theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
-			s.count = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
-			s.duration = theme:s():text(theme:type("sm")):fg(theme:color("faint"))
-			s.none = sty():w(0):h(0)
+			-- What is left beside the cover, the two columns after the names and the gaps between them.
+			local countWidth, durationWidth = theme:px(82), theme:px(78)
+			local taken = s.coverSize + theme:px(14) * (mobile and 1 or 3) + (mobile and 0 or countWidth + durationWidth)
+			local namesWidth = content - taken
+			s.names = sty():column():w(namesWidth):h(s.coverSize):gap(theme:px(2))
+			s.title = theme:s():w(namesWidth):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
+			s.artist = theme:s():w(namesWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
+			s.count = theme:s():w(countWidth):text(theme:type("sm")):fg(theme:color("muted")):align("end")
+			s.duration = theme:s():w(durationWidth):text(theme:type("sm")):fg(theme:color("faint")):align("end")
 		end
 		for at = first, last do
 			local album = albums[at]
@@ -449,9 +451,7 @@ function libraryPage.view(app, page, window)
 							:style(s.names)
 							:children(text(album.title):style(s.title), text(words.subtitle):style(s.artist))
 					)
-				if mobile then
-					row:children(div():style(s.none), div():style(s.none))
-				else
+				if not mobile then
 					row:children(text(words.count):style(s.count), text(words.duration):style(s.duration))
 				end
 				children[#children + 1] = row

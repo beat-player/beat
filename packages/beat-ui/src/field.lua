@@ -28,14 +28,14 @@ local field = {}
 ---@return beat.ui.FieldStyles
 local function fieldStyles(ctx, width, colour)
 	local well = sty()
-		:h(ctx:px(34)):row():align("center"):pad(0, ctx:px(10), 0, ctx:px(10)):radius(ctx:radius("sm")):bg(ctx:color("bg"))
-		:border(ctx:px(1), ctx:color("border")):text(ctx:type("sm")):fg(ctx:color("text"))
+		:h(ctx:px(38)):row():align("center"):pad(0, ctx:px(12), 0, ctx:px(12)):radius(ctx:radius("sm")):bg(ctx:color("bg"))
+		:border(ctx:px(1), ctx:color("border")):text(ctx:type("base")):fg(ctx:color("text"))
 	if type(width) == "number" then
 		well:w(width)
 	else
 		well:wrel(1.0)
 	end
-	return { well = well, text = ctx:s():wrel(1.0):text(ctx:type("sm")):fg(colour):ellipsis() }
+	return { well = well, text = ctx:s():wrel(1.0):text(ctx:type("base")):fg(colour):ellipsis() }
 end
 
 ---@param ctx beat.ui.Context

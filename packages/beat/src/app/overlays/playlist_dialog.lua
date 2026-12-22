@@ -1,7 +1,7 @@
 -- A new playlist: a name first, then -- only if wanted -- the tags whose songs join it by
 -- themselves. Songs can always be added by hand later, so nothing past the name is required.
 local wonderland = require("wonderland")
-local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local tagPills = require("beat.app.components.tag_pills")
 local metrics = require("beat.app.components.helpers.metrics")
 
@@ -122,72 +122,35 @@ function playlistDialog.view(app, overlay, window)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local tags = app.services.collections.taxonomy:visibleTags()
-	local panelWidth = ctx:panelWidth(440)
-	local pad = theme:px(20)
-	local content = panelWidth - pad * 2
-	local gap = theme:px(14)
-
-	---@type wonderland.Element[]
-	local children = {}
-	local height = 0
-	local function add(element, elementHeight)
-		if #children > 0 then height += gap end
-		children[#children + 1] = element
-		height += elementHeight
-	end
-
-	local muted = theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
-
-	add(text("New playlist"):style(theme:s():h(theme:px(26)):text(theme:type("lg")):weight("bold"):fg(theme:color("text"))), theme:px(26))
-	add(
-		ui.field(
-			ctx,
-			{
-				name = "playlistName",
-				value = state.name,
-				placeholder = "Playlist name",
-				oninput = |value| -> { type = "playlistDraft", value = value },
-				onsubmit = || -> { type = "createPlaylist" }
-			}
-		),
-		theme:px(34)
-	)
-
+	local named = state.name:match("%S") ~= nil
+	local body = dialog.new(app, window, 460)
+	local content = body.inner
+	body:field({
+		name = "playlistName",
+		value = state.name,
+		placeholder = "Playlist name",
+		oninput = |value| -> { type = "playlistDraft", value = value },
+		onsubmit = || -> { type = "createPlaylist" }
+	})
 	if #tags > 0 then
-		local labelHeight = theme:px(20)
-		local helpHeight = theme:px(18)
-		add(
-			div()
-				:style(sty():column():wrel(1.0):h(labelHeight + theme:px(2) + helpHeight):gap(theme:px(2)))
-				:children(
-					{
-						div()
-							:style(sty():row():wrel(1.0):h(labelHeight):gap(theme:px(8)):align("center"))
-							:children(
-								{
-									text("Fill from tags"):style(theme:s():text(theme:type("base")):weight("semibold"):fg(theme:color("text"))),
-									text("optional"):style(theme:s():text(theme:type("xs")):fg(theme:color("faint")))
-								}
-							),
-						text("Songs with these tags join it by themselves."):style(muted)
-					}
-				),
-			labelHeight + theme:px(2) + helpHeight
+		local labelHeight = math.floor(theme:type("base") * 1.25)
+		body:add(
+			text("Fill from tags (optional)")
+				:style(theme:s():w(content):h(labelHeight):text(theme:type("base")):weight("bold"):fg(theme:color("text"))),
+			labelHeight
 		)
+		body:copy("Songs with these tags join it by themselves.")
 
 		local columns = metrics.mobile(app, window.width) ? 2 : 3
 		local tagRows = math.ceil(#tags / columns)
-		add(
-			assert(tagPills.view(
-				app,
-				{
-					tags = tags,
-					selected = state.tagIds,
-					action = |tag| -> { type = "playlistDraftTag", id = tag.id },
-					width = content,
-					columns = columns
-				}
-			)),
+		body:add(
+			assert(tagPills.view(app, {
+				tags = tags,
+				selected = state.tagIds,
+				action = |tag| -> { type = "playlistDraftTag", id = tag.id },
+				width = content,
+				columns = columns
+			})),
 			tagRows * theme:px(28) + math.max(0, tagRows - 1) * theme:px(8)
 		)
 
@@ -195,46 +158,21 @@ function playlistDialog.view(app, overlay, window)
 		for _ in pairs(state.tagIds) do picked += 1 end
 		-- All or any only means something once there are two tags to combine.
 		if picked >= 2 then
-			add(matchControl(app, state.match, math.min(content, theme:px(280)), theme:px(34)), theme:px(34))
+			local height = theme:px(38)
+			body:add(matchControl(app, state.match, math.min(content, theme:px(300)), height), height)
 		end
 	end
+	body:copy("Add songs by hand from any song's menu, too.")
 
-	add(text("Add songs by hand from any song's menu, too."):style(muted:h(theme:px(18))), theme:px(18))
-
-	-- Create is quiet until there is a name to create the playlist with.
-	local named = state.name:match("%S") ~= nil
-	add(
-		div()
-			:style(sty():row():wrel(1.0):h(theme:px(38)):gap(theme:px(8)):align("center"):justify("end"))
-			:children(
-				{
-					ui.button(ctx, { label = "Cancel", onClick = { type = "dismiss" }, variant = "quiet", height = theme:px(36), width = theme:px(84) }),
-					ui.button(
-						ctx,
-						{
-							label = "Create",
-							onClick = named and { type = "createPlaylist" } or { type = "keep" },
-							variant = named and "primary" or "secondary",
-							height = theme:px(36),
-							width = theme:px(96)
-						}
-					)
-				}
-			),
-		theme:px(38)
-	)
-
-	local panel = div()
-		:style(
-			sty()
-				:w(panelWidth):h(pad * 2 + height):column():pad(pad):gap(gap):radius(theme:radius("lg"))
-				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-				:shadow(0, theme:px(16), theme:px(42), "#00000080")
-		):onClick({ type = "keep" }):children(children)
-
-	return div()
-		:style(sty():fill():offset(0, 0):z(120):column():align("center"):justify("center"):bg(theme:color("overlay")))
-		:children({ panel })
+	return body:view({
+		title = "New playlist",
+		dismiss = false,
+		actions = {
+			dialog.button(app, ctx, "Cancel", { type = "dismiss" }),
+			-- Create is quiet until there is a name to create the playlist with.
+			dialog.button(app, ctx, "Create", named and { type = "createPlaylist" } or { type = "keep" }, named and "primary" or "secondary")
+		}
+	})
 end
 
 return playlistDialog

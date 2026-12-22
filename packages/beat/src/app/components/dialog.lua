@@ -1,0 +1,202 @@
+-- The one panel every dialog is: a heading, what it is about, and its buttons along the foot. Each
+-- part is added with its height and the panel is the sum of them, so nothing can hang out of the
+-- bottom, and the spacing, the heading and the buttons are the same wherever the app asks something.
+--
+--   local body = dialog.new(app, window, 380)
+--   body:field({ name = "newTag", ... })
+--   body:copy("Each tag is also a smart playlist.")
+--   return body:view({ title = "New tag", actions = { dialog.button(app, ctx, "Cancel", DISMISS) } })
+local wonderland = require("wonderland")
+local ui = require("beat-ui")
+local measure = require("beat.app.components.helpers.measure")
+local metrics = require("beat.app.components.helpers.metrics")
+local styles = require("beat.app.components.helpers.styles")
+
+local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+
+---@type beat.KeepMessage
+local KEEP = { type = "keep" }
+local DISMISS = { type = "dismiss" }
+
+local PAD = 24
+local GAP = 16
+local BORDER = 1
+local BUTTON_HEIGHT = 38
+local CLOSE_SIZE = 32
+
+-- How tall one line of copy is, and a field, which `beat-ui.field` draws at this height.
+local FIELD_HEIGHT = 38
+
+local dialog = {}
+
+---@class beat.components.DialogProps
+---@field title string
+---@field actions wonderland.Element[]? # From `dialog.button`, the one that goes ahead last
+---@field closable boolean? # Puts a close button beside the heading, for a dialog with nothing to confirm
+---@field dismiss beat.Message|false? # What a press beside the panel sends; default closes it, false does nothing
+---@field z number? # Above a dialog that opened it; default 124
+
+---@class beat.components.Dialog
+---@field app beat.App
+---@field window wonderland.RenderWindow
+---@field width number
+---@field inner number # The room its contents have
+---@field sheet boolean # Whether it stands on the bottom edge of a phone
+---@field parts wonderland.Element[]
+---@field height number # Of the parts and the gaps before them
+local Dialog = {}
+Dialog.__index = Dialog
+
+---@class beat.components.DialogStyles
+---@field header wonderland.StyleBuilder
+---@field title wonderland.StyleBuilder
+---@field shortTitle wonderland.StyleBuilder # Beside a close button
+---@field actions wonderland.StyleBuilder
+---@field panels table<number, wonderland.StyleBuilder> # By height
+---@field copy wonderland.StyleBuilder
+---@field danger wonderland.StyleBuilder
+
+---@param theme beat.Theme
+---@param width number
+---@param sheet boolean
+---@return beat.components.DialogStyles
+local function stylesFor(theme, width, sheet)
+	local kept = styles.of(theme, sheet and "dialogSheet" or "dialog", width) --[[@as beat.components.DialogStyles]]
+	if kept.panels == nil then
+		local inner = width - theme:px(PAD) * 2 - theme:px(BORDER) * 2
+		kept.panels = {}
+		kept.header = sty():row():w(inner):h(theme:px(CLOSE_SIZE)):align("center"):justify("space-between")
+		kept.title = theme:s():w(inner):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()
+		kept.shortTitle = theme:s()
+			:w(inner - theme:px(CLOSE_SIZE)):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()
+		kept.actions = sty():row():w(inner):h(theme:px(BUTTON_HEIGHT)):gap(theme:px(8)):align("center"):justify("end")
+		kept.copy = theme:s():w(inner):text(theme:type("sm")):fg(theme:color("muted"))
+		kept.danger = theme:s():w(inner):text(theme:type("sm")):fg(theme:color("danger"))
+	end
+	return kept
+end
+
+---@param app beat.App
+---@param window wonderland.RenderWindow
+---@param wanted number # The width it would like, unscaled; a small window gives it less
+---@param sheet boolean? # On a phone, rises from the bottom edge rather than floating
+---@return beat.components.Dialog
+function dialog.new(app, window, wanted, sheet)
+	local ctx = app:ui(window)
+	local stands = sheet == true and ctx.mobile
+	local width = stands and window.width or ctx:panelWidth(wanted)
+	return setmetatable({
+		app = app,
+		window = window,
+		width = width,
+		inner = width - ctx.theme:px(PAD) * 2 - ctx.theme:px(BORDER) * 2,
+		sheet = stands,
+		parts = {},
+		height = 0
+	}, Dialog)
+end
+
+--- The next thing in the panel, `inner` wide at most.
+---@param element wonderland.Element
+---@param height number
+function Dialog:add(element, height)
+	self.parts[#self.parts + 1] = element
+	self.height += height + self.app.services.appearance.theme:px(GAP)
+end
+
+--- Words, on as many lines as they need. What a dialog says before it deletes something is the last
+--- thing that should end in an ellipsis.
+---@param value string
+---@param tone "danger"? # Default muted
+function Dialog:copy(value, tone)
+	local theme = self.app.services.appearance.theme
+	local kept = stylesFor(theme, self.width, self.sheet)
+	local style = tone == "danger" and kept.danger or kept.copy
+	local size = theme:type("sm")
+	local lines = measure.wrap(self.app, value, style, size, self.inner, 6)
+	local lineHeight = math.floor(size * 1.25)
+	local block = div():style(sty():column():w(self.inner):h(lineHeight * #lines))
+	for at = 1, #lines do
+		block:children(div():style(sty():w(self.inner):h(lineHeight)):children(text(assert(lines[at])):style(style)))
+	end
+	self:add(block, lineHeight * #lines)
+end
+
+---@param props beat.ui.FieldProps
+function Dialog:field(props)
+	self:add(ui.field(self.app:ui(self.window), props), self.app.services.appearance.theme:px(FIELD_HEIGHT))
+end
+
+--- One of the buttons along the foot, as wide as what it says.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param label string
+---@param onClick beat.ui.Click
+---@param variant "primary"|"secondary"|"quiet"|"danger"?
+---@param icon string?
+---@return wonderland.Element
+function dialog.button(app, ctx, label, onClick, variant, icon)
+	local theme = ctx.theme
+	local style = theme:s():text(theme:type("sm")):weight("bold")
+	local ink = measure.width(app, label, style) or measure.estimate(label, theme:type("sm"), 0.5)
+	local width = math.ceil(ink) + theme:px(16) * 2 + (icon ~= nil and theme:px(16 + 6) or 0) + 2
+	return ui.button(ctx, {
+		label = label,
+		onClick = onClick,
+		variant = variant or "quiet",
+		icon = icon,
+		height = theme:px(BUTTON_HEIGHT),
+		width = math.max(theme:px(88), width),
+		key = "dialog." .. label
+	})
+end
+
+---@param props beat.components.DialogProps
+---@return wonderland.Element
+function Dialog:view(props)
+	local theme = self.app.services.appearance.theme
+	local ctx = self.app:ui(self.window)
+	local sheet = self.sheet
+	local kept = stylesFor(theme, self.width, sheet)
+
+	local header = div():style(kept.header):children(
+		text(props.title):style(props.closable and kept.shortTitle or kept.title)
+	)
+	if props.closable then
+		header:children(ui.iconButton(ctx, { name = "close", size = theme:px(CLOSE_SIZE), onClick = DISMISS }))
+	end
+
+	local pad = theme:px(PAD)
+	local height = pad * 2 + theme:px(BORDER) * 2 + theme:px(CLOSE_SIZE) + self.height
+	if props.actions ~= nil then height += theme:px(GAP) + theme:px(BUTTON_HEIGHT) end
+	-- A sheet clears the gesture bar and its lower corners are pushed past the edge it stands on.
+	local _, inset = metrics.insets()
+	local radius = theme:radius("xl")
+	local under = sheet and inset + radius or 0
+	local panelStyle = kept.panels[height + under]
+	if panelStyle == nil then
+		panelStyle = sty()
+			:w(self.width):h(height + under):column():pad(pad, pad, pad + under, pad):gap(theme:px(GAP)):radius(radius)
+			:bg(theme:color("elevated")):border(theme:px(BORDER), theme:color("border"))
+			:shadow(0, theme:px(16), theme:px(42), "#00000080")
+		kept.panels[height + under] = panelStyle
+	end
+	local panel = div():style(panelStyle):onClick(KEEP):children(header)
+	panel:children(self.parts)
+	if props.actions ~= nil then panel:children(div():style(kept.actions):children(props.actions)) end
+	if sheet then panel = div():style(sty():w(self.width):h(height + inset)):children(panel) end
+
+	local z = props.z or 124
+	local backdrops = styles.of(theme, sheet and "dialogBackdropSheet" or "dialogBackdrop", z)
+	local backdrop = backdrops[0] --[[@as wonderland.StyleBuilder?]]
+	if backdrop == nil then
+		backdrop = sty()
+			:fill():offset(0, 0):z(z):column():align("center"):justify(sheet and "end" or "center"):bg(theme:color("overlay"))
+		backdrops[0] = backdrop
+	end
+	local element = div():style(assert(backdrop))
+	if props.dismiss ~= false then element:onClick(props.dismiss or DISMISS) end
+	return element:children(panel)
+end
+
+return dialog

@@ -5,6 +5,7 @@
 -- the metadata service's.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -44,7 +45,6 @@ local ALBUM_FIELDS = {
 -- menu's rows. It is one size for the theme and the dialog redraws while it is open, so the box
 -- is made once per theme rather than once per row and frame.
 local ICON_SIZE = 16
-local ICON_GAP = 10
 
 ---@type table<beat.Theme, wonderland.StyleBuilder>
 local iconBoxes = setmetatable({}, { __mode = "k" })
@@ -165,7 +165,7 @@ function editor.new(app, params)
 				genre = shared(album.tracks, "genre")
 			},
 			draft = {},
-			rewriteLabel = #ids .. (#ids == 1 and " track" or " tracks") .. " will be rewritten"
+			rewriteLabel = #ids .. (#ids == 1 and " track" or " tracks") .. " will be rewritten."
 		}
 	else
 		return nil
@@ -265,64 +265,6 @@ local function submitSave()
 	return SAVE
 end
 
---- What the dialog keeps for one width and height: its labels, the row each field sits in, the
---- heading, the count line and the panel. Nothing but the window's size and the number of fields
---- changes them, and the dialog is rebuilt while it is open.
----@class beat.MetadataEditorStyles
----@field width number
----@field height number
----@field windowWidth number
----@field windowHeight number
----@field heading wonderland.StyleBuilder
----@field label wonderland.StyleBuilder
----@field row wonderland.StyleBuilder
----@field countLabel wonderland.StyleBuilder
----@field actions wonderland.StyleBuilder
----@field panel wonderland.StyleBuilder
----@field overlay wonderland.StyleBuilder
-
----@param theme beat.Theme
----@param width number
----@param height number
----@param window wonderland.RenderWindow
----@return beat.MetadataEditorStyles
-local function editorStyles(theme, width, height, window)
-	local byKey = styleCache.of(theme, "metadataEditor", width)
-	local record = byKey[0] --[[@as beat.MetadataEditorStyles?]]
-	if
-		record ~= nil
-		and record.height == height
-		and record.windowWidth == window.width
-		and record.windowHeight == window.height
-	then
-		return record
-	end
-
-	local padding = theme:px(16)
-	local rowHeight = theme:px(34)
-	local gap = theme:px(10)
-	local labelWidth = theme:px(96)
-	record = {
-		width = width,
-		height = height,
-		windowWidth = window.width,
-		windowHeight = window.height,
-		heading = theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text")),
-		label = theme:s():w(labelWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
-		row = sty():row():h(rowHeight):gap(gap):align("center"),
-		countLabel = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
-		actions = sty():row():h(theme:px(32)):gap(theme:px(8)):align("center"):justify("end"),
-		panel = sty()
-			:w(width):h(height):column():pad(padding):gap(gap):radius(theme:radius("md")):bg(theme:color("elevated"))
-			:border(theme:px(1), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099"),
-		overlay = sty()
-			:size(window.width, window.height):offset(0, 0):z(132):column():align("center"):justify("center")
-			:bg(theme:color("overlay"))
-	}
-	byKey[0] = record
-	return record
-end
-
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
 ---@param window wonderland.RenderWindow
@@ -331,29 +273,27 @@ function editor.view(app, overlay, window)
 	local state = overlay.state
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
-	local width = math.min(theme:px(440), window.width - theme:px(32))
-	local padding = theme:px(16)
-	local rowHeight = theme:px(34)
-	local gap = theme:px(10)
-	local iconSize = theme:px(ICON_SIZE)
-	local iconGap = theme:px(ICON_GAP)
-	local labelWidth = theme:px(96)
-	local fieldWidth = width - padding * 2 - iconSize - iconGap - labelWidth - gap
+	local body = dialog.new(app, window, 460)
+	local inner = body.inner
+	local rowHeight, rowGap = theme:px(38), theme:px(8)
+	local rowsHeight = #state.fields * (rowHeight + rowGap) - rowGap
+	local gap = theme:px(12)
+	local labelWidth = theme:px(104)
+	local fieldWidth = inner - theme:px(ICON_SIZE) - labelWidth - gap * 2
 
-	local count = #state.fields
-	local height = padding * 2 + theme:px(28) + count * (rowHeight + gap) + theme:px(32) + gap
-		+ (state.kind == "album" and theme:px(18) + gap or 0)
-	local styles = editorStyles(theme, width, height, window)
+	local kept = styleCache.of(theme, "metadataEditor", inner) --[[@as { row: wonderland.StyleBuilder?, label: wonderland.StyleBuilder }]]
+	if kept.row == nil then
+		kept.row = sty():row():w(inner):h(rowHeight):gap(gap):align("center")
+		kept.label = theme:s():w(labelWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
+	end
 
-	local rows = {
-		text(state.heading):style(styles.heading)
-	}
-	for at = 1, count do
+	local rows = {}
+	for at = 1, #state.fields do
 		local field = state.fields[at]
 		local key = field.key
-		rows[#rows + 1] = div():style(styles.row):children({
+		rows[at] = div():style(assert(kept.row)):children({
 			iconColumn(ctx, theme, field.icon),
-			text(field.label):style(styles.label),
+			text(field.label):style(kept.label),
 			ui.field(ctx, {
 				name = FOCUS[key],
 				value = state.draft[key] or "",
@@ -364,19 +304,19 @@ function editor.view(app, overlay, window)
 			})
 		})
 	end
-	if state.kind == "album" then
-		rows[#rows + 1] = text(assert(state.rewriteLabel)):style(styles.countLabel)
-	end
-	rows[#rows + 1] = div()
-		:style(styles.actions)
-		:children({
-			ui.button(ctx, { label = "Cancel", onClick = CANCEL, height = theme:px(30), width = theme:px(80) }),
-			ui.button(ctx, { label = "Save", onClick = SAVE, variant = "primary", height = theme:px(30), width = theme:px(74) })
-		})
+	body:add(div():style(sty():column():w(inner):h(rowsHeight):gap(rowGap)):children(rows), rowsHeight)
+	if state.rewriteLabel ~= nil then body:copy(state.rewriteLabel) end
 
-	local panel = div():style(styles.panel):onClick({ type = "keep" }):children(rows)
-
-	return div():style(styles.overlay):children({ panel })
+	return body:view({
+		title = state.heading,
+		-- A press that misses a field must not throw away what was typed in the others.
+		dismiss = false,
+		z = 132,
+		actions = {
+			dialog.button(app, ctx, "Cancel", CANCEL),
+			dialog.button(app, ctx, "Save", SAVE, "primary")
+		}
+	})
 end
 
 return editor

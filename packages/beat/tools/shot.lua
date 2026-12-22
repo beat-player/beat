@@ -197,6 +197,10 @@ local function settleCovers()
 	end
 end
 
+-- What was measured before the first frame loaded the fonts was a guess that the theme's cache keeps.
+screen:draw()
+App.services.appearance.theme.styleCache = nil
+
 for at = 1, frames do
 	screen:draw()
 	settleCovers()

@@ -1,6 +1,6 @@
--- Build-time assets. The icon face lives under src/assets, which lde copies into the target before
--- this runs. A compiled app carries no asset directory beside it, so the bytes are written as a
--- Lua string in the package target: `require("beat-ui.icon_font")` works from source and from an
+-- Build-time assets. The faces live under src/assets, which lde copies into the target before this
+-- runs. A compiled app carries no asset directory beside it, so the bytes are written as a
+-- Lua string in the package target: `require("beat-ui.icon_font")`, say, works from source and from an
 -- `lde compile`d executable alike.
 local build = require("lde-build")
 
@@ -14,7 +14,15 @@ local function toLuaLiteral(data)
 	end))
 end
 
--- The Ionicons face the icon component draws its glyphs from. It is embedded the same way: a
--- compiled binary starts with nothing unpacked, so the face has to travel as a module.
-local face = build:read("assets/fonts/Ionicons.ttf")
-build:write("icon_font.lua", "return \"" .. toLuaLiteral(face) .. "\"\n")
+--- Writes one face as a module that returns its bytes.
+---@param name string
+---@param module string
+local function embed(name, module)
+	local face = build:read("assets/fonts/" .. name)
+	build:write(module .. ".lua", "return \"" .. toLuaLiteral(face) .. "\"\n")
+end
+
+-- The face the icon component draws its glyphs from, and the two weights the app's text is set in.
+embed("Icons.ttf", "icon_font")
+embed("Quicksand-SemiBold.ttf", "text_font_semibold")
+embed("Quicksand-Bold.ttf", "text_font_bold")

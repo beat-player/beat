@@ -221,7 +221,8 @@ end
 ---@param latin number
 ---@return number
 local function inkWidth(app, value, style, size, latin)
-	return measure.width(app, value, style) or measure.estimate(value, size, latin)
+	-- A box a fraction of a pixel short of its text ends it in an ellipsis.
+	return math.ceil(measure.width(app, value, style) or measure.estimate(value, size, latin)) + 1
 end
 
 --- How far the rail is from its narrow form: 0 while it is collapsed, 1 at the width the settings

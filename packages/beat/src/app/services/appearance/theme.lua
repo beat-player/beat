@@ -5,6 +5,7 @@
 -- theme from `app.services.appearance.theme` and asks the service for a name or an accent, so this
 -- module is never required from outside `services/appearance/`.
 local sty = require("wonderland").sty
+local TEXT_FONT = require("beat-ui.font")
 
 ---@class beat.ThemeModule
 ---@field new fun(name: string?, accent: string?, scale: number?, fontFamily: string?): beat.Theme
@@ -23,8 +24,8 @@ local THEMES = {
 		hover = "#23272f",
 		active = "#2a2f38",
 		text = "#f4f6f9",
-		muted = "#9aa3b2",
-		faint = "#6f7786",
+		muted = "#a8b0be",
+		faint = "#868f9e",
 		border = "#ffffff12",
 		overlay = "#000000b8",
 		scrim = "#000000a6",
@@ -42,8 +43,8 @@ local THEMES = {
 		hover = "#e7e9ee",
 		active = "#dfe2e8",
 		text = "#111318",
-		muted = "#5c6474",
-		faint = "#8a93a3",
+		muted = "#545c6b",
+		faint = "#6d7686",
 		border = "#00000014",
 		overlay = "#00000040",
 		scrim = "#ffffffa6",
@@ -61,8 +62,8 @@ local THEMES = {
 		hover = "#1a1a20",
 		active = "#22222a",
 		text = "#f7f7fa",
-		muted = "#9b9ba6",
-		faint = "#6d6d78",
+		muted = "#a9a9b3",
+		faint = "#85858f",
 		border = "#ffffff12",
 		overlay = "#000000c8",
 		scrim = "#000000b0",
@@ -106,14 +107,22 @@ local function accentDefinition(value)
 	return nil, false
 end
 
-local TYPE = { xs = 12, sm = 13, base = 14, md = 15, lg = 19, xl = 24, xxl = 30, hero = 46 }
+-- How tall a line of each kind is, which is a fifth more than its letters. Every step is one an eye
+-- can tell from the next, and what each is for:
+--   xs    a count, a clock, a badge
+--   sm    what is said about something: an artist, a description, a control's label
+--   base  the thing itself: a title in a list, what is typed in a field
+--   md    a lead line
+--   lg    the heading of a section, a dialog or a menu
+--   xl, xxl, hero  the title of a page
+local TYPE = { xs = 15, sm = 17, base = 19, md = 21, lg = 25, xl = 30, xxl = 38, hero = 58 }
 
 -- The largest size a theme works out ahead of time. Every fixed size a view asks for is well
 -- under this; a size beyond it -- a width, a count -- is worked out on the spot.
 local MAX_CACHED_PX = 1200
 
 -- Below this, hinted grayscale text loses its counters and even spacing: a 90% UI scale would
--- otherwise bake an 11 px token at 10 px, which is where the small copy stopped reading cleanly.
+-- otherwise bake the smallest token below the size its strokes stay apart at.
 local MIN_PIXEL_HEIGHT = 15
 
 local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
@@ -162,8 +171,6 @@ end
 ---@field nowPlaying beat.NowPlayingStyles?
 ---@field nowPlayingMobile beat.NowPlayingStyles?
 ---@field updateBar beat.UpdateBarDraw?
----@field updateStyles beat.UpdateStyles?
----@field updatePanel beat.UpdatePanel?
 ---@field settingsSegment table<number, table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>>?
 
 ---@class beat.Theme.Types
@@ -241,7 +248,7 @@ function theme.new(name, accent, scale, fontFamily)
 		mix = 1,
 		accentColour = chosen.colour,
 		accentInk = chosen.ink,
-		fontFamily = fontFamily or "Inter",
+		fontFamily = fontFamily or TEXT_FONT,
 		scale = ratio,
 		pixels = pixels,
 		types = types

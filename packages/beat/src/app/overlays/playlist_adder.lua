@@ -90,7 +90,7 @@ local function adderStyles(theme, width)
 			trailIcon = theme:px(16),
 			names = sty():column():w(textWidth):gap(theme:px(1)),
 			title = theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
-			subtitle = theme:s():w(textWidth):text(theme:type("xs")):fg(theme:color("muted")):ellipsis(),
+			subtitle = theme:s():w(textWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 			fallbackCover = sty()
 				:size(coverSize, coverSize):radius(theme:radius("sm")):bg(theme:color("elevated")):row():align("center")
 				:justify("center"),
@@ -107,7 +107,7 @@ local function adderStyles(theme, width)
 			headerTitle = theme:s()
 				:w(width - theme:px(36)):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis(),
 			section = sty():row():w(width):h(theme:px(20)):gap(rowGap):align("center"):justify("space-between"),
-			sectionTitle = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("muted")),
+			sectionTitle = theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")),
 			sectionCount = theme:s():text(theme:type("xs")):fg(theme:color("faint")),
 			emptyBlock = sty()
 				:column():w(width):h(theme:px(176)):align("center"):justify("center"):gap(theme:px(8)),

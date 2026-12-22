@@ -1,0 +1,14 @@
+# Icons
+
+[Phosphor Icons](https://phosphoricons.com) 2.1.1, under the MIT licence in `LICENSE`.
+The bar of the two skip icons is thickened to hold up at the size the player draws them.
+
+`../src/assets/fonts/Icons.ttf` is generated from these files, from the repository root:
+
+```sh
+npm install --no-save svgicons2svgfont svg2ttf
+node tools/build-icon-font.cjs
+```
+
+The `GLYPHS` table in `../src/icon.lua` maps an icon's name in the app to its codepoint, and must
+match the table in `tools/build-icon-font.cjs`.

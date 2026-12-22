@@ -264,9 +264,9 @@ local function searchTagFilter(app, width)
 	-- kept with the theme rather than made again on every scroll step.
 	local filterStyles = styles.of(theme, "searchFilter") --[[@as beat.pages.SearchFilterStyles]]
 	if filterStyles.label == nil then
-		filterStyles.label = theme:s():wrel(1.0):text(theme:type("xs")):weight("bold"):fg(theme:color("muted"))
+		filterStyles.label = theme:s():wrel(1.0):text(theme:type("base")):weight("bold"):fg(theme:color("text"))
 		filterStyles.actions = sty():row():w(theme:px(120)):gap(theme:px(8)):align("center"):justify("end")
-		filterStyles.head = sty():row():wrel(1.0):h(theme:px(18)):justify("space-between"):align("center")
+		filterStyles.head = sty():row():wrel(1.0):h(theme:px(24)):justify("space-between"):align("center")
 		filterStyles.allActive = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("accent"))
 		filterStyles.allIdle = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("muted"))
 		filterStyles.anyActive = filterStyles.allActive
@@ -289,7 +289,7 @@ local function searchTagFilter(app, width)
 	end
 
 	local rows = math.ceil(#tags / columns)
-	local height = theme:px(18) + theme:px(8) + rows * theme:px(28) + math.max(0, rows - 1) * theme:px(8) + theme:px(4)
+	local height = theme:px(24) + theme:px(8) + rows * theme:px(28) + math.max(0, rows - 1) * theme:px(8) + theme:px(4)
 	local boxSlot = styles.of(theme, "searchFilterBox", height) --[[@as { style: wonderland.StyleBuilder? }]]
 	local box = boxSlot.style
 	if box == nil then

@@ -4,10 +4,10 @@
 -- there; a desktop stays open to show the download and then asks for the restart that swaps the
 -- executable.
 local wonderland = require("wonderland")
-local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local platform = require("beat.platform")
 
-local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local div, sty = wonderland.div, wonderland.sty
 
 ---@class beat.UpdateOverlayState: beat.OverlayState
 
@@ -218,65 +218,6 @@ local function barView(theme, width, height, fraction, indeterminate)
 	return div():style(record.style):clip():canvas(record.draw)
 end
 
---- The dialog's text and action row: the same for every frame of every status, on this theme.
----@class beat.UpdateStyles
----@field title wonderland.StyleBuilder
----@field offer wonderland.StyleBuilder
----@field detail wonderland.StyleBuilder
----@field bytes wonderland.StyleBuilder
----@field actions wonderland.StyleBuilder
----@field overlay wonderland.StyleBuilder
-
----@param theme beat.Theme
----@return beat.UpdateStyles
-local function updateStyles(theme)
-	local cache = theme:cache()
-	local record = cache.updateStyles
-	if record ~= nil then return record end
-	local lineHeight = theme:px(18)
-	record = {
-		title = theme:s():wrel(1.0):h(theme:px(26)):text(theme:type("lg")):weight("bold"):fg(theme:color("text")),
-		offer = theme:s():wrel(1.0):h(lineHeight):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
-		detail = theme:s():wrel(1.0):h(lineHeight):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
-		bytes = theme:s():wrel(1.0):h(theme:px(14)):text(theme:type("xs")):fg(theme:color("muted")):ellipsis(),
-		actions = sty():row():wrel(1.0):h(theme:px(38)):gap(theme:px(8)):align("center"):justify("end"),
-		overlay = sty():fill():offset(0, 0):z(120):column():align("center"):justify("center"):bg(theme:color("overlay"))
-	}
-	cache.updateStyles = record
-	return record
-end
-
---- The panel's box and the size it was made for.
----@class beat.UpdatePanel
----@field width number
----@field height number
----@field style wonderland.StyleBuilder
-
----@param value unknown
----@return value is beat.UpdatePanel
-local function isUpdatePanel(value)
-	return type(value) == "table"
-end
-
---- The panel at the size its content came to, kept on the theme until that size changes.
----@param theme beat.Theme
----@param width number
----@param height number
----@param pad number
----@param gap number
----@return wonderland.StyleBuilder
-local function panelStyle(theme, width, height, pad, gap)
-	local cache = theme:cache()
-	local kept = cache.updatePanel
-	if isUpdatePanel(kept) and kept.width == width and kept.height == height then return kept.style end
-	local style = sty()
-		:w(width):h(height):column():pad(pad):gap(gap):radius(theme:radius("lg"))
-		:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-		:shadow(0, theme:px(16), theme:px(42), "#00000080")
-	cache.updatePanel = { width = width, height = height, style = style }
-	return style
-end
-
 ---@param app beat.App
 ---@param _overlay beat.OverlayInstance<beat.UpdateOverlayState>
 ---@param window wonderland.RenderWindow
@@ -284,89 +225,34 @@ function update.view(app, _overlay, window)
 	local service = app.services.update
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
-	local panelWidth = ctx:panelWidth(380)
-	local pad = theme:px(20)
-	local gap = theme:px(14)
-	local titleHeight = theme:px(26)
-	local lineHeight = theme:px(18)
-	local buttonHeight = theme:px(38)
-	local barHeight = theme:px(6)
-	local bytesHeight = theme:px(14)
+	local body = dialog.new(app, window, 400)
 	local status = service.status
-	local offer = service.offer
-	local styles = updateStyles(theme)
-
-	local detail
+	body:copy(offerLine(service.offer))
 	local actions
-	local bar
-	local barBytes
 	if status == "downloading" then
 		-- The service's own numbers are read here rather than poured into a fresh record: the bar
 		-- and the two lines keep their own values and change only when a percent or a byte arrives.
-		local fraction = service.progress
-		local total = service.progressTotal
-		detail = downloadText(fraction)
-		bar = barView(theme, panelWidth - pad * 2, barHeight, fraction, total == nil)
-		barBytes = update.bytesText(service.progressReceived, total)
+		local fraction, total = service.progress, service.progressTotal
+		body:copy(downloadText(fraction))
+		body:add(barView(theme, body.inner, theme:px(6), fraction, total == nil), theme:px(6))
+		local bytes = update.bytesText(service.progressReceived, total)
+		if bytes ~= nil then body:copy(bytes) end
 	elseif status == "ready" then
-		detail = "Restart beat to finish"
-		actions = div()
-			:style(styles.actions)
-			:children({
-				ui.button(
-					ctx,
-					{
-						label = "Restart",
-						onClick = { type = "relaunchUpdate" },
-						variant = "primary",
-						height = theme:px(36),
-						width = theme:px(96)
-					}
-				)
-			})
+		body:copy("Restart beat to finish")
+		actions = { dialog.button(app, ctx, "Restart", { type = "relaunchUpdate" }, "primary") }
 	else
-		detail = installedLine(service.installedVersion)
-		actions = div()
-			:style(styles.actions)
-			:children({
-				ui.button(
-					ctx,
-					{ label = "Later", onClick = { type = "dismiss" }, variant = "quiet", height = theme:px(36), width = theme:px(84) }
-				),
-				ui.button(
-					ctx,
-					{ label = "Update", onClick = { type = "applyUpdate" }, variant = "primary", height = theme:px(36), width = theme:px(96) }
-				)
-			})
+		body:copy(installedLine(service.installedVersion))
+		actions = {
+			dialog.button(app, ctx, "Later", { type = "dismiss" }),
+			dialog.button(app, ctx, "Update", { type = "applyUpdate" }, "primary")
+		}
 	end
 
-	local children = {
-		text("Update available"):style(styles.title),
-		text(offerLine(offer)):style(styles.offer),
-		text(detail):style(styles.detail)
-	}
-	local contentHeight = titleHeight + lineHeight * 2
-	if bar ~= nil then
-		children[#children + 1] = bar
-		contentHeight = contentHeight + barHeight
-	end
-	if barBytes ~= nil then
-		children[#children + 1] = text(barBytes):style(styles.bytes)
-		contentHeight = contentHeight + bytesHeight
-	end
-	if actions ~= nil then
-		children[#children + 1] = actions
-		contentHeight = contentHeight + buttonHeight
-	end
-
-	local gaps = #children - 1
-	local panelHeight = pad * 2 + contentHeight + gap * gaps
-	local panel = div()
-		:style(panelStyle(theme, panelWidth, panelHeight, pad, gap))
-		:onClick({ type = "keep" })
-		:children(children)
-
-	return div():style(styles.overlay):children({ panel })
+	return body:view({
+		title = "Update available",
+		dismiss = false,
+		actions = actions
+	})
 end
 
 return update

@@ -82,7 +82,7 @@ local function searchTagFilter(app, width)
 			:onClick({ type = "clearTagFilter" })
 	end
 	local headerChildren = {
-		text("Filter by tag"):style(theme:s():wrel(1.0):text(theme:type("xs")):weight("bold"):fg(theme:color("muted"))),
+		text("Filter by tag"):style(theme:s():wrel(1.0):text(theme:type("base")):weight("bold"):fg(theme:color("text"))),
 		div():style(sty():row():w(theme:px(120)):gap(theme:px(8)):align("center"):justify("end")):children(headerActions)
 	}
 

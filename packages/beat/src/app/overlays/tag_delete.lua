@@ -1,11 +1,9 @@
 -- The one destructive tag action asks first: a tag that has never been put on a track goes
 -- straight away, but one that has is also what its automatic playlist is built from. The
 -- dialog says how many tracks are involved before anything is removed.
-local wonderland = require("wonderland")
-local ui = require("beat-ui")
+local dialog = require("beat.app.components.dialog")
 local format = require("beat.app.components.helpers.format")
 
-local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 ---@class beat.TagDeleteState: beat.OverlayState
 ---@field id number
@@ -61,58 +59,17 @@ function tagDelete.view(app, overlay, window)
 	local tag = app.services.collections.taxonomy.tagById[state.id]
 	if tag == nil then return nil end
 
-	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
-	local panelWidth = ctx:panelWidth(380)
-	local pad = theme:px(18)
-	local panelHeight = theme:px(154)
-
-	local deleteStyle = sty()
-		:w(theme:px(88)):h(theme:px(30)):radius(theme:radius("full")):align("center"):justify("center")
-		:bg(theme:color("danger"))
-	local deleteHover = sty()
-		:w(theme:px(88)):h(theme:px(30)):radius(theme:radius("full")):align("center"):justify("center")
-		:bg(theme:color("danger")):bright(1.08)
-
-	local panel = div()
-		:style(
-			sty()
-				:w(panelWidth):h(panelHeight):column():pad(pad):gap(theme:px(10)):radius(theme:radius("lg"))
-				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
-				:shadow(0, theme:px(16), theme:px(42), "#00000080")
-		):onClick({ type = "keep" })
-		:children(
-			{
-				text("Delete “" .. tag.name .. "”?")
-					:style(theme:s():wrel(1.0):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()),
-				text("It is used on " .. format.count(tag.count, "track") .. ".")
-					:style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()),
-				text("Its automatic playlist will be deleted too.")
-					:style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()),
-				div()
-					:style(sty():row():wrel(1.0):h(theme:px(32)):gap(theme:px(8)):align("center"):justify("end"))
-					:children(
-						{
-							ui.button(
-								ctx,
-								{
-									label = "Cancel",
-									onClick = { type = "cancelDeleteTag" },
-									height = theme:px(30),
-									width = theme:px(80)
-								}
-							),
-							div()
-								:style(deleteStyle):hover(deleteHover):onClick({ type = "confirmDeleteTag" })
-								:children(text("Delete"):style(theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("bg"))))
-						}
-					)
-			}
-		)
-
-	return div()
-		:style(sty():fill():offset(0, 0):z(124):column():align("center"):justify("center"):bg(theme:color("overlay")))
-		:onClick({ type = "cancelDeleteTag" }):children({ panel })
+	local body = dialog.new(app, window, 400)
+	body:copy("It is used on " .. format.count(tag.count, "track") .. ". Its automatic playlist will be deleted too.")
+	return body:view({
+		title = "Delete “" .. tag.name .. "”?",
+		dismiss = { type = "cancelDeleteTag" },
+		actions = {
+			dialog.button(app, ctx, "Cancel", { type = "cancelDeleteTag" }),
+			dialog.button(app, ctx, "Delete", { type = "confirmDeleteTag" }, "danger")
+		}
+	})
 end
 
 return tagDelete
