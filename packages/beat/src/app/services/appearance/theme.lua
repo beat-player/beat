@@ -110,6 +110,20 @@ function theme.basePalette(base)
 	return copy, name
 end
 
+-- The three beat comes with, in the order they are offered.
+local BUILT_IN = { "night", "day", "amoled" }
+
+---@return string[]
+function theme.builtIn()
+	return BUILT_IN
+end
+
+---@param name string
+---@return table<string, string>
+function theme.paletteNamed(name)
+	return (paletteOf(name))
+end
+
 ---@param files beat.ThemeFile[]
 function theme.setFiles(files)
 	FILES = {}
@@ -251,14 +265,15 @@ local MAX_CACHED_PX = 1200
 -- otherwise bake the smallest token below the size its strokes stay apart at.
 local MIN_PIXEL_HEIGHT = 15
 
-local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999 }
+local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999, circle = 999 }
 
 -- How much of a corner each roundness has. Square takes the pills and the round buttons with it.
 local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
----@field roundness string?
+---@field roundness string? # "theme" for what the theme file says
+---@field coverPlay boolean?
 ---@field roundArtists boolean?
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
@@ -309,6 +324,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field types beat.Theme.Types # And each type height
 ---@field corners number # What every corner is multiplied by
 ---@field border number # How thick a line is, before the scale
+---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
@@ -335,6 +351,8 @@ function theme.new(name, accent, scale, look)
 	if accent == "theme" then accent = file ~= nil and file.accent or nil end
 	local chosen, custom = accentDefinition(accent)
 	if chosen == nil then chosen = ACCENTS.lime end
+	local corners = ROUNDNESS[look?.roundness or "soft"] or 1
+	if look?.roundness == "theme" and file ~= nil and file.corners ~= nil then corners = file.corners end
 	local drawn = visibleAccent(palette, chosen)
 	local colours = {}
 	for key, value in pairs(palette) do colours[key] = value end
@@ -368,8 +386,9 @@ function theme.new(name, accent, scale, look)
 		accentColour = drawn.colour,
 		accentInk = drawn.ink,
 		fontFamily = file ~= nil and file.font or TEXT_FONT,
-		corners = file ~= nil and file.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
+		corners = corners,
 		border = file ~= nil and file.border or 2,
+		coverPlay = look?.coverPlay ~= false,
 		roundArtists = look?.roundArtists ~= false,
 		scale = ratio,
 		pixels = pixels,
@@ -488,7 +507,10 @@ end
 ---@param name string
 ---@return number
 function Theme:radius(name)
-	-- A pill is as round as it can be at any roundness that is round at all.
+	-- What is a circle by what it is -- a play button, a badge, a color to pick -- stays one. A pill
+	-- is as round
+	-- as it can be at any roundness that is round at all.
+	if name == "circle" then return RADII.circle end
 	if name == "full" then return self.corners > 0 and RADII.full or 0 end
 	return math.floor((RADII[name] or RADII.md) * self.scale * self.corners + 0.5)
 end

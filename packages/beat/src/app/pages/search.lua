@@ -379,7 +379,7 @@ local function noResults(app, ctx, query, width)
 			{
 				centred(
 					div()
-						:style(sty():size(disc, disc):radius(theme:radius("full")):bg(theme:color("accent", 0.12)):align("center"):justify("center"))
+						:style(sty():size(disc, disc):radius(theme:radius("circle")):bg(theme:color("accent", 0.12)):align("center"):justify("center"))
 						:children(ui.icon(ctx, { name = "search", size = theme:px(30), colour = theme:color("accent") })),
 					disc
 				),

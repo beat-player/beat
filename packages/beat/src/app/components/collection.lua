@@ -331,7 +331,7 @@ function collection.view(app, props)
 		style.coverSize, style.infoHeight = coverSize, infoHeight
 		style.cover = sty():size(coverSize, coverSize):radius(theme:radius("lg"))
 		style.play = sty()
-			:size(theme:px(52), theme:px(52)):radius(theme:radius("full")):bg(theme:color("accent")):align("center")
+			:size(theme:px(52), theme:px(52)):radius(theme:radius("circle")):bg(theme:color("accent")):align("center")
 			:justify("center")
 		style.info = phoneHero
 				and (sty():column():h(infoHeight):justify("center"):align("center"):gap(theme:px(8)):w(content))

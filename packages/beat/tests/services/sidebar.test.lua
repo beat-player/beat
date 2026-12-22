@@ -36,7 +36,7 @@ local function settingsValues(reduceMotion)
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true,
+		roundArtists = true, coverPlay = true,
 		reduceMotion = reduceMotion,
 		minimizeToTray = false,
 		checkUpdates = false,

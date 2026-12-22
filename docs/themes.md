@@ -8,9 +8,13 @@ A theme is a JSON file in the `themes` folder of beat's config directory:
 | macOS | `~/Library/Application Support/beat/themes` |
 | Windows | `%APPDATA%\beat\themes` |
 
-**New theme** in Settings writes one with every value of the theme you are using, and switches to it.
-beat reads the folder again every second, so a change shows as soon as you save. If something in the
-file is wrong, Settings says what, and the rest of the theme is still used.
+**Settings → All themes** shows every theme you have. To add one there, paste a link to its `.json` file
+(a GitHub link to the file works), choose a file, or drop one on the page. beat puts it in the folder
+above and switches to it.
+
+**New theme**, on the same page, writes a file with every color of the theme you are using, and switches
+to it. beat reads the folder again every second, so a change shows as soon as you save. If something in
+the file is wrong, the page says what, and the rest of the theme is still used.
 
 ```json
 {
@@ -33,7 +37,7 @@ Everything is optional.
 |---|---|
 | `name` | What Settings calls it. The file's name if you leave it out. |
 | `base` | `night`, `day` or `amoled`. Colors you leave out come from it. |
-| `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. Wins over the Corners setting. |
+| `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. Choosing something else for Corners in settings replaces it until the file is saved with another value. |
 | `border` | How thick lines are, from 0 to 6. The default is 2. |
 | `font` | A font installed on your machine. |
 | `colors` | See below. `#rgb`, `#rrggbb` or `#rrggbbaa`. |

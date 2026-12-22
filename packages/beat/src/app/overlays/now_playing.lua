@@ -164,7 +164,7 @@ local function shuffleButton(app, ctx, size, hit, mode)
 			content = sty():size(hit, hit),
 			glyph = sty():size(glyphSize, glyphSize):offset((hit - glyphSize) / 2, (hit - glyphSize) / 2),
 			badge = sty()
-				:size(badgeSize, badgeSize):radius(theme:radius("full")):bg(theme:color("bg")):align("center")
+				:size(badgeSize, badgeSize):radius(theme:radius("circle")):bg(theme:color("bg")):align("center")
 				:justify("center"):offset(hit - badgeSize, hit - badgeSize),
 			badgeGlyph = math.max(8, math.floor(badgeSize * 0.72 + 0.5))
 		}
@@ -529,7 +529,7 @@ local function stageRecord(
 		return record
 	end
 
-	local radius = theme:radius("full")
+	local radius = theme:radius("circle")
 	record = {
 		width = width,
 		stacked = stacked,

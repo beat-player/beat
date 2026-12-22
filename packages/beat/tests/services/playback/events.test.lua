@@ -168,7 +168,7 @@ local function start(albums)
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true,
+		roundArtists = true, coverPlay = true,
 		reduceMotion = false,
 		minimizeToTray = false,
 		checkUpdates = false,

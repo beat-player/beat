@@ -134,6 +134,7 @@ test.it("rounds every corner by the roundness, and artists by their own", functi
 	local square = settings.new("night", "lime", 1, { roundness = "square", roundArtists = true })
 	test.equal(square:radius("md"), 0)
 	test.equal(square:radius("full"), 0, "square takes the pills with it")
+	test.truthy(square:radius("circle") > 100, "but a play button is a circle whatever the corners are")
 	test.truthy(square:artistRadius("sm") > 100, "but not a circle that was asked for")
 	local round = settings.new("night", "lime", 1, { roundness = "round", roundArtists = false })
 	test.equal(round:radius("md"), soft * 2)
@@ -181,10 +182,58 @@ test.it("follows a theme file as it is saved", function()
 	service:step(104)
 	test.equal(service.theme.name, "night", "and one that is gone is the night theme")
 
-	local name = assert(require("beat.app.services.appearance.files").create(service.theme))
+	local files = require("beat.app.services.appearance.files")
+	local name = assert(files.create(service.theme))
 	service:step(106)
 	test.equal(assert(service.files[1]).file, name)
 	test.equal(assert(service.files[1]).problem, nil, "the one it writes to start from has nothing wrong with it")
+
+	-- Corners are set in the file and in the settings: the last one to change is what is drawn.
+	local values, on = service.settings.values, assert(service.on)
+	fs.write(folder .. "/themes/reef.json", [[{ "corners": "round" }]])
+	service:step(108)
+	on.theme(service, { type = "theme", name = "file:reef" })
+	test.equal(service.theme.corners, 2)
+	on.roundness(service, { type = "roundness", value = "square" })
+	test.equal(service.theme.corners, 0, "the setting is not held back by the file")
+	fs.write(folder .. "/themes/reef.json", [[{ "corners": "round", "border": 2 }]])
+	service:step(110)
+	test.equal(service.theme.corners, 0, "nor by the file being saved for something else")
+	fs.write(folder .. "/themes/reef.json", [[{ "corners": 3 }]])
+	service:step(112)
+	test.equal(service.theme.corners, 3)
+	on.theme(service, { type = "theme", name = "night" })
+	test.equal(service.theme.corners, 1)
+	test.equal(values.roundness, "soft")
+
+	-- One from a link, one that is not a theme, and taking one out while it is on.
+	local ThemeInstall = require("beat.app.services.appearance.theme_install")
+	local said = ""
+	local asked = {} --[[@as beat.HttpRequest]]
+	local install = ThemeInstall.new({
+		app = { act = function(_, message) assert((on --[[@as table<string, fun(self: beat.AppearanceService, message: beat.AnyMessage)>]])[message.type])(service, message) end },
+		appearance = service,
+		http = { request = function(_, request) asked = request end } --[[@as beat.HttpService]],
+		toasts = { list = {}, new = function() end, show = function(_, words) said = words end } --[[@as beat.ToastsService]],
+		window = function() end
+	} --[[@as beat.ThemeInstallService]])
+	install:install("  https://github.com/a/b/blob/main/My%20Reef.json?x=1 ")
+	test.equal(asked.url, "https://raw.githubusercontent.com/a/b/main/My%20Reef.json?x=1")
+	asked.onDone({ status = 200, body = [[{ "name": "Deep" }]] })
+	test.equal(values.theme, "file:My Reef")
+	test.equal(said, "Added Deep")
+	asked.onDone({ status = 200, body = "<!doctype html>" })
+	test.equal(said, "That isn't a theme file")
+	test.equal(assert(service:fileFor("file:My Reef")).name, "Deep", "and what was there is still there")
+	asked.onDone({ status = 404, body = "" })
+	test.equal(said, "Couldn't download that theme")
+	install:install("theme.json")
+	test.equal(said, "Paste a link to a .json theme file")
+	test.equal(files.nameFor("https://x.y/..%2f..%2fetc.json"), "2f2fetc.json")
+	test.equal(files.nameFor("C:\\themes\\Sea.JSON"), "Sea.json")
+	install:remove("file:My Reef")
+	test.equal(values.theme, "night")
+	test.equal(service:fileFor("file:My Reef"), nil)
 
 	paths.directory = before
 	fs.rmdir(folder)

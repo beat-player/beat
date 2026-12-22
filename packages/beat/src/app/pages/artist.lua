@@ -68,7 +68,7 @@ local function pageStyles(theme, content, heroSize, heroHeight, albumsHeight, co
 	kept.count = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 	kept.actionsRow = sty():row():h(theme:px(38)):gap(theme:px(10)):align("center")
 	kept.play = sty()
-		:size(theme:px(38), theme:px(38)):radius(theme:radius("full")):bg(theme:color("accent")):align("center")
+		:size(theme:px(38), theme:px(38)):radius(theme:radius("circle")):bg(theme:color("accent")):align("center")
 		:justify("center")
 	kept.playLabel = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("text"))
 	kept.topBox = sty():column():wrel(1.0):h(topHeight):gap(2)

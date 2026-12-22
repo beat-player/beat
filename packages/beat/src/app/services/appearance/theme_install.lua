@@ -1,0 +1,161 @@
+-- Bringing a theme in from somewhere else -- a link, a file on this device -- and taking one out. The
+-- appearance service has the themes; this has what it takes to fetch one.
+local fs = require("fs")
+local path = require("path")
+local trash = require("beat.trash")
+local files = require("beat.app.services.appearance.files")
+local Picker = require("beat.app.services.scan.picker")
+
+-- How often an open file dialog is checked for an answer.
+local PICK_INTERVAL = 0.25
+
+-- A theme is a page of text. Anything this long is something else.
+local MOST_BYTES = 256 * 1024
+
+---@class beat.ThemeInstallHandlers
+---@field themeInstall fun(self: beat.ThemeInstallService, message: beat.ThemeInstallMessage)
+---@field themePick fun(self: beat.ThemeInstallService)
+---@field themeImport fun(self: beat.ThemeInstallService, message: beat.ThemeImportMessage)
+---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
+
+---@class beat.ThemeInstallService: beat.Service
+---@field on beat.ThemeInstallHandlers?
+---@field app beat.App
+---@field appearance beat.AppearanceService
+---@field http beat.HttpService
+---@field toasts beat.ToastsService
+---@field window fun(): winit.Window?
+---@field pick beat.FolderPick?
+local ThemeInstall = {}
+ThemeInstall.__index = ThemeInstall
+ThemeInstall.needs = { "app", "appearance", "http", "toasts", "window" }
+
+---@param deps { app: beat.App, appearance: beat.AppearanceService, http: beat.HttpService, toasts: beat.ToastsService, window: fun(): winit.Window? }
+---@return beat.ThemeInstallService
+function ThemeInstall.new(deps)
+	return setmetatable({
+		app = deps.app,
+		appearance = deps.appearance,
+		http = deps.http,
+		toasts = deps.toasts,
+		window = deps.window
+	}, ThemeInstall)
+end
+
+--- The address of the file itself, where a link is to the page a site shows it on.
+---@param url string
+---@return string
+local function rawAddress(url)
+	local repo, rest = url:match("^https?://github%.com/([^/]+/[^/]+)/blob/(.+)$")
+	if repo ~= nil then return "https://raw.githubusercontent.com/" .. repo .. "/" .. rest end
+	return url
+end
+
+--- Adds a theme and switches to it, which is what someone adding one is about to do.
+---@param from string # Where it came from
+---@param bytes string
+function ThemeInstall:add(from, bytes)
+	local name = files.nameFor(from)
+	if name == nil or #bytes > MOST_BYTES then
+		self.toasts:show("That isn't a theme file", "error")
+		return
+	end
+	local made, problem = files.add(name, bytes)
+	if made == nil then
+		self.toasts:show(problem or "Couldn't add that theme", "error")
+		return
+	end
+	self.appearance:readFiles()
+	self.app:act({ type = "theme", name = made.id })
+	self.toasts:show("Added " .. made.name, "info")
+end
+
+---@param url string
+function ThemeInstall:install(url)
+	local address = rawAddress(url:match("^%s*(.-)%s*$") or "")
+	if not address:match("^https?://[^/]+/.") then
+		self.toasts:show("Paste a link to a .json theme file", "error")
+		return
+	end
+	self.http:request({
+		url = address,
+		onDone = function(response)
+			if response.status ~= 200 or response.body == nil then
+				self.toasts:show("Couldn't download that theme", "error")
+				return
+			end
+			self:add(address, response.body)
+		end
+	})
+end
+
+---@param file string
+function ThemeInstall:importFile(file)
+	local bytes = fs.read(file)
+	if bytes == nil then
+		self.toasts:show("Couldn't read " .. path.basename(file), "error")
+		return
+	end
+	self:add(file, bytes)
+end
+
+--- Takes a theme out, to the trash: someone may have spent an evening on it.
+---@param id string
+function ThemeInstall:remove(id)
+	local file = self.appearance:fileFor(id)
+	if file == nil then return end
+	local outcome = trash.delete(path.join(files.folder(), file.file))
+	if outcome == nil then
+		self.toasts:show("Couldn't remove " .. file.name, "error")
+		return
+	end
+	if self.appearance.settings.values.theme == id then
+		self.app:act({ type = "theme", name = self.appearance.theme.isDark and "night" or "day" })
+	end
+	self.appearance:readFiles()
+	self.toasts:show("Removed " .. file.name, "info")
+end
+
+---@return boolean changed
+---@return boolean|number busy
+function ThemeInstall:step()
+	local pick = self.pick
+	if pick == nil then return false, false end
+	local chosen, status = Picker.poll(pick)
+	if chosen == nil and status == nil then return false, PICK_INTERVAL end
+	self.pick = nil
+	if chosen ~= nil then
+		self:importFile(chosen)
+	elseif status == "no-picker" then
+		self.toasts:show("No file picker is available on this device", "error")
+	end
+	return true, false
+end
+
+function ThemeInstall:close()
+	local pick = self.pick
+	self.pick = nil
+	if pick ~= nil then Picker.cancel(pick) end
+end
+
+ThemeInstall.on = {
+	---@param self beat.ThemeInstallService
+	---@param message beat.ThemeInstallMessage
+	themeInstall = function(self, message) self:install(message.url) end,
+	---@param self beat.ThemeInstallService
+	themePick = function(self)
+		if self.pick ~= nil then return end
+		self.pick = Picker.startFile(self.window(), {
+			title = "Choose a theme",
+			filters = { { name = "Themes", extensions = { "json" } } }
+		})
+	end,
+	---@param self beat.ThemeInstallService
+	---@param message beat.ThemeImportMessage
+	themeImport = function(self, message) self:importFile(message.path) end,
+	---@param self beat.ThemeInstallService
+	---@param message beat.ThemeRemoveMessage
+	themeRemove = function(self, message) self:remove(message.id) end
+}
+
+return ThemeInstall

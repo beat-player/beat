@@ -6,6 +6,7 @@ local settings = require("beat.app.services.settings")
 local motion = require("beat.app.services.motion")
 local ripple = require("beat.app.services.ripple")
 local appearance = require("beat.app.services.appearance")
+local themeInstall = require("beat.app.services.appearance.theme_install")
 local albumAccent = require("beat.app.services.appearance.album_accent")
 local toasts = require("beat.app.services.toasts")
 local scroll = require("beat.app.services.scroll")
@@ -20,6 +21,7 @@ local backup = require("beat.app.services.backup")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local settingsPage = "beat.app.pages.settings"
+local themesPage = "beat.app.pages.themes"
 local accentPicker = "beat.app.overlays.accent_picker"
 local menu = "beat.app.overlays.menu"
 local mobileMenu = "beat.app.overlays.mobile_menu"
@@ -44,7 +46,10 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("files", filesService)
 	handle.service("backup", backup)
 
+	handle.service("themeInstall", themeInstall)
+
 	handle.page("settings", settingsPage)
+	handle.page("themes", themesPage)
 	handle.overlay("accent_picker", accentPicker)
 	handle.overlay("menu", menu)
 	handle.overlay("mobile_menu", mobileMenu)

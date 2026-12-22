@@ -366,7 +366,7 @@ function accentPicker.view(app, overlay, window)
 		local colour = appearance:pickedColour(name)
 		local style, pick = kept.swatch[name], kept.pick[name]
 		if style == nil or pick == nil then
-			style = sty():size(size, size):radius(theme:radius("full")):bg(colour):align("center"):justify("center")
+			style = sty():size(size, size):radius(theme:radius("circle")):bg(colour):align("center"):justify("center")
 			pick = typeCode(colour)
 			kept.swatch[name], kept.pick[name] = style, pick
 		end

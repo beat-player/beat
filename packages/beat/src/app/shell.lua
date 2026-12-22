@@ -96,6 +96,10 @@ local function dropHint(app, page)
 		}
 	end
 
+	if page.kind == "themes" then
+		return { icon = "add", title = "Drop to add this theme", copy = "It's put in your themes folder" }
+	end
+
 	if page.kind == "album" and type(page.id) == "number" then
 		local library = app.services.library.current
 		if library ~= nil and library:album(page.id) ~= nil then
@@ -138,7 +142,7 @@ end
 ---@return wonderland.StyleBuilder
 local function dropIconBadgeStyle(ctx)
 	return sty()
-		:size(ctx:px(84), ctx:px(84)):radius(ctx:radius("full"))
+		:size(ctx:px(84), ctx:px(84)):radius(ctx:radius("circle"))
 		:column():align("center"):justify("center")
 		:bg(ctx:color("accent", 0.14))
 end

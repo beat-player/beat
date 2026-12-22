@@ -155,12 +155,12 @@ function home.view(app, page, window)
 		if artist.card == nil then
 			artist.card = sty():w(cardWidth):h(cardHeight):column():gap(theme:px(6))
 			artist.hover = sty():w(cardWidth):h(cardHeight):column():gap(theme:px(6)):bright(1.08)
-			artist.art = sty():size(cardWidth, cardWidth):radius(theme:radius("full")):bg(theme:color("elevated"))
+			artist.art = sty():size(cardWidth, cardWidth):radius(theme:artistRadius("md")):bg(theme:color("elevated"))
 			artist.name = theme:s():w(cardWidth):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
 			artist.role = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 		end
 		local cards = {}
-		local radius = theme:radius("full")
+		local radius = theme:artistRadius("md")
 		for at = 1, math.min(columns, #library.artists) do
 			local entry = library.artists[at]
 			if entry ~= nil then

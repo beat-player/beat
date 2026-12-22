@@ -82,6 +82,7 @@ local TRAY_MESSAGES = {
 --- | { kind: "library" }
 --- | { kind: "settings" }
 --- | { kind: "plugins" }
+--- | { kind: "themes" }
 --- | { kind: "folders" }
 --- | { kind: "album", id: number }
 --- | { kind: "artist", id: number }
@@ -101,6 +102,7 @@ local TRAY_MESSAGES = {
 
 --- The app's services by name, each one made before everything that needs it.
 ---@class beat.Services
+---@field albumAccent beat.AlbumAccentService
 ---@field appearance beat.AppearanceService
 ---@field backup beat.BackupService
 ---@field collections beat.CollectionsService
@@ -242,6 +244,8 @@ function App:savedRoute(saved)
 		return { kind = "library" }
 	elseif kind == "settings" then
 		return { kind = "settings" }
+	elseif kind == "themes" then
+		return { kind = "themes" }
 	elseif kind == "plugins" then
 		return { kind = "plugins" }
 	elseif kind == "playlists" then
@@ -759,6 +763,7 @@ function App:init(opts)
 	-- named here; an outside plugin can add more without changing this view.
 	---@type beat.Services
 	local services = {
+		albumAccent = collection:get("albumAccent"),
 		appearance = collection:get("appearance"),
 		backup = collection:get("backup"),
 		collections = collection:get("collections"),
@@ -1357,6 +1362,16 @@ function App:event(event, handler)
 				end
 			end
 			self:act({ type = "toast", text = "Drop a .lua plugin bundle to install it", tone = "error" })
+			return nil
+		end
+		if page ~= nil and page.kind == "themes" then
+			for _, drop in ipairs(event.paths or {}) do
+				if fs.isfile(drop) and drop:sub(-5):lower() == ".json" then
+					self:act({ type = "themeImport", path = drop })
+					return nil
+				end
+			end
+			self:act({ type = "toast", text = "Drop a .json theme file to add it", tone = "error" })
 			return nil
 		end
 		if page ~= nil and page.kind == "album" and type(page.id) == "number" then

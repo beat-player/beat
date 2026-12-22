@@ -178,7 +178,7 @@ local function shuffleMarkStyles(theme, size, background)
 		content = sty():size(size, size),
 		glyph = sty():size(glyphSize, glyphSize):offset((size - glyphSize) / 2, (size - glyphSize) / 2),
 		badge = sty()
-			:size(badgeSize, badgeSize):radius(theme:radius("full")):bg(background):align("center"):justify("center")
+			:size(badgeSize, badgeSize):radius(theme:radius("circle")):bg(background):align("center"):justify("center")
 			:offset(size - badgeSize, size - badgeSize),
 		badgeGlyph = math.max(SHUFFLE_BADGE_GLYPH_MIN, math.floor(badgeSize * SHUFFLE_BADGE_GLYPH_SCALE + 0.5))
 	}
@@ -322,7 +322,7 @@ local function barStyles(theme, width)
 		empty = empty,
 		controls = sty():row():w(controlsWidth):h("auto"):align("center"):gap(controlGap),
 		play = sty()
-			:size(theme:px(PLAY_SIZE), theme:px(PLAY_SIZE)):radius(theme:radius("full")):bg(theme:color("accent")):align("center")
+			:size(theme:px(PLAY_SIZE), theme:px(PLAY_SIZE)):radius(theme:radius("circle")):bg(theme:color("accent")):align("center")
 			:justify("center"),
 		-- The cover sits just above the bar's centre line, which the transport is on; the seek bar
 		-- hangs under it out of the flow, starting at the cover's left edge.
@@ -809,7 +809,7 @@ local function mobileStyles(theme, width)
 		title = theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
 		artist = theme:s():w(textWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		play = sty()
-			:size(playSize, playSize):radius(theme:radius("full")):bg(theme:color("accent")):align("center"):justify("center"),
+			:size(playSize, playSize):radius(theme:radius("circle")):bg(theme:color("accent")):align("center"):justify("center"),
 		-- The transparent box the play control's circle is centred in, so the circle stays 40 and
 		-- the target under it is 48.
 		playHit = sty():size(playHit, playHit):align("center"):justify("center"),

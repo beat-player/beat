@@ -70,7 +70,7 @@ local function testSettings()
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true,
+		roundArtists = true, coverPlay = true,
 		reduceMotion = false,
 		minimizeToTray = false,
 		checkUpdates = true,

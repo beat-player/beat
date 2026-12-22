@@ -183,7 +183,7 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 			:radius(ctx:radius("md")):bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border"))
 			:shadow(0, ctx:px(12), ctx:px(30), "#00000099"),
 		iconBox = sty()
-			:size(iconSize, iconSize):radius(ctx:radius("full")):bg(ctx:color("accent", 0.14)):row():align("center")
+			:size(iconSize, iconSize):radius(ctx:radius("circle")):bg(ctx:color("accent", 0.14)):row():align("center")
 			:justify("center"),
 		iconSize = ctx:px(28),
 		iconColour = ctx:color("text"),

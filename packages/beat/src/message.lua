@@ -225,6 +225,20 @@
 ---@class beat.RoundArtistsMessage: beat.MessageFields
 ---@field const type "roundArtists"
 ---@field value boolean
+---@class beat.CoverPlayMessage: beat.MessageFields
+---@field const type "coverPlay"
+---@field value boolean
+---@class beat.ThemeInstallMessage: beat.MessageFields
+---@field const type "themeInstall"
+---@field url string
+---@class beat.ThemePickMessage: beat.MessageFields
+---@field const type "themePick"
+---@class beat.ThemeImportMessage: beat.MessageFields
+---@field const type "themeImport"
+---@field path string
+---@class beat.ThemeRemoveMessage: beat.MessageFields
+---@field const type "themeRemove"
+---@field id string
 ---@class beat.CreateThemeMessage: beat.MessageFields
 ---@field const type "createTheme"
 ---@class beat.OpenThemesMessage: beat.MessageFields
@@ -638,6 +652,11 @@
 --- | beat.UiScaleMessage
 --- | beat.RoundnessMessage
 --- | beat.RoundArtistsMessage
+--- | beat.CoverPlayMessage
+--- | beat.ThemeInstallMessage
+--- | beat.ThemePickMessage
+--- | beat.ThemeImportMessage
+--- | beat.ThemeRemoveMessage
 --- | beat.CreateThemeMessage
 --- | beat.OpenThemesMessage
 --- | beat.ReduceMotionMessage

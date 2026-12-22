@@ -63,11 +63,11 @@ local function pickerStyles(theme, content)
 				:ellipsis(),
 			count = theme:s():w(countWidth):text(theme:type("sm")):fg(theme:color("muted")):align("end"),
 			badge = sty()
-				:size(badgeSize, badgeSize):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
+				:size(badgeSize, badgeSize):radius(theme:radius("circle")):bg(theme:color("accent", 0.14)):row():align("center")
 				:justify("center"),
 			divider = sty():wrel(1.0):h(theme:stroke()):bg(theme:color("border")),
 			emptyIcon = sty()
-				:size(theme:px(56), theme:px(56)):radius(theme:radius("full")):bg(theme:color("accent", 0.14)):row():align("center")
+				:size(theme:px(56), theme:px(56)):radius(theme:radius("circle")):bg(theme:color("accent", 0.14)):row():align("center")
 				:justify("center"),
 			emptyTitle = theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")),
 			emptyCopy = theme:s():text(theme:type("sm")):fg(theme:color("muted"))

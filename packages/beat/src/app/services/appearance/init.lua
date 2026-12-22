@@ -54,6 +54,7 @@ end
 ---@field accent fun(self: beat.AppearanceService, message: beat.AccentMessage)
 ---@field uiScale fun(self: beat.AppearanceService, message: beat.UiScaleMessage)
 ---@field roundness fun(self: beat.AppearanceService, message: beat.RoundnessMessage)
+---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
 ---@field createTheme fun(self: beat.AppearanceService)
 ---@field openThemes fun(self: beat.AppearanceService)
@@ -79,10 +80,8 @@ Appearance.needs = { "settings", "motion" }
 function Appearance.new(deps)
 	local values = deps.settings.values
 	local list, bytes = {}, ""
-	if platform.themeFiles then
-		local read, from = files.read(nil)
-		list, bytes = read or {}, from
-	end
+	local read, from = files.read(nil)
+	list, bytes = read or {}, from
 	theme.setFiles(list)
 	local current = themeFor(values)
 	return setmetatable(
@@ -199,11 +198,9 @@ Appearance.on = {
 		values.theme = message.name
 		-- A theme that comes with an accent is drawn in it, until another one is picked. One that
 		-- does not has none to be drawn in.
-		local own = false
-		for _, file in ipairs(self.files) do
-			if file.id == message.name then own = file.accent ~= nil end
-		end
-		if own then values.accent = "theme" elseif values.accent == "theme" then values.accent = "lime" end
+		local file = self:fileFor(message.name)
+		if file?.accent ~= nil then values.accent = "theme" elseif values.accent == "theme" then values.accent = "lime" end
+		if file?.corners ~= nil then values.roundness = "theme" elseif values.roundness == "theme" then values.roundness = "soft" end
 		self:change()
 	end,
 
@@ -229,6 +226,13 @@ Appearance.on = {
 	end,
 
 	---@param self beat.AppearanceService
+	---@param message beat.CoverPlayMessage
+	coverPlay = function(self, message)
+		self.settings.values.coverPlay = message.value
+		self:change(false)
+	end,
+
+	---@param self beat.AppearanceService
 	---@param message beat.RoundArtistsMessage
 	roundArtists = function(self, message)
 		self.settings.values.roundArtists = message.value
@@ -249,14 +253,33 @@ Appearance.on = {
 	end
 }
 
---- Reads the theme files again where one of them is not what it was.
+--- The theme file a setting names, if it is one and still there.
+---@param id string
+---@return beat.ThemeFile?
+function Appearance:fileFor(id)
+	for _, file in ipairs(self.files) do
+		if file.id == id then return file end
+	end
+	return nil
+end
+
+--- Reads the theme files again where one of them is not what it was. The accent and the corners can
+--- be set beside the theme as well as in it, and what was changed last is what is drawn: a file saved
+--- with another one takes them back.
 ---@return boolean changed
 function Appearance:readFiles()
 	local list, bytes = files.read(self.filesBytes)
 	self.filesBytes = bytes
 	if list == nil then return false end
+	local values = self.settings.values
+	local before = self:fileFor(values.theme)
 	self.files = list
 	theme.setFiles(list)
+	local after = self:fileFor(values.theme)
+	if before ~= nil and after ~= nil then
+		if after.accent ~= before.accent and after.accent ~= nil then values.accent = "theme" end
+		if after.corners ~= before.corners and after.corners ~= nil then values.roundness = "theme" end
+	end
 	return true
 end
 

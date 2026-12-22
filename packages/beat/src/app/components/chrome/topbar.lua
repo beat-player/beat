@@ -39,7 +39,7 @@ local function tasksStyles(ctx, size, glyphSize, badgeSize)
 		content = sty():size(size, size),
 		glyph = sty():size(glyphSize, glyphSize):offset((size - glyphSize) / 2, (size - glyphSize) / 2),
 		badge = sty()
-			:size(badgeSize, badgeSize):radius(ctx:radius("full")):offset(size - badgeSize - ctx:px(1), ctx:px(1))
+			:size(badgeSize, badgeSize):radius(ctx:radius("circle")):offset(size - badgeSize - ctx:px(1), ctx:px(1))
 			:bg(ctx:color("accent")):align("center"):justify("center"),
 		badgeText = ctx:s():text(ctx:type("xs")):weight("bold"):fg(ctx.accentInk)
 	}

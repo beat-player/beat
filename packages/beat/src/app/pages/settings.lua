@@ -60,6 +60,8 @@ local ROUNDNESS_OPTIONS = {
 	{ label = "Soft", message = { type = "roundness", value = "soft" } },
 	{ label = "Round", message = { type = "roundness", value = "round" } }
 } --[[@as beat.pages.SettingsChoices]]
+-- What each of those is, since a theme file can be what decided it.
+local ROUNDNESS_SIZES = { 0, 1, 2 }
 local SIDEBAR_OPTIONS = {
 	{ label = "Narrow", message = { type = "sidebarWidth", width = 220 }, width = 220 },
 	{ label = "Balanced", message = { type = "sidebarWidth", width = 264 }, width = 264 },
@@ -101,8 +103,8 @@ local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
 local OPEN_ACCENT_PICKER = { type = "open", overlay = "accent_picker" }
 local ALBUM_ACCENT = { type = "accent", name = "album" }
-local CREATE_THEME = { type = "createTheme" }
-local OPEN_THEMES = { type = "openThemes" }
+---@type beat.NavigateMessage
+local OPEN_THEMES = { type = "navigate", page = { kind = "themes" } }
 ---@type beat.NavigateMessage
 local OPEN_PLUGINS = { type = "navigate", page = { kind = "plugins" } }
 local GITHUB_ACTION = { type = "openURL", url = GITHUB }
@@ -158,7 +160,7 @@ local function buildAccents(app, ctx, theme, names, values, size)
 		local swatch = swatches[name]
 		if swatch == nil then
 			swatch = sty()
-				:size(size, size):radius(theme:radius("full"))
+				:size(size, size):radius(theme:radius("circle"))
 				:bg(app.services.appearance:accentColour(name)):align("center"):justify("center")
 			swatches[name] = swatch
 		end
@@ -235,59 +237,6 @@ local function privacyLink(app)
 	return div():style(kept.box):onClick(PRIVACY_ACTION):children(text("Privacy"):style(kept.text):hover(kept.hover)), kept.width
 end
 
--- Where the rows of theme files keep their records: past every row the page has by number.
-local THEME_ROWS = 100
-
---- The themes a person wrote: a row to start one or open the folder they are in, and one for each.
----@param app beat.App
----@param ctx beat.ui.Context
----@param rows beat.components.SettingsItem[]
----@param column number
----@param narrow boolean
-local function addThemeRows(app, ctx, rows, column, narrow)
-	local appearance = app.services.appearance
-	local theme = appearance.theme
-	local height, gap = theme:px(32), theme:px(8)
-	local newWidth, openWidth = theme:px(narrow and 96 or 116), theme:px(narrow and 110 or 124)
-	local width = newWidth + openWidth + gap
-	local buttons = div():style(sty():row():w(width):h(height):gap(gap)):children(
-		ui.button(ctx, { label = "New theme", onClick = CREATE_THEME, height = height, width = newWidth }),
-		ui.button(ctx, { label = "Open folder", onClick = OPEN_THEMES, height = height, width = openWidth })
-	)
-	rows[#rows + 1] = settingsList.rowAt(
-		app,
-		rowSlot(THEME_ROWS),
-		column,
-		"Theme files",
-		"Changes show as you save",
-		buttons,
-		width,
-		height
-	)
-
-	local useWidth = theme:px(84)
-	for at, file in ipairs(appearance.files) do
-		local on = app.services.settings.values.theme == file.id
-		rows[#rows + 1] = settingsList.rowAt(
-			app,
-			rowSlot(THEME_ROWS + at),
-			column,
-			file.name,
-			file.problem or file.file,
-			ui.button(ctx, {
-				label = on and "In use" or "Use",
-				onClick = { type = "theme", name = file.id },
-				variant = on and "primary" or "secondary",
-				height = height,
-				width = useWidth,
-				key = file.id
-			}),
-			useWidth,
-			height
-		)
-	end
-end
-
 ---@param app beat.App
 ---@param page beat.PageInstance
 ---@param window wonderland.RenderWindow & beat.WindowCalls
@@ -358,12 +307,17 @@ function settings.view(app, page, window)
 
 	for at = 1, #ROUNDNESS_OPTIONS do
 		local choice = ROUNDNESS_OPTIONS[at]
-		choice.selected = values.roundness == choice.message.value
+		choice.selected = ROUNDNESS_SIZES[at] == theme.corners
 	end
 	local roundControl, roundWidth = segmentedControl(app, ROUNDNESS_OPTIONS, stacked, inner)
 	local artistControl, artistWidth = settingsList.toggle(app, {
 		on = values.roundArtists,
 		onClick = { type = "roundArtists", value = not values.roundArtists }
+	})
+
+	local playControl, playWidth = settingsList.toggle(app, {
+		on = values.coverPlay,
+		onClick = { type = "coverPlay", value = not values.coverPlay }
 	})
 
 	local motionControl, motionWidth = settingsList.toggle(app, {
@@ -382,6 +336,17 @@ function settings.view(app, page, window)
 			themeControl,
 			themeWidth,
 			theme:px(settingsList.SEGMENTED_HEIGHT)
+		),
+		settingsList.rowAt(
+			app,
+			rowSlot(28),
+			column,
+			"All themes",
+			app.services.appearance:fileFor(values.theme)?.name,
+			ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
+			theme:px(18),
+			theme:px(18),
+			OPEN_THEMES
 		),
 		settingsList.rowAt(
 			app,
@@ -405,6 +370,7 @@ function settings.view(app, page, window)
 			theme:px(settingsList.SEGMENTED_HEIGHT)
 		),
 		settingsList.rowAt(app, rowSlot(27), column, "Round artist pictures", nil, artistControl, artistWidth, theme:px(26)),
+		settingsList.rowAt(app, rowSlot(29), column, "Play buttons on covers", nil, playControl, playWidth, theme:px(26)),
 		settingsList.rowAt(
 			app,
 			rowSlot(4),
@@ -416,7 +382,6 @@ function settings.view(app, page, window)
 			theme:px(26)
 		)
 	}
-	if platform.themeFiles then addThemeRows(app, ctx, appearanceRows, column, narrow) end
 	local appearance, appearanceHeight = settingsList.group(app, { title = "Appearance", rows = appearanceRows, width = column })
 
 	-- The phone shell has bottom tabs, so a sidebar width means nothing there.

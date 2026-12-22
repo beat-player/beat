@@ -57,16 +57,13 @@ local function buildCard()
 	local s = cardBuild
 	local app, album, ctx = s.app, s.album, s.ctx
 	local actions, styles, onPlay = s.actions, s.styles, s.onPlay
+	local art = div():style(styles.art):children(cover.view(app, s.coverProps))
+	if s.theme.coverPlay then art:children(div():style(styles.play):onClick(onPlay):children(ui.icon(ctx, s.iconProps))) end
 	return div()
 		:style(styles.card):hover(styles.cardHover):onClick(actions.open)
 		:onContextMenu(actions.menu)
 		:children(
-			div()
-				:style(styles.art)
-				:children(
-					cover.view(app, s.coverProps),
-					div():style(styles.play):onClick(onPlay):children(ui.icon(ctx, s.iconProps))
-				),
+			art,
 			div()
 				:style(styles.block)
 				:children(text(album.title):style(styles.title), text(album.artist):style(styles.artist))
@@ -148,7 +145,7 @@ function albumCard.view(app, album, width, ctx, slot)
 		s.cardHover = sty():w(width):h(height):column():bright(1.08)
 		s.art = sty():size(width, width)
 		s.play = sty()
-			:size(button, button):radius(theme:radius("full")):offset(inset, inset):bg(theme:color("accent"))
+			:size(button, button):radius(theme:radius("circle")):offset(inset, inset):bg(theme:color("accent"))
 			:align("center"):justify("center")
 		s.block = sty():column():pad(theme:px(11), 0, 0, 0):gap(theme:px(2))
 		s.title = theme:s():w(width):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
