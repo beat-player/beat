@@ -55,4 +55,16 @@ function memory.returnLargeBlocks()
 	end)
 end
 
+--- Gives the system back the rooms the C library's heap has empty. It keeps what is freed below a block
+--- still in use, which after a launch is a megabyte the driver, the fonts and the covers took to start.
+--- glibc's own, so nothing anywhere else.
+function memory.trim()
+	if ffi.os ~= "Linux" or rawget(_G, "LDE_ANDROID_APP") ~= nil then return end
+	pcall(function()
+		ffi.cdef("int beat_memory_trim(size_t pad) __asm__(\"malloc_trim\");")
+		local heap = ffi.C --[[@as { beat_memory_trim: fun(pad: number): number }]]
+		heap.beat_memory_trim(0)
+	end)
+end
+
 return memory

@@ -34,6 +34,7 @@ local fs = require("fs")
 
 local shell = require("beat.app.shell")
 local Registry = require("beat.app.registry")
+local Rest = require("beat.app.rest")
 local Plugins = require("beat.app.plugins")
 local PluginFiles = require("beat.app.plugin_files")
 local edition = require("beat.edition")
@@ -50,8 +51,11 @@ local files = require("beat.files")
 -- that stopped answering does not keep a closed window's process alive.
 local FILES_SHUTDOWN_MS = 3000
 
--- The PNG decoded once: the window, its title bar and the tray all take the same bytes.
-local iconCache
+-- The PNG decoded: the window, its title bar and the tray all take the same bytes. They are a quarter
+-- of a megabyte the window system has a copy of once it is given them, so they are kept only for as
+-- long as the tray is showing them (see `App.trayIcon`).
+---@type { icon: { width: number, height: number, rgba: string }? }
+local iconCache = setmetatable({}, { __mode = "v" })
 
 -- Beat's own plugins, by module name under `beat.plugins`. Each registers the services, pages and
 -- overlays of one feature; outside plugins are loaded after them, from the config directory's
@@ -192,6 +196,7 @@ local TRAY_MESSAGES = {
 ---@field trayPlaying boolean?
 ---@field trayIcon table?
 ---@field wasHidden boolean? # Whether the last tick saw a window nothing is showing
+---@field rest beat.Rest # What is given back once nothing changes
 ---@field instance beat.Instance? # The claim on the config directory this copy runs under; another launch asks through it for the window
 ---@field registry beat.Registry # What plugins registered, and what the app asks it for
 ---@field pluginStates beat.PluginStatus[] # Every plugin the page lists: loaded, off, failed, doesn't fit. Not `plugins`: that is wonderland's own list of its screen plugins, and the window's events are walked down it
@@ -412,22 +417,24 @@ function App:closeTransient()
 	end
 end
 
---- Beat's logo, decoded once for both the window's icon and the tray's: the same picture, and the
+--- Beat's logo, decoded for both the window's icon and the tray's: the same picture, and the
 --- same bytes either backend takes.
 ---@return { width: number, height: number, rgba: string }?
 function App:icon()
-	if iconCache == nil then
+	local cached = iconCache.icon
+	if cached == nil then
 		local artwork = require("beat.music.artwork")
 		local iconData = require("beat.app.icon")
 		local icon = artwork.decodePNG(iconData)
 		if icon == nil then return nil end
-		iconCache = {
+		cached = {
 			width = icon.width,
 			height = icon.height,
 			rgba = ffi.string(icon.pixels, icon.width * icon.height * 4)
 		}
+		iconCache.icon = cached
 	end
-	return iconCache
+	return cached
 end
 
 --- Gives the window the logo as its icon, where the backend can take one. X11 reads it from the
@@ -644,6 +651,7 @@ end
 ---@param window wonderland.RenderWindow & beat.WindowCalls
 function App:showFromTray(window)
 	self.trayShown = false
+	self.trayIcon = nil
 	if window.show ~= nil then window:show() end
 	if window.removeTray ~= nil then window:removeTray() end
 end
@@ -734,6 +742,7 @@ function App:init(opts)
 	self.trayTrackId, self.trayTitle, self.trayArtist = nil, nil, nil
 	self.trayPlaying, self.trayIcon = nil, nil
 	self.wasHidden = nil
+	self.rest = Rest.new()
 	self.messages = Signal.new()
 	self.registry = Registry.new(self)
 	-- Read once, before any service exists, because what is switched off decides which plugin
@@ -1588,6 +1597,7 @@ function App:tick(now, window)
 	if becameHidden then
 		self.services.playback:flush()
 	end
+	self.rest:step(now, changed or becameVisible, hidden, self.renderPlugin)
 
 	-- A hidden window -- an app sent to the background, a phone with its screen off -- shows no
 	-- frame, so a track playing is no reason to come back at the display's rate: the audio thread
