@@ -152,6 +152,7 @@ local TRAY_MESSAGES = {
 --- | { name: "fileDragLeave" }
 --- | { name: "fileDrop", paths: string[]? }
 --- | { name: "mediaKey", action: string }
+--- | { name: "mediaSeek", seconds: number }
 --- | { name: "mousePress" }
 --- | { name: "keyPress", key: winit.KeyName, modifiers: winit.KeyModifiers? }
 
