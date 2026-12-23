@@ -110,4 +110,7 @@ function rows.unpack(row, record)
 	return record
 end
 
+-- Run once a record when a library is taken in: see the end of `beat.music.library`.
+jit.off(rows.unpack)
+
 return rows

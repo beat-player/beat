@@ -9,27 +9,28 @@ local time = require("wonderland.time")
 local names = require("beat.music.names")
 local searchFold = require("beat.music.search_fold")
 local searchMatch = require("beat.music.search_match")
+local TrackNumbers = require("beat.music.track_numbers")
 local tableNew = require("table.new")
 
--- Track and album records keep only the fields a page reads for every row. The rest -- the audio
--- details a scan writes and a plugin reads once, a cover path, a fingerprint -- live in columns on
--- the library, one array per field indexed by the record's id, and a shared metatable answers the
--- reads that would have found them (see `columnar`). A Lua table's hash part is sized by how many
--- fields it holds rather than by how big they are, so a track with twenty fields costs more than
--- three times the memory of one with eight, and most of those twenty are read once a launch at
--- most. Reads through the metatable are a function call, which a row that draws a title or a
--- length never pays.
+-- Track and album records keep only the names a page reads for every row. The rest live on the
+-- library -- a track's numbers in one block of rows (see `beat.music.track_numbers`), and its path,
+-- its cover and its fingerprint in columns, one array per field indexed by the record's id -- and a
+-- shared metatable answers the reads that would have found them (see `trackRecords`). A Lua table's
+-- hash part is sized by how many fields it holds, rounded up to a power of two, so a track with
+-- twenty fields costs eight times the memory of one with four, and most of those twenty are read
+-- once a launch at most. Reads through the metatable are a function call, which a row that draws a
+-- title never pays.
 
 ---@class beat.Track
----@field id number # In the record's own table, with the fields below it
----@field path string
+---@field id number # In the record's own table, with the names below it
 ---@field title string
 ---@field artist string
 ---@field album string
+---@field path string # On the library, with the fields below it; still read as fields
 ---@field albumId number
 ---@field number number?
 ---@field duration number
----@field artistId number # In a column; still read as a field
+---@field artistId number
 ---@field albumArtist string
 ---@field disc number
 ---@field year number?
@@ -139,10 +140,10 @@ end
 ---@field trackById table<number, beat.Track>
 ---@field albumByKey table<string, beat.Album>
 ---@field artistByName table<string, beat.Artist>
----@field strings table<string, string> # Repeated tag values, one copy each
----@field columns table<string, table<number, unknown>|nil> # A track's rarely read fields, by field then id; never replaced, only written
+---@field columns table<string, table<number, unknown>|nil> # What a track holds beside its names and numbers, by field then id; never replaced, only written
+---@field numbers beat.TrackNumbers # And its numbers
 ---@field albumColumns table<string, table<number, unknown>|nil> # The same for an album
----@field trackMeta table # Serves `columns` to the tracks this library made
+---@field trackMeta table # Serves `numbers` and `columns` to the tracks this library made
 ---@field albumMeta table # Serves `albumColumns` and the computed fields to the albums
 ---@field sweep beat.SearchSweep? # The last search, answered again for the same query
 ---@field searchWords beat.SearchWords? # The distinct words of the search text, for typos
@@ -156,33 +157,50 @@ end
 local Library = {}
 Library.__index = Library
 
---- The metatable a record of a library is given: a read of a field it does not hold in its own
---- table finds the column for that field, and a write of such a field goes into the column rather
---- than into the table (where it would grow the field count the table pays for). A field the record
---- does hold -- a title, its list of tracks -- is read and written as before without coming here.
+--- Writes one of a track's fields where the library keeps it: a number in the track's row, and
+--- anything else -- a number its field has no room for among them -- in the column of its name.
+---@param numbers beat.TrackNumbers
+---@param columns table<string, table<number, unknown>|nil>
+---@param id number
+---@param key string
+---@param value unknown
+local function keep(numbers, columns, id, key, value)
+	if TrackNumbers.holds(key) and numbers:set(id, key, value) then value = nil end
+	local column = columns[key]
+	if column == nil then
+		if value == nil then return end
+		column = {}
+		columns[key] = column
+	end
+	column[id] = value
+end
+
+--- The metatable a track of a library is given: a read of a field it does not hold in its own table
+--- finds the track's number or the column for that field, and a write of such a field goes there
+--- rather than into the table (where it would grow the field count the table pays for). A field the
+--- record does hold -- a title -- is read and written as before without coming here.
+---@param numbers beat.TrackNumbers
 ---@param columns table<string, table<number, unknown>|nil>
 ---@return table
-local function columnar(columns)
-	---@param record beat.LibraryRecord
+local function trackRecords(numbers, columns)
+	---@param record beat.TrackRecord
 	---@param key string
 	---@return unknown
 	local function read(record, key)
+		if TrackNumbers.holds(key) then
+			local value = numbers:get(record.id, key)
+			if value ~= nil then return value end
+		end
 		local column = columns[key]
 		if column ~= nil then return column[record.id] end
 		return nil
 	end
 
-	---@param record beat.LibraryRecord
+	---@param record beat.TrackRecord
 	---@param key string
 	---@param value unknown
 	local function write(record, key, value)
-		local column = columns[key]
-		if column == nil then
-			if value == nil then return end
-			column = {}
-			columns[key] = column
-		end
-		column[record.id] = value
+		keep(numbers, columns, record.id, key, value)
 	end
 
 	return { __index = read, __newindex = write }
@@ -220,16 +238,12 @@ local function columnarAlbums(columns, computed)
 	return { __index = read, __newindex = write }
 end
 
---- The fields a track record holds in its own table; the rest come from the library's columns.
+--- The fields a track record holds in its own table; the rest come from the library.
 ---@class beat.TrackRecord
 ---@field id number
----@field path string
 ---@field title string
 ---@field artist string
 ---@field album string
----@field albumId number
----@field duration number
----@field number number?
 
 --- Whether a record was given the library's track metatable, which is what makes its column reads work.
 ---@param record beat.TrackRecord
@@ -257,12 +271,28 @@ end
 --- A record that sits in a library's own table: a track or an album, both carrying their id.
 ---@alias beat.LibraryRecord beat.TrackRecord|beat.AlbumRecord
 
+-- What a track that has left its library still answers.
+local KEPT_BY_TRACK = { "path", "albumId", "duration", "number" }
+
 --- Forgets everything a record had in a column, so dropping it from the library also drops the
 --- strings only it held.
 ---@param columns table<string, table<number, unknown>|nil>
 ---@param id number
 local function dropColumns(columns, id)
 	for _, column in pairs(columns) do column[id] = nil end
+end
+
+--- Forgets what the library holds for a track it is dropping. A queue or a page may still show the
+--- track, so what they read of it -- its file, its length, its place on its album -- moves into the
+--- record they hold.
+---@param self beat.Library
+---@param track beat.Track
+local function dropTrack(self, track)
+	local id = track.id
+	self.trackById[id] = nil
+	for _, key in ipairs(KEPT_BY_TRACK) do rawset(track, key, track[key]) end
+	self.numbers:open(id)
+	dropColumns(self.columns, id)
 end
 
 --- The computed fields an album record answers from its own tracks.
@@ -295,8 +325,8 @@ function Library.new(root)
 		trackById = {},
 		albumByKey = {},
 		artistByName = {},
-		strings = {},
 		columns = {},
+		numbers = TrackNumbers.new(),
 		albumColumns = {},
 		sweep = nil,
 		version = 0,
@@ -308,7 +338,7 @@ function Library.new(root)
 		nextArtistId = 1
 	}, Library)
 
-	library.trackMeta = columnar(library.columns)
+	library.trackMeta = trackRecords(library.numbers, library.columns)
 	library.albumMeta = columnarAlbums(library.albumColumns, {
 		trackCount = albumTrackCount,
 		duration = albumDuration
@@ -319,21 +349,6 @@ end
 ---@param value string?
 local function hasText(value)
 	return value ~= nil and value ~= ""
-end
-
---- One copy of a tag value that many tracks share. Titles and paths are mostly unique and are
---- left alone; artists, albums, formats, genres, folders and cover paths repeat by the thousand,
---- and a JSON event decodes its own copy of each.
----@param self beat.Library
----@param value string?
-local function intern(self, value)
-	if value == nil then return nil end
-
-	local known = self.strings[value]
-	if known ~= nil then return known end
-
-	self.strings[value] = value
-	return value
 end
 
 --- A new album, filed in the indexes. It is a function of its own because the album of nearly every
@@ -479,10 +494,10 @@ function Library:add(info, entry, cover, coverCache)
 	local single = not hasText(tags.album)
 
 	-- A file that names no artist is unknown; nothing about the folder it sits in says otherwise.
-	local artist = intern(self, hasText(tags.artist) and tags.artist or "Unknown Artist") or ""
+	local artist = hasText(tags.artist) and tags.artist or "Unknown Artist"
 	-- A file that names no album is a single, and its own title names its album.
-	local albumTitle = intern(self, hasText(tags.album) and tags.album or title) or ""
-	local albumArtist = intern(self, hasText(tags.albumArtist) and tags.albumArtist or artist) or ""
+	local albumTitle = hasText(tags.album) and tags.album or title
+	local albumArtist = hasText(tags.albumArtist) and tags.albumArtist or artist
 
 	local number = tags.track
 	if number == nil then
@@ -495,30 +510,25 @@ function Library:add(info, entry, cover, coverCache)
 	-- A folder picture belongs to a folder of one album; a single is its own album and may only
 	-- show a picture from its own file.
 	local coverPath = nil
-	if not single then coverPath = intern(self, cover) end
+	if not single then coverPath = cover end
 
-	local record = setmetatable({
-		id = id,
-		path = entry.path,
-		title = title,
-		artist = artist,
-		album = albumTitle,
-		albumId = 0,
-		duration = info.duration or 0,
-		number = number
-	}, self.trackMeta)
+	local record = setmetatable({ id = id, title = title, artist = artist, album = albumTitle }, self.trackMeta)
 	if not isTrackRecord(record, self.trackMeta) then error("the track metatable was not set", 0) end
+	self.numbers:open(id)
 	local track = record
+	track.path = entry.path
+	track.duration = info.duration or 0
+	track.number = number
 	track.albumArtist = albumArtist
 	track.disc = tags.disc or 1
 	track.year = names.yearOf(tags.date)
-	track.genre = intern(self, tags.genre)
-	track.format = intern(self, info.format) or ""
+	track.genre = tags.genre
+	track.format = info.format or ""
 	track.sampleRate = info.sampleRate
 	track.channels = info.channels
 	track.hasPicture = info.hasPicture
 	track.coverPath = coverPath
-	track.coverCache = intern(self, coverCache)
+	track.coverCache = coverCache
 	track.modified = entry.modifyTime or 0
 	track.fingerprint = info.fingerprint
 
@@ -547,9 +557,9 @@ function Library:updateTrack(id, info, entry, cover, coverCache)
 	local base = names.stripExtension(entry.name)
 	local title = hasText(tags.title) and tags.title or names.stripTrackPrefix(base)
 	local single = not hasText(tags.album)
-	local artist = intern(self, hasText(tags.artist) and tags.artist or "Unknown Artist") or ""
-	local albumTitle = intern(self, hasText(tags.album) and tags.album or title) or ""
-	local albumArtist = intern(self, hasText(tags.albumArtist) and tags.albumArtist or artist) or ""
+	local artist = hasText(tags.artist) and tags.artist or "Unknown Artist"
+	local albumTitle = hasText(tags.album) and tags.album or title
+	local albumArtist = hasText(tags.albumArtist) and tags.albumArtist or artist
 	local number = tags.track
 	if number == nil then
 		number = tonumber(entry.name:match("^%s*(%d+)"))
@@ -560,7 +570,7 @@ function Library:updateTrack(id, info, entry, cover, coverCache)
 
 	abandonSort(self)
 	local coverPath = nil
-	if not single then coverPath = intern(self, cover) end
+	if not single then coverPath = cover end
 	local oldCoverCache = track.coverCache
 
 	track.path = entry.path
@@ -572,13 +582,13 @@ function Library:updateTrack(id, info, entry, cover, coverCache)
 	track.albumArtist = albumArtist
 	track.disc = tags.disc or 1
 	track.year = names.yearOf(tags.date)
-	track.genre = intern(self, tags.genre)
-	track.format = intern(self, info.format) or ""
+	track.genre = tags.genre
+	track.format = info.format or ""
 	track.sampleRate = info.sampleRate
 	track.channels = info.channels
 	track.hasPicture = info.hasPicture
 	track.coverPath = coverPath
-	track.coverCache = intern(self, coverCache)
+	track.coverCache = coverCache
 	track.modified = entry.modifyTime or 0
 	track.fingerprint = info.fingerprint
 
@@ -626,7 +636,7 @@ end
 
 --- Fills in the values a cache record does not say, the way a scan would fill them in: a missing
 --- artist is unknown, and a missing album makes the track a single named after its own title. What
---- the cache does say is kept; interning a value twice hands back the copy already in the library.
+--- the cache does say is kept; it is only what is missing that is made up.
 ---
 --- A function of its own because most cache records say everything: this is the cold path of a
 --- launch that replays thousands of records, and carrying its branches through the loop that adds
@@ -649,8 +659,8 @@ local function completeCached(self, file, title, artist, albumTitle, albumArtist
 	if title == nil or title == "" then
 		title = names.stripTrackPrefix(names.stripExtension(path.basename(file)))
 	end
-	if artist == "" then artist = intern(self, "Unknown Artist") or "" end
-	if albumTitle == "" then albumTitle = intern(self, title) or "" end
+	if artist == "" then artist = "Unknown Artist" end
+	if albumTitle == "" then albumTitle = title or "" end
 	if albumArtist == "" then albumArtist = artist end
 	if key == nil then
 		if hadAlbum then
@@ -675,9 +685,9 @@ function Library:addCached(record)
 	local file = record.path
 	assert(type(file) == "string", "a cached track needs its path")
 	local title = textOf(record.title)
-	local artist = intern(self, textOf(record.artist)) or ""
-	local albumTitle = intern(self, textOf(record.album)) or ""
-	local albumArtist = intern(self, textOf(record.albumArtist)) or ""
+	local artist = textOf(record.artist) or ""
+	local albumTitle = textOf(record.album) or ""
+	local albumArtist = textOf(record.albumArtist) or ""
 	local key = textOf(record.key)
 
 	if title == nil or title == "" or artist == "" or albumTitle == "" or albumArtist == "" or key == nil then
@@ -690,31 +700,27 @@ function Library:addCached(record)
 
 	---@cast key string
 	-- A single's album is its file, not the folder it sits in, so a folder picture is not its cover.
-	local coverPath = intern(self, textOf(record.coverPath))
+	local coverPath = textOf(record.coverPath)
 	if names.isSingleKey(key) then coverPath = nil end
 
-	local trackRecord = setmetatable({
-		id = id,
-		path = file,
-		title = title,
-		artist = artist,
-		album = albumTitle,
-		albumId = 0,
-		duration = numberOr(record.duration, 0),
-		number = numberOf(record.number)
-	}, self.trackMeta)
+	local trackRecord = setmetatable({ id = id, title = title, artist = artist, album = albumTitle },
+		self.trackMeta)
 	if not isTrackRecord(trackRecord, self.trackMeta) then error("the track metatable was not set", 0) end
+	self.numbers:open(id)
 	local track = trackRecord
+	track.path = file
+	track.duration = numberOr(record.duration, 0)
+	track.number = numberOf(record.number)
 	track.albumArtist = albumArtist
 	track.disc = numberOr(record.disc, 1)
 	track.year = numberOf(record.year)
-	track.genre = intern(self, textOf(record.genre))
-	track.format = intern(self, textOf(record.format)) or ""
+	track.genre = textOf(record.genre)
+	track.format = textOf(record.format) or ""
 	track.sampleRate = numberOr(record.sampleRate, 0)
 	track.channels = numberOr(record.channels, 0)
 	track.hasPicture = record.hasPicture == true
 	track.coverPath = coverPath
-	track.coverCache = intern(self, textOf(record.coverCache))
+	track.coverCache = textOf(record.coverCache)
 	track.modified = numberOr(record.modified, 0)
 	track.fingerprint = textOf(record.fingerprint)
 
@@ -749,11 +755,9 @@ function Library:removeUnder(folder)
 
 	local tracks = {}
 	local removed = false
-	local columns = self.columns
 	for _, track in ipairs(self.tracks) do
 		if under(base, prefix, fold, track.path) then
-			self.trackById[track.id] = nil
-			dropColumns(columns, track.id)
+			dropTrack(self, track)
 			removed = true
 		else
 			tracks[#tracks + 1] = track
@@ -831,11 +835,9 @@ function Library:removeTracks(trackIds)
 
 	local tracks = {}
 	local removed = false
-	local columns = self.columns
 	for _, track in ipairs(self.tracks) do
 		if doomed[track.id] then
-			self.trackById[track.id] = nil
-			dropColumns(columns, track.id)
+			dropTrack(self, track)
 			removed = true
 		else
 			tracks[#tracks + 1] = track
@@ -1098,11 +1100,6 @@ function Library:finishStep(deadline)
 	self.ready = true
 	self.sweep = nil
 	self.version += 1
-	-- The interning table is what makes a tag value that repeats by the thousand one string while
-	-- the scan reads it; once the scan is over, every value it holds is already on the track or
-	-- album that showed it, and the table itself is tens of kilobytes of hash. A later folder add
-	-- fills it again, from the folder it adds, which is the only strings it has to dedupe.
-	self.strings = {}
 	self.finishing = nil
 	-- The comparators' maps are keyed by this library's albums and artists, and an album holds its
 	-- tracks: left in place they would keep a library that has since been replaced alive whole.
@@ -1415,6 +1412,13 @@ function Library:search(query)
 	}
 	self.sweep = sweep
 	return sweep.albums, sweep.artists, sweep.tracks
+end
+
+-- Taking a library in runs once a launch, a few microseconds a track, and compiling it costs more than
+-- it saves: a few thousand tracks go in a quarter faster interpreted, and without the traces that
+-- nothing would run again. What reads and writes one field of a track is compiled as ever.
+for _, once in ipairs({ newAlbum, newArtist, place, completeCached, Library.add, Library.addCached }) do
+	jit.off(once)
 end
 
 return Library

@@ -417,3 +417,15 @@ test.it("gives back the C callback each download watches its status with", funct
 	end
 	removeTree(dir)
 end)
+
+test.it("loads libcurl with the first request, not with the app", function()
+	-- A state of its own: another test of this file may have loaded it here.
+	local threading = require("threading")
+	local loaded = threading.spawn(function()
+		local http = require("beat.app.services.http").new({})
+		require("beat.app.services.lastfm.client").new(require("beat.app.services.settings.model").load("/beat-fixtures/none"))
+		http:step(0)
+		return package.loaded["curl-sys"] ~= nil
+	end):join()
+	test.equal(loaded, false)
+end)

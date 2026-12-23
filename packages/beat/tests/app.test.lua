@@ -2430,6 +2430,24 @@ test.it("keeps the album order it built until the library's version changes", fu
 	App.services.playback.player:close()
 end)
 
+test.it("lets the albums of a replaced library go after a sort", function()
+	App:init({ scan = false })
+	local service = App.services.library
+	local held = setmetatable({}, { __mode = "v" })
+	;(function()
+		local library = fixture()
+		service.current = library
+		service:sorted("title")
+		held[1] = library.albums[1]
+		service:sorted("artist")
+	end)()
+	service:replace("/beat-fixtures")
+	collectgarbage()
+	collectgarbage()
+	test.equal(held[1], nil)
+	App.services.playback.player:close()
+end)
+
 test.it("sets the logo as the window icon", function()
 	App:init({ scan = false })
 	---@type { width: number, height: number, rgba: string }?
@@ -2445,6 +2463,16 @@ test.it("sets the logo as the window icon", function()
 	test.equal(icon.width, 256)
 	test.equal(icon.height, 256)
 	test.equal(#icon.rgba, 256 * 256 * 4)
+	App.services.playback.player:close()
+end)
+
+test.it("keeps the decoded logo only while the tray shows it", function()
+	App:init({ scan = false })
+	local held = setmetatable({ App:icon() }, { __mode = "v" })
+	test.truthy(held[1] ~= nil)
+	collectgarbage()
+	collectgarbage()
+	test.equal(held[1], nil, "the window system has its own copy")
 	App.services.playback.player:close()
 end)
 
