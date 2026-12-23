@@ -7,7 +7,7 @@
 local protocol = require("beat.app.services.lastfm.protocol")
 local credentials = require("beat.app.services.lastfm.credentials")
 
-local curlOk, curl = pcall(require, "curl-sys")
+local curl = require("beat.app.services.curl")
 
 local API_ROOT = protocol.API_ROOT
 local AUTH_PAGE = protocol.AUTH_PAGE
@@ -92,8 +92,9 @@ end
 ---@field apiRoot string
 ---@field authPage string
 ---@field openBrowser fun(url: string): boolean
----@field curl unknown
----@field batch beat.LastfmBatch?
+---@field curl unknown # A stand-in for curl-sys in a test; nil loads it with the first request
+---@field batch beat.LastfmBatch? # Open while a request is out
+---@field unavailable boolean # Whether a batch could not be opened, so nothing can be sent
 ---@field pending table<number, beat.LastfmPending>
 ---@field pendingCount number
 ---@field state "idle"|"token"|"waiting"|"connected"|"error"
@@ -138,8 +139,9 @@ local function new(settings, handlers, opts)
 		-- What opens the authorization page comes from outside: the client is the network, not the
 		-- desktop. A caller that leaves it out simply cannot open one.
 		openBrowser = opts.openBrowser or |_| -> false,
-		curl = opts.curl or (curlOk and curl or nil),
+		curl = opts.curl,
 		batch = nil,
+		unavailable = false,
 		pending = {},
 		pendingCount = 0,
 		state = "idle",
@@ -161,13 +163,14 @@ local function new(settings, handlers, opts)
 		self.state = "connected"
 	end
 
-	self:newBatch()
 	return self
 end
 
+--- Opens a batch for a request to go out on.
 ---@return boolean
 function Client:newBatch()
-	local module = self.curl
+	local module = self.curl or curl.load()
+	self.unavailable = true
 	if module == nil then
 		self.batch = nil
 		self.error = self.error or "curl-sys is not available"
@@ -193,6 +196,7 @@ function Client:newBatch()
 	-- interpreter however hot the frame that reaches it is.
 	jit.off(batch.pump)
 	self.batch = batch
+	self.unavailable = false
 	return true
 end
 
@@ -220,7 +224,7 @@ end
 
 ---@return boolean
 function Client:isBusy()
-	local flushing = self.batch ~= nil and self.state == "connected" and self.settings.lastfmEnabled ~= false and #self.scrobbles > 0
+	local flushing = not self.unavailable and self.state == "connected" and self.settings.lastfmEnabled ~= false and #self.scrobbles > 0
 	return self.pendingCount > 0 or self.scrobbling or flushing
 end
 
@@ -253,6 +257,7 @@ end
 ---@return boolean
 ---@return string?
 function Client:send(kind, params, onDone)
+	if self.batch == nil then self:newBatch() end
 	local batch = self.batch
 	if batch == nil then return false, self.error or "Last.fm network is unavailable" end
 
@@ -311,7 +316,6 @@ function Client:failPending(message)
 		self.batch = nil
 	end
 
-	self:newBatch()
 	for _, item in pairs(pending) do item.onDone(nil, message) end
 end
 
@@ -347,7 +351,7 @@ function Client:pump()
 
 	if self.pendingCount == 0 and self.batch == batch then
 		batch:close()
-		self:newBatch()
+		self.batch = nil
 	end
 
 	return #done > 0
@@ -366,11 +370,11 @@ end
 --- Step 1 and 2 of desktop authentication: get a token, then send the person to Last.fm.
 ---@return boolean
 function Client:connect()
-	if self.curl == nil then
+	if self.state == "token" or self.state == "waiting" then return false end
+	if self.batch == nil and not self:newBatch() then
 		self:failAuth(self.error or "curl-sys is not available")
 		return false
 	end
-	if self.state == "token" or self.state == "waiting" then return false end
 
 	if self.apiKey == "" or self.apiSecret == "" then
 		self:failAuth("this build has no Last.fm app credentials")
@@ -658,7 +662,6 @@ function Client:disconnect()
 	end
 	self.pending = {}
 	self.pendingCount = 0
-	self:newBatch()
 
 	self:persist()
 	self:notify("Disconnected from Last.fm")

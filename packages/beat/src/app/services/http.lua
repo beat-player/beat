@@ -12,8 +12,7 @@ local fs = require("fs")
 local jit = require("jit")
 local path = require("path")
 local Log = require("beat.log")
-
-local curlOk, curl = pcall(require, "curl-sys")
+local curl = require("beat.app.services.curl")
 
 local MAX_ACTIVE = 4
 local REQUEST_TIMEOUT = 30
@@ -120,7 +119,7 @@ end
 ---@alias beat.HttpTransfer beat.HttpRequestTransfer|beat.HttpDownloadTransfer
 
 ---@class beat.HttpService: beat.Service
----@field curl unknown # libcurl's Lua binding, or a stand-in in a test
+---@field curl unknown # A stand-in for libcurl's Lua binding in a test; nil loads the binding with the first request
 ---@field batch beat.HttpBatch? # The multi handle, while there is work
 ---@field queue beat.HttpTransfer[] # Waiting for a free slot
 ---@field active beat.HttpTransfer[] # Queued on the batch
@@ -134,7 +133,7 @@ function Http.new(deps)
 	-- `rawget`: a service's deps table answers a key it was not given with an error, and the
 	-- stand-in is only there when a test hands it over.
 	local seam = rawget(deps, "curl")
-	return setmetatable({ curl = seam or (curlOk and curl or nil), batch = nil, queue = {}, active = {} }, Http)
+	return setmetatable({ curl = seam, batch = nil, queue = {}, active = {} }, Http)
 end
 
 -- The libcurl handle curl-sys opened. Its batch wrapper exposes neither FAILONERROR nor the
@@ -410,7 +409,7 @@ end
 ---@return boolean
 ---@return string? err
 function Http:openBatch()
-	local module = self.curl
+	local module = self.curl or curl.load()
 	if module == nil then return false, "curl-sys is not available" end
 	if not isCurlModule(module) then return false, "curl-sys is not a module" end
 	local ok, batch, err = pcall(module.batch, module)
