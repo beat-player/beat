@@ -69,7 +69,7 @@ The library cache is read after the first frame: a worker streams the file a rec
 pushes its records in batches, never more than 64 ahead, and the app takes a few milliseconds a tick
 into the library. View rebuilds while it
 loads are held to eight a second, and the sort that closes the load runs a slice of a frame a
-tick, so the rebuild that shows the final order comes once. The collector then goes round twice, a slice a
+tick, so the rebuild that shows the final order comes once. The collector then goes round once, a slice a
 tick, because an app that sits still would keep the load's garbage for as long as it does. A scan's folder walk is a thread of
 its own sending entries back a batch at a time, and the cache a finished scan writes is encoded
 a slice a tick. Tags are written into files on a thread, so the check a toggle draws does not
