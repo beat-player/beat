@@ -70,7 +70,7 @@ local function testSettings()
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true, coverPlay = true, border = 2, glass = 0, glassPage = 60, glassTint = 100, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
+		roundArtists = true, trackArtists = false, coverPlay = true, border = 2, glass = 0, glassPage = 60, glassTint = 100, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
 		reduceMotion = false,
 		minimizeToTray = false,
 		checkUpdates = true,

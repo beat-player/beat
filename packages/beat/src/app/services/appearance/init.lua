@@ -85,7 +85,8 @@ local function themeFor(values, list)
 		glassTint = values.glassTint,
 		sidebarWidth = values.sidebarWidth,
 		coverPlay = values.coverPlay,
-		roundArtists = values.roundArtists
+		roundArtists = values.roundArtists,
+		trackArtists = values.trackArtists
 	})
 	return made, file
 end
@@ -110,6 +111,7 @@ end
 ---@field roundness fun(self: beat.AppearanceService, message: beat.RoundnessMessage)
 ---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
+---@field trackArtists fun(self: beat.AppearanceService, message: beat.TrackArtistsMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
 ---@field glass fun(self: beat.AppearanceService, message: beat.GlassMessage)
 ---@field glassPage fun(self: beat.AppearanceService, message: beat.GlassPageMessage)
@@ -396,6 +398,10 @@ Appearance.on = {
 	---@param message beat.RoundArtistsMessage
 	roundArtists = function(self, message) self:set("roundArtists", "roundArtists", message.value) end,
 
+	---@param self beat.AppearanceService
+	---@param message beat.TrackArtistsMessage
+	trackArtists = function(self, message) self:set("trackArtists", "trackArtists", message.value) end,
+
 	--- Only a theme a person made has colors to change.
 	---@param self beat.AppearanceService
 	---@param message beat.ThemeColorMessage
@@ -413,10 +419,11 @@ Appearance.on = {
 		self:screenChanged()
 	end,
 
+	--- Any theme a person made can be named, not only the one that is on.
 	---@param self beat.AppearanceService
 	---@param message beat.ThemeNameMessage
 	themeName = function(self, message)
-		local file = self.file
+		local file = self:fileFor(message.id)
 		if file == nil or file.plugin ~= nil or not message.value:match("%S") then return end
 		file.name = message.value
 		self:edit(file, { key = "name", value = message.value })

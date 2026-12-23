@@ -15,6 +15,7 @@ local field = {}
 ---@field oninput fun(value: string): unknown
 ---@field onsubmit fun(): unknown
 ---@field width number? # Default fills the room its parent gives it
+---@field height number? # Default ctx:px(38)
 
 ---@class beat.ui.FieldStyles
 ---@field well wonderland.StyleBuilder
@@ -24,11 +25,12 @@ local field = {}
 --- same on a page, on a card (whose fill is `surface`) and on a dialog (whose fill is `elevated`).
 ---@param ctx beat.ui.Context
 ---@param width number|string # The width, or "rel" for a share of the parent
+---@param height number
 ---@param colour string # What the text is drawn in, which is the field's own state
 ---@return beat.ui.FieldStyles
-local function fieldStyles(ctx, width, colour)
+local function fieldStyles(ctx, width, height, colour)
 	local well = sty()
-		:h(ctx:px(38)):row():align("center"):pad(0, ctx:px(12), 0, ctx:px(12)):radius(ctx:radius("sm")):bg(ctx:color("field"))
+		:h(height):row():align("center"):pad(0, ctx:px(12), 0, ctx:px(12)):radius(ctx:radius("sm")):bg(ctx:color("field"))
 		:border(ctx:stroke(), ctx:color("border")):text(ctx:type("base")):fg(ctx:color("text"))
 	if type(width) == "number" then
 		well:w(width)
@@ -46,7 +48,7 @@ function field.view(ctx, props)
 	local shown = props.value ~= "" and props.value or (focused and " " or props.placeholder)
 	local colour = props.value ~= "" ? (ctx:color("text")) : focused and (ctx:color("text")) or (ctx:color("faint"))
 
-	local styles = cache.of(ctx, fieldStyles, "field", props.width or "rel", colour) --[[@as beat.ui.FieldStyles]]
+	local styles = cache.of(ctx, fieldStyles, "field", props.width or "rel", props.height or ctx:px(38), colour) --[[@as beat.ui.FieldStyles]]
 
 	local input = div():style(styles.well):input({
 		name = props.name,

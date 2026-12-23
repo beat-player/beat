@@ -23,6 +23,8 @@ local CREATE = { type = "createTheme" }
 ---@type beat.OpenThemesMessage
 local OPEN_FOLDER = { type = "openThemes" }
 local BACK = { type = "navigate", page = { kind = "settings" } }
+---@type beat.CustomMessage
+local NAMED = { type = "themesNamed", custom = true }
 local CUSTOM_ACCENT = { type = "open", overlay = "accent_picker" }
 
 -- How wide a picture is allowed to get before another column goes in beside it.
@@ -90,12 +92,16 @@ local TOKENS = {
 	{ "warning", "Warnings" }
 }
 
+-- The field a theme's name is typed in, in the place of the name.
+local NAME_FIELD = "themeName"
+
 ---@type beat.PageSurface
 local themes = {}
 
 ---@class beat.ThemesState: beat.PageState
 ---@field url string # What the link field holds
----@field name string? # What the name field holds, while it is not a name yet
+---@field naming string? # The theme whose name is being typed in place
+---@field name string? # And what is typed, which may not be a name yet
 ---@field over string? # The theme the pointer is on, until `pointer_off.lua` says it has left
 
 ---@return beat.ThemesState
@@ -129,10 +135,10 @@ local function handlersFor(app)
 			---@return beat.AnyMessage
 			name = function(value)
 				app.page.state.name = value
-				return { type = "themeName", value = value }
+				return { type = "themeName", id = app.page.state.naming, value = value }
 			end,
 			---@return beat.AnyMessage
-			named = function() return { type = "keep" } end,
+			named = function() return NAMED end,
 			---@return beat.AnyMessage?
 			off = function()
 				return pointerOff(app)
@@ -156,7 +162,23 @@ end
 ---@param message beat.AnyMessage
 ---@return boolean
 function themes.update(app, page, message)
-	if message.type == "theme" or message.type == "createTheme" then page.state.name = nil end
+	local state = page.state
+	if message.type == "theme" or message.type == "createTheme" then state.naming = nil end
+	if message.type == "themesNaming" then
+		local file = app.services.appearance:fileFor(message.id)
+		if file ~= nil then
+			state.naming, state.name = file.id, file.name
+			app:focusField(NAME_FIELD, #file.name)
+			app:refresh()
+		end
+		return true
+	end
+	if message.type == "themesNamed" then
+		state.naming = nil
+		app:focusField(nil)
+		app:refresh()
+		return true
+	end
 	if message.type == "themesOver" then
 		page.state.over = message.id
 		app:refresh()
@@ -178,6 +200,41 @@ end
 ---@field inner number
 ---@field stacked boolean
 ---@field over string? # The theme the pointer is on
+---@field naming string? # The theme whose name has the keyboard
+---@field name string? # What is typed there
+
+--- What a theme is called, under its picture. One a person made is renamed by pressing the name,
+--- which is saved as it is typed: leaving the field, however it is left, is being done with it.
+---@param kit beat.pages.ThemesKit
+---@param card beat.components.ThemeChoice
+---@param width number
+---@return wonderland.Element
+local function nameView(kit, card, width)
+	local theme = kit.theme
+	if kit.naming == card.id then
+		local handler = handlersFor(kit.app)
+		return ui.field(kit.ctx, {
+			name = NAME_FIELD,
+			value = kit.name or card.name,
+			placeholder = "Name",
+			oninput = handler.name,
+			onsubmit = handler.named,
+			width = width,
+			height = theme:px(30)
+		})
+	end
+	---@return wonderland.StyleBuilder
+	local function style()
+		return theme:s():w(width):pad(0, 0, 0, theme:px(4)):text(theme:type("base")):weight("semibold")
+			:fg(theme:color("text")):ellipsis()
+	end
+	local name = text(card.name):style(style())
+	if card.own then
+		name:hover(style():radius(theme:radius("sm")):bg(theme:color("hover")))
+			:onClick({ type = "themesNaming", custom = true, id = card.id })
+	end
+	return name
+end
 
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
@@ -195,10 +252,7 @@ local function cardView(kit, card, width)
 	local height = pictureHeight + rowHeight + noteHeight
 
 	local row = div():style(sty():row():w(width):h(rowHeight):align("center"):justify("space-between")):children(
-		text(card.name):style(
-			theme:s():w(words):pad(0, 0, 0, theme:px(4)):text(theme:type("base")):weight("semibold")
-				:fg(theme:color("text")):ellipsis()
-		)
+		nameView(kit, card, words)
 	)
 	-- There is no pointer to put on one with a finger.
 	local touch = platform.android or platform.ios
@@ -210,6 +264,7 @@ local function cardView(kit, card, width)
 		:style(sty():column():w(width):h(height)):hover(sty():column():w(width):h(height):bright(1.06))
 		:onClick({ type = "theme", name = card.id }):onMouseMove(handlersFor(kit.app).over(card.id))
 		:children(picture, row)
+	if card.own then element:onContextMenu({ type = "open", overlay = "theme_rename", theme = card.id }) end
 	if card.note ~= nil then
 		element:children(text(card.note):style(
 			theme:s():w(width):h(noteHeight):pad(0, 0, 0, theme:px(4)):text(theme:type("sm")):fg(theme:color("danger")):ellipsis()
@@ -519,10 +574,9 @@ end
 
 --- Everything about the theme that is on.
 ---@param kit beat.pages.ThemesKit
----@param page beat.PageInstance
 ---@return wonderland.Element
 ---@return number height
-local function customize(kit, page)
+local function customize(kit)
 	local app, theme = kit.app, kit.theme
 	local appearance = app.services.appearance
 	local file = appearance.file
@@ -531,30 +585,13 @@ local function customize(kit, page)
 		rows[1] = buttonRow(kit, "From the " .. file.plugin .. " plugin", "Make a copy", CREATE, "Copy it to change it")
 		return settingsList.group(app, { title = "Customize " .. file.name, rows = rows, width = kit.column })
 	end
-	if file ~= nil then
-		local handler = handlersFor(app)
-		local width = kit.stacked and kit.inner or theme:px(240)
-		rows[1] = settingsList.row(app, {
-			label = "Name",
-			width = kit.column,
-			control = ui.field(kit.ctx, {
-				name = "themeName",
-				value = page.state.name or file.name,
-				placeholder = "Name",
-				oninput = handler.name,
-				onsubmit = handler.named,
-				width = width
-			}),
-			controlWidth = width,
-			controlHeight = theme:px(38)
-		})
-	end
 	rows[#rows + 1] = accentRow(kit)
 	rows[#rows + 1] = chooseRow(kit, "Corners", CORNERS, theme.corners)
 	rows[#rows + 1] = chooseRow(kit, "Lines", LINES, theme.border)
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
 	if not kit.ctx.mobile then rows[#rows + 1] = chooseRow(kit, "Sidebar", WIDTHS, theme.sidebar) end
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
+	rows[#rows + 1] = switchRow(kit, "Artist under each track", theme.trackArtists, { type = "trackArtists", value = not theme.trackArtists })
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	if file ~= nil then
 		rows[#rows + 1] = colorsItem(kit, file)
@@ -791,7 +828,9 @@ function themes.view(app, page, window)
 		column = column,
 		inner = column - theme:px(16) * 2 - theme:stroke() * 2,
 		stacked = settingsList.stacked(app, column),
-		over = page.state.over
+		over = page.state.over,
+		naming = ctx:focused(NAME_FIELD) and page.state.naming or nil,
+		name = page.state.name
 	}
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	local gap = theme:px(28)
@@ -820,7 +859,7 @@ function themes.view(app, page, window)
 	-- Above what changes with the theme: dragging the day can turn to the other one, and what is being
 	-- dragged must not move for it.
 	add(turning(kit))
-	add(customize(kit, page))
+	add(customize(kit))
 	-- Only where the system can blur what is behind a window, and not for a plugin's theme, which is not changed.
 	local file = app.services.appearance.file
 	if app.window?.hasAlpha and file?.plugin == nil then add(transparency(kit)) end

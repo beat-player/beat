@@ -27,6 +27,7 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field glassPage number? # And how much of that through the page
 ---@field glassTint number? # How soft the blur is, in percent
 ---@field roundArtists boolean?
+---@field trackArtists boolean?
 ---@field playButtons boolean?
 ---@field problem string? # The first thing wrong with it
 
@@ -140,7 +141,7 @@ function files.from(id, name, data)
 			if made[key] == nil then wrong('"' .. key .. '" should be a number') end
 		end
 	end
-	for _, key in ipairs({ "roundArtists", "playButtons" }) do
+	for _, key in ipairs({ "roundArtists", "trackArtists", "playButtons" }) do
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
@@ -313,6 +314,7 @@ function files.create(from, accent, scale, said)
 		'	"scale": ' .. scale .. ",",
 		'	"sidebar": ' .. from.sidebar .. ",",
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",
+		'	"trackArtists": ' .. tostring(from.trackArtists) .. ",",
 		'	"playButtons": ' .. tostring(from.coverPlay) .. ",",
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'

@@ -225,6 +225,9 @@
 ---@class beat.RoundArtistsMessage: beat.MessageFields
 ---@field const type "roundArtists"
 ---@field value boolean
+---@class beat.TrackArtistsMessage: beat.MessageFields
+---@field const type "trackArtists"
+---@field value boolean
 ---@class beat.BorderMessage: beat.MessageFields
 ---@field const type "border"
 ---@field value number
@@ -249,6 +252,7 @@
 ---@field const type "confirmRemoveTheme"
 ---@class beat.ThemeNameMessage: beat.MessageFields
 ---@field const type "themeName"
+---@field id string # The theme
 ---@field value string
 ---@class beat.ThemeAutoMessage: beat.MessageFields
 ---@field const type "themeAuto"
@@ -685,6 +689,7 @@
 --- | beat.UiScaleMessage
 --- | beat.RoundnessMessage
 --- | beat.RoundArtistsMessage
+--- | beat.TrackArtistsMessage
 --- | beat.BorderMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage

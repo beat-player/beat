@@ -79,6 +79,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field tag_dialog beat.TagDialogState
 ---@field tag_picker beat.TagPickerState
 ---@field tasks beat.TasksPanelState
+---@field theme_rename beat.ThemeRenameState
 ---@field track_delete beat.TrackDeleteState
 ---@field update beat.UpdateOverlayState
 ---@field volume beat.VolumeState
@@ -245,6 +246,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field scale number?
 ---@field sidebar number?
 ---@field roundArtists boolean?
+---@field trackArtists boolean?
 ---@field playButtons boolean?
 ---@field font string?
 

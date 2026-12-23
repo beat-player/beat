@@ -51,6 +51,7 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `scale` | How big everything is, from 0.75 to 1.5. |
 | `sidebar` | How wide the sidebar is, from 200 to 360. |
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
+| `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
 | `playButtons` | `false` for covers without a play button on them. |
 | `font` | A font installed on your machine. |
 | `colors` | See below. |

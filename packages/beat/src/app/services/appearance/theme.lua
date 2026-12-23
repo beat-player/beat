@@ -342,6 +342,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
 ---@field roundArtists boolean?
+---@field trackArtists boolean?
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
 ---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
@@ -398,6 +399,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field glassPage number # And how much of that the page is, which is darker for being read
 ---@field glassTint number # How much of the pane that softens the blur there is, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
+---@field trackArtists boolean # Whether a list of tracks says who each one is by
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
@@ -426,6 +428,8 @@ function theme.new(name, accent, scale, look)
 	local coverPlay, roundArtists = look?.coverPlay ~= false, look?.roundArtists ~= false
 	if file?.playButtons ~= nil then coverPlay = file?.playButtons == true end
 	if file?.roundArtists ~= nil then roundArtists = file?.roundArtists == true end
+	local trackArtists = look?.trackArtists == true
+	if file?.trackArtists ~= nil then trackArtists = file?.trackArtists == true end
 	local drawn = visibleAccent(palette, chosen)
 	local colours = {}
 	for key, value in pairs(palette) do colours[key] = value end
@@ -473,6 +477,7 @@ function theme.new(name, accent, scale, look)
 		glassTint = (file?.glassTint or look?.glassTint or 100) / 100,
 		coverPlay = coverPlay,
 		roundArtists = roundArtists,
+		trackArtists = trackArtists,
 		scale = ratio,
 		pixels = pixels,
 		types = types

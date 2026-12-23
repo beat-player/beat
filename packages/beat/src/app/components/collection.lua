@@ -112,7 +112,6 @@ end
 ---@field trackAction fun(track: beat.Track, at: number): beat.Message
 ---@field trackIndex (fun(track: beat.Track, at: number): number)? # The number a row shows; default its place
 ---@field empty wonderland.Element? # What the table shows when there are no tracks
----@field titleOnly boolean? # Rows show titles only; the header names the artist
 ---@field ratings boolean? # Rows show each track's stars, and set them
 ---@field phoneHero boolean? # On a phone, a large centred cover above a centred title block
 
@@ -539,7 +538,6 @@ function collection.view(app, props)
 			kept.loading = kept.current and loading
 			kept.onClick = props.trackAction(track, at)
 			kept.width = content
-			kept.titleOnly = props.titleOnly
 			kept.rating = props.ratings and ratings and app.services.collections.taxonomy:rating(names.trackKey(track)) or nil
 			kept.mobile = mobile
 			kept.ui = ctx

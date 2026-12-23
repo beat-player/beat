@@ -1,6 +1,6 @@
 -- A track in a table: its number, its album's cover or the playing mark, the title and artist, its
--- album where there is room for one, its rating where the table asks for one, and its time. The
--- album page's table sets titles only, because its header names the artist.
+-- album where there is room for one, its rating where the table asks for one, and its time. Whether
+-- the artist is there is the theme's to say, for every list alike.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
@@ -161,9 +161,8 @@ local buttonProps = {}
 ---@field onClick beat.Message # The message a click sends, unless the row is the current track
 ---@field width number? # Default theme:px(760)
 ---@field showAlbum boolean? # Default true, until the row gets too narrow for the column
----@field titleOnly boolean? # Hide the artist's line; the caller's header names it
 ---@field rating number? # The track's stars, drawn and set in a column of their own; none hides the column
----@field mobile boolean? # The phone's row: two lines, a taller target and its own menu button
+---@field mobile boolean? # The phone's row: a taller target and its own menu button
 ---@field ui beat.ui.Context? # Needed with `rating` and on a phone's row
 ---@field showCover boolean? # The album's cover leads the row instead of its number: a list of tracks from many albums, where a number says nothing
 
@@ -295,9 +294,7 @@ function trackRow.view(app, props)
 	local row = div():style(s.row):hover(s.rowHover):onClick(onClick):onContextMenu(moreFor(track))
 
 	local info = div():style(s.info):children(text(track.title):style(s.title))
-	-- A phone's row is two lines whoever's header names the artist: there is room under the
-	-- title, and the header's word alone is not the artist.
-	if mobile or not props.titleOnly then info:children(text(track.artist):style(s.artist)) end
+	if theme.trackArtists then info:children(text(track.artist):style(s.artist)) end
 	row:children(div():style(s.markerBox):children(marker))
 	row:children(info)
 

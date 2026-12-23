@@ -143,7 +143,6 @@ local function buildUi(app, album)
 			meta = nil,
 			playAction = playAction,
 			playIcon = "play",
-			titleOnly = true,
 			ratings = nil,
 			phoneHero = true,
 			shuffleAction = shuffleAction,
