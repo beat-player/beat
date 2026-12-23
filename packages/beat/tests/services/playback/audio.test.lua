@@ -1632,3 +1632,15 @@ test.it("backs off a buffering wait after a second without new audio", function(
 	test.falsy(AudioThread.bufferProgress(state, 104), "not buffering has nothing to back off")
 	test.equal(state.bufferWaitAt, nil)
 end)
+
+test.it("wakes no more often with a window shown than with one hidden, once the track is heard", function()
+	---@type beat.AudioThread.State
+	local state = { index = 1, repeatOne = false, commandId = 0, background = false, wantsPlay = true, buffering = false, starting = false }
+
+	local shown = AudioThread.playingWait(state, 4800)
+	test.truthy(AudioThread.playingWait(state, 0) < shown, "the first frames heard are found sooner")
+	state.background = true
+	test.equal(shown, AudioThread.playingWait(state, 4800), "a drawn window asks for nothing more of the device")
+	state.backgroundWake = 125
+	test.equal(AudioThread.playingWait(state, 4800), 125, "the battery profile's wake is the hidden window's")
+end)

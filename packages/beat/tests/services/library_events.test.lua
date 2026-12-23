@@ -173,3 +173,27 @@ test.it("finishes a sort the app was closing in the middle of", function()
 	test.equal(current.ready, true, "the library handed on is closed")
 	test.equal(current.finishing, nil)
 end)
+
+test.it("gives back what building a library dropped, a slice a tick, and is then done", function()
+	local library = service("/roots/one")
+	local current = Library.new("/roots/one")
+	library.current = current
+	for at = 1, 4 do addTrack(current, "Song " .. at) end
+	library:finish()
+	while library.finishing do library:finishStep(0) end
+
+	-- From a collector at rest, so that what is dropped here is dropped before it goes round.
+	collectgarbage()
+	---@type table<number, table<number, number>>
+	local dropped = setmetatable({}, { __mode = "v" })
+	for at = 1, 2000 do dropped[at] = { at, at, at, at } end
+
+	local ticks = 0
+	while library.collecting do
+		library:collectStep(0)
+		ticks += 1
+		assert(ticks < 100000)
+	end
+	test.truthy(ticks > 1, "one tick is not given all of it")
+	test.equal(next(dropped), nil, "and nothing dropped is left")
+end)

@@ -18,7 +18,6 @@ settingsList.SEGMENTED_HEIGHT = 36
 --- The boxes of one group, kept for the width and the height the rows come to. A settings page is
 --- built again on every scroll step, and its rows do not change between them.
 ---@class beat.components.SettingsGroupStyles
----@field boxHeight number?
 ---@field box wonderland.StyleBuilder
 
 --- A group with a heading: its heading and the column around it, cached for the height they come to.
@@ -130,19 +129,19 @@ function settingsList.group(app, props)
 	local rowCount = #props.rows
 	local boxHeight = rowsHeight(props.rows, theme:stroke())
 
-	local group = groups[0]
-	if group == nil or group.boxHeight ~= boxHeight then
+	-- A page has several groups of different heights, so each height keeps its own.
+	local group = groups[boxHeight]
+	if group == nil then
 		-- The inset is the rows' own horizontal padding rather than the card's: a row that can be
 		-- hovered or pressed is then as wide as the card's inside and its highlight covers the
 		-- padding too, instead of stopping at the text.
 		---@type beat.components.SettingsGroupStyles
 		group = {
-			boxHeight = boxHeight,
 			box = sty()
 				:column():w(width):h(boxHeight):radius(theme:radius("md"))
 				:bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
 		}
-		groups[0] = group
+		groups[boxHeight] = group
 	end
 	-- The rows are handed over one at a time: a group is built on every frame of a scroll, and a
 	-- table it is only a list of is a table the frame does not need.

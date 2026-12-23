@@ -745,14 +745,38 @@ Playback.on = {
 	end
 }
 
+-- How soon playing wants the next tick: with a meter to ease, a frame of its thirty a second.
+local METER_TICK = 1 / 30
+-- And the longest it goes without one, which is how late a track that ended on its own is noticed.
+local PLAYHEAD_TICK = 1 / 10
+
+--- How long the bar stays as it is with no meter in it: until the playhead is on another pixel or
+--- the clock on another second.
+---@param self beat.PlaybackService
+---@return number seconds
+local function untilPlayheadMoves(self)
+	local player = self.player
+	local width, duration = player.playheadWidth or 0, player:duration()
+	-- A volume being faded in is stepped by the tick, and is heard rather than seen; a bar of no known
+	-- length or width is drawn for every move.
+	if player.fadeActive or width <= 0 or duration <= 0 then return METER_TICK end
+
+	local position = player:position()
+	local pixel = duration / width
+	local wait = math.min(PLAYHEAD_TICK, (math.floor(position / pixel) + 1) * pixel - position)
+	if self.clockDrawn == true then wait = math.min(wait, math.floor(position + 0.5) + 0.5 - position) end
+	return math.max(METER_TICK, wait)
+end
+
 --- A tick of the player and of the meter. Returns whether the view has to be built again, how soon
 --- it wants the next tick -- `true` for the display's rate, a number of seconds for anything slower,
 --- false when nothing moves -- and whether what only the canvases draw moved -- the playhead and the
 --- spectrum -- which a repaint of the screen already built shows.
 ---
 --- What playing moves is a canvas: the bar's fill and nub, and the meter behind it. The audio
---- thread reports thirty times a second and the playhead asks for a frame only when it moves a
---- pixel, so thirty frames a second is enough for both; sixty would draw the same ones again.
+--- thread reports a dozen times a second and the playhead, moved on in between, asks only when it moves a
+--- pixel, so thirty frames a second is enough for both; sixty would draw the same ones again. With
+--- no meter on screen the playhead alone says when the next one is due.
 --- What it moves once a second is text -- the elapsed clock -- and a track that changes or starts
 --- or stops is the whole bar laid out again, so those are the rebuilds.
 ---@param now number
@@ -831,7 +855,8 @@ function Playback:step(now)
 	-- the bars stay at rest until frames of the new one are on the device. A visualiser nobody
 	-- drew, a hidden window and a profile that leaves it off need no FFT either.
 	local meterEasing = false
-	if not loading and not hidden and policy.visualiser and self.spectrumDrawn == true then
+	local metered = not hidden and policy.visualiser and self.spectrumDrawn == true
+	if metered and not loading then
 		local written, floor = self.player:pcmState()
 		if written ~= nil then self.spectrum:sync(written, floor) end
 
@@ -857,8 +882,10 @@ function Playback:step(now)
 	local busy = false
 	if loading then
 		busy = true
-	elseif playing or meterEasing then
-		busy = 1 / 30
+	elseif meterEasing or (playing and metered) then
+		busy = METER_TICK
+	elseif playing then
+		busy = untilPlayheadMoves(self)
 	end
 	return changed, busy, repaint
 end

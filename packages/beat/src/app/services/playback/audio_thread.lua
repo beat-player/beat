@@ -74,19 +74,20 @@ local DEVICE_BUFFER_MS = 150
 -- next fill cannot reach an empty ring. Falling below that pauses the device into buffering.
 local LOW_SECONDS = STAGING_SECONDS + DEVICE_BUFFER_MS / 1000
 
--- How long the loop sleeps between steps. While the app draws, one snapshot's worth: the position
--- and the heard frame are interpolated between snapshots, so waking more often than one goes out
--- only does the bookkeeping twice, and 40 ms is far inside the 200 ms staging buffer and the
--- device's own 150. A command wakes the loop at once whatever the wait. While the app shows
--- nothing -- in the background, the screen off -- nobody watches a playhead or a meter, so the
--- loop wakes only as often as the device needs feeding: half its shortest buffer, never less than
--- 40 ms and never more than 100.
--- Each wake costs battery, so the slack a busy phone needs comes from AAudio's longer buffer
+-- How long the loop sleeps between steps: as long as the device can be left alone, which is half its
+-- shortest buffer, never less than 40 ms and never more than 100. That is far inside the staging
+-- buffer too. The position and the heard frame are moved on between snapshots by the app, and the
+-- ring its meter reads is written this far ahead of what is heard, so waking more often while a
+-- window is shown only does the bookkeeping twice. A command wakes the loop at once whatever the
+-- wait. Each wake costs battery, so the slack a busy phone needs comes from AAudio's longer buffer
 -- rather than from waking more often.
-local WAIT_PLAYING = 40
+local WAIT_PLAYING = math.min(100, math.max(40, math.floor(DEVICE_BUFFER_MS / 2)))
+-- Until the first frames are heard the app shows a track as loading, so the step that finds them is
+-- not left that long.
+local WAIT_UNHEARD = 40
 -- A hidden app sends its battery profile's wake in the `background` command; this is the fallback
 -- for a thread told nothing.
-local WAIT_BACKGROUND = math.min(100, math.max(40, math.floor(DEVICE_BUFFER_MS / 2)))
+local WAIT_BACKGROUND = WAIT_PLAYING
 -- A device that stopped advancing may start again at any moment, so a stalled player is polled.
 local WAIT_STALLED = 250
 -- Nothing is playing: one last timed wait, so the device is not held for an hour after a pause, and
@@ -97,8 +98,8 @@ local SUSPEND_SECONDS = 5
 -- is told the player is paused instead of showing a playhead that never moves.
 local STALL_SECONDS = 0.2
 
--- How often a snapshot goes out while playing: about twenty-five a second while the app draws,
--- four a second while it is hidden, as often as its own tick reads them.
+-- How often a snapshot goes out while playing: with every step while the app draws, four a second
+-- while it is hidden, as often as its own tick reads them.
 local PLAYING_SNAPSHOT_MS = 40
 local HIDDEN_SNAPSHOT_MS = 250
 
@@ -846,6 +847,15 @@ function AudioThread.watchStall(stall, playing, heard, now)
 	return false
 end
 
+--- How long the loop may sleep while a track plays, in milliseconds.
+---@param state beat.AudioThread.State
+---@param heard number # The frame the device is heard at, nought until something is
+---@return number
+function AudioThread.playingWait(state, heard)
+	if state.background then return state.backgroundWake or WAIT_BACKGROUND end
+	return heard > 0 and WAIT_PLAYING or WAIT_UNHEARD
+end
+
 --- Runs until a quit command, on the channels the app thread made. `pcmAddress` is the eight-byte
 --- address of the ring the app's spectrum reads.
 ---@param commands threading.Channel
@@ -989,14 +999,14 @@ function AudioThread.run(commands, events, pcmAddress)
 			end
 		end
 
-		-- How long to sleep: the display's cadence while a track plays, a short poll while a
+		-- How long to sleep: as long as the device can wait while a track plays, a short poll while a
 		-- reader fills the ring, a slow poll while the device is stalled, and nothing at all once
 		-- the pause has released the device.
 		local waitMs
 		if playing then
 			pausedAt = now
 			suspended = false
-			waitMs = state.background and (state.backgroundWake or WAIT_BACKGROUND) or WAIT_PLAYING
+			waitMs = AudioThread.playingWait(state, heard)
 		elseif stalled then
 			waitMs = WAIT_STALLED
 		elseif state.buffering or state.wantsPlay then

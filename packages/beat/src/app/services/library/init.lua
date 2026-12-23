@@ -29,13 +29,11 @@ local LOAD_BATCH = 16
 -- closes it across the ticks that follow rather than in the one that finished the last batch.
 local FINISH_BUDGET = 0.004
 
--- How much of a frame one tick of the collection that follows that sort may take, and how many times
--- the collector goes round. Building a library leaves behind every message and row it was built
--- from, and the lists the sort replaced; the app then sits still, makes next to no garbage, and
--- the collector would not run again for as long as it does. The round already under way when this
--- starts only frees what was dropped before it began, so a second one frees the rest.
+-- How much of a frame one tick of the collection that follows that sort may take. Building a library
+-- leaves behind every message and row it was built from, and the lists the sort replaced; the app
+-- then sits still, makes next to no garbage, and the collector would not come round again for as long
+-- as it does. Once round is enough: a second time cost a launch as much again and found nothing.
 local COLLECT_BUDGET = 0.002
-local COLLECT_ROUNDS = 2
 
 -- What the collector lets the heap grow to between rounds while a library is taken in, as a share of
 -- what was live: it starts again as soon as it is done. Every record comes out of a message that is
@@ -79,7 +77,7 @@ local SAVE_TICK = 0.03
 ---@field loadTaken number? # The messages of records taken so far
 ---@field pauseBefore number? # The collector's pause as it was before the load, while the load has its own
 ---@field finishing boolean # Whether the sort that closes the load or scan is still running
----@field collecting number? # Rounds of the collector left to run after a load or a scan
+---@field collecting boolean? # Whether the collector is still going round after a load or a scan
 ---@field changeAt number? # When the loading library last asked the app for a frame
 ---@field sortedAt number? # When the album order `sortedAlbums` was computed
 ---@field saving beat.LibraryCacheWriter? # The cache being written, a slice a tick
@@ -118,7 +116,7 @@ function LibraryService.new(deps)
 		loading = false,
 		loadStarted = false,
 		finishing = false,
-		collecting = nil,
+		collecting = false,
 		changeAt = nil,
 		loadHandle = nil,
 		loadEvents = nil,
@@ -349,9 +347,9 @@ function LibraryService:libraryStep(now)
 		if done then return true end
 		return false, true
 	end
-	if self.collecting ~= nil then
+	if self.collecting then
 		self:collectStep(now + COLLECT_BUDGET)
-		return false, self.collecting ~= nil
+		return false, self.collecting
 	end
 	if not self.loading then return end
 	if not self.loadStarted then
@@ -378,21 +376,19 @@ function LibraryService:libraryStep(now)
 	return changed
 end
 
---- Runs the collector until the tick's share of a frame is spent or its rounds are done.
+--- Runs the collector until the tick's share of a frame is spent or it has been round.
 ---@param deadline number
 function LibraryService:collectStep(deadline)
-	local left = self.collecting or 0
-	while left > 0 do
+	while self.collecting do
 		-- One step is a few microseconds of work, less than asking the time is worth.
 		for _ = 1, 16 do
 			if collectgarbage("step") then
-				left -= 1
+				self.collecting = false
 				break
 			end
 		end
 		if time.now() >= deadline then break end
 	end
-	self.collecting = left > 0 and left or nil
 end
 
 --- Whether the loading library may ask for a frame now, at most `LOAD_CHANGES_PER_SECOND` times.
@@ -418,7 +414,7 @@ function LibraryService:finishStep(deadline)
 	end
 	if not library:finishStep(deadline) then return false end
 	self.finishing = false
-	self.collecting = COLLECT_ROUNDS
+	self.collecting = true
 	-- Taking a few thousand records in and sorting them compiles hundreds of traces that nothing
 	-- runs again until the next scan. LuaJIT frees traces all at once or not at all, so all of them
 	-- go, and the page's own are compiled again by the frames that run them.
@@ -519,7 +515,7 @@ end
 function LibraryService:replace(root)
 	if self.loading then self:cancelLoad() end
 	self.finishing = false
-	self.collecting = nil
+	self.collecting = false
 	self.current = Library.new(root)
 	self.outdated = nil
 	dropSorted(self)

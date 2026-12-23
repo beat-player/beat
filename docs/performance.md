@@ -69,7 +69,7 @@ The library cache is read after the first frame: a worker streams the file a rec
 pushes its records in batches, never more than 64 ahead, and the app takes a few milliseconds a tick
 into the library. View rebuilds while it
 loads are held to eight a second, and the sort that closes the load runs a slice of a frame a
-tick, so the rebuild that shows the final order comes once. The collector then goes round twice, a slice a
+tick, so the rebuild that shows the final order comes once. The collector then goes round once, a slice a
 tick, because an app that sits still would keep the load's garbage for as long as it does. A scan's folder walk is a thread of
 its own sending entries back a batch at a time, and the cache a finished scan writes is encoded
 a slice a tick. Tags are written into files on a thread, so the check a toggle draws does not
@@ -113,8 +113,11 @@ of a second between the slide and the fade of a toast -- and a tick that no serv
 second away as well. A toast the pointer rests on needs no tick of its own: its own mouse-move
 message pushes its expiry forward, so the ticker wakes only for the animations and the expiry. A
 shown window playing a track ticks thirty times a second: the playhead asks for a
-frame only when it moves a pixel, and the meter is fed thirty times a second. A hidden window tells
-the audio thread, which then wakes every 75 ms instead of every 20 and stops feeding the spectrum. A
+frame only when it moves a pixel, and the meter eases thirty times a second. Such a frame is asked
+for with `App:repaint`, and wonderland draws only the canvases again, over the quads of the last walk:
+what moves on its own belongs in a canvas. The audio thread wakes every 75 ms, as often as the device
+needs feeding, and the app moves the playhead on between its reports. A hidden window tells it, and it
+stops feeding the spectrum. A
 paused player releases the device after five seconds, after which the audio thread blocks untimed on
 its command channel until the app asks for something; a prefetch reader whose ring is full blocks
 until the audio side consumes it. Per-sample work on the audio thread (equalizer, volume, the
