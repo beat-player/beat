@@ -25,7 +25,7 @@ end
 ---@field draft string
 
 ---@class beat.ThemeRenameOverlay: beat.OverlaySurface
-local themeRename = {}
+local themeRename = { leaves = true }
 
 ---@param app beat.App
 ---@param params beat.OverlayParams

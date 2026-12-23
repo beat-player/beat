@@ -105,6 +105,7 @@ local stale = {}
 ---@field pending table<number, table<number, beat.CoverJob>> # album id, then tier
 ---@field epoch number
 ---@field tierFor fun(size: number): number # The tier a box of that side draws from
+---@field pageFrame number? # The last view of the page, while a screen covers it: its covers are kept for when it is uncovered
 ---@field frame number # The view being built, which is what says a cover is still on screen
 ---@field pool threading.Pool? # The threads covers decode on, made when the first one is needed
 ---@field decoding { job: beat.CoverJob, handle: threading.PoolHandle? }[] # Covers on a worker, in the order they started
@@ -187,6 +188,17 @@ function Covers:beginFrame()
 	self.onScreen = 0
 end
 
+--- Says whether the view being built leaves the page out because a screen covers it. The page is what
+--- shows as that screen goes away, and its pictures should be there rather than decoded again.
+---@param covered boolean
+function Covers:coverPage(covered)
+	if not covered then
+		self.pageFrame = nil
+	elseif self.pageFrame == nil then
+		self.pageFrame = self.frame - 1
+	end
+end
+
 --- Drops jobs for covers the view no longer asks for, releases a visible album's texture from a
 --- tier it has already swapped away from, and evicts the oldest albums once the cache is over its
 --- limit. Cache and eviction are by album: a picture's tiers are one thing on screen, and an
@@ -223,7 +235,7 @@ function Covers:sweep()
 		local visible = false
 		local newest = 0
 		for _, entry in pairs(byTier) do
-			if entry.seen == self.frame then
+			if entry.seen == self.frame or entry.seen == self.pageFrame then
 				visible = true
 			elseif entry.seen > newest then
 				newest = entry.seen
@@ -231,7 +243,7 @@ function Covers:sweep()
 		end
 		if visible then
 			for tier, entry in pairs(byTier) do
-				if entry.seen ~= self.frame then
+				if entry.seen ~= self.frame and entry.seen ~= self.pageFrame then
 					supersededCount += 1
 					local item = superseded[supersededCount]
 					if item == nil then

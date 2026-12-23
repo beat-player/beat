@@ -10,7 +10,7 @@ local dialog = require("beat.app.components.dialog")
 ---@field id number?
 
 ---@class beat.TagDialogOverlay: beat.OverlaySurface
-local tagDialog = {}
+local tagDialog = { leaves = true }
 
 ---@param params beat.OverlayParams
 ---@param app beat.App

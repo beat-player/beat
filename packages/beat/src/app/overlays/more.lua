@@ -4,7 +4,6 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local nowPlaying = require("beat.app.overlays.now_playing")
 local names = require("beat.music.names")
-local popup = require("beat.app.components.popup")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -94,7 +93,7 @@ end
 ---@field anchor beat.MoreAnchor?
 
 ---@class beat.MoreOverlay: beat.OverlaySurface
-local more = { light = true, anchored = true }
+local more = { light = true, anchored = true, leaves = true }
 
 --- One row of the panel: its word, the glyph leading it, and the message a click sends.
 ---@class beat.MoreEntry
@@ -102,9 +101,7 @@ local more = { light = true, anchored = true }
 ---@field icon string
 ---@field action beat.Message
 
----@param app beat.App
-function more.new(app)
-	popup.open(app, "moreMenu")
+function more.new()
 	---@type beat.MoreState
 	return {}
 end
@@ -203,7 +200,7 @@ function more.view(app, overlay, window)
 				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 
-	return nowPlaying.toolPanel(app, panel, x, width, height, room, "moreMenu")
+	return nowPlaying.toolPanel(app, panel, x, width, height, room)
 end
 
 return more

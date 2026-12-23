@@ -14,7 +14,7 @@ local CONFIRM = { type = "confirmDeletePlaylist" }
 ---@field id number
 
 ---@class beat.PlaylistDeleteOverlay: beat.OverlaySurface
-local playlistDelete = {}
+local playlistDelete = { leaves = true }
 
 ---@param app beat.App
 ---@param params beat.OverlayParams

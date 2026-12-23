@@ -78,7 +78,7 @@ local function pickerStyles(theme, content)
 end
 
 ---@class beat.PlaylistPickerOverlay: beat.OverlaySurface
-local playlistPicker = {}
+local playlistPicker = { leaves = true }
 
 ---@param params { kind: "album"|"track", id: number }
 ---@param app beat.App

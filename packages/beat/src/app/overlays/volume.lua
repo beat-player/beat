@@ -2,6 +2,7 @@
 -- rather than a child of the volume button, and the now-playing screen offsets it there.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local popup = require("beat.app.components.popup")
 local slider = require("beat.app.components.slider")
 
 local div, sty = wonderland.div, wonderland.sty
@@ -16,7 +17,7 @@ local div, sty = wonderland.div, wonderland.sty
 ---@field anchor beat.VolumeAnchor?
 
 ---@class beat.VolumeOverlay: beat.OverlaySurface
-local volume = { light = true, anchored = true }
+local volume = { light = true, anchored = true, leaves = true }
 
 -- What moving the bubble's slider asks for, made once rather than on every frame the bubble is
 -- drawn.
@@ -68,14 +69,11 @@ function volume.view(app, overlay, window)
 	local gap = theme:px(8)
 	local sliderWidth = opts.width - padding * 2 - muteSize - gap
 
-	return div()
+	local panel = div()
 		:style(
 			sty()
-				:w(opts.width):h(opts.height):offset(opts.x, opts.y):row():align("center"):gap(gap):pad(0, side, 0, side)
+				:w(opts.width):h(opts.height):row():align("center"):gap(gap):pad(0, side, 0, side)
 				:radius(theme:radius("md")):bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
-				-- Over the cover the shell puts under an anchored popup, as every panel popped out
-				-- of a control is (see `beat.components.popup`), so the slider is the pointer's.
-				:z(130)
 		):onClick({ type = "keep" })
 		:children(
 			{
@@ -97,6 +95,14 @@ function volume.view(app, overlay, window)
 				)
 			}
 		)
+	return popup.view(app, {
+		panel = panel,
+		x = opts.x,
+		y = opts.y,
+		width = opts.width,
+		height = opts.height,
+		grows = opts.y < 0 and "up" or "down"
+	})
 end
 
 return volume

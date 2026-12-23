@@ -115,7 +115,7 @@ local function toggleMessage(tag)
 end
 
 ---@class beat.TagPickerOverlay: beat.OverlaySurface
-local tagPicker = {}
+local tagPicker = { leaves = true }
 
 ---@param params { kind: "album"|"track"?, id: number? }
 ---@param app beat.App

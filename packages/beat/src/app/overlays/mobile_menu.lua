@@ -62,7 +62,7 @@ local function drawArrow(canvas)
 end
 
 ---@class beat.MobileMenuOverlay: beat.OverlaySurface
-local mobileMenu = { light = true }
+local mobileMenu = { light = true, leaves = true }
 
 -- The tab bar's own height, which the menu sits on; see `beat.components.chrome.mobileNav`.
 local NAV_HEIGHT = 58
@@ -83,9 +83,7 @@ local function navMessage(entry)
 	return message
 end
 
----@param app beat.App
-function mobileMenu.new(app)
-	popup.open(app, "mobileMenu")
+function mobileMenu.new()
 	return {}
 end
 
@@ -184,7 +182,6 @@ function mobileMenu.view(app, _overlay, window)
 				popup.view(
 					app,
 					{
-						key = "mobileMenu",
 						panel = div():style(sty():column():w(width):h(total)):children({ panel, arrow }),
 						x = x,
 						y = y,

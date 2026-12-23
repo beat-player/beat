@@ -6,6 +6,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local Scroll = require("beat.app.services.scroll")
 local format = require("beat.app.components.helpers.format")
+local popup = require("beat.app.components.popup")
 local metrics = require("beat.app.components.helpers.metrics")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -23,7 +24,7 @@ local STATE = {
 ---@field scrollHandler (fun(by: number?, to: number?): table)?
 
 ---@class beat.TasksPanel: beat.OverlaySurface
-local tasksPanel = { light = true }
+local tasksPanel = { light = true, leaves = true }
 
 function tasksPanel.new()
 	---@type beat.TasksPanelState
@@ -198,7 +199,7 @@ function tasksPanel.view(app, overlay, window)
 			sty()
 				:fill():offset(0, 0):z(70):row():align("start"):justify("end")
 				:pad(top, right, 0, 0)
-		):children({ panel })
+		):children((popup.fold(app, panel, width, height, "down")))
 end
 
 return tasksPanel

@@ -14,6 +14,7 @@ local playerBar = require("beat.app.components.chrome.player_bar")
 local mobileNav = require("beat.app.components.chrome.mobile_nav")
 local scanStatus = require("beat.app.components.chrome.scan_status")
 local toasts = require("beat.app.components.chrome.toasts")
+local popup = require("beat.app.components.popup")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -189,6 +190,18 @@ end
 ---@param ctx beat.ui.Context
 ---@param parent wonderland.Element
 local function addOverlays(app, window, from, ctx, parent)
+	-- One folding away is under whatever is open, and takes no press but on what is left of its panel.
+	for at = 1, #app.leaving do
+		local overlay = app.leaving[at]
+		local surface = app.registry:overlay(overlay.name)
+		if not surface.fullscreen and not surface.anchored then
+			local view = app:drawOverlay(overlay, window)
+			if view ~= nil then
+				local style = cache.of(ctx, overlayLayerStyle, "shellOverlayLayer") --[[@as wonderland.StyleBuilder]]
+				parent:children(div():style(style):children(view))
+			end
+		end
+	end
 	for at = from, #app.overlays do
 		local overlay = app.overlays[at]
 		local surface = app.registry:overlay(overlay.name)
@@ -196,11 +209,66 @@ local function addOverlays(app, window, from, ctx, parent)
 			if surface.anchored then
 				parent:children(anchoredLayer(ctx))
 			else
-				local view = surface.view(app, overlay, window)
+				local view = app:drawOverlay(overlay, window)
 				if view ~= nil then parent:children(overlayLayer(ctx, view)) end
 			end
 		end
 	end
+end
+
+-- Where a screen on its way up is painted: over the page, the bars and the toasts, under a panel.
+local SHEET_Z = 300
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function sheetWindowStyle(ctx, width, height)
+	return sty():column():w(width):h(height):offset(0, 0):z(SHEET_Z)
+end
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function sheetBoxStyle(ctx, width, height)
+	return sty():w(width):h(height)
+end
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function sheetColumnStyle(ctx, width, height)
+	return sty():column():w(width):h(height)
+end
+
+--- A full-screen overlay part way between the player bar and the whole window. It is the whole screen
+--- at its own size, as tall as the window and starting at the bar, moved up as content is scrolled:
+--- a place on the way costs no style. What it is seen through ends where the bar does and grows to
+--- the window's own edge, which on a phone uncovers the tabs from under it.
+---@param app beat.App
+---@param overlay beat.OverlayInstance
+---@param window wonderland.RenderWindow
+---@param ctx beat.ui.Context
+---@param t number
+---@return wonderland.Element?
+local function sheet(app, overlay, window, ctx, t)
+	local screen = app:drawOverlay(overlay, window)
+	if screen == nil then return nil end
+	local width, height = window.width, window.height
+	local top = height - metrics.bottomHeight(app, width)
+	local bar = (app.services.playback:current()) ~= nil and ctx:px(ctx.mobile and 64 or metrics.PLAYER_BAR_HEIGHT) or 0
+	local bottom = math.floor(top + bar + (height - top - bar) * t + 0.5)
+	local box = cache.of(ctx, sheetBoxStyle, "shellSheetBox", width, height) --[[@as wonderland.StyleBuilder]]
+	local page = div():style(box):blockPointer():children(screen)
+	if overlay.leaving then page:children(popup.shield(width, height)) end
+	local room = cache.of(ctx, sheetBoxStyle, "shellSheetBox", width, top) --[[@as wonderland.StyleBuilder]]
+	local column = cache.of(ctx, sheetColumnStyle, "shellSheetColumn", width, top + height) --[[@as wonderland.StyleBuilder]]
+	local pane = cache.of(ctx, sheetWindowStyle, "shellSheetWindow", width, bottom) --[[@as wonderland.StyleBuilder]]
+	return div():style(pane):scroll(math.floor(top * t + 0.5)):children(
+		div():style(column):children(div():style(room), page)
+	)
 end
 
 -- The messages the frame's own boxes send -- the page scroller, and the pointer moving off a
@@ -379,13 +447,26 @@ function shell.view(app, window)
 	-- A full-screen overlay is the screen, not a panel over one: the page, the sidebar and the bar
 	-- are not built at all, so nothing underneath can be clicked through and nothing around the
 	-- edges is left showing. What was opened over it is drawn over it.
+	-- One still on its way up, or going back down, is drawn over the page instead.
+	---@type beat.OverlayInstance?
+	local rising
+	local risen = 0
+	for at = 1, #app.leaving do
+		local overlay = app.leaving[at]
+		if app.registry:overlay(overlay.name).fullscreen then rising = overlay end
+	end
 	for at = #app.overlays, 1, -1 do
 		local overlay = app.overlays[at]
 		local surface = app.registry:overlay(overlay.name)
 		if surface.fullscreen and surface.view ~= nil then
+			if overlay.key ~= nil and app.services.motion.clock:get(overlay.key, 1) < 1 then
+				rising = overlay
+				break
+			end
+			app.services.covers:coverPage(true)
 			-- The screen itself may be padded, but overlays are placed in window coordinates. A
 			-- bare wrapper keeps their fill and offsets measured from the window.
-			local screen = surface.view(app, overlay, window)
+			local screen = app:drawOverlay(overlay, window)
 			if screen ~= nil then
 				local fill = cache.of(uiCtx, fillStyle, "shellFill") --[[@as wonderland.StyleBuilder]]
 				local frame = div():style(fill):children(screen)
@@ -395,6 +476,9 @@ function shell.view(app, window)
 			end
 		end
 	end
+
+	app.services.covers:coverPage(false)
+	if rising ~= nil then risen = math.max(0, math.min(1, app.services.motion.clock:get(assert(rising.key), 1))) end
 
 	if app.services.scan:needsFolder() then
 		-- The first launch is the welcome card and nothing else; it is the page, too, so its
@@ -540,6 +624,10 @@ function shell.view(app, window)
 		)
 	end
 
+	if rising ~= nil then
+		local layer = sheet(app, rising, window, uiCtx, risen)
+		if layer ~= nil then root:children(layer) end
+	end
 	addOverlays(app, window, 1, uiCtx, root)
 
 	-- Everything this view asked for is kept; covers a changing page no longer asks for are

@@ -105,6 +105,8 @@ end
 ---@return wonderland.plugin.Layout?
 local function openApp()
 	App:init({ scan = false })
+	-- No time passes here, so a panel is all there when it opens. `overlay_motion` has it unfold.
+	App.services.motion.clock.reduce = true
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.settings.values.sidebarWidth = 264
 	App.services.settings.values.sidebarCollapsed = false
@@ -622,7 +624,6 @@ test.skipIf(not canRender)("a tool panel is the pointer's and covers the control
 	-- The queue: its rows are above the cover too. It lists what comes after the current track,
 	-- so its second row starts the third track.
 	App:act({ type = "open", overlay = "queue" })
-	App.services.motion.clock:set("queuePanel", 1)
 	screen:draw()
 	local queue = assert(rectOf(screen, function(message) return message.type == "keep" end), "the queue panel is drawn")
 	-- The panel pads itself, then a header, a gap, and 48 px rows: the second row is one of them in.
@@ -634,7 +635,6 @@ test.skipIf(not canRender)("a tool panel is the pointer's and covers the control
 
 	-- The more panel is the third of them, with the same popup: its rows are the pointer's too.
 	App:act({ type = "open", overlay = "more" })
-	App.services.motion.clock:set("moreMenu", 1)
 	screen:draw()
 	---@param message TestOverlayMessage
 	local function tagRow(message)

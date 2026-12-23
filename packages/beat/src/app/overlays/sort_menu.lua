@@ -2,6 +2,7 @@
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
+local popup = require("beat.app.components.popup")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -14,7 +15,7 @@ local SORT_OPTIONS = {
 }
 
 ---@class beat.SortMenuOverlay: beat.OverlaySurface
-local sortMenu = { light = true }
+local sortMenu = { light = true, leaves = true }
 
 ---@param app beat.App
 ---@param params beat.OverlayParams
@@ -78,7 +79,7 @@ function sortMenu.view(app, overlay, window)
 			sty()
 				:fill():offset(0, 0):z(70):column():align("end")
 				:pad(((theme:px(window.width < 560 ? 156 : 138))), metrics.pad(app), 0, 0)
-		):children({ panel })
+		):children((popup.fold(app, panel, panelWidth, theme:px(#SORT_OPTIONS * 34 + 10), "down")))
 end
 
 return sortMenu

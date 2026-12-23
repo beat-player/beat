@@ -95,6 +95,8 @@ end
 ---@param roomHeight number?
 local function openQueue(count, top, roomHeight)
 	App.services.playback.player.queue = Queue.new(tracks(count), 1)
+	-- The reveal is an animation; the tests press at the panel's finished place.
+	App.services.motion.clock.reduce = true
 	App:open("queue")
 	local overlay = assert(App:overlay("queue"))
 	local theme = App.services.appearance.theme
@@ -107,8 +109,6 @@ local function openQueue(count, top, roomHeight)
 			rowHeight = theme:px(48)
 		}
 	}
-	-- The reveal is an animation; the test presses at the panel's finished place.
-	App.services.motion.clock:set("queuePanel", 1)
 	return overlay, theme
 end
 

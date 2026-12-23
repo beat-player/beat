@@ -14,7 +14,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field match "all"|"any"
 
 ---@class beat.PlaylistDialogOverlay: beat.OverlaySurface
-local playlistDialog = {}
+local playlistDialog = { leaves = true }
 
 ---@param params { smart: boolean? }
 ---@param app beat.App

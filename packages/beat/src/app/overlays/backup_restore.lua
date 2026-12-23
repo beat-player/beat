@@ -21,7 +21,7 @@ local CONFIRM = { type = "backupRestoreConfirm" }
 ---@field folderMissing boolean
 
 ---@class beat.BackupRestoreOverlay: beat.OverlaySurface
-local backupRestore = {}
+local backupRestore = { leaves = true }
 
 ---@param app beat.App
 ---@param _params beat.OverlayParams

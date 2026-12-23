@@ -10,6 +10,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local measure = require("beat.app.components.helpers.measure")
 local metrics = require("beat.app.components.helpers.metrics")
+local popup = require("beat.app.components.popup")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -22,6 +23,9 @@ local PAD = 24
 local GAP = 16
 local BUTTON_HEIGHT = 38
 local CLOSE_SIZE = 32
+
+-- How many shades the dim behind a dialog comes in through: each is a style that is kept.
+local DIM_STEPS = 12
 
 -- How tall one line of copy is, and a field, which `beat-ui.field` draws at this height.
 local FIELD_HEIGHT = 38
@@ -183,18 +187,26 @@ function Dialog:view(props)
 	local panel = div():style(panelStyle):onClick(KEEP):children(header)
 	panel:children(self.parts)
 	if props.actions ~= nil then panel:children(div():style(kept.actions):children(props.actions)) end
-	if sheet then panel = div():style(sty():w(self.width):h(height + inset)):children(panel) end
+	if sheet then
+		panel = div():style(sty():w(self.width):h(height + inset)):children(panel)
+		panel = popup.fold(self.app, panel, self.width, height + inset, "up")
+	else
+		panel = popup.fold(self.app, panel, self.width, height, "middle")
+	end
 
 	local z = props.z or 124
 	local backdrops = styles.of(theme, sheet and "dialogBackdropSheet" or "dialogBackdrop", z)
-	local backdrop = backdrops[0] --[[@as wonderland.StyleBuilder?]]
+	local t, leaving = popup.progress(self.app)
+	local dim = math.floor(t * DIM_STEPS + 0.5)
+	local backdrop = backdrops[dim] --[[@as wonderland.StyleBuilder?]]
 	if backdrop == nil then
 		backdrop = sty()
-			:fill():offset(0, 0):z(z):column():align("center"):justify(sheet and "end" or "center"):bg(theme:color("overlay"))
-		backdrops[0] = backdrop
+			:fill():offset(0, 0):z(z):column():align("center"):justify(sheet and "end" or "center"):bg(theme:color("overlay", dim / DIM_STEPS))
+		backdrops[dim] = backdrop
 	end
 	local element = div():style(assert(backdrop))
-	if props.dismiss ~= false then element:onClick(props.dismiss or DISMISS) end
+	-- One that is leaving is not in the way of the page any more.
+	if props.dismiss ~= false and not leaving then element:onClick(props.dismiss or DISMISS) end
 	return element:children(panel)
 end
 

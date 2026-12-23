@@ -1,5 +1,5 @@
--- Everything that moves between two values: the clock the always-moving parts read (the
--- now-playing cover's growth), and the page slide. Both are numbers a frame is drawn from, so
+-- Everything that moves between two values: the clock the always-moving parts read
+-- (how far out each overlay is), and the page slide. Both are numbers a frame is drawn from, so
 -- they are advanced by one ticker here rather than attached to the elements that show them.
 --
 -- The clock module beside this file is private: this service hands views the curves and the
@@ -37,7 +37,6 @@ Motion.needs = { "settings" }
 ---@return beat.MotionService
 function Motion.new(deps)
 	local motionClock = clock.new(deps.settings.values.reduceMotion)
-	motionClock:set("nowPlaying", 0)
 	return setmetatable({ settings = deps.settings, clock = motionClock, ease = clock.ease, pageSlide = nil }, Motion)
 end
 
@@ -49,6 +48,17 @@ end
 ---@return number
 function Motion:progress(start, duration, now, easing)
 	return clock.progress(start, duration, now, easing)
+end
+
+--- Moves how far out something is towards `target`, from wherever it is. The clock is brought to the
+--- present first, so what starts between two ticks is timed from now.
+---@param key string
+---@param target number
+---@param duration number
+---@param easing fun(t: number): number
+function Motion:reveal(key, target, duration, easing)
+	self.clock:update(time.now())
+	self.clock:animate(key, target, duration, easing)
 end
 
 --- A new page arriving from `direction` (-1 back, 1 forward). A repeat click on the page already

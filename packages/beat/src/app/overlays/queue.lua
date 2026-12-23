@@ -9,7 +9,6 @@ local wonderland = require("wonderland")
 local format = require("beat.app.components.helpers.format")
 local metrics = require("beat.app.components.helpers.metrics")
 local nowPlaying = require("beat.app.overlays.now_playing")
-local popup = require("beat.app.components.popup")
 local queueRow = require("beat.app.components.queue_row")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -63,7 +62,7 @@ local GESTURE = { type = "queueGesture" }
 ---@field countLabel string?
 
 ---@class beat.QueueOverlay: beat.OverlaySurface
-local queuePanel = { light = true, anchored = true }
+local queuePanel = { light = true, anchored = true, leaves = true }
 
 -- The message a row's own press sends, one per track rather than one per row per frame.
 ---@type table<beat.Track, table>
@@ -358,7 +357,6 @@ end
 function queuePanel.new(app)
 	-- A queue opens at its next track, not where it was last scrolled to.
 	app.services.scroll:reset("queue")
-	popup.open(app, "queuePanel")
 	---@type beat.QueueState
 	local state = { count = 0, rowHeight = 1, listWidth = 1, listHeight = 1, scrollOffset = 0, scrollMax = 0,
 		mobile = false, edge = 1, autoStep = 1, dragSlop = 1, swipeSlop = 1, holdSlop = 1, countLabelCount = 0 }
@@ -560,7 +558,7 @@ function queuePanel.view(app, overlay, window)
 				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(12), theme:px(30), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 
-	return nowPlaying.toolPanel(app, panel, 0, width, height, room, "queuePanel")
+	return nowPlaying.toolPanel(app, panel, 0, width, height, room)
 end
 
 return queuePanel

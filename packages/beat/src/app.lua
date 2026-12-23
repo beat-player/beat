@@ -188,6 +188,9 @@ local TRAY_MESSAGES = {
 ---@field history beat.PageInstance[]
 ---@field future beat.PageInstance[]
 ---@field overlays beat.OverlayInstance<beat.OverlayState>[] # Open over the page, the last one on top
+---@field leaving beat.OverlayInstance<beat.OverlayState>[] # Closed, and drawn until they have folded away
+---@field drawing beat.OverlayInstance<beat.OverlayState>? # The one whose view is being built
+---@field held (fun(now: number): boolean)? # What a finger is holding, asked on every tick until it says it was let go of
 ---@field ticker wonderland.plugin.UI.Ticker?
 ---@field iconSet boolean
 ---@field mediaKeysTaken boolean?
@@ -359,33 +362,119 @@ function App:currentPage()
 	return page
 end
 
+-- How long a menu or a dialog takes to come out, and to go: going is quicker, because it is over.
+local OVERLAY_OPENS = 0.18
+local OVERLAY_CLOSES = 0.14
+
 --- Opens an overlay on top of the others. Its module may refuse -- the album it is for is gone
 --- -- and then nothing opens.
 ---@param name string
 ---@param params table?
 ---@return beat.OverlayInstance?
 function App:open(name, params)
-	local state = self.registry:overlay(name).new(self, params or {})
+	local surface = self.registry:overlay(name)
+	local state = surface.new(self, params or {})
 	if state == nil then return nil end
 	---@cast state beat.OverlayState
 	---@type beat.OverlayInstance
 	local overlay = { name = name, state = state }
 	self.overlays[#self.overlays + 1] = overlay
+	if surface.leaves then
+		local motion = self.services.motion
+		local key = "overlay." .. name
+		overlay.key = key
+		-- One asked for again on its way out comes back from where it had got to.
+		if not self:dropLeaving(name) then motion.clock:set(key, 0) end
+		motion:reveal(key, 1, surface.opens or OVERLAY_OPENS, surface.ease == "outQuint" and motion.ease.outQuint or motion.ease.outCubic)
+		self:wake()
+	end
 	self:refresh()
 	return overlay
 end
 
---- Closes an overlay, or the topmost overlay with a name, and what was opened over it.
+--- Forgets an overlay that was on its way out, and gives back what it was drawn with.
+---@param name string? # Or every one
+---@return boolean found
+function App:dropLeaving(name)
+	local found = false
+	for at = #self.leaving, 1, -1 do
+		local overlay = assert(self.leaving[at])
+		if name == nil or overlay.name == name then
+			table.remove(self.leaving, at)
+			local surface = self.registry:overlay(overlay.name)
+			if surface.gone ~= nil then surface.gone(self, overlay) end
+			found = true
+		end
+	end
+	return found
+end
+
+--- Drops the overlays that have finished folding away.
+---@return boolean dropped
+function App:sweepLeaving()
+	local values = self.services.motion.clock.values
+	local dropped = false
+	for at = #self.leaving, 1, -1 do
+		local overlay = assert(self.leaving[at])
+		local known = values[assert(overlay.key)]
+		if known == nil or (known.duration == 0 and known.to == 0) then
+			self:dropLeaving(overlay.name)
+			dropped = true
+		end
+	end
+	return dropped
+end
+
+--- Whether the screen that covers everything is on its way out.
+---@return boolean
+function App:isScreenLeaving()
+	for at = 1, #self.leaving do
+		if self.registry:overlay(self.leaving[at].name).fullscreen then return true end
+	end
+	return false
+end
+
+--- Builds an overlay's view, with the overlay said to be the one being drawn: what its panel is made
+--- with reads from there how far out it is.
+---@param overlay beat.OverlayInstance
+---@param window wonderland.RenderWindow
+---@return wonderland.Element?
+function App:drawOverlay(overlay, window)
+	local view = self.registry:overlay(overlay.name).view
+	if view == nil then return nil end
+	local outer = self.drawing
+	self.drawing = overlay
+	local element = view(self, overlay, window)
+	self.drawing = outer
+	return element
+end
+
+--- Closes an overlay, or the topmost overlay with a name, and what was opened over it. Its state is
+--- closed at once; a panel that folds away is drawn for a moment more.
 ---@generic S: beat.OverlayState
 ---@param which beat.OverlayInstance<S>|string
-function App:close(which)
+---@param now boolean? # The page under it is going too: only a screen that covers it is seen to leave
+function App:close(which, now)
 	for at = #self.overlays, 1, -1 do
 		local overlay = self.overlays[at]
 		if overlay == which or overlay.name == which then
+			local motion = self.services.motion
+			-- What was opened over a screen goes with it: there is nothing left under it to fold into.
+			local covered = self.registry:overlay(overlay.name).fullscreen == true
+			local shown = self.window ~= nil and self.window.visible ~= false and not motion.clock.reduce
 			for above = #self.overlays, at, -1 do
 				local closing = assert(table.remove(self.overlays, above))
 				local surface = self.registry:overlay(closing.name)
 				if surface.close ~= nil then surface.close(self, closing) end
+				local key = closing.key
+				if key ~= nil and shown and (closing == overlay or not covered) and (not now or surface.fullscreen) then
+					closing.leaving = true
+					table.insert(self.leaving, 1, closing)
+					motion:reveal(key, 0, surface.closes or OVERLAY_CLOSES, motion.ease.inCubic)
+					self:wake()
+				elseif surface.gone ~= nil then
+					surface.gone(self, closing)
+				end
 			end
 			self:refresh()
 			return
@@ -393,9 +482,10 @@ function App:close(which)
 	end
 end
 
-function App:closeOverlays()
+---@param now boolean?
+function App:closeOverlays(now)
 	local top = self.overlays[1]
-	if top ~= nil then self:close(top) end
+	if top ~= nil then self:close(top, now) end
 end
 
 --- The topmost open overlay with a name. A built-in name is looked up in `beat.OverlayStates`, so
@@ -414,7 +504,7 @@ end
 --- What a page change or a new library takes away: every overlay, and whatever the page being
 --- left keeps only while it is looked at.
 function App:closeTransient()
-	self:closeOverlays()
+	self:closeOverlays(true)
 	local page = self.page
 	if page ~= nil then
 		local surface = self.registry:page(page.kind)
@@ -851,7 +941,7 @@ function App:init(opts)
 
 	self.history = {}
 	self.future = {}
-	self.overlays = {}
+	self.overlays, self.leaving, self.held = {}, {}, nil
 	self.pendingPage = nil
 
 	-- The cache from the last scan is read after the first frame, so a saved page naming an album
@@ -1038,7 +1128,8 @@ function App:go(route, keepFocus)
 
 	self.page = self:pageFor(route)
 	self:persistPage()
-	self.services.motion:slide(1)
+	-- A screen going away uncovers the page, which is movement enough.
+	if not self:isScreenLeaving() then self.services.motion:slide(1) end
 	self:wake()
 	self:refresh()
 end
@@ -1054,7 +1145,7 @@ function App:travel(from, to, direction)
 	self:focusField(nil)
 	self.page = assert(table.remove(from))
 	self:persistPage()
-	self.services.motion:slide(direction)
+	if not self:isScreenLeaving() then self.services.motion:slide(direction) end
 	self:wake()
 	self:refresh()
 end
@@ -1581,6 +1672,13 @@ function App:tick(now, window)
 				hiddenWant = math.min(hiddenWant, stepHidden)
 			end
 		end
+	end
+
+	if #self.leaving > 0 and self:sweepLeaving() then changed = true end
+	local held = self.held
+	if held ~= nil then
+		if not held(now) then self.held = nil end
+		want = 0
 	end
 
 	if coversReleased then

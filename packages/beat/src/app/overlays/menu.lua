@@ -5,6 +5,7 @@
 -- rather than open something, so they are a row of their own instead of an action.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local popup = require("beat.app.components.popup")
 local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -208,6 +209,8 @@ end
 ---@field dangerHover wonderland.StyleBuilder
 ---@field panel wonderland.StyleBuilder
 ---@field frame wonderland.StyleBuilder
+---@field risen wonderland.StyleBuilder # Holds a panel part way out against the bottom of its place
+---@field fallen wonderland.StyleBuilder # And against the top
 
 ---@param theme beat.Theme
 ---@param width number
@@ -249,7 +252,9 @@ local function menuStyles(theme, width, height)
 			:w(width):h(height):column():pad(pad - theme:stroke()):gap(gap):radius(theme:radius("md"))
 			:bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
 			:shadow(0, theme:px(12), theme:px(30), "#00000080"),
-		frame = sty():fill():offset(0, 0):z(120)
+		frame = sty():fill():offset(0, 0):z(120),
+		risen = sty():w(width):h(height):column():justify("end"),
+		fallen = sty():w(width):h(height):column()
 	}
 	byHeight[height] = record
 	return record
@@ -280,6 +285,31 @@ local function positionedStyle(state, theme, width, height, x, y)
 	local style = sty():w(width):h(height):offset(x, y)
 	state.at = { theme = theme, width = width, height = height, x = x, y = y, style = style }
 	return style
+end
+
+--- The panel at the press, over a cover that is the pointer's as well as the press's: what the menu is
+--- over is not hovered through it, and the panel painted inside it is, since it comes after it. It
+--- unfolds away from the press, which is under it where the window left no room below.
+---@param app beat.App
+---@param state beat.MenuState
+---@param styles beat.MenuStyles
+---@param panel wonderland.Element
+---@param width number
+---@param height number
+---@param x number
+---@param y number
+---@return wonderland.Element
+local function framed(app, state, styles, panel, width, height, x, y)
+	local theme = app.services.appearance.theme
+	local _, leaving = popup.progress(app)
+	local up = y + height / 2 < state.y
+	local fold = popup.fold(app, panel, width, height, up and "up" or "down")
+	local place = up and styles.risen or styles.fallen
+	local frame = div():style(styles.frame):children(
+		div():style(positionedStyle(state, theme, width, height, x, y)):children(div():style(place):children(fold))
+	)
+	if leaving then return frame end
+	return frame:blockPointer():onClick({ type = "dismiss" })
 end
 
 --- The label of a plugin's entry, in the tone the action asked for: built the first time that
@@ -352,15 +382,11 @@ local function fixedView(app, state, window, entries, messages, widthUnits, acti
 
 	local panel = div():style(styles.panel):onClick({ type = "keep" }):children(rows)
 
-	-- The cover is the pointer's as well as the press's: what the menu is over is not hovered
-	-- through it, and the panel painted inside it is, since it comes after it.
-	return div()
-		:style(styles.frame):blockPointer():onClick({ type = "dismiss" })
-		:children({ div():style(positionedStyle(state, theme, width, height, x, y)):children({ panel }) })
+	return framed(app, state, styles, panel, width, height, x, y)
 end
 
 ---@class beat.MenuOverlay: beat.OverlaySurface
-local menu = { light = true }
+local menu = { light = true, leaves = true }
 
 ---@param params beat.OverlayParams
 ---@param app beat.App
@@ -508,11 +534,7 @@ function menu.view(app, overlay, window)
 
 	local panel = div():style(styles.panel):onClick({ type = "keep" }):children(rows)
 
-	-- The cover is the pointer's as well as the press's: what the menu is over is not hovered
-	-- through it, and the panel painted inside it is, since it comes after it.
-	return div()
-		:style(styles.frame):blockPointer():onClick({ type = "dismiss" })
-		:children({ div():style(positionedStyle(state, theme, width, height, x, y)):children({ panel }) })
+	return framed(app, state, styles, panel, width, height, x, y)
 end
 
 return menu

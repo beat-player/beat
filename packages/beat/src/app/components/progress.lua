@@ -17,8 +17,11 @@ end
 
 --- Where the player is when the frame is drawn: what the slider follows, made once rather than
 --- for every frame of the bar.
+---@param app beat.App
 ---@param player beat.Player
-local function followPlayer(player)
+local function followPlayer(app, player)
+	local playback = app.services.playback
+	if playback ~= nil and playback.player == player then return || -> playback:shownPosition() end
 	return || -> player:position()
 end
 
@@ -117,7 +120,7 @@ function progress.view(app, props)
 			clock = sty():w(clockWidth):h(height):row():align("center"):justify("center"),
 			text = theme:s():text(theme:type(mobile and "md" or "xs")):fg(theme:color("faint")),
 			row = sty():w(width):h(height):row():align("center"):gap(gap),
-			liveValue = followPlayer(player)
+			liveValue = followPlayer(app, player)
 		}
 		cache.progress = styles
 	end

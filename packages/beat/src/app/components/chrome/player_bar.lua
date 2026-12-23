@@ -747,6 +747,26 @@ function playerBar.view(app, props)
 	)
 end
 
+--- Where the cover is in the bar, from the bar's own corner: where the full player's grows out of.
+---@param theme beat.Theme
+---@param width number # The window's
+---@param mobile boolean
+---@return number x
+---@return number y
+---@return number size
+function playerBar.artPlace(theme, width, mobile)
+	if mobile then
+		local size = theme:px(MOBILE_ART_SIZE)
+		return theme:space(MOBILE_PAD), (theme:px(MOBILE_BAR_HEIGHT) - size) / 2, size
+	end
+	local styles = barStyles(theme, width)
+	local margin, size = theme:px(BAR_PADDING_X), styles.artSize
+	local controls = theme:px(CONTROL_SIZE) * 4 + theme:px(PLAY_SIZE) + theme:px(CONTROL_GAP) * 4
+	local right = theme:px(CHEVRON_SIZE) + theme:px(RIGHT_GAP) + theme:px(VOLUME_SIZE)
+	local spare = width - margin * 2 - controls - right - styles.progressWidth
+	return margin + controls + spare / 2, (theme:px(BAR_HEIGHT) - size) / 2, size
+end
+
 --- The phone bar's styles, kept for the same reason the desktop bar's are.
 ---@class beat.components.chrome.PlayerBarMobileStyles
 ---@field width number
@@ -845,7 +865,7 @@ local function drawProgress(canvas)
 	-- The place in the track is read when the strip is drawn, not when the view was built: a
 	-- repaint moves it without the row being laid out again.
 	local duration = track.duration > 0 and track.duration or playback.player:duration()
-	local position = playback.player:position()
+	local position = playback:shownPosition()
 	local fraction = duration > 0 ? math.max(0, math.min(1, position / duration)) : 0
 	local line = progressDraw.lineHeight
 

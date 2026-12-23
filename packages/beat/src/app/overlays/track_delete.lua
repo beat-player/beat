@@ -35,7 +35,7 @@ local LIST_KEY = "track_delete:files"
 ---@field fileName wonderland.StyleBuilder
 
 ---@class beat.TrackDeleteOverlay: beat.OverlaySurface
-local trackDelete = {}
+local trackDelete = { leaves = true }
 
 ---@param kind "track"|"album"|"duplicates"
 ---@param count number

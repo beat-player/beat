@@ -11,7 +11,7 @@ local dialog = require("beat.app.components.dialog")
 ---@field draft string
 
 ---@class beat.EqualizerRenameOverlay: beat.OverlaySurface
-local equalizerRename = {}
+local equalizerRename = { leaves = true }
 
 ---@param params { name: string? }
 ---@param app beat.App

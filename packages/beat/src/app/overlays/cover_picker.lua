@@ -25,7 +25,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field previewSize number?
 
 ---@class beat.CoverPickerOverlay: beat.OverlaySurface
-local coverPicker = {}
+local coverPicker = { leaves = true }
 
 ---@type beat.CoverPickMessage
 local PICK = { type = "coverPick" }
@@ -89,7 +89,7 @@ end
 
 ---@param _app beat.App
 ---@param overlay beat.OverlayInstance<beat.CoverPickerState>
-function coverPicker.close(_app, overlay)
+function coverPicker.gone(_app, overlay)
 	local state = overlay.state
 	if state.previewAsset ~= nil and state.previewAssets ~= nil then
 		state.previewAssets:release(state.previewAsset)

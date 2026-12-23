@@ -117,7 +117,7 @@ local function shared(tracks, key)
 end
 
 ---@class beat.MetadataEditorOverlay: beat.OverlaySurface
-local editor = {}
+local editor = { leaves = true }
 
 ---@param app beat.App
 ---@param params { kind: string?, id: number? }

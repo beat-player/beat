@@ -52,6 +52,8 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@class beat.OverlayInstance<S: beat.OverlayState = beat.OverlayState>
 ---@field name string
 ---@field state S
+---@field key string? # The motion key of how far out it is
+---@field leaving boolean? # Closed, and still drawn while it goes
 
 --- What each built-in overlay keeps, by the name it is opened with. A plugin's own namespaced
 --- overlay has its own state and is read through `beat.OverlayState` (see the overload on
@@ -88,10 +90,15 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field light boolean? # Closes on any message it does not handle itself: menus and popovers. A dialog is not light.
 ---@field anchored boolean? # Drawn by the screen that opened it, at the button that opened it, rather than by the shell
 ---@field fullscreen boolean? # Is the screen while it is open: the page and the shell around it are not drawn
+---@field leaves boolean? # Folds away when it closes: its view is drawn for a moment after `close`, from the state it was left with
+---@field opens number? # How long it takes to come out, in seconds, when not a panel's time
+---@field closes number? # And to go
+---@field ease "outCubic"|"outQuint"? # The curve it comes out on
 ---@field new fun(app: beat.App, params: beat.OverlayParams): beat.OverlayState? # The overlay's state, or nil to refuse to open
 ---@field update (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, message: beat.AnyMessage): boolean?)? # True when the message was this overlay's
 ---@field view (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, window: wonderland.RenderWindow): wonderland.Element?)?
 ---@field close (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What closing it undoes: a focused field, a draft
+---@field gone (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What it still drew with until it had left, given back
 
 --- What a context-menu action is made for. A menu sets the one field it was opened on — an album,
 --- a track, a playlist — and a callback reads that field; the menu name says which one is there.

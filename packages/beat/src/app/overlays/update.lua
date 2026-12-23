@@ -12,7 +12,7 @@ local div, sty = wonderland.div, wonderland.sty
 ---@class beat.UpdateOverlayState: beat.OverlayState
 
 ---@class beat.UpdateOverlay: beat.OverlaySurface
-local update = {}
+local update = { leaves = true }
 
 ---@param app beat.App
 ---@param _params beat.OverlayParams

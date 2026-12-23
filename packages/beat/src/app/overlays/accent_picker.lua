@@ -119,7 +119,7 @@ end
 ---@field code string # What is in the box, which is not a colour until the last digit of it is typed
 
 ---@class beat.AccentPickerOverlay: beat.OverlaySurface
-local accentPicker = {}
+local accentPicker = { leaves = true }
 
 -- How many other albums a color is shown with.
 local SAMPLES = 5

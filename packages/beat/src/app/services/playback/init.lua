@@ -8,7 +8,15 @@ local Player = require("beat.app.services.playback.player")
 local Queue = require("beat.app.services.playback.queue")
 local Session = require("beat.app.services.playback.session")
 local Spectrum = require("beat.app.services.playback.spectrum")
+local wonderland = require("wonderland")
 local battery = require("beat.app.battery")
+
+local time = wonderland.time
+
+-- How long the playhead takes to reach where a seek put it, and how long after one another seek is the
+-- same hand still at it.
+local GLIDE_TIME = 0.16
+local SEEK_RUN = 0.25
 
 -- A change to the queue comes in bursts -- a shuffle, then a skip -- so it is written once they
 -- settle. While a track plays, its place is written this often, so a crash loses little of it: once
@@ -111,6 +119,9 @@ end
 ---@field player beat.Player
 ---@field spectrum beat.Spectrum
 ---@field spectrumDrawn boolean? # Whether the last view built drew a visualiser; set by spectrum_background
+---@field glideFrom number? # How far off its place a seek left the playhead, in seconds, while it catches up
+---@field glideAt number? # And when
+---@field soughtAt number? # When the last seek was
 ---@field clockDrawn boolean? # Whether the last view built drew a clock; set by progress
 ---@field lastListenedTrackId number? # The track a listen has already been counted for
 ---@field settings beat.SettingsService
@@ -618,7 +629,16 @@ Playback.on = {
 		if message.type ~= "seek" then return end
 		local seconds = message.seconds
 		if message.by ~= nil then seconds = self.player:position() + message.by end
+		local now = time.now()
+		local before = self:shownPosition(now)
 		self.player:seek(math.max(0, seconds or 0))
+		-- The first of a run of seeks glides. The rest are a hand dragging the bar or holding a key
+		-- down, and the playhead stays under it.
+		local first = self.soughtAt == nil or now - self.soughtAt > SEEK_RUN
+		self.soughtAt = now
+		if first and self.settings.values.reduceMotion ~= true then
+			self.glideFrom, self.glideAt = before - self.player:position(), now
+		end
 	end,
 	---@param self beat.ServiceInstance
 	---@param message beat.VolumeMessage
@@ -749,6 +769,19 @@ Playback.on = {
 local METER_TICK = 1 / 30
 -- And the longest it goes without one, which is how late a track that ended on its own is noticed.
 local PLAYHEAD_TICK = 1 / 10
+
+--- Where the playhead is drawn: where the player is, except just after a seek, when it is still on
+--- its way there. What is heard, and what the clocks say, is there already.
+---@param now number?
+---@return number seconds
+function Playback:shownPosition(now)
+	local position = self.player:position()
+	local from, at = self.glideFrom, self.glideAt
+	if from == nil or at == nil then return position end
+	local left = 1 - ((now or time.now()) - at) / GLIDE_TIME
+	if left <= 0 then return position end
+	return position + from * left * left * left
+end
 
 --- How long the bar stays as it is with no meter in it: until the playhead is on another pixel or
 --- the clock on another second.
@@ -886,6 +919,11 @@ function Playback:step(now)
 		busy = METER_TICK
 	elseif playing then
 		busy = untilPlayheadMoves(self)
+	end
+	if self.glideAt ~= nil then
+		-- The frame that ends the glide is one of it: it is what draws the playhead at its place.
+		if now - self.glideAt >= GLIDE_TIME then self.glideFrom, self.glideAt = nil, nil end
+		if not hidden then repaint, busy = true, true end
 	end
 	return changed, busy, repaint
 end

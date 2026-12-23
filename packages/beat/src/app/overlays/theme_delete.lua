@@ -12,7 +12,7 @@ local CONFIRM = { type = "confirmRemoveTheme" }
 ---@field name string
 
 ---@class beat.ThemeDeleteOverlay: beat.OverlaySurface
-local themeDelete = {}
+local themeDelete = { leaves = true }
 
 ---@param app beat.App
 ---@param params beat.OverlayParams

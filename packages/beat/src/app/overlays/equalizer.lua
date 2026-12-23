@@ -43,7 +43,7 @@ end
 --- A dialog rather than a menu: the action messages the preset chips and faders send are the
 --- equalizer service's to answer, so the panel must stay open while they pass through it.
 ---@class beat.EqualizerOverlay: beat.OverlaySurface
-local equalizer = {}
+local equalizer = { leaves = true }
 
 -- The motion key the import menu unfolds from. One menu is on the screen at a time, so the clock
 -- key is a constant rather than one per opening.

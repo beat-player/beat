@@ -519,7 +519,7 @@ if mode then
 		App.page = App:pageFor(route)
 		if mode == "now-playing" then
 			App:open("now_playing")
-			App.services.motion.clock:set("nowPlaying", 1)
+			App.services.motion.clock:set("overlay.now_playing", 1)
 		end
 		warm(120)
 		run(mode .. " " .. pageName, frames, function(at)
@@ -660,7 +660,7 @@ do
 	screen:event({ name = "mouseLeave", window = window })
 
 	App:open("now_playing")
-	App.services.motion.clock:set("nowPlaying", 1)
+	App.services.motion.clock:set("overlay.now_playing", 1)
 	settleCovers()
 	scenario("now playing overlay", 60, nil, draw)
 	App:close("now_playing")

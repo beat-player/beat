@@ -9,7 +9,7 @@ local format = require("beat.app.components.helpers.format")
 ---@field id number
 
 ---@class beat.TagDeleteOverlay: beat.OverlaySurface
-local tagDelete = {}
+local tagDelete = { leaves = true }
 
 ---@param params { id: number }
 ---@param app beat.App

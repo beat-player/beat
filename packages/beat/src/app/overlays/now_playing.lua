@@ -12,10 +12,12 @@ local styles = require("beat.app.components.helpers.styles")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local popup = require("beat.app.components.popup")
+local playerBar = require("beat.app.components.chrome.player_bar")
 local tapButton = require("beat.app.components.tap_button")
 local names = require("beat.music.names")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+local time = wonderland.time
 
 -- The shuffle button's mode menu and the skip button's group menu, and the mark that says an
 -- album or artist shuffle is on.
@@ -273,21 +275,20 @@ end
 
 --- Places a panel opened from the now-playing tool row: under the row where it fits or where
 --- there is more room below than above, over it otherwise. It pops out of the row the way it
---- opens, from the motion `key` its overlay started (see `beat.components.popup`).
+--- opens (see `beat.components.popup`).
 ---@param app beat.App
 ---@param panel wonderland.Element
 ---@param x number # From the row's left edge
 ---@param width number
 ---@param height number
 ---@param room beat.ToolRoom
----@param key string
 ---@return wonderland.Element
-local function toolPanel(app, panel, x, width, height, room, key)
+local function toolPanel(app, panel, x, width, height, room)
 	local theme = app.services.appearance.theme
 	local gap = theme:px(6)
 	local below = height + gap <= room.below or room.below >= room.above
 	local y = room.top + (below and (room.rowHeight + gap) or -(height + gap))
-	return popup.view(app, { key = key, panel = panel, x = x, y = y, width = width, height = height, grows = below and "down" or "up" })
+	return popup.view(app, { panel = panel, x = x, y = y, width = width, height = height, grows = below and "down" or "up" })
 end
 
 --- Draws a panel at the button that opened it. The anchor -- where the controls row is, and how
@@ -299,15 +300,21 @@ end
 ---@param window wonderland.RenderWindow
 local function anchored(app, name, anchor, window)
 	local overlay = app:overlay(name)
-	local surface = app.registry:overlay(name)
-	if overlay == nil or surface.view == nil then return nil end
+	for at = 1, #app.leaving do
+		if app.leaving[at].name == name then overlay = app.leaving[at] end
+	end
+	if overlay == nil then return nil end
 	overlay.state.anchor = anchor
-	return surface.view(app, overlay, window)
+	return app:drawOverlay(overlay, window)
 end
 
 ---@class beat.NowPlayingState: beat.OverlayState
 ---@field anchor table?
 ---@field room table? # Where the tool row is and how much room is around it, written each frame
+---@field drag beat.NowPlayingDrag? # A finger on the upper part of a phone's screen
+---@field onDrag (fun(x: number, y: number, width: number, height: number): beat.Message?)?
+---@field coverPlace { x: number, y: number, size: number }? # Where the cover was last put
+---@field coverAlbum beat.Album?
 ---@field volumeAnchor table? # The panel anchors kept for each popup, written rather than replaced
 ---@field queueAnchor table?
 ---@field menuAnchor table?
@@ -489,6 +496,7 @@ end
 ---@field margin number
 ---@field topInset number
 ---@field cover wonderland.StyleBuilder
+---@field coverRoom wonderland.StyleBuilder # The room it takes, while it is drawn on its way there
 ---@field spacer wonderland.StyleBuilder
 ---@field playGroup wonderland.StyleBuilder
 ---@field playCircle wonderland.StyleBuilder
@@ -580,6 +588,7 @@ local function stageRecord(
 		margin = margin,
 		topInset = topInset,
 		cover = sty():size(coverSize, coverSize):shadow(0, 8, 14, "#00000038"),
+		coverRoom = sty():size(coverSize, coverSize),
 		spacer = sty():w("auto"):h(controlHeight),
 		playGroup = sty()
 			:row():w(skipHit * 2 + playSize + controlGap * 2):h(controlHeight)
@@ -618,21 +627,182 @@ local function contentStyle(theme, top, side)
 end
 
 ---@class beat.NowPlayingOverlay: beat.OverlaySurface
----@field toolPanel fun(app: beat.App, panel: wonderland.Element, x: number, width: number, height: number, room: beat.ToolRoom, key: string): wonderland.Element
-local nowPlaying = { fullscreen = true }
+---@field toolPanel fun(app: beat.App, panel: wonderland.Element, x: number, width: number, height: number, room: beat.ToolRoom): wonderland.Element
+local nowPlaying = { fullscreen = true, leaves = true, opens = 0.32, closes = 0.22, ease = "outQuint" }
 
 nowPlaying.toolPanel = toolPanel
 
----@param app beat.App
-function nowPlaying.new(app)
-	app.services.motion.clock:animate("nowPlaying", 1, 0.28, app.services.motion.ease.outBack)
+function nowPlaying.new()
+	---@type beat.NowPlayingState
 	return {}
 end
 
+-- How many sizes the cover has on its way between the bar and its place: each is a style that is kept.
+local COVER_STEPS = 128
+
+--- The way the cover travels, for one place in the bar and one on the screen.
+---@class beat.NowPlayingTravel
+---@field fromX number
+---@field fromY number
+---@field fromSize number
+---@field toX number
+---@field toY number
+---@field boxes table<number, wonderland.StyleBuilder>
+---@field images table<wonderland.Asset, wonderland.StyleBuilder>
+---@field empty wonderland.StyleBuilder
+
+--- The cover between the bar and its place. The picture fills a box that grows, so it has one style
+--- however large it is drawn.
 ---@param app beat.App
----@param _overlay beat.OverlayInstance<beat.NowPlayingState>
-function nowPlaying.close(app, _overlay)
-	app.services.motion.clock:animate("nowPlaying", 0, 0.28, app.services.motion.ease.inCubic)
+---@param album beat.Album
+---@param width number # The window's
+---@param mobile boolean
+---@param size number # The cover's in its place
+---@param toX number
+---@param toY number
+---@param t number
+---@return wonderland.Element
+local function travellingCover(app, album, width, mobile, size, toX, toY, t)
+	local theme = app.services.appearance.theme
+	local fromX, fromY, fromSize = playerBar.artPlace(theme, width, mobile)
+	local bySize = styles.of(theme, "nowPlayingTravel", size)
+	local travel = bySize[mobile and 1 or 0] --[[@as beat.NowPlayingTravel?]]
+	if travel == nil or travel.fromX ~= fromX or travel.fromY ~= fromY or travel.fromSize ~= fromSize
+		or travel.toX ~= toX or travel.toY ~= toY then
+		travel = {
+			fromX = fromX, fromY = fromY, fromSize = fromSize, toX = toX, toY = toY,
+			boxes = {},
+			images = setmetatable({}, { __mode = "k" }) --[[@as table<wonderland.Asset, wonderland.StyleBuilder>]],
+			empty = sty():fill():radius(theme:radius("lg")):bg(theme:color("elevated"))
+		}
+		bySize[mobile and 1 or 0] = travel
+	end
+	local step = math.floor(t * COVER_STEPS + 0.5)
+	local box = travel.boxes[step]
+	if box == nil then
+		local at = step / COVER_STEPS
+		local side = math.floor(fromSize + (size - fromSize) * at + 0.5)
+		box = sty():size(side, side)
+			:offset(math.floor(fromX + (toX - fromX) * at + 0.5), math.floor(fromY + (toY - fromY) * at + 0.5)):z(105)
+		travel.boxes[step] = box
+	end
+	local asset = app.services.covers:request(album, size)
+	local image = travel.empty
+	if asset ~= nil then
+		---@type wonderland.StyleBuilder?
+		local kept = travel.images[asset]
+		if kept == nil then
+			kept = sty():fill():radius(theme:radius("lg")):image(asset.texture, asset.uv)
+			travel.images[asset] = kept
+		end
+		image = kept
+	end
+	return div():style(box):children(div():style(image))
+end
+
+-- How far a finger has to go before it is dragging the screen, in the theme's units; how much of the
+-- way down it has to be let go of to close it; how fast it can be flicked down to close it from
+-- anywhere, in units a second; and how long a finger that has not moved is a hold.
+local DRAG_SLOP = 8
+local DRAG_SHARE = 0.25
+local DRAG_FLICK = 700
+local DRAG_HOLD = 0.35
+
+--- A finger on the upper part of the screen, from when it went down.
+---@class beat.NowPlayingDrag
+---@field x number
+---@field y number
+---@field at number
+---@field travel number # How far the screen goes, from open to closed
+---@field moving boolean
+---@field lastY number
+---@field lastAt number
+---@field speed number # Down the screen, in pixels a second
+
+--- Follows a finger that dragged the screen down from its cover or the room above it. The box says only
+--- where the finger is and not when it is let go of, so the release is asked for on every tick.
+---@param app beat.App
+---@param overlay beat.OverlayInstance<beat.NowPlayingState>
+---@return fun(x: number, y: number, width: number, height: number): beat.Message?
+local function dragFor(app, overlay)
+	local state = overlay.state
+	local motion = app.services.motion
+	local key = overlay.key or ""
+
+	---@param drag beat.NowPlayingDrag
+	local function release(drag)
+		state.drag = nil
+		local theme = app.services.appearance.theme
+		local still = time.now() - drag.lastAt
+		local speed = still < 0.1 and drag.speed or 0
+		if drag.moving then
+			local gone = (drag.lastY - drag.y) / drag.travel
+			if gone > DRAG_SHARE or speed > theme:px(DRAG_FLICK) then
+				app:close(overlay)
+			else
+				motion:reveal(key, 1, 0.2, motion.ease.outCubic)
+				app:refresh()
+			end
+			return
+		end
+		-- One that went nowhere is a press on what is under it, which is the cover or nothing.
+		local place, album = state.coverPlace, state.coverAlbum
+		if place == nil or album == nil then return end
+		if drag.x < place.x or drag.x > place.x + place.size or drag.y < place.y or drag.y > place.y + place.size then return end
+		app:act(still >= DRAG_HOLD and albumCard.actions(album).menu or navigateAlbum(album))
+	end
+
+	---@param now number
+	---@return boolean
+	local function held(now)
+		local drag = state.drag
+		if drag == nil then return false end
+		local pointer = app.layoutPlugin ~= nil and app.window ~= nil and app.layoutPlugin:pointer(app.window) or nil
+		if pointer == nil or pointer.pressed == false then
+			release(drag)
+			return false
+		end
+		return true
+	end
+
+	return function(x, y, _width, height)
+		local now = time.now()
+		local drag = state.drag
+		if drag == nil then
+			state.drag = {
+				x = x, y = y, at = now, travel = height - metrics.bottomHeight(app, assert(app.window).width),
+				moving = false, lastY = y, lastAt = now, speed = 0
+			}
+			app.held = held
+			app:wake()
+			return nil
+		end
+		local theme = app.services.appearance.theme
+		if now > drag.lastAt then drag.speed = (y - drag.lastY) / (now - drag.lastAt) end
+		if not drag.moving and y - drag.y < theme:px(DRAG_SLOP) then return nil end
+		drag.moving, drag.lastY, drag.lastAt = true, y, now
+		if not motion.clock.reduce then
+			motion.clock:set(key, 1 - math.max(0, math.min(1, (y - drag.y) / drag.travel)))
+			app:refresh()
+		end
+		return nil
+	end
+end
+
+--- The box a finger drags the screen by, and what it is cut to.
+---@param theme beat.Theme
+---@param width number
+---@param height number
+---@param bottom number
+---@return { cut: wonderland.StyleBuilder, box: wonderland.StyleBuilder }
+local function dragStyles(theme, width, height, bottom)
+	local byBottom = styles.of(theme, "nowPlayingDrag", bottom)
+	local kept = byBottom[height] --[[@as { cut: wonderland.StyleBuilder, box: wonderland.StyleBuilder, width: number }?]]
+	if kept == nil or kept.width ~= width then
+		kept = { width = width, cut = sty():w(width):h(bottom):offset(0, 0):z(106), box = sty():w(width):h(height) }
+		byBottom[height] = kept
+	end
+	return kept
 end
 
 ---@param app beat.App
@@ -754,9 +924,44 @@ function nowPlaying.view(app, overlay, window)
 		)
 
 		coverProps.album, coverProps.size, coverProps.radius = album, coverSize, theme:radius("lg")
-		local coverFrame = div():style(stage.cover):onClick(navigateAlbum(album)):onContextMenu(albumCard.actions(album).menu):children(
-			cover.view(app, coverProps)
-		)
+		local coverX, coverY = window.width - coverSize, 0
+		if stacked then
+			coverX = coverX / 2
+			coverY = margin + topInset + mainPad + (availableHeight - mainPad * 2 - coverSize - stageGap - textHeight) / 2
+		else
+			coverX = (coverX - gap - progressWidth) / 2
+			coverY = margin + topInset + (availableHeight - coverSize) / 2
+		end
+		local t = popup.progress(app)
+		local coverFrame
+		if t < 1 then
+			-- On its way the cover is drawn over the screen, and its place is held open.
+			coverFrame = div():style(stage.coverRoom)
+			root:children(travellingCover(app, album, window.width, mobile, coverSize, coverX, coverY, t))
+		else
+			coverFrame = div():style(stage.cover):onClick(navigateAlbum(album)):onContextMenu(albumCard.actions(album).menu):children(
+				cover.view(app, coverProps)
+			)
+		end
+		if stacked and overlay.key ~= nil then
+			local place = state.coverPlace
+			if place == nil then
+				place = { x = 0, y = 0, size = 0 }
+				state.coverPlace = place
+			end
+			place.x, place.y, place.size = coverX, coverY, coverSize
+			state.coverAlbum = album
+			local onDrag = state.onDrag
+			if onDrag == nil then
+				onDrag = dragFor(app, overlay)
+				state.onDrag = onDrag
+			end
+			-- The box is as tall as the window, so a finger is followed all the way down it, and is
+			-- cut off under the cover, so the controls below keep their own touches.
+			root:children(div():style(dragStyles(theme, window.width, window.height, math.floor(coverY + coverSize)).cut):scroll(0):children(
+				div():style(dragStyles(theme, window.width, window.height, math.floor(coverY + coverSize)).box):onDrag(onDrag)
+			))
+		end
 		local textColumn = div():style(stage.textColumn):children(
 			text(track.title):style(section.title),
 			div():style(section.line):children(

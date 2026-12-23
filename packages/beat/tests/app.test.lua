@@ -227,7 +227,7 @@ test.skipIf(not canRender)("draws every page the app has", function()
 	App.services.search.query = ""
 
 	App:open("now_playing")
-	App.services.motion.clock:set("nowPlaying", 1)
+	App.services.motion.clock:set("overlay.now_playing", 1)
 	screen:draw()
 	test.truthy(true, "the expanded now playing view draws")
 
@@ -711,6 +711,7 @@ end)
 
 test.skipIf(not canRender)("focuses the new tag field for typing", function()
 	App:init({ scan = false })
+	App.services.motion.clock.reduce = true
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.page = App:pageFor({ kind = "playlists" })

@@ -4,7 +4,7 @@ local dialog = require("beat.app.components.dialog")
 
 
 ---@class beat.ConfirmLeaveOverlay: beat.OverlaySurface
-local confirmLeave = {}
+local confirmLeave = { leaves = true }
 
 function confirmLeave.new()
 	return {}
