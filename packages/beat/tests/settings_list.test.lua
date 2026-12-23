@@ -110,3 +110,34 @@ test.it("the card leaves the horizontal padding to its rows", function()
 	test.equal(line.marginLeft, theme:px(16), "stopping short of the left edge")
 	test.equal(line.marginRight, theme:px(16), "and the right one")
 end)
+
+test.it("groups of different heights each keep the box they are drawn with", function()
+	local instance = app()
+	local width = instance.services.appearance.theme:px(400)
+
+	---@type beat.components.SettingsGroupProps, beat.components.SettingsGroupProps
+	local short, tall = { width = width, rows = {}, title = "Short" }, { width = width, rows = {}, title = "Tall" }
+
+	--- Both groups in one frame, and the bytes that made. Their rows are the frame's own.
+	---@return number
+	local function draw()
+		element.beginFrame()
+		short.rows[1] = { element = element.div(), height = 40 }
+		tall.rows[1] = { element = element.div(), height = 90 }
+		collectgarbage()
+		collectgarbage("stop")
+		local before = collectgarbage("count")
+		settingsList.group(instance, short)
+		settingsList.group(instance, tall)
+		local made = (collectgarbage("count") - before) * 1024
+		collectgarbage("restart")
+		return made
+	end
+
+	-- Off while it counts: a trace compiled in the middle is memory of the compiler's.
+	jit.off()
+	for _ = 1, 3 do draw() end
+	local made = draw()
+	jit.on()
+	test.equal(made, 0, "neither is made again because the other was drawn in between")
+end)
