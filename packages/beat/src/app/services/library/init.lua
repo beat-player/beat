@@ -725,6 +725,8 @@ end
 -- its own -- the names are made for the sort and read by all three -- and one made inside the sort
 -- would close the names as upvalues on the frame that draws a page.
 ---@type table<beat.Album, string>
+local EMPTY_NAMES = {} -- What both hold between sorts; never written
+---@type table<beat.Album, string>
 local sortTitles = {}
 ---@type table<beat.Album, string>
 local sortArtists = {}
@@ -788,6 +790,9 @@ function LibraryService:sorted(order)
 	elseif order == "modified" then
 		table.sort(albums, byModified)
 	end
+	-- Keyed by albums, which hold their tracks: left in place they would keep a library that has since
+	-- been replaced alive whole.
+	sortTitles, sortArtists = EMPTY_NAMES, EMPTY_NAMES
 
 	self.sortedAlbums = albums
 	self.sortedFor = order
