@@ -15,10 +15,15 @@
 -- and its interpreted share from 18% to 8%. The same three runs put a frame of the home scroll a
 -- fifth faster (0.22 ms to 0.18 ms) and left the playing screen's where it was.
 --
+-- An exit from a trace is given a trace of its own after ten uses by default, and a screen has thousands
+-- of exits that a session takes a few dozen times: a third of the traces, and of their memory, went to
+-- those. After sixty a walk through the pages ends a megabyte smaller, and a scroll measured over three
+-- runs takes no more instructions a frame.
+--
 -- A LuaJIT built without the compiler (iOS) has no `jit.opt`; `BEAT_INTERP=1` turns the compiler
 -- off to run as such a build does (see `beat.interp`).
 local interp = require("beat.interp")
-if jit.opt ~= nil then jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunroll=6") end
+if jit.opt ~= nil then jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunroll=6", "hotexit=60") end
 
 -- What the collector lets the heap grow to before it runs again: 120% of what was live, rather than
 -- the default 200%. Memory LuaJIT has handed out is kept by the process once it has been, so a

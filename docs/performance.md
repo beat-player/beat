@@ -48,7 +48,7 @@ frame may not.
 - Don't mix array and hash keys in a table that is read every frame (for example ids that are
   positive and negative): key it by the object instead.
 - Precompute `ffi.typeof` results; never `ffi.typeof` or `ffi.new` per frame.
-- `src/app.lua` sets `jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunroll=6")`. The lower
+- `src/app.lua` sets `jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunroll=6", "hotexit=60")`. The lower
   unroll keeps the render loops under the trace length limit; don't remove it.
 
 ## C calling back into Lua
