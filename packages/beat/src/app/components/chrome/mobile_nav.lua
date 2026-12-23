@@ -127,6 +127,16 @@ local function tabWidths(ctx, width, labelWidth, opened)
 end
 
 ---@param ctx beat.ui.Context
+---@param pill number # How wide it is
+---@param fill string
+---@return wonderland.StyleBuilder
+local function pillStyle(ctx, pill, fill)
+	return sty()
+		:row():w(pill):h(ctx:px(PILL_HEIGHT)):gap(ctx:px(PILL_GAP)):pad(0, 0, 0, ctx:px(PILL_PAD)):align("center")
+		:radius(ctx:radius("full")):bg(fill)
+end
+
+---@param ctx beat.ui.Context
 ---@param width number
 ---@param labelWidth number
 ---@param opened number
@@ -135,17 +145,10 @@ local function tabStyles(ctx, width, labelWidth, opened)
 	local pill, cell = tabWidths(ctx, width, labelWidth, opened)
 	local share = opened / OPEN_STEPS
 
-	---@param fill string
-	local function shape(fill)
-		return sty()
-			:row():w(pill):h(ctx:px(PILL_HEIGHT)):gap(ctx:px(PILL_GAP)):pad(0, 0, 0, ctx:px(PILL_PAD)):align("center")
-			:radius(ctx:radius("full")):bg(fill)
-	end
-
 	return {
 		cell = sty():row():w(cell):hrel(1.0):align("center"):justify("center"),
-		pill = shape(ctx:color("accent", 0.16 * share)),
-		hover = shape(opened > 0 and ctx:color("accent", 0.16 * share + 0.06) or ctx:color("hover"))
+		pill = pillStyle(ctx, pill, ctx:color("accent", 0.16 * share)),
+		hover = pillStyle(ctx, pill, opened > 0 and ctx:color("accent", 0.16 * share + 0.06) or ctx:color("hover"))
 	}
 end
 
