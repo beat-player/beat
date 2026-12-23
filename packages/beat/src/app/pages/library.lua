@@ -136,6 +136,18 @@ local function padStyle(frameStyles, rows, rowHeight)
 	return pad
 end
 
+--- The box of one list row. Not a function inside the view: one that holds the view's own locals has
+--- to be let go of on every return from it, which leaves the frame interpreted.
+---@param theme beat.Theme
+---@param width number
+---@param height number
+---@param pad number # Before the cover and after the last column
+---@return wonderland.StyleBuilder
+local function listRowStyle(theme, width, height, pad)
+	return sty()
+		:row():w(width):h(height):pad(0, pad, 0, pad):gap(theme:px(14)):align("center"):radius(theme:radius("sm"))
+end
+
 ---@type beat.PageSurface
 local libraryPage = {}
 
@@ -389,11 +401,8 @@ function libraryPage.view(app, page, window)
 		if s.row == nil then
 			-- As far from the cover to the end of the highlight as from the cover to its top.
 			local rowPad = (rowHeight - theme:px(48)) / 2
-			local function row()
-				return sty():row():w(content):h(rowHeight):pad(0, rowPad, 0, rowPad):gap(theme:px(14)):align("center"):radius(theme:radius("sm"))
-			end
-			s.row = row()
-			s.rowHover = row():bg(theme:color("hover"))
+			s.row = listRowStyle(theme, content, rowHeight, rowPad)
+			s.rowHover = listRowStyle(theme, content, rowHeight, rowPad):bg(theme:color("hover"))
 			s.coverSize = theme:px(48)
 			s.coverRadius = theme:radius("sm")
 			-- As tall as the cover and laid from its top, so the title starts level with the
