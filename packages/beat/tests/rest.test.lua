@@ -1,4 +1,5 @@
 -- What a still app gives back, and when: against a stand-in renderer and a clock of the test's own.
+require("tests.support.sandbox")
 local test = require("lde-test")
 local Rest = require("beat.app.rest")
 
