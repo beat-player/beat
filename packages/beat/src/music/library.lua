@@ -3,12 +3,11 @@
 -- Nothing here is persisted. A scan fills this from the filesystem, a second scan replaces it,
 -- and the process ending is what forgets it. The indexes exist so a screen can ask for an album
 -- by id without walking the list, not so a later launch can skip the walk.
-local byte = string.byte
 local path = require("path")
 local time = require("wonderland.time")
 local names = require("beat.music.names")
 local searchFold = require("beat.music.search_fold")
-local searchMatch = require("beat.music.search_match")
+local SearchIndex = require("beat.music.search_match")
 local tableNew = require("table.new")
 
 -- Track and album records keep only the fields a page reads for every row. The rest -- the audio
@@ -42,7 +41,6 @@ local tableNew = require("table.new")
 ---@field coverCache string? # The local downscaled copy the scan worker made
 ---@field modified number # The file's last modification time, in seconds
 ---@field fingerprint string? # A fingerprint of the audio itself, when the scan can compute one
----@field searchText string? # Folded title, artist and album, made on the first search
 
 ---@class beat.Album
 ---@field id number # In the album's own table, with the fields below it
@@ -59,14 +57,12 @@ local tableNew = require("table.new")
 ---@field single boolean? # True when the album is one file with no album tag, titled after it
 ---@field trackCount number # Computed from `tracks` each read
 ---@field duration number # Computed from the tracks' lengths each read
----@field searchText string? # Folded title and artist, made on the first search
 
 ---@class beat.Artist
 ---@field id number
 ---@field name string
 ---@field albums beat.Album[]
 ---@field tracks beat.Track[]
----@field searchText string? # The folded name, made on the first search
 
 --- One track as the cache writes it down: the fields a Track is made from, plus the album key the
 --- scan filed it under. Only these are read when a launch replays a cache.
@@ -99,27 +95,6 @@ local function isCachedTrack(value)
 	return type(value) == "table"
 end
 
---- What one search answered, kept so the same query asked again -- a frame of the search page --
---- is the same lists rather than another pass over the library.
----@class beat.SearchSweep
----@field needle string # The folded query this answers
----@field version number # The library version it was computed for
----@field albums beat.Album[]
----@field artists beat.Artist[]
----@field tracks beat.Track[]
----@field albumCandidates beat.Album[] # The matches in library order; a narrower query rescores only these
----@field artistCandidates beat.Artist[]
----@field trackCandidates beat.Track[]
-
---- Where the index built ahead of a query stopped. The library version is part of it because a
---- changed library can shift items and append new ones: a mismatch starts the walk again, which
---- checks what is already folded cheaply and folds only what is new.
----@class beat.SearchFold
----@field version number
----@field albums number # The next album to check
----@field artists number # The next artist to check
----@field tracks number # The next track to check
-
 --- A normalized path, typed where the path module's own table does not name its answer.
 ---@param p string
 ---@return string
@@ -140,13 +115,11 @@ end
 ---@field albumByKey table<string, beat.Album>
 ---@field artistByName table<string, beat.Artist>
 ---@field strings table<string, string> # Repeated tag values, one copy each
----@field columns table<string, table<number, unknown>|nil> # A track's rarely read fields, by field then id; never replaced, only written
+---@field columns table<string, table<number, unknown>|nil> # Rarely read track fields, by field then id; never replaced
 ---@field albumColumns table<string, table<number, unknown>|nil> # The same for an album
 ---@field trackMeta table # Serves `columns` to the tracks this library made
 ---@field albumMeta table # Serves `albumColumns` and the computed fields to the albums
----@field sweep beat.SearchSweep? # The last search, answered again for the same query
----@field searchWords beat.SearchWords? # The distinct words of the search text, for typos
----@field searchFold beat.SearchFold? # Where the index being built ahead of the query is
+---@field searchIndex beat.SearchIndex? # The folded text a search looks in, from the first search until forgotten
 ---@field nextTrackId number # The id the next track is given; ids are never reused
 ---@field nextAlbumId number
 ---@field nextArtistId number
@@ -298,7 +271,7 @@ function Library.new(root)
 		strings = {},
 		columns = {},
 		albumColumns = {},
-		sweep = nil,
+		searchIndex = nil,
 		version = 0,
 		ready = false,
 		-- Ids are handed out from counters rather than from the list length: removing the tracks of
@@ -314,11 +287,6 @@ function Library.new(root)
 		duration = albumDuration
 	})
 	return library
-end
-
----@param value string?
-local function hasText(value)
-	return value ~= nil and value ~= ""
 end
 
 --- One copy of a tag value that many tracks share. Titles and paths are mostly unique and are
@@ -428,25 +396,9 @@ local function place(self, track, key)
 
 	self.tracks[#self.tracks + 1] = track
 	self.trackById[track.id] = track
-	-- A search answered for the tracks as they were, and a new track can only lengthen that answer.
-	self.sweep = nil
 	self.version += 1
 
 	return track, gainedCover
-end
-
---- The album key a track is filed under. A scan that already decided which album a file belongs
---- to hands that key over: what a file was grouped into is not always something its own tags say
---- twice, and a cache replaying the tags alone would group it again into an album of its own.
---- Otherwise the tags and the file's path make the key, and a file with no album tag is a single.
----@param tags treble.Tags?
----@param dir string
----@param file string
----@param key string?
----@return string
-local function albumKeyOf(tags, dir, file, key)
-	if key ~= nil then return key end
-	return names.albumKey(tags, dir, file)
 end
 
 --- Drops a closing sort a change made stale: the album and artist orders it was building are
@@ -459,6 +411,31 @@ local function abandonSort(self)
 		self.finishing = nil
 		self.ready = false
 	end
+end
+
+--- What a scan read of a file, in the columns of a track `add` makes or `updateTrack` refreshes.
+---@param self beat.Library
+---@param track beat.Track
+---@param info treble.audio.Inspect
+---@param tags treble.Tags
+---@param entry { modifyTime: number? }
+---@param albumArtist string
+---@param year number?
+---@param coverPath string?
+---@param coverCache string?
+local function writeScanned(self, track, info, tags, entry, albumArtist, year, coverPath, coverCache)
+	track.albumArtist = albumArtist
+	track.disc = tags.disc or 1
+	track.year = year
+	track.genre = intern(self, tags.genre)
+	track.format = intern(self, info.format) or ""
+	track.sampleRate = info.sampleRate
+	track.channels = info.channels
+	track.hasPicture = info.hasPicture
+	track.coverPath = coverPath
+	track.coverCache = intern(self, coverCache)
+	track.modified = entry.modifyTime or 0
+	track.fingerprint = info.fingerprint
 end
 
 --- Adds one inspected file. `entry` is what the scanner found; `cover` is the folder picture, if
@@ -474,20 +451,10 @@ function Library:add(info, entry, cover, coverCache)
 	abandonSort(self)
 	---@type treble.Tags
 	local tags = info.tags or {}
-	local base = names.stripExtension(entry.name)
-	local title = hasText(tags.title) and tags.title or names.stripTrackPrefix(base)
-	local single = not hasText(tags.album)
-
-	-- A file that names no artist is unknown; nothing about the folder it sits in says otherwise.
-	local artist = intern(self, hasText(tags.artist) and tags.artist or "Unknown Artist") or ""
-	-- A file that names no album is a single, and its own title names its album.
-	local albumTitle = intern(self, hasText(tags.album) and tags.album or title) or ""
-	local albumArtist = intern(self, hasText(tags.albumArtist) and tags.albumArtist or artist) or ""
-
-	local number = tags.track
-	if number == nil then
-		number = tonumber(entry.name:match("^%s*(%d+)"))
-	end
+	local title, artist, albumTitle, albumArtist, number, year, key, single = names.describe(tags, entry)
+	artist = intern(self, artist) or ""
+	albumTitle = intern(self, albumTitle) or ""
+	albumArtist = intern(self, albumArtist) or ""
 
 	local id = self.nextTrackId
 	self.nextTrackId = id + 1
@@ -508,21 +475,8 @@ function Library:add(info, entry, cover, coverCache)
 		number = number
 	}, self.trackMeta)
 	if not isTrackRecord(record, self.trackMeta) then error("the track metatable was not set", 0) end
-	local track = record
-	track.albumArtist = albumArtist
-	track.disc = tags.disc or 1
-	track.year = names.yearOf(tags.date)
-	track.genre = intern(self, tags.genre)
-	track.format = intern(self, info.format) or ""
-	track.sampleRate = info.sampleRate
-	track.channels = info.channels
-	track.hasPicture = info.hasPicture
-	track.coverPath = coverPath
-	track.coverCache = intern(self, coverCache)
-	track.modified = entry.modifyTime or 0
-	track.fingerprint = info.fingerprint
-
-	return place(self, track, albumKeyOf(tags, entry.dir, entry.path, entry.key))
+	writeScanned(self, record, info, tags, entry, albumArtist, year, coverPath, coverCache)
+	return place(self, record, key)
 end
 
 --- Updates a track from a fresh read of its file when it stays in the same album. A tag edit that
@@ -544,18 +498,10 @@ function Library:updateTrack(id, info, entry, cover, coverCache)
 
 	---@type treble.Tags
 	local tags = info.tags or {}
-	local base = names.stripExtension(entry.name)
-	local title = hasText(tags.title) and tags.title or names.stripTrackPrefix(base)
-	local single = not hasText(tags.album)
-	local artist = intern(self, hasText(tags.artist) and tags.artist or "Unknown Artist") or ""
-	local albumTitle = intern(self, hasText(tags.album) and tags.album or title) or ""
-	local albumArtist = intern(self, hasText(tags.albumArtist) and tags.albumArtist or artist) or ""
-	local number = tags.track
-	if number == nil then
-		number = tonumber(entry.name:match("^%s*(%d+)"))
-	end
-
-	local key = albumKeyOf(tags, entry.dir, entry.path, entry.key)
+	local title, artist, albumTitle, albumArtist, number, year, key, single = names.describe(tags, entry)
+	artist = intern(self, artist) or ""
+	albumTitle = intern(self, albumTitle) or ""
+	albumArtist = intern(self, albumArtist) or ""
 	if key ~= album.key or albumArtist ~= track.albumArtist then return nil end
 
 	abandonSort(self)
@@ -569,18 +515,7 @@ function Library:updateTrack(id, info, entry, cover, coverCache)
 	track.album = albumTitle
 	track.number = number
 	track.duration = info.duration or 0
-	track.albumArtist = albumArtist
-	track.disc = tags.disc or 1
-	track.year = names.yearOf(tags.date)
-	track.genre = intern(self, tags.genre)
-	track.format = intern(self, info.format) or ""
-	track.sampleRate = info.sampleRate
-	track.channels = info.channels
-	track.hasPicture = info.hasPicture
-	track.coverPath = coverPath
-	track.coverCache = intern(self, coverCache)
-	track.modified = entry.modifyTime or 0
-	track.fingerprint = info.fingerprint
+	writeScanned(self, track, info, tags, entry, albumArtist, year, coverPath, coverCache)
 
 	if single then album.title = title end
 	album.artist = albumArtist
@@ -596,7 +531,6 @@ function Library:updateTrack(id, info, entry, cover, coverCache)
 		album.coverCache = track.coverCache
 	end
 
-	self.sweep = nil
 	self.version += 1
 	return track
 end
@@ -624,44 +558,6 @@ local function numberOr(value, fallback)
 	return value
 end
 
---- Fills in the values a cache record does not say, the way a scan would fill them in: a missing
---- artist is unknown, and a missing album makes the track a single named after its own title. What
---- the cache does say is kept; interning a value twice hands back the copy already in the library.
----
---- A function of its own because most cache records say everything: this is the cold path of a
---- launch that replays thousands of records, and carrying its branches through the loop that adds
---- them is what the compiler ran out of unroll for.
----@param self beat.Library
----@param file string
----@param title string?
----@param artist string
----@param albumTitle string
----@param albumArtist string
----@param key string?
----@return string title
----@return string artist
----@return string albumTitle
----@return string albumArtist
----@return string key
-local function completeCached(self, file, title, artist, albumTitle, albumArtist, key)
-	local hadAlbum = albumTitle ~= ""
-	local dir = path.dirname(file)
-	if title == nil or title == "" then
-		title = names.stripTrackPrefix(names.stripExtension(path.basename(file)))
-	end
-	if artist == "" then artist = intern(self, "Unknown Artist") or "" end
-	if albumTitle == "" then albumTitle = intern(self, title) or "" end
-	if albumArtist == "" then albumArtist = artist end
-	if key == nil then
-		if hadAlbum then
-			key = names.albumKey({ album = albumTitle, albumArtist = albumArtist }, dir, file)
-		else
-			key = names.albumKey({ albumArtist = albumArtist }, dir, file)
-		end
-	end
-	return title, artist, albumTitle, albumArtist, key --[[@as string]]
-end
-
 --- Adds one track a cache wrote down: the values `add` derives from a scan's tags and path are
 --- already there, so nothing here re-derives a title from a file name. A launch reads thousands of
 --- these before it draws anything, and the tables and the folded strings a derivation would make
@@ -680,9 +576,13 @@ function Library:addCached(record)
 	local albumArtist = intern(self, textOf(record.albumArtist)) or ""
 	local key = textOf(record.key)
 
+	-- Most records say everything; the few that do not are filled in the way a scan would have,
+	-- and interning a value twice hands back the copy already in the library.
 	if title == nil or title == "" or artist == "" or albumTitle == "" or albumArtist == "" or key == nil then
-		title, artist, albumTitle, albumArtist, key = completeCached(self, file, title, artist, albumTitle,
-			albumArtist, key)
+		title, artist, albumTitle, albumArtist, key = names.complete(file, title, artist, albumTitle, albumArtist, key)
+		artist = intern(self, artist) or ""
+		albumTitle = intern(self, albumTitle) or ""
+		albumArtist = intern(self, albumArtist) or ""
 	end
 
 	local id = self.nextTrackId
@@ -904,7 +804,6 @@ function Library:removeTracks(trackIds)
 	end
 	self.artists = artists
 
-	self.sweep = nil
 	self.version = self.version + 1
 	return true
 end
@@ -917,7 +816,7 @@ local function trackOrder(a, b)
 	-- if a.disc ~= b.disc then return a.disc < b.disc end
 	local an, bn = a.number or math.huge, b.number or math.huge
 	if an ~= bn then return an < bn end
-	if a.title ~= b.title then return names.fold(a.title) < names.fold(b.title) end
+	if a.title ~= b.title then return searchFold.text(a.title) < searchFold.text(b.title) end
 	return a.path < b.path
 end
 
@@ -1027,8 +926,8 @@ function Library:finishStep(deadline)
 		local albums, titles, artists = self.albums, state.titles, state.artists
 		for at = state.at, #albums do
 			local album = albums[at]
-			titles[album] = names.fold(album.title)
-			artists[album] = names.fold(album.artist)
+			titles[album] = searchFold.text(album.title)
+			artists[album] = searchFold.text(album.artist)
 			if time.now() >= deadline then
 				state.at = at + 1
 				return false
@@ -1055,7 +954,7 @@ function Library:finishStep(deadline)
 			artist.albums = albums
 			table.sort(artist.tracks, trackOrder)
 			orderedArtists[#orderedArtists + 1] = artist
-			artistNames[artist] = names.fold(artist.name)
+			artistNames[artist] = searchFold.text(artist.name)
 			if time.now() >= deadline then
 				state.at = at + 1
 				return false
@@ -1096,7 +995,6 @@ function Library:finishStep(deadline)
 	end
 
 	self.ready = true
-	self.sweep = nil
 	self.version += 1
 	-- The interning table is what makes a tag value that repeats by the thousand one string while
 	-- the scan reads it; once the scan is over, every value it holds is already on the track or
@@ -1166,210 +1064,32 @@ function Library:recentlyAdded(limit)
 	return list
 end
 
----@class beat.SearchWords
----@field words string[] # Every distinct folded word the library's text holds
----@field letters number[] # Each word's letters a-z, as bits
----@field known table<string, boolean>
-
---- Adds the words of one folded text the list has not seen yet. A typo is looked for among
---- these rather than in every title, so each distinct word is compared once per query.
----@param vocabulary beat.SearchWords
----@param text string
-local function learn(vocabulary, text)
-	local known, words, letters = vocabulary.known, vocabulary.words, vocabulary.letters
-	local start, length = 1, #text
-	while start <= length do
-		local stop = text:find(" ", start, true) or (length + 1)
-		local word = text:sub(start, stop - 1)
-		if not known[word] then
-			known[word] = true
-			local at = #words + 1
-			words[at] = word
-			letters[at] = searchMatch.lettersOf(word)
-		end
-		start = stop + 1
+--- The search index, made on the first search or the first slice built ahead of one.
+---@param self beat.Library
+---@return beat.SearchIndex
+local function searchIndexOf(self)
+	local index = self.searchIndex
+	if index == nil then
+		index = SearchIndex.new()
+		self.searchIndex = index
 	end
+	return index
 end
 
---- The folded text of one album, put where the search reads it and taught to the word list. A
---- function of its own so the loop that walks the library stays flat: the fold's own scan is a
---- loop, and a trace that carries it inside the walk of every album is one the compiler leaves.
----@param vocabulary beat.SearchWords
----@param album beat.Album
-local function learnAlbum(vocabulary, album)
-	local text = searchFold.text(album.title .. " " .. album.artist)
-	album.searchText = text
-	learn(vocabulary, text)
-end
-
----@param vocabulary beat.SearchWords
----@param artist beat.Artist
-local function learnArtist(vocabulary, artist)
-	local text = searchFold.text(artist.name)
-	artist.searchText = text
-	learn(vocabulary, text)
-end
-
----@param vocabulary beat.SearchWords
----@param texts table<number, string>
----@param track beat.Track
-local function learnTrack(vocabulary, texts, track)
-	local text = searchFold.text(track.title .. " " .. track.artist .. " " .. track.album)
-	texts[track.id] = text
-	learn(vocabulary, text)
-end
-
---- The folded text of everything a search looks in, made where it is missing. Only the first
---- search of a library writes them; every later one finds the fields already there. They are kept
---- on the album, artist and track because a title, an artist and an album do not change once the
---- item is in the library, so the text cannot go stale. `forgetSearch` drops them again when the
---- search screen is left.
----
---- The walk runs in slices: the search service calls this a couple of milliseconds a tick while
---- the search screen is open, so the first keystroke finds the index ready instead of waiting for
---- a full fold. A search that arrives before it finishes calls it with `math.huge` and completes
---- the rest on the spot.
+--- Builds the search index ahead of a query, a slice at a time: the search service calls this a
+--- couple of milliseconds a tick while the search screen is open, so the first keystroke finds the
+--- index ready instead of waiting for a full fold.
 ---@param deadline number # Absolute time, as `wonderland.time.now` reads
 ---@return boolean done # False when the slice ran out and another call should continue
 function Library:prepareSearch(deadline)
-	local state = self.searchFold
-	if state == nil or state.version ~= self.version then
-		state = { version = self.version, albums = 1, artists = 1, tracks = 1 }
-		self.searchFold = state
-	end
-	---@cast state beat.SearchFold
-
-	local vocabulary = self.searchWords
-	if vocabulary == nil then
-		vocabulary = { words = {}, letters = {}, known = {} } --[[@as beat.SearchWords]]
-		self.searchWords = vocabulary
-	end
-	---@cast vocabulary beat.SearchWords
-	local sliced = deadline ~= math.huge
-
-	local albums = self.albums
-	for at = state.albums, #albums do
-		local album = albums[at]
-		if album.searchText == nil then
-			learnAlbum(vocabulary, album)
-			if sliced and time.now() >= deadline then
-				state.albums = at + 1
-				return false
-			end
-		end
-	end
-	state.albums = #albums + 1
-
-	local artists = self.artists
-	for at = state.artists, #artists do
-		local artist = artists[at]
-		if artist.searchText == nil then
-			learnArtist(vocabulary, artist)
-			if sliced and time.now() >= deadline then
-				state.artists = at + 1
-				return false
-			end
-		end
-	end
-	state.artists = #artists + 1
-
-	-- A track's folded text is a string of a hundred bytes and more, which is too much to keep on
-	-- thousands of track tables for a search nobody may type again: it lives in a column, so
-	-- dropping it is giving the column back.
-	local texts = self.columns.searchText
-	if texts == nil then
-		texts = {}
-		self.columns.searchText = texts
-	end
-	local tracks = self.tracks
-	for at = state.tracks, #tracks do
-		local track = tracks[at]
-		if texts[track.id] == nil then
-			learnTrack(vocabulary, texts, track)
-			if sliced and time.now() >= deadline then
-				state.tracks = at + 1
-				return false
-			end
-		end
-	end
-	state.tracks = #tracks + 1
-	return true
+	return searchIndexOf(self):prepare(self, deadline)
 end
 
---- Drops the folded text and the word list the last search made. The search screen calls this
---- when it is left: it is a few hundred kilobytes of strings kept for a search nobody is looking
---- at, and the next visit builds it again ahead of the first query.
+--- Drops the search index. The search screen calls this when it is left: it is a few hundred
+--- kilobytes of strings kept for a search nobody is looking at, and the next visit builds it again
+--- ahead of the first query.
 function Library:forgetSearch()
-	for _, album in ipairs(self.albums) do album.searchText = nil end
-	for _, artist in ipairs(self.artists) do artist.searchText = nil end
-	self.columns.searchText = nil
-	self.searchWords = nil
-	self.searchFold = nil
-	self.sweep = nil
-end
-
---- The index of the last space in a folded text, or 0 when it is one word.
----@param text string
----@return number
-local function lastSpace(text)
-	for at = #text, 1, -1 do
-		if byte(text, at) == 32 then return at end
-	end
-	return 0
-end
-
---- Whether a query `needle` can only match what `previous` matched, so the last sweep's results
---- are the only candidates worth scoring. Every word is required, so adding a word after the
---- previous words keeps every match. Extending the last word while both the old and the new word
---- are under four letters is also sound: matching is exact substring only there, and a longer
---- substring appears in fewer texts. A word reaching four letters brings typo matches in, and a
---- shortened or middle-edited word can bring new matches in, so those scan the whole library.
----@param previous string
----@param needle string
----@return boolean
-local function narrows(previous, needle)
-	local previousLength = #previous
-	if #needle > previousLength
-		and byte(needle, previousLength + 1) == 32
-		and needle:sub(1, previousLength) == previous then
-		return true
-	end
-	local previousAt, needleAt = lastSpace(previous), lastSpace(needle)
-	if previousAt ~= needleAt then return false end
-	local last = needle:sub(needleAt + 1)
-	if #last >= 4 then return false end
-	local previousLast = previous:sub(previousAt + 1)
-	if #last <= #previousLast or last:sub(1, #previousLast) ~= previousLast then return false end
-	return previous:sub(1, previousAt) == needle:sub(1, needleAt)
-end
-
---- The items of `list` the prepared query finds: those that hold every word as written first,
---- then those that hold them with typos, each in the list's own order. `matched` is the same
---- items in the list's own order, so a query that narrows can score only them and still produce
---- the order a full scan would.
----@generic T: { searchText: string? } # An album, an artist or a track
----@param list T[]
----@return T[] matches
----@return T[] matched
-local function found(list)
-	---@type T[], T[]?, T[]
-	local exact, near, matched = {}, nil, {}
-	for at = 1, #list do
-		local item = list[at]
-		local score = searchMatch.score(item.searchText)
-		if score == 2 then
-			exact[#exact + 1] = item
-			matched[#matched + 1] = item
-		elseif score == 1 then
-			near = near or {}
-			near[#near + 1] = item
-			matched[#matched + 1] = item
-		end
-	end
-	if near ~= nil then
-		for at = 1, #near do exact[#exact + 1] = near[at] end
-	end
-	return exact, matched
+	self.searchIndex = nil
 end
 
 --- Albums, artists and tracks whose text holds every word of the query, with or without accents,
@@ -1378,43 +1098,7 @@ end
 ---@param query string
 ---@return beat.Album[] albums, beat.Artist[] artists, beat.Track[] tracks
 function Library:search(query)
-	local needle = searchFold.text(query)
-	if needle == "" then return {}, {}, {} end
-
-	local known = self.sweep
-	local previous = nil
-	if known ~= nil and known.version == self.version then
-		if known.needle == needle then return known.albums, known.artists, known.tracks end
-		if narrows(known.needle, needle) then previous = known end
-	end
-
-	self:prepareSearch(math.huge)
-	local vocabulary = assert(self.searchWords)
-	searchMatch.prepare(needle, vocabulary.words, vocabulary.letters)
-	local albums, albumCandidates
-	local artists, artistCandidates
-	local tracks, trackCandidates
-	if previous ~= nil then
-		albums, albumCandidates = found(previous.albumCandidates)
-		artists, artistCandidates = found(previous.artistCandidates)
-		tracks, trackCandidates = found(previous.trackCandidates)
-	else
-		albums, albumCandidates = found(self.albums)
-		artists, artistCandidates = found(self.artists)
-		tracks, trackCandidates = found(self.tracks)
-	end
-	local sweep = {
-		needle = needle,
-		version = self.version,
-		albums = albums,
-		albumCandidates = albumCandidates,
-		artists = artists,
-		artistCandidates = artistCandidates,
-		tracks = tracks,
-		trackCandidates = trackCandidates
-	}
-	self.sweep = sweep
-	return sweep.albums, sweep.artists, sweep.tracks
+	return searchIndexOf(self):search(self, query)
 end
 
 return Library

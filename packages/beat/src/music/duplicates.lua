@@ -1,9 +1,10 @@
--- Finding an album's duplicate tracks: copies of the same title under case and whitespace
--- differences. When several copies are in the same group, the one with the fullest tags is kept,
--- then the best audio (lossless before lossy, then the highest bitrate), then the oldest file.
--- The rest are what a duplicate cleanup would delete.
+-- Finding an album's duplicate tracks: copies of the same title as search folds it, so case,
+-- accents, punctuation and spacing do not tell them apart. Empty titles do not group: a file with
+-- no title is not evidence that it is a copy of another. When several copies are in the same
+-- group, the one with the fullest tags is kept, then the best audio (lossless before lossy, then
+-- the highest bitrate), then the oldest file. The rest are what a duplicate cleanup would delete.
 local fs = require("fs")
-local names = require("beat.music.names")
+local searchFold = require("beat.music.search_fold")
 
 local duplicates = {}
 
@@ -22,16 +23,6 @@ local LOSSLESS = {
 ---@return boolean
 local function hasText(value)
 	return type(value) == "string" and value:match("%S") ~= nil
-end
-
---- A title as duplicates compare it: case-insensitive and whitespace-insensitive. Empty titles
---- do not group: a file with no title is not evidence that it is a copy of another.
----@param title string?
----@return string
-local function titleKey(title)
-	if title == nil then return "" end
-	local folded = names.fold(title):gsub("%s+", " ")
-	return (folded:gsub("^ ", ""):gsub(" $", ""))
 end
 
 --- How many tag fields a track actually says: a fuller copy is the one kept when duplicates
@@ -120,7 +111,7 @@ function duplicates.find(tracks)
 	local groups = {}
 	for at = 1, #tracks do
 		local track = tracks[at]
-		local key = titleKey(track.title)
+		local key = searchFold.text(track.title)
 		if key ~= "" then
 			local group = groups[key]
 			if group == nil then

@@ -4,7 +4,6 @@
 local ffi = require("ffi")
 local image = require("image")
 local fs = require("fs")
-local path = require("path")
 local artworkCache = require("beat.music.artwork_cache")
 
 -- The image module's class does not declare the functions it exports, so a read of one is an
@@ -271,14 +270,14 @@ function artwork.vivid(source)
 	return string.format("#%02x%02x%02x", channel(0), channel(2 / 3), channel(1 / 3))
 end
 
---- Reads the art a file or its folder holds, decodes it, and returns a fitted image with its
---- dominant colour. The source is closed before this returns; the caller owns the result.
 --- What a cover is made from: a track, or the plain values a worker is handed a copy of.
 ---@class beat.ArtworkSource
 ---@field path string
 ---@field hasPicture boolean
 ---@field coverPath string?
 
+--- Reads the art a file or its folder holds, decodes it, and returns a fitted image with its
+--- dominant colour. The source is closed before this returns; the caller owns the result.
 ---@param track beat.ArtworkSource
 ---@param maxSide number
 ---@return image.Image? fitted
@@ -315,105 +314,61 @@ function artwork.forTrack(track, maxSide)
 	return fitted, { r = r, g = g, b = b, accent = artwork.vivid(fitted) }
 end
 
---- Writes one fitted cover where the cache keeps it, making the cache directory when a cleaned
---- cache took it with it. The JPEG is written beside the target and renamed over it, so a reader
---- never sees a partial picture.
----@param fitted image.Image
----@param file string
----@return string? file
----@return string? err
-local function writeCache(fitted, file)
-	local folder = path.dirname(file)
-	if not fs.isdir(folder) then
-		fs.mkdirAll(folder)
-		if not fs.isdir(folder) then
-			fitted:close()
-			return nil, "cannot create " .. folder
-		end
-	end
-
-	local encoded, encodeErr = fitted:encode("jpg", { quality = 90 })
-	fitted:close()
-	if encoded == nil then return nil, encodeErr end
-
-	-- Inspectors may race for the same album's cache file when an album spans folders, and a
-	-- cover worker may be making one again while the scan writes it. Write a sibling temporary and
-	-- rename it into place, so a reader never sees a partial JPEG.
-	local temp = file .. "." .. tostring(os.time()) .. "." .. tostring(math.random(1, 1000000)) .. ".tmp"
-	if not fs.write(temp, encoded) then return nil, "cannot write " .. temp end
-	local moved, moveErr = fs.move(temp, file)
-	if not moved then
-		fs.delete(temp)
-		return nil, moveErr or ("cannot move " .. temp)
-	end
-
-	return file, nil
-end
-
 --- Downscale one track's art and write it to the local cache. The scan worker calls this while
---- reading the remote library; the window then loads only the returned file. The source's
---- modified time is part of the cache name, so a changed picture is a different cache entry.
+--- reading the remote library; the window then loads only the returned file. The cache names the
+--- file, so a changed picture is a different cache entry.
 ---@param track { path: string, hasPicture: boolean, coverPath: string?, modified: number?, coverModified: number? }
 ---@param maxSide number
 ---@param root string
 ---@return string? file
 ---@return string? err
 function artwork.cacheCover(track, maxSide, root)
-	local source = track.hasPicture and track.path or track.coverPath
-	if source == nil then return nil, "no artwork" end
-
-	local modified = track.hasPicture and track.modified or (track.coverModified or track.modified)
-	local file = artworkCache.file(root, source, modified, maxSide)
+	local file = artworkCache.fileFor(root, track, maxSide)
+	if file == nil then return nil, "no artwork" end
 	if fs.isfile(file) then return file, nil end
 
 	local fitted, _, err = artwork.forTrack(track, maxSide)
 	if fitted == nil then return nil, err end
 
-	return writeCache(fitted, file)
+	return artworkCache.write(file, fitted)
 end
 
 --- The picture an album's cached cover was made from, as plain values a worker can be handed a
 --- copy of: the track whose file holds the picture, or the picture the scan found beside the
 --- tracks. Nothing here reads the music folder; it only says where a cover would come from.
 ---@param album beat.CoverAlbum
----@return { path: string, hasPicture: boolean, coverPath: string?, modified: number? }?
+---@return beat.ArtworkSource?
 function artwork.source(album)
 	local track = album.coverTrack
 	if track ~= nil and track.hasPicture and track.path ~= nil then
-		return { path = track.path, hasPicture = true, coverPath = track.coverPath, modified = track.modified }
+		return { path = track.path, hasPicture = true, coverPath = track.coverPath }
 	end
 
 	local coverPath = album.coverPath
 	if coverPath == nil then return nil end
 
 	local first = album.tracks ~= nil and album.tracks[1] or nil
-	return {
-		path = first ~= nil and first.path or coverPath,
-		hasPicture = false,
-		coverPath = coverPath,
-		modified = album.modified or (first ~= nil and first.modified) or 0
-	}
+	return { path = first ~= nil and first.path or coverPath, hasPicture = false, coverPath = coverPath }
 end
 
---- Writes a cached cover again from the picture it was made from. The scan worker's cache file
---- can be gone -- someone cleaned the cache directory, or an older launch's file was pruned --
---- while the album still names it; the picture itself is in the music folder, so the cover is
---- made again exactly where the album expects it. Runs on a cover worker, off the frame's thread.
----@param source { path: string, hasPicture: boolean, coverPath: string?, modified: number? }
+--- A cached cover decoded with four channels. A cache file that is unreadable can raise from the
+--- decoder rather than answer nil, and it is just as missing as one that is gone.
 ---@param file string
----@param maxSide number
----@return string? file
+---@return image.Image?
 ---@return string? err
-function artwork.rewriteCache(source, file, maxSide)
-	local fitted, _, err = artwork.forTrack(source, maxSide)
-	if fitted == nil then return nil, err end
-	return writeCache(fitted, file)
+local function loadCached(file)
+	local ok, decoded, err = pcall(loadImage, file, { channels = 4 })
+	if not ok then return nil, tostring(decoded) end
+	return decoded, err
 end
 
 --- The cached cover for an album, fitted for this screen. The window never reads the music folder
 --- here: the scan worker has already produced the local file. A file that is missing or unreadable
---- answers nil and is made again by the cover worker (`rewriteCache`) from `artwork.source`, not by
---- this function, so the frame that draws a placeholder never waits on the music folder.
+--- answers nil -- unless the caller hands over the album's `source` (`artwork.source`), which a
+--- cover worker does off the frame's thread: the scan worker's file can be gone (a cleaned cache
+--- directory, an older launch's file pruned) while the picture is still in the music folder, so the
+--- cover is made again from it, exactly where the album expects it, and then loaded. A second
+--- cover asking for another size finds the file the first one made.
 ---
 --- The scan worker writes one square for every screen, at 512 pixels. A grid card can ask for a
 --- little less than that -- a phone's 477-pixel card is 7% smaller -- and turning 512 into 477 is
@@ -423,16 +378,24 @@ end
 --- is orders of magnitude bigger than the box.
 local SHRINK_TOLERANCE = 1.1
 
----@param album beat.Album
+---@param album { coverCache: string? }
 ---@param maxSide number
----@return image.Image? fitted
+---@param source beat.ArtworkSource? # What to make a missing cache file again from
+---@return image.Image? fitted # Four channels
 ---@return { r: number, g: number, b: number, accent: string? }? colour
 ---@return string? err
-function artwork.forAlbum(album, maxSide)
+function artwork.forAlbum(album, maxSide, source)
 	local cache = album.coverCache
 	if cache == nil then return nil, nil, "cover has not been cached yet" end
 
-	local decoded, err = loadImage(cache, { channels = 4 })
+	local decoded, err = loadCached(cache)
+	if decoded == nil and source ~= nil then
+		local remade, _, remakeErr = artwork.forTrack(source, artwork.CACHE_SIZE)
+		if remade == nil then return nil, nil, remakeErr end
+		local written, writeErr = artworkCache.write(cache, remade)
+		if written == nil then return nil, nil, writeErr end
+		decoded, err = loadCached(cache)
+	end
 	if decoded == nil then return nil, nil, err end
 
 	-- A decoder that gives back fewer channels than asked for would otherwise travel on as it is:
