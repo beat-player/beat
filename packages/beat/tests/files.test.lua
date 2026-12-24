@@ -63,10 +63,10 @@ test.it("writes what the services queued when the app closes", function()
 	-- The disk has not got round to anything since: the close is what has to get it there.
 	files.hold(true)
 	App:act({ type = "sidebarWidth", width = 333 })
-	App:flush()
+	App.serviceCollection:callEach("flush")
 	test.equal(fs.read(settingsFile), before, "the change is queued, not written, while the window closes")
 
-	App:releaseThreads()
+	App.serviceCollection:callEach("release")
 	local saved = assert(fs.read(settingsFile))
 	test.truthy(saved:find('"sidebarWidth":333', 1, true) ~= nil, "the close wrote the queued settings")
 	test.truthy(files.idle(), "nothing was left behind")

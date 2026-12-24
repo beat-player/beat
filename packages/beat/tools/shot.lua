@@ -143,7 +143,7 @@ local routes = {
 if pageName ~= nil and pageName ~= "" then
 	local route = assert(routes[pageName], "shot: unknown SHOT_PAGE " .. pageName) --[[@as beat.Route]]
 	App.services.settings.values.view = pageName == "library-list" and "list" or "grid"
-	App.page = App:pageFor(route)
+	App.navigator.page = App.navigator:pageFor(route)
 end
 if albumTitle ~= nil and albumTitle ~= "" then
 	local current = App.services.library.current
@@ -155,7 +155,7 @@ if albumTitle ~= nil and albumTitle ~= "" then
 		end
 	end
 	if found == nil then error("shot: no album titled " .. albumTitle .. " in the library") end
-	App.page = App:pageFor({ kind = "album", id = found.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = found.id })
 end
 
 if backupFile ~= nil and backupFile ~= "" then
@@ -208,7 +208,7 @@ for at = 1, frames do
 	screen:draw()
 	settleCovers()
 	-- The page states how far it can scroll while it builds, so the scroll waits for one frame.
-	if at == 1 and scrollBy > 0 then App:act({ type = "scroll", key = App:pageKey(), to = scrollBy }) end
+	if at == 1 and scrollBy > 0 then App:act({ type = "scroll", key = App.navigator:key(), to = scrollBy }) end
 end
 
 -- A pointer where the caller asked for it: moving with no frame after it would leave the shot

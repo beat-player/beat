@@ -5,7 +5,6 @@ local json = require("json")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")
 local Taxonomy = require("beat.app.services.collections.taxonomy")
-local TagStore = require("beat.app.services.collections.store")
 local files = require("beat.files")
 local names = require("beat.music.names")
 
@@ -399,7 +398,7 @@ test.it("reads a version-1 file into legacy, adopts it and writes version 2 with
 	}
 	writeStore(dir, data)
 
-	local taxonomy = TagStore.load(dir)
+	local taxonomy = Taxonomy.load(dir)
 	test.truthy(taxonomy.legacy.byPath[path] ~= nil, "a version-1 tag set is kept by path")
 	test.equal(taxonomy.legacy.ratings[path], 3)
 	test.equal(assert(taxonomy.legacy.metrics[path]).count, 2)
@@ -419,7 +418,7 @@ test.it("reads a version-1 file into legacy, adopts it and writes version 2 with
 	test.equal(assert(taxonomy:trackMetric(track)).count, 2)
 	test.equal(#taxonomy:playlistTracks(assert(taxonomy:playlist(1)), lib), 1, "and membership comes back")
 
-	test.equal(TagStore.save(taxonomy, dir), true)
+	test.equal(taxonomy:save(dir), true)
 
 	local written = readDoc(paths.file("tags.json", dir))
 	test.equal(written.version, 2)
@@ -435,7 +434,7 @@ test.it("reads a version-1 file into legacy, adopts it and writes version 2 with
 	-- A version-1 file appearing again never replaces the copy that is already there.
 	fs.write(paths.file("tags.v1.json", dir), "the original")
 	writeStore(dir, data)
-	test.equal(TagStore.save(taxonomy, dir), true, "the second write still succeeds")
+	test.equal(taxonomy:save(dir), true, "the second write still succeeds")
 	files.drain()
 	test.equal(fs.read(paths.file("tags.v1.json", dir)), "the original", "the first backup is never overwritten")
 end)
@@ -447,13 +446,13 @@ test.it("keeps legacy entries for paths no library has, across saves and loads",
 		{ id = 1, name = "Keep", hidden = false }
 	})
 
-	local taxonomy = TagStore.load(dir)
+	local taxonomy = Taxonomy.load(dir)
 	local elsewhere = solo("/library", "/other/b.flac", "fedcba9876543210")
 	test.falsy(taxonomy:adopt(elsewhere), "a library without the path claims nothing")
 	test.equal(taxonomy.legacy.ratings[path], 4, "the entry stays in memory")
-	test.equal(TagStore.save(taxonomy, dir), true)
+	test.equal(taxonomy:save(dir), true)
 
-	local reloaded = TagStore.load(dir)
+	local reloaded = Taxonomy.load(dir)
 	test.equal(reloaded.legacy.ratings[path], 4, "and survives a version-2 save and load")
 	test.truthy(reloaded.legacy.byPath[path] ~= nil)
 	test.equal(assert(reloaded.legacy.metrics[path]).count, 7)
@@ -478,7 +477,7 @@ test.it("merges two legacy paths that turn out to be one fingerprint", function(
 		{ id = 2, name = "Two", hidden = false }
 	})
 
-	local taxonomy = TagStore.load(dir)
+	local taxonomy = Taxonomy.load(dir)
 	local lib = Library.new("/library")
 	for _, file in ipairs({ first, second }) do
 		lib:add(

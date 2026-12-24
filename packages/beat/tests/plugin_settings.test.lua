@@ -234,7 +234,7 @@ test.skipIf(not canRender)("draws a plugin's settings card and its set message c
 	local pluginsState = {}
 	---@type beat.PageInstance<PluginSettingsTest.PageState>
 	local pluginsPage = { kind = "plugins", state = pluginsState }
-	App.page = pluginsPage
+	App.navigator.page = pluginsPage
 
 	local rendered = screen(1200, 760)
 	rendered:draw()

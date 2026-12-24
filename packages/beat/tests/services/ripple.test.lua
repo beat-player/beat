@@ -7,6 +7,7 @@ local test = require("lde-test")
 local wonderland = require("wonderland")
 local ripple = require("beat-ui.ripple")
 local App = require("beat.app")
+local Navigator = require("beat.app.navigator")
 local Ripple = require("beat.app.services.ripple")
 local SettingsService = require("beat.app.services.settings")
 
@@ -54,7 +55,7 @@ local function service(reduceMotion)
 	local homeState = {}
 	---@type beat.PageInstance<RippleTest.HomeState>
 	local homePage = { kind = "home", state = homeState }
-	App.page = homePage
+	App.navigator = setmetatable({ app = App, page = homePage, history = {}, future = {} }, Navigator)
 	App.overlays = {}
 
 	return Ripple.new({ settings = settings, app = App }), settings, App
@@ -134,7 +135,7 @@ test.it("a mark held by a place in the screen goes when the page does, a named o
 	local libraryState = {}
 	---@type beat.PageInstance<RippleTest.LibraryState>
 	local libraryPage = { kind = "library", state = libraryState }
-	app.page = libraryPage
+	app.navigator.page = libraryPage
 	subject:step(clock + 0.05)
 
 	test.equal(ripple.slot(placed.index), nil, "another page has another control in that place")

@@ -361,7 +361,7 @@ test.it("opens the cover picker, previews a dropped image, and saves it", functi
 	library:finish()
 	App.services.library.current = library
 	local album = assert(library.albums[1])
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 	local coverPath = folder .. "/dropped.png"
 	local png = writePng(coverPath, 30, 90, 220)
 
@@ -411,10 +411,10 @@ test.it("follows an album's page and history to the album its metadata moved it 
 	local oldId = oldAlbum.id
 	test.equal(#oldAlbum.tracks, 2, "both tracks start on one album")
 
-	App.page = App:pageFor({ kind = "home" })
-	App:go({ kind = "album", id = oldId })
-	App:go({ kind = "home" })
-	App:go({ kind = "album", id = oldId })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
+	App.navigator:go({ kind = "album", id = oldId })
+	App.navigator:go({ kind = "home" })
+	App.navigator:go({ kind = "album", id = oldId })
 
 	App:act({ type = "open", overlay = "metadata_editor", kind = "album", id = oldId })
 	App:act({ type = "metadataDraft", field = "album", value = "Renamed Album" })
@@ -433,13 +433,13 @@ test.it("follows an album's page and history to the album its metadata moved it 
 	test.truthy(moved ~= nil, "the tracks made an album with the new metadata")
 	local newAlbum = assert(moved)
 	test.equal(library:album(oldId), nil, "the old album is gone")
-	test.equal(App.page.kind, "album", "the page is still the album")
+	test.equal(App.navigator.page.kind, "album", "the page is still the album")
 	local newId = newAlbum.id
-	test.equal(App.page.id, newId, "and names the album its tracks moved to")
+	test.equal(App.navigator.page.id, newId, "and names the album its tracks moved to")
 	test.equal(assert(library:album(newId)).title, "Renamed Album")
 	test.equal(assert(library:album(newId)).artist, "New Artist")
 
-	for _, page in ipairs(App.history) do
+	for _, page in ipairs(App.navigator.history) do
 		if page.kind == "album" then
 			test.equal(page.id, newAlbum.id, "the history entry follows the album too")
 		end
@@ -447,10 +447,10 @@ test.it("follows an album's page and history to the album its metadata moved it 
 
 	-- Back visits the same pages as before; the album page in the history resolves to the new one.
 	App:act({ type = "back" })
-	test.equal(App.page.kind, "home")
+	test.equal(App.navigator.page.kind, "home")
 	App:act({ type = "back" })
-	test.equal(App.page.kind, "album")
-	test.equal(App.page.id, newId)
+	test.equal(App.navigator.page.kind, "album")
+	test.equal(App.navigator.page.id, newId)
 	test.truthy(library:album(newId) ~= nil, "the revisited album page resolves")
 
 	fs.rmdir(folder)

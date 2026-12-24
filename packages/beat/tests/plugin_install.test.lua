@@ -15,7 +15,7 @@ local threading = require("threading")
 local image = require("image")
 local Library = require("beat.music.library")
 local time = require("wonderland.time")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 
 local realStartFile = Picker.startFile
 
@@ -457,8 +457,8 @@ end
 ---@param screen wonderland.Headless
 ---@param url string
 local function clickInstall(screen, url)
-	App.page = App:pageFor({ kind = "plugins" })
-	App.page.state.installUrl = url
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page.state.installUrl = url
 	screen:draw()
 	local button = assert(clickCentre(screen, "pluginsInstall"), "the Install button is drawn")
 	screen:click(button.x, button.y)
@@ -526,7 +526,7 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 	test.truthy(fs.isfile(target), "the clicked Install button installed the bundle")
 	test.equal(assert(entryAt(target)).state, "loaded")
 
-	App.page = App:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
 	screen:draw()
 	local remove = assert(clickCentre(screen, "pluginRemove"), "the installed plugin has a Remove button")
 	screen:click(remove.x, remove.y)
@@ -569,8 +569,8 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 	local album = assert(library.albums[1])
 	App.services.library.current = library
 
-	App.page = App:pageFor({ kind = "plugins" })
-	App.page.state.installUrl = "https://example.test/ticked.lua"
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page.state.installUrl = "https://example.test/ticked.lua"
 	screen:draw()
 	App:act({ type = "pluginsInstall", custom = true })
 	uiTick(screen)
@@ -599,7 +599,7 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 	test.falsy(reported("Installed ticked"), "the next tick expired the toast")
 
 	-- A cover requested by the rebuilt view decodes through the ticker.
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 	screen:draw()
 	local decoded = false
 	local deadline = time.now() + 5
@@ -632,7 +632,7 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 	test.truthy(slideDone, "the page slide completed")
 
 	-- Typed text reaches the topbar search field.
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.search.query = ""
 	screen:draw()
 	screen:click(500, 35)
@@ -682,7 +682,7 @@ test.skipIf(not canRender)("imports a plugin bundle from the file picker", funct
 	App.layoutPlugin = screen.plugins.layout
 	App.window = screen.window
 	App.assets = screen.assets
-	App.page = App:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
 	screen:draw()
 
 	local importButton = assert(clickCentre(screen, "pluginPick"), "the Import file button is drawn")
@@ -713,7 +713,7 @@ test.it("installs a dropped .lua bundle while the Plugins page is open", functio
 	App.services.settings:save()
 	local source = path.join(configDirectory, "dropped.lua")
 	test.truthy(fs.write(source, bundle("dropped")))
-	App.page = App:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
 
 	App:event({ name = "fileDrop", paths = { source } })
 	files.drain()
@@ -729,7 +729,7 @@ end)
 test.it("refuses a non-.lua file dropped on the Plugins page", function()
 	App.uiPlugin = nil
 	App:init({ scan = false })
-	App.page = App:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
 	local source = path.join(configDirectory, "notes.txt")
 	test.truthy(fs.write(source, "not a plugin"))
 	App:event({ name = "fileDrop", paths = { source } })

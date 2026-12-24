@@ -6,7 +6,7 @@ local test = require("lde-test")
 local fs = require("fs")
 local paths = require("beat.paths")
 local Library = require("beat.music.library")
-local TagStore = require("beat.app.services.collections.store")
+local Taxonomy = require("beat.app.services.collections.taxonomy")
 local names = require("beat.music.names")
 local App = require("beat.app")
 
@@ -50,17 +50,17 @@ test.it("a rateTrack message rates the track and reaches tags.json when the writ
 
 	App:act({ type = "rateTrack", id = track.id, stars = 4 })
 	test.equal(App.services.collections.taxonomy:rating(key), 4)
-	test.equal(TagStore.load():rating(key), 0, "the write waits for the hand to be still")
+	test.equal(Taxonomy.load():rating(key), 0, "the write waits for the hand to be still")
 
 	App.services.collections:flush()
-	test.equal(TagStore.load():rating(key), 4, "tags.json holds it")
+	test.equal(Taxonomy.load():rating(key), 4, "tags.json holds it")
 
 	App:act({ type = "rateTrack", id = track.id, stars = 0 })
 	test.equal(App.services.collections.taxonomy:rating(key), 0)
-	test.equal(TagStore.load():rating(key), 4, "and a later rating waits instead of writing at once")
+	test.equal(Taxonomy.load():rating(key), 4, "and a later rating waits instead of writing at once")
 
 	App.services.collections:flush()
-	test.equal(TagStore.load():rating(key), 0, "none takes it back on disk too")
+	test.equal(Taxonomy.load():rating(key), 0, "none takes it back on disk too")
 
 	App.services.playback.player:close()
 end)

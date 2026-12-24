@@ -111,7 +111,7 @@ local function openApp()
 	local library = fixture()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.services.collections.save = function() end
 	assert(App.services.collections.taxonomy:addPlaylist("Night Mix", false))
@@ -237,12 +237,12 @@ test.skipIf(not canRender)("a press beside an open overlay closes it and leaves 
 	-- The panel is centred in the window; the sidebar row is beside it, so this is the dim layer.
 	screen:click(row.x, row.y)
 	test.falsy(App:overlay("playlist_picker"), "the press beside the panel closes the overlay")
-	test.equal(App.page.kind, "home", "and it did not reach the row under the dim")
+	test.equal(App.navigator.page.kind, "home", "and it did not reach the row under the dim")
 
 	-- The same press with nothing over it is the row's, which is what says the walk above was a
 	-- press the page would have answered.
 	screen:click(row.x, row.y)
-	test.equal(App.page.kind, "playlist", "the row navigates when no overlay covers it")
+	test.equal(App.navigator.page.kind, "playlist", "the row navigates when no overlay covers it")
 
 	screen:close()
 	App.layoutPlugin = previousLayout
@@ -478,7 +478,7 @@ end
 test.skipIf(not canRender)("a track menu covers the rows under it", function()
 	local screen, library, previousLayout = openApp()
 	local album = assert(library.albums[1])
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 	screen:draw()
 
 	---@param id number
@@ -503,7 +503,7 @@ test.skipIf(not canRender)("a track menu covers the rows under it", function()
 
 	screen:click(x, y)
 	test.falsy(App:overlay("menu"), "a press beside the panel closes the menu")
-	test.equal(App.page.kind, "album", "and it does not reach the row as a navigation")
+	test.equal(App.navigator.page.kind, "album", "and it does not reach the row as a navigation")
 	test.equal(App.services.playback:current(), nil, "or start playing what was under it")
 
 	-- The same press with the menu gone is the row's, which is what says the place was the row.
@@ -560,7 +560,7 @@ end)
 test.skipIf(not canRender)("the shuffle menu over now playing covers its shuffle button", function()
 	local screen, library, previousLayout = openApp()
 	App.services.playback.player:playTracks(assert(library.albums[1]).tracks, 1)
-	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = assert(library.albums[1]).id })
 	App:open("now_playing")
 	screen:draw()
 
@@ -590,7 +590,7 @@ end)
 test.skipIf(not canRender)("a tool panel is the pointer's and covers the controls under it", function()
 	local screen, library, previousLayout = openApp()
 	App.services.playback.player:playTracks(assert(library.albums[1]).tracks, 1)
-	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = assert(library.albums[1]).id })
 	App:open("now_playing")
 	screen:draw()
 
@@ -817,7 +817,7 @@ end)
 test.skipIf(not canRender)("the album and track menus both open the picker", function()
 	local screen, library, previousLayout = openApp()
 	local album = assert(library.albums[1])
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 	screen:draw()
 
 	App:act({ type = "open", overlay = "menu", menu = "album", id = album.id, x = 700, y = 60 })
@@ -863,13 +863,12 @@ end)
 test.skipIf(not canRender)("a playlist row's menu removes that row and persists it", function()
 	local screen, library, previousLayout = openApp()
 	local Collections = require("beat.app.services.collections")
-	local TagStore = require("beat.app.services.collections.store")
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Mix", false))
 	local album = assert(library.albums[1])
 	App.services.collections.taxonomy:setPlaylistAlbum(playlist, album)
 	-- openApp silences the write for its other cases; this one watches it land.
 	App.services.collections.save = Collections.save
-	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = playlist.id })
 	screen:draw()
 
 	local target = assert(album.tracks[2])
@@ -893,7 +892,7 @@ test.skipIf(not canRender)("a playlist row's menu removes that row and persists 
 	test.equal(assert(remaining[1]).id, assert(album.tracks[1]).id)
 	test.equal(assert(remaining[2]).id, assert(album.tracks[3]).id)
 
-	local loaded = TagStore.load()
+	local loaded = Taxonomy.load()
 	local saved = assert(loaded:playlist(playlist.id), "the playlist is on disk")
 	local savedTracks = loaded:playlistTracks(saved, library)
 	test.equal(#savedTracks, 2)
@@ -923,7 +922,7 @@ test.skipIf(not canRender)("a smart playlist's track menu has no removal", funct
 	end
 	auto = assert(auto, "the tag's automatic playlist exists")
 	taxonomy:setTag(names.trackKey(assert(assert(library.albums[1]).tracks[1])), tag.id, true)
-	App.page = App:pageFor({ kind = "playlist", id = auto.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = auto.id })
 	screen:draw()
 
 	App:act({ type = "open", overlay = "menu", menu = "track", id = assert(library.albums[1].tracks[1]).id, x = 700, y = 60 })
@@ -994,7 +993,7 @@ end)
 test.skipIf(not canRender)("the playlist page menu deletes the playlist and leaves its page", function()
 	local screen, library, previousLayout = openApp()
 	local playlist = assert(App.services.collections.taxonomy.playlists[1])
-	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = playlist.id })
 	screen:draw()
 
 	local menuButton = assert(
@@ -1030,7 +1029,7 @@ test.skipIf(not canRender)("the playlist page menu deletes the playlist and leav
 	screen:click(x, y)
 	screen:draw()
 	test.equal(App.services.collections.taxonomy:playlist(playlist.id), nil)
-	test.equal(App.page.kind, "playlists", "the open playlist page navigates away")
+	test.equal(App.navigator.page.kind, "playlists", "the open playlist page navigates away")
 
 	App.services.playback.player:close()
 	screen:close()

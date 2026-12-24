@@ -12,7 +12,6 @@ local Taxonomy = require("beat.app.services.collections.taxonomy")
 local App = require("beat.app")
 
 ---@class AppTest.PageState: beat.PageState
-local TagStore = require("beat.app.services.collections.store")
 local rows = require("beat.app.services.library.rows")
 local fs = require("fs")
 local style = require("wonderland.style")
@@ -214,14 +213,14 @@ test.skipIf(not canRender)("draws every page the app has", function()
 	local pages = { { kind = "home" }, { kind = "library" }, { kind = "album", id = assert(library.albums[1]).id }, { kind = "artist", id = assert(library.artists[1]).id }, { kind = "search" }, { kind = "playlists" }, { kind = "settings" }, { kind = "plugins" }, { kind = "folders" } }
 
 	for _, page in ipairs(pages) do
-		App.page = App:pageFor(page)
+		App.navigator.page = App.navigator:pageFor(page)
 		App.services.search.query = page.kind == "search" and "track" or ""
 		screen:draw()
 		test.truthy(screen.window.width > 0)
 	end
 
 	App.services.search.query = "night"
-	App.page = App:pageFor({ kind = "searchAll", category = "tracks" })
+	App.navigator.page = App.navigator:pageFor({ kind = "searchAll", category = "tracks" })
 	screen:draw()
 	test.truthy(true, "the see-all tracks page draws")
 	App.services.search.query = ""
@@ -232,7 +231,7 @@ test.skipIf(not canRender)("draws every page the app has", function()
 	test.truthy(true, "the expanded now playing view draws")
 
 	App:close("now_playing")
-	App.page = App:pageFor({ kind = "library" })
+	App.navigator.page = App.navigator:pageFor({ kind = "library" })
 	App.services.settings.values.view = "list"
 	screen:draw()
 	test.truthy(true, "the library list view draws")
@@ -256,7 +255,7 @@ test.skipIf(not canRender)("shows a full-page drop overlay on the pages that tak
 	App.services.library.current = library
 	App.services.scan.job = nil
 	local album = assert(library.albums[1])
-	App.page = App:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
@@ -313,7 +312,7 @@ test.skipIf(not canRender)("shows a full-page drop overlay on the pages that tak
 	screen:draw()
 	test.equal(countText("Drop to install plugin"), 0, "a drop removes the overlay")
 
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 	screen:draw()
 	test.equal(countText("Drop to set cover"), 0)
 	App:event({ name = "fileDragEnter", x = 20, y = 30 })
@@ -323,7 +322,7 @@ test.skipIf(not canRender)("shows a full-page drop overlay on the pages that tak
 	screen:draw()
 	test.equal(countText("Drop to set cover"), 0)
 
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App:event({ name = "fileDragEnter", x = 20, y = 30 })
 	screen:draw()
 	test.equal(countText("Drop to install plugin"), 0, "a page that takes no drop shows no overlay")
@@ -340,7 +339,7 @@ test.skipIf(not canRender)("the phone's tabs open and close without interning a 
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.library.current = fixture()
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	local clock = App.services.motion.clock
 	clock.reduce = false
 
@@ -354,7 +353,7 @@ test.skipIf(not canRender)("the phone's tabs open and close without interning a 
 	screen:draw()
 
 	local function visit(kind)
-		App.page = App:pageFor({ kind = kind })
+		App.navigator.page = App.navigator:pageFor({ kind = kind })
 		screen:draw()
 		local at = clock.now
 		for step = 1, 40 do
@@ -381,7 +380,7 @@ test.skipIf(not canRender)("reuses the page-transition styles", function()
 	local library = fixture()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.motion.clock.reduce = false
 
 	---@type wonderland.Headless
@@ -414,15 +413,15 @@ test.it("wakes the ticker when navigation starts an animation", function()
 	-- GPU device can be made, which left this one with no app at all.
 	App:init({ scan = false })
 	local ticker = App.ticker
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	---@type wonderland.plugin.UI.Ticker
 	local dueTicker = { due = 99, fn = function() return nil end, cancel = function() end, present = function() end }
 	App.ticker = dueTicker
 	App.services.motion:slide(1)
-	App:go({ kind = "home" })
+	App.navigator:go({ kind = "home" })
 	test.equal(App.ticker.due, 0, "a repeat click wakes a transition already in flight")
 	App.ticker.due = 99
-	App:go({ kind = "settings" })
+	App.navigator:go({ kind = "settings" })
 	test.equal(App.ticker.due, 0, "a page transition asks for its first frame now")
 	App.ticker = ticker
 end)
@@ -437,26 +436,26 @@ test.it("closes the playing view when its album or artist link points at the pag
 	local albumState = {}
 	---@type beat.PageInstance<AppTest.PageState>
 	local albumPage = { kind = "album", id = album.id, state = albumState }
-	App.page = albumPage
+	App.navigator.page = albumPage
 	App:open("now_playing")
 	test.truthy(App:overlay("now_playing") ~= nil, "the playing view is open")
 
 	App:act({ type = "navigate", page = { kind = "album", id = album.id } })
 
 	test.equal(App:overlay("now_playing"), nil, "the link to the page underneath closes the playing view")
-	test.equal(App.page.kind, "album", "and the album is what is left showing")
-	test.equal(App.page.id, album.id)
+	test.equal(App.navigator.page.kind, "album", "and the album is what is left showing")
+	test.equal(App.navigator.page.id, album.id)
 
 	local artist = assert(library.artists[1])
 	---@type AppTest.PageState
 	local artistState = {}
 	---@type beat.PageInstance<AppTest.PageState>
 	local artistPage = { kind = "artist", id = artist.id, state = artistState }
-	App.page = artistPage
+	App.navigator.page = artistPage
 	App:open("now_playing")
 	App:act({ type = "navigate", page = { kind = "artist", id = artist.id } })
 	test.equal(App:overlay("now_playing"), nil, "the artist link closes it over the artist page too")
-	test.equal(App.page.kind, "artist")
+	test.equal(App.navigator.page.kind, "artist")
 end)
 
 test.it("opens the About link through the system service", function()
@@ -471,7 +470,7 @@ test.it("opens the About link through the system service", function()
 	local settingsState = {}
 	---@type beat.PageInstance<AppTest.PageState>
 	local settingsPage = { kind = "settings", state = settingsState }
-	App.page = settingsPage
+	App.navigator.page = settingsPage
 	App:act({ type = "openURL", url = "https://github.com/bycruz/beat" })
 	system.open = open
 	test.equal(opened, "https://github.com/bycruz/beat", "the GitHub button asks the desktop to open its URL")
@@ -541,27 +540,27 @@ end)
 
 test.it("ticks at the smallest rate a service asks for", function()
 	App:init({ scan = false })
-	local realOrder = App.serviceOrder
+	local realOrder = App.serviceCollection.order
 	local window = { width = 1200, height = 720, visible = true, shouldRedraw = false }
 
-	App.serviceOrder = { { step = function() return false, 0.1, false end } }
+	App.serviceCollection.order = { { step = function() return false, 0.1, false end } }
 	test.equal(App:tick(10, window), 0.1, "a service's wait in seconds is the tick's own wait")
 
-	App.serviceOrder = { { step = function() return false, true, false end } }
+	App.serviceCollection.order = { { step = function() return false, true, false end } }
 	test.equal(App:tick(11, window), App:frameInterval(window) / 2,
 		"true asks for the display's rate, as half a frame the frame's own wait for the display paces")
 
-	App.serviceOrder = { { step = function() return false, 2, false end }, { step = function() return false, 0.25, false end } }
+	App.serviceCollection.order = { { step = function() return false, 2, false end }, { step = function() return false, 0.25, false end } }
 	test.equal(App:tick(12, window), 0.25, "the smallest request wins")
 
-	App.serviceOrder = { { step = function() return false, false, false end } }
+	App.serviceCollection.order = { { step = function() return false, false, false end } }
 	test.equal(App:tick(13, window), 1, "with no request the ticker sleeps a second")
 
 	window.visible = false
-	App.serviceOrder = { { step = function() return false, true, false end } }
+	App.serviceCollection.order = { { step = function() return false, true, false end } }
 	test.equal(App:tick(14, window), 1, "a hidden window ticks at least a second apart")
 
-	App.serviceOrder = realOrder
+	App.serviceCollection.order = realOrder
 	App.wasHidden = nil
 	App.services.playback.player:close()
 end)
@@ -707,7 +706,7 @@ test.skipIf(not canRender)("focuses the new tag field for typing", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.collections.taxonomy = Taxonomy.new()
-	App.page = App:pageFor({ kind = "playlists" })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlists" })
 	App.services.search.query = ""
 	local previousLayout = App.layoutPlugin
 
@@ -819,7 +818,7 @@ test.skipIf(not canRender)("opens an empty playlist and adds an album", function
 	App.services.collections.save = function() end
 	App.services.library.current = library
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Empty", false))
-	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = playlist.id })
 
 	screen:draw()
 	test.truthy(screen.window.width > 0)
@@ -842,7 +841,7 @@ test.it("starts a playlist from its page with shuffle", function()
 	App.services.collections.save = function() end
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Mix", false))
 	App.services.collections.taxonomy:setPlaylistAlbum(playlist, assert(library.albums[1]))
-	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = playlist.id })
 
 	local capturedTracks, capturedIndex, capturedShuffle, capturedSource
 	local real = App.services.playback.player
@@ -876,7 +875,7 @@ test.it("starts a built-in smart playlist through the playlist messages", functi
 	App.services.collections.save = function() end
 	local heard = assert(assert(library.albums[1]).tracks[1])
 	App.services.collections.taxonomy:recordListen(heard, library, nil, 500)
-	App.page = App:pageFor({ kind = "playlist", id = -1 })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = -1 })
 
 	local capturedTracks, capturedIndex, capturedShuffle, capturedSource
 	local real = App.services.playback.player
@@ -911,7 +910,7 @@ test.skipIf(not canRender)("draws smart and own playlist tiles at phone width", 
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.services.collections.save = function() end
 	local own = assert(App.services.collections.taxonomy:addPlaylist("Road trip", false))
-	App.page = App:pageFor({ kind = "playlists" })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlists" })
 	App.services.search.query = ""
 
 	---@type wonderland.Headless
@@ -942,7 +941,7 @@ test.skipIf(not canRender)("draws smart and own playlist tiles at phone width", 
 
 	-- The own lists sit below the five smart tiles, so the page is taken to its end the way a
 	-- wheel does before the tile is looked for.
-	App:act({ type = "scroll", key = App:pageKey(), to = 100000 })
+	App:act({ type = "scroll", key = App.navigator:key(), to = 100000 })
 	screen:draw()
 	local ownOpened = find(|message| -> message.type == "navigate" and message.page ~= nil and message.page.kind == "playlist" and message.page.id == own.id)
 	test.truthy(ownOpened ~= nil, "an own playlist tile opens its page too")
@@ -985,7 +984,7 @@ test.it("starts an album from its menu even while it is the one playing", functi
 	App:init({ scan = false })
 	local library = fixture()
 	App.services.library.current = library
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	local album = assert(library.albums[1])
 	local player = App.services.playback.player
 	---@type TestAudioState
@@ -1031,7 +1030,7 @@ test.it("plays, pauses, stops and skips from the media keys", function()
 	App:init({ scan = false })
 	local library = fixture()
 	App.services.library.current = library
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	local player = App.services.playback.player
 	player.queue = Queue.new(assert(library.albums[1]).tracks, 1)
 	player.loaded = true
@@ -1093,13 +1092,13 @@ test.it("renames and deletes tags without changing their ids", function()
 	App.services.collections.save = function() end
 	local tag = assert(App.services.collections.taxonomy:addTag("Focus"))
 	local auto = App.services.collections.taxonomy.playlists[1]
-	App.page = App:pageFor({ kind = "playlists" })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlists" })
 	App:act({ type = "editTag", id = tag.id })
 	App:act({ type = "tagEditDraft", value = "Deep Focus" })
 	App:act({ type = "renameTag" })
 	test.equal(assert(App.services.collections.taxonomy.tagById[tag.id]).name, "Deep Focus")
 	test.equal(assert(auto).name, "Deep Focus")
-	test.equal(App:currentPage().state.tagEditId, nil)
+	test.equal(App.navigator.page.state.tagEditId, nil)
 
 	App:act({ type = "deleteTag", id = tag.id })
 	test.equal(App.services.collections.taxonomy.tagById[tag.id], nil)
@@ -1111,7 +1110,7 @@ test.it("asks before deleting a playlist from its row menu and leaves its page",
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.services.collections.save = function() end
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Temporary", false))
-	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = playlist.id })
 	App:act({ type = "open", overlay = "menu", menu = "playlist", id = playlist.id, x = 20, y = 20 })
 	test.truthy(App:overlay("menu") ~= nil, "the row opens a playlist menu")
 
@@ -1129,8 +1128,8 @@ test.it("asks before deleting a playlist from its row menu and leaves its page",
 	test.equal(App.services.collections.taxonomy:playlist(playlist.id), nil, "confirming removes the list")
 	test.equal(App.services.collections.taxonomy.tagById[assert(playlist.hiddenTagId)], nil, "and its hidden tag")
 	test.equal(App:overlay("playlist_delete"), nil)
-	test.equal(App.page.kind, "playlists", "an open playlist page leaves for the playlists screen")
-	for _, page in ipairs(App.history) do
+	test.equal(App.navigator.page.kind, "playlists", "an open playlist page leaves for the playlists screen")
+	for _, page in ipairs(App.navigator.history) do
 		test.falsy(page.kind == "playlist" and page.id == playlist.id, "the deleted page is not left in the history")
 	end
 end)
@@ -1173,7 +1172,7 @@ test.it("confirms deleting a tag only when it has been applied", function()
 	App.services.collections.save = function() end
 
 	local unused = assert(App.services.collections.taxonomy:addTag("Unused"))
-	App.page = App:pageFor({ kind = "playlists" })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlists" })
 	App:act({ type = "deleteTag", id = unused.id })
 	test.equal(App.services.collections.taxonomy.tagById[unused.id], nil, "an unused tag goes immediately")
 	test.equal(App:overlay("tag_delete"), nil)
@@ -1294,7 +1293,7 @@ test.it("builds the search index a slice a tick and stops asking for ticks when 
 		assert(ticks < 100, "the index finishes over ticks")
 	end
 	test.truthy(ticks > 1, "the index took more than one tick")
-	test.truthy(assert(library.columns.searchText) ~= nil, "the folded tracks are in")
+	test.truthy(library.searchIndex ~= nil, "the folded tracks are in")
 	local _, wants = search:step(0)
 	test.truthy(wants ~= true, "a finished index asks for no tick")
 end)
@@ -1313,10 +1312,10 @@ test.it("builds the search index while the search field is focused and drops it 
 		local _, wants = search:step(0)
 		busy = wants == true
 	end
-	test.truthy(assert(library.columns.searchText) ~= nil, "focusing the field folds the library")
+	test.truthy(library.searchIndex ~= nil, "focusing the field folds the library")
 	focused = nil
 	search:step(0)
-	test.equal(library.columns.searchText, nil, "leaving the field drops the index")
+	test.equal(library.searchIndex, nil, "leaving the field drops the index")
 	App.layoutPlugin = previousLayout
 	App.window = previousWindow
 end)
@@ -1326,7 +1325,7 @@ test.it("keeps the search index while the search page is open and drops it when 
 	local library = fixture()
 	App.services.library.current = library
 	local search = App.services.search
-	App.page = App:pageFor({ kind = "search" })
+	App.navigator.page = App.navigator:pageFor({ kind = "search" })
 	test.truthy(search.keeping, "opening the search page keeps the index")
 	while not library:prepareSearch(0) do end
 
@@ -1335,11 +1334,10 @@ test.it("keeps the search index while the search page is open and drops it when 
 	test.equal(#tracks, 9)
 	search:clear()
 	test.equal(search.query, "")
-	test.truthy(library.columns.searchText ~= nil, "clearing the query keeps the folded text")
+	test.truthy(library.searchIndex ~= nil, "clearing the query keeps the folded text")
 
-	App:go({ kind = "home" })
-	test.equal(library.columns.searchText, nil, "leaving the page drops the folded text")
-	test.equal(library.searchWords, nil)
+	App.navigator:go({ kind = "home" })
+	test.equal(library.searchIndex, nil, "leaving the page drops the folded text")
 	test.equal(search.keeping, false)
 end)
 
@@ -1359,9 +1357,9 @@ test.it("persists tags and playlists beside settings", function()
 	taxonomy:setTag(a, high.id, true)
 	taxonomy:setPlaylistTrack(manual, b, true)
 
-	local saved = TagStore.save(taxonomy, dir)
+	local saved = taxonomy:save(dir)
 	test.truthy(saved)
-	local loaded = TagStore.load(dir)
+	local loaded = Taxonomy.load(dir)
 	test.equal(#loaded:visibleTags(), 1)
 	test.truthy(loaded:isTagged(a, assert(loaded:visibleTags()[1]).id))
 	test.equal(#loaded:playlistTracks(assert(loaded:playlist(smart.id)), library), 1)
@@ -1431,7 +1429,7 @@ test.it("tags the item a picker was opened for and toggles its rows", function()
 	App:act({ type = "open", overlay = "tag_picker", kind = "track", id = track.id })
 	local picker = assert(App:overlay("tag_picker"))
 	test.equal(#taxonomy:visibleTags(), 0, "the picker opens empty")
-	App:act(picker.state.newTag)
+	App:act(picker.state.create)
 	test.falsy(App:overlay("tag_picker"), "the new-tag dialog replaces the picker")
 	test.truthy(App:overlay("tag_dialog"))
 	App:act({ type = "tagDraft", value = "Focus" })
@@ -1453,7 +1451,7 @@ test.it("tags the item a picker was opened for and toggles its rows", function()
 	local album = assert(library.albums[2])
 	App:act({ type = "open", overlay = "tag_picker", kind = "album", id = album.id })
 	picker = assert(App:overlay("tag_picker"))
-	App:act(picker.state.newTag)
+	App:act(picker.state.create)
 	App:act({ type = "tagDraft", value = "Live" })
 	App:act({ type = "createTag" })
 	local live = assert(taxonomy:visibleTags()[2])
@@ -1510,7 +1508,7 @@ test.skipIf(not canRender)("types into the search field and opens search", funct
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.library.current = fixture()
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.search.query = ""
 
 	---@type wonderland.Headless
@@ -1542,7 +1540,7 @@ test.skipIf(not canRender)("types into the search field and opens search", funct
 	screen:draw()
 
 	test.equal(App.services.search.query, "nig")
-	test.equal(App.page.kind, "search")
+	test.equal(App.navigator.page.kind, "search")
 	test.equal(layout:getFocusedId(screen.window), "search")
 
 	screen:close()
@@ -1567,7 +1565,7 @@ test.skipIf(not canRender)("windows the library as it scrolls", function()
 	App.services.settings.values.view = "grid"
 	App.services.settings.values.sidebarWidth = 264
 	App.services.settings.values.sidebarCollapsed = false
-	App.page = App:pageFor({ kind = "library" })
+	App.navigator.page = App.navigator:pageFor({ kind = "library" })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
@@ -1611,17 +1609,17 @@ test.skipIf(not canRender)("windows the library as it scrolls", function()
 	test.truthy(#before > 0, "the first window holds albums")
 	test.truthy(assert(before[1]):match("^Album %d+$"), "the first window holds album titles")
 
-	App:act({ type = "scroll", key = App:pageKey(), to = 1200 })
+	App:act({ type = "scroll", key = App.navigator:key(), to = 1200 })
 	screen:draw()
 	local after = albumTitles()
 	test.truthy(#after > 0, "the next window holds albums")
 	test.truthy(after[1] ~= before[1], "the visible slice moved to the scroll offset")
 	test.truthy(after[1] ~= "Album 001", "the first album scrolled out of the window")
 
-	local limit = App.services.scroll:limit(App:pageKey())
+	local limit = App.services.scroll:limit(App.navigator:key())
 	test.truthy(limit ~= nil and limit > 0, "the library publishes a scroll limit")
-	App:act({ type = "scroll", key = App:pageKey(), to = 1000000 })
-	test.equal(App.services.scroll:offset(App:pageKey()), limit, "the library stops at its last row")
+	App:act({ type = "scroll", key = App.navigator:key(), to = 1000000 })
+	test.equal(App.services.scroll:offset(App.navigator:key()), limit, "the library stops at its last row")
 
 	screen:close()
 	App.services.playback.player:close()
@@ -1660,7 +1658,7 @@ test.skipIf(not canRender)("builds only the search results in view", function()
 	App.services.library.current = library
 	App.services.scan.job = nil
 	App.services.search.query = "night"
-	App.page = App:pageFor({ kind = "search" })
+	App.navigator.page = App.navigator:pageFor({ kind = "search" })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
@@ -1716,7 +1714,7 @@ test.skipIf(not canRender)("builds only the search results in view", function()
 	local expectedLimit = metrics.pageScrollLimit(App, screen.window, height)
 
 	screen:draw()
-	test.equal(App.services.scroll:limit(App:pageKey()), expectedLimit, "the page keeps its full scroll height")
+	test.equal(App.services.scroll:limit(App.navigator:key()), expectedLimit, "the page keeps its full scroll height")
 	local base = trackTitles()
 	test.truthy(#base > 0, "the search builds the first track rows")
 	local baseY = assert(base[1]).y
@@ -1726,8 +1724,8 @@ test.skipIf(not canRender)("builds only the search results in view", function()
 	local bottom = screen.window.height - metrics.bottomHeight(App, width)
 
 	for _, offset in ipairs({ baseY - topbar + 100, baseY - topbar + 900, baseY - topbar + 1700 }) do
-		App:act({ type = "scroll", key = App:pageKey(), to = offset })
-		local scroll = App.services.scroll:offset(App:pageKey())
+		App:act({ type = "scroll", key = App.navigator:key(), to = offset })
+		local scroll = App.services.scroll:offset(App.navigator:key())
 		screen:draw()
 		local rows = trackTitles()
 		local shown = 0
@@ -1739,7 +1737,7 @@ test.skipIf(not canRender)("builds only the search results in view", function()
 			end
 		end
 		test.truthy(shown > 0, "a track row is in the window at scroll " .. scroll)
-		test.equal(App.services.scroll:limit(App:pageKey()), expectedLimit, "the limit does not change with the slice")
+		test.equal(App.services.scroll:limit(App.navigator:key()), expectedLimit, "the limit does not change with the slice")
 	end
 
 	screen:close()
@@ -1766,7 +1764,7 @@ test.skipIf(not canRender)("draws the phone shell and switches tabs", function()
 	local library = fixture()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.search.query = ""
 
 	---@type wonderland.Headless
@@ -1786,7 +1784,7 @@ test.skipIf(not canRender)("draws the phone shell and switches tabs", function()
 	local message = screen:event({ name = "mousePress", window = screen.window, x = 273, y = 815, button = 1 })
 	test.truthy(message ~= nil, "the bottom tab is a touch target")
 	App:act(message)
-	test.equal(App.page.kind, "search", "the tab switches the page")
+	test.equal(App.navigator.page.kind, "search", "the tab switches the page")
 	test.equal(App.services.search.query, "", "the tab starts a new search")
 	screen:draw()
 	test.equal(layout:getFocusedId(screen.window), "pageSearch", "the page's own field has the keyboard")
@@ -1794,9 +1792,9 @@ test.skipIf(not canRender)("draws the phone shell and switches tabs", function()
 	-- Going into a page and coming back is the same search, so its words are still there.
 	App.services.search.query = "night"
 	App:act({ type = "navigate", page = { kind = "library" } })
-	test.equal(App.page.kind, "library")
+	test.equal(App.navigator.page.kind, "library")
 	App:act({ type = "back" })
-	test.equal(App.page.kind, "search")
+	test.equal(App.navigator.page.kind, "search")
 	test.equal(App.services.search.query, "night", "back returns to the same search")
 	screen:draw()
 
@@ -1854,7 +1852,7 @@ test.skipIf(not canRender)("shows a sidebar playlist's name, and in a tooltip wh
 	local library = fixture()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.collections.taxonomy = Taxonomy.new()
 	local playlist = assert(App.services.collections.taxonomy:addPlaylist("Night Mix", false))
 
@@ -1930,7 +1928,7 @@ test.skipIf(not canRender)("opens the playlist dialog from the sidebar tile", fu
 	App.services.settings.values.sidebarCollapsed = false
 	App.services.library.current = fixture()
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	App.services.collections.taxonomy = Taxonomy.new()
 
 	---@type wonderland.Headless
@@ -1945,7 +1943,7 @@ test.skipIf(not canRender)("opens the playlist dialog from the sidebar tile", fu
 	local message
 	for y = 100, 600, 4 do
 		local candidate = asMessage(screen:event({ name = "mousePress", window = screen.window, x = 60, y = y, button = 1 }))
-		if candidate ~= nil and candidate.type == "open" and candidate.overlay == "playlist_dialog" and candidate.smart == false then
+		if candidate ~= nil and candidate.type == "open" and candidate.overlay == "playlist_dialog" and candidate.smart == nil then
 			message = candidate
 			break
 		end
@@ -1954,7 +1952,6 @@ test.skipIf(not canRender)("opens the playlist dialog from the sidebar tile", fu
 	App:act(message)
 	local dialog = App:overlay("playlist_dialog")
 	test.truthy(dialog ~= nil, "it opens the create-playlist dialog")
-	test.equal(dialog.state.smart, false, "the dialog starts on the manual kind")
 
 	screen:close()
 	App.services.playback.player:close()
@@ -1970,7 +1967,7 @@ test.skipIf(not canRender)("draws every row of a phone album", function()
 	library:finish()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = assert(library.albums[1]).id })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
@@ -2040,7 +2037,7 @@ test.skipIf(not canRender)("windows a long album as it scrolls", function()
 	library:finish()
 	App.services.library.current = library
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "album", id = assert(library.albums[1]).id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = assert(library.albums[1]).id })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
@@ -2073,7 +2070,7 @@ test.skipIf(not canRender)("windows a long album as it scrolls", function()
 	screen:draw()
 	test.equal(songTitles()[1], "Song 001")
 
-	App:act({ type = "scroll", key = App:pageKey(), to = 2000 })
+	App:act({ type = "scroll", key = App.navigator:key(), to = 2000 })
 	screen:draw()
 	local after = songTitles()
 	test.truthy(#after > 0, "the scrolled track table is not empty")
@@ -2107,7 +2104,7 @@ test.skipIf(not canRender)("gives a longer album the height its tracks need", fu
 	App.services.library.current = library
 	App.services.scan.job = nil
 
-	App.page = App:pageFor({ kind = "album", id = short.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = short.id })
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
 		App.window = window
@@ -2118,10 +2115,10 @@ test.skipIf(not canRender)("gives a longer album the height its tracks need", fu
 
 	-- The page shares the collection record with the album opened after it at the same width.
 	screen:draw()
-	App.page = App:pageFor({ kind = "album", id = long.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = long.id })
 	screen:draw()
 
-	local limit = App.services.scroll:limit(App:pageKey())
+	local limit = App.services.scroll:limit(App.navigator:key())
 	test.truthy(limit ~= nil and limit > 0, "the longer album publishes a scroll limit")
 
 	local elements = require("wonderland.element")
@@ -2157,9 +2154,9 @@ test.skipIf(not canRender)("gives a longer album the height its tracks need", fu
 	local contentHeight = limit + viewport - theme:space(20) - theme:space(32)
 	test.truthy(columnHeight() >= contentHeight - 1, "the rendered column is as tall as the long album's tracks need")
 
-	App:act({ type = "scroll", key = App:pageKey(), to = 1000000 })
+	App:act({ type = "scroll", key = App.navigator:key(), to = 1000000 })
 	screen:draw()
-	test.equal(App.services.scroll:offset(App:pageKey()), limit, "the page stops at its last row")
+	test.equal(App.services.scroll:offset(App.navigator:key()), limit, "the page stops at its last row")
 
 	local function hasText(wanted)
 		local tree, root = frameTree(screen)
@@ -2228,7 +2225,7 @@ test.it("adds tracks from a background scan as they arrive", function()
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.library.current = Library.new("/beat-fixtures")
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 
 	---@type table[]
 	local queued = { { type = "track", info = { format = "WAV", sampleRate = 44100, channels = 2, duration = 180, hasPicture = false, tags = { title = "First", artist = "Artist", album = "Album", albumArtist = "Artist", track = 1 } }, entry = { path = "/beat-fixtures/1.wav", dir = "/beat-fixtures", name = "1.wav", ext = "wav" }, coverCache = "/tmp/beat-test-cover.jpg" } }
@@ -2330,7 +2327,7 @@ test.skipIf(not canRender)("changes theme without rebuilding the whole app", fun
 	App:init({ scan = false })
 	App.services.library.current = fixture()
 	App.services.settings.values.root = "/beat-fixtures"
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)
@@ -2450,20 +2447,20 @@ end)
 
 test.it("stops a page at the scroll limit it was given", function()
 	App:init({ scan = false })
-	local key = App:pageKey()
+	local key = App.navigator:key()
 	App.services.scroll:setLimit(key, 200)
 
-	App:act({ type = "scroll", key = App:pageKey(), by = 1000 })
+	App:act({ type = "scroll", key = App.navigator:key(), by = 1000 })
 	test.equal(App.services.scroll.targets[key], 200, "the wheel cannot carry the page past its bottom")
 
-	App:act({ type = "scroll", key = App:pageKey(), to = 999 })
+	App:act({ type = "scroll", key = App.navigator:key(), to = 999 })
 	test.equal(App.services.scroll.offsets[key], 200, "and the bar cannot either")
 	App.services.playback.player:close()
 end)
 
 test.it("keeps easing through a wheel notch that lands mid-scroll", function()
 	App:init({ scan = false })
-	local key = App:pageKey()
+	local key = App.navigator:key()
 	local scroll = App.services.scroll
 	scroll:setLimit(key, 100000)
 

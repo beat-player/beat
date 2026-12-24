@@ -152,10 +152,10 @@ test.it("folds the search text once and gives it back when forgotten", function(
 	local albums, _, tracks = library:search("night")
 	test.equal(#albums, 1)
 	test.equal(#tracks, 1)
-	test.equal(assert(library.columns.searchText)[assert(library.tracks[1]).id], "song 1 mira vale night drive")
+	test.equal(assert(library.searchIndex).trackTexts[assert(library.tracks[1]).id], "song 1 mira vale night drive")
 
 	library:forgetSearch()
-	test.equal(library.columns.searchText, nil, "a forgotten search keeps no folded text")
+	test.equal(library.searchIndex, nil, "a forgotten search keeps no folded text")
 end)
 
 ---@param library beat.Library
@@ -228,7 +228,7 @@ test.it("builds the search index in slices and a search after it does not fold a
 	end
 	test.truthy(slices > 1, "the index took more than one slice")
 	for _, track in ipairs(library.tracks) do
-		test.truthy(assert(library.columns.searchText)[track.id] ~= nil, "every track is folded")
+		test.truthy(assert(library.searchIndex).trackTexts[track.id] ~= nil, "every track is folded")
 	end
 
 	local original = searchFold.text

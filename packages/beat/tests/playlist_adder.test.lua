@@ -83,8 +83,8 @@ local function openAdder()
 	App.layoutPlugin = screen.plugins.layout
 	App.uiPlugin = screen.plugins.ui
 	App.window = screen.window
-	App.page = App:pageFor({ kind = "playlist", id = playlist.id })
-	App.persistedPageKey = App:keyOf(App.page)
+	App.navigator.page = App.navigator:pageFor({ kind = "playlist", id = playlist.id })
+	App.navigator.persistedKey = App.navigator:key()
 
 	screen:draw()
 	App:act({ type = "open", overlay = "playlist_adder", playlistId = playlist.id })

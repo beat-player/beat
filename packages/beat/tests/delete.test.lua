@@ -312,7 +312,7 @@ test.it("deletes every track of an album from its menu", function()
 	local firstFile = assert(files[1])
 	local secondFile = assert(files[2])
 	local album = assert(library.albums[1])
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 
 	App:act({ type = "deleteAlbum", id = album.id })
 	local overlay = assert(App:overlay("track_delete"))
@@ -327,7 +327,7 @@ test.it("deletes every track of an album from its menu", function()
 	test.falsy(fs.exists(secondFile))
 	test.equal(#library.tracks, 0)
 	test.equal(#library.albums, 0)
-	test.equal(App.page.kind, "library", "an open album page leaves when the album is gone")
+	test.equal(App.navigator.page.kind, "library", "an open album page leaves when the album is gone")
 	if freedesktop then
 		local count = 0
 		local listed = fs.readdir(path.join(dataDirectory, "Trash/files"))
@@ -365,7 +365,7 @@ test.it("takes an album out of the app at once while the file worker is still de
 	local folder, files, library = taggedLibrary(2)
 	useLibrary(App, library)
 	local album = assert(library.albums[1])
-	App.page = App:pageFor({ kind = "album", id = album.id })
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = album.id })
 
 	-- A filesystem that has not got round to anything: the worker is handed no job until it is let go.
 	fileWorker.hold(true)
@@ -375,7 +375,7 @@ test.it("takes an album out of the app at once while the file worker is still de
 
 		test.equal(#library.tracks, 0, "the library dropped the album's tracks before the disk answered")
 		test.equal(#library.albums, 0)
-		test.equal(App.page.kind, "library", "the album page left at once")
+		test.equal(App.navigator.page.kind, "library", "the album page left at once")
 		test.truthy(fs.isfile(assert(files[1])) and fs.isfile(assert(files[2])), "the files are still being deleted")
 		test.equal(findText(toastTexts(), "Deleted"), nil, "nothing claims the files are gone yet")
 		App:tick(1, { width = 1200, height = 720, shouldRedraw = false })

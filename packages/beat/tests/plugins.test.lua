@@ -13,7 +13,7 @@ local Library = require("beat.music.library")
 local App = require("beat.app")
 local beat = require("beat")
 local pluginsPage = require("beat.app.pages.plugins")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 local settingsModel = require("beat.app.services.settings.model")
 local elements = require("wonderland.element")
 
@@ -360,8 +360,8 @@ test.it("adds a page a plugin named after itself", function()
 	App:init({ scan = false, plugins = { plugin } })
 
 	App:act({ type = "navigate", page = { kind = "panel:page" } })
-	test.equal(App.page.kind, "panel:page", "the namespaced page is navigated to")
-	test.equal(App:currentPage().state.hello, true, "it was given the state its surface starts with")
+	test.equal(App.navigator.page.kind, "panel:page", "the namespaced page is navigated to")
+	test.equal(App.navigator.page.state.hello, true, "it was given the state its surface starts with")
 end)
 
 test.it("puts a plugin's destination in the sidebar model and reaches its page", function()
@@ -384,8 +384,8 @@ test.it("puts a plugin's destination in the sidebar model and reaches its page",
 	test.equal(assert(entries[1]).page.kind, "bandcamp:search")
 
 	App:act({ type = "navigate", page = entries[1].page })
-	test.equal(App.page.kind, "bandcamp:search", "the sidebar entry's page is reachable")
-	test.equal(App:currentPage().state.hello, true)
+	test.equal(App.navigator.page.kind, "bandcamp:search", "the sidebar entry's page is reachable")
+	test.equal(App.navigator.page.state.hello, true)
 end)
 
 test.it("refuses a nav entry that is not named after its plugin, and rolls back the rest", function()
@@ -495,7 +495,7 @@ test.skipIf(not canRender)("keeps plugin destinations in the desktop sidebar and
 	App:init({ scan = false, plugins = { plugin } })
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.scan.job = nil
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	local previousLayout = App.layoutPlugin
 
 	local desktop = wonderland.headless.new(function(window, assets)
@@ -592,7 +592,7 @@ return {
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.settings:save()
-	App.page = App:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
 	local previousLayout = App.layoutPlugin
 
 	local screen = wonderland.headless.new(function(window, assets)
@@ -1105,7 +1105,7 @@ test.it("builds the app again in this process when a plugin switch is applied", 
 	test.equal(assert(entry("ratings")).state, "loaded", "but the running app still has the plugin")
 
 	-- The page says a restart is pending rather than pretending the switch already happened.
-	local view = pluginsPage.view(App, App:pageFor({ kind = "plugins" }), { width = 1200, height = 720 })
+	local view = pluginsPage.view(App, App.navigator:pageFor({ kind = "plugins" }), { width = 1200, height = 720 })
 	test.truthy(view ~= nil, "the plugins page still draws with a switch waiting")
 
 	App:act({ type = "restartApp" })

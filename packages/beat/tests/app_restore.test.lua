@@ -85,9 +85,9 @@ test.it("opens the album the last launch was on, even after a rescan reorders it
 	useLibrary(library)
 	local wanted = assert(library.albums[2])
 
-	App:go({ kind = "album", id = wanted.id })
-	test.equal(App.page.kind, "album")
-	test.equal(App.page.id, wanted.id)
+	App.navigator:go({ kind = "album", id = wanted.id })
+	test.equal(App.navigator.page.kind, "album")
+	test.equal(App.navigator.page.id, wanted.id)
 
 	-- The next launch scans the same folders in the other order: the same album is a different id.
 	local rescanned = fixture("/restore-fixtures", { 2, 1 })
@@ -100,16 +100,16 @@ test.it("opens the album the last launch was on, even after a rescan reorders it
 
 	local restored = App.services.library.current
 	test.truthy(restored ~= nil, "the library cache is read")
-	test.equal(App.page.kind, "album", "the launch opens the album page once the library is in")
-	local album = restored:album(assert(App.page.id))
+	test.equal(App.navigator.page.kind, "album", "the launch opens the album page once the library is in")
+	local album = restored:album(assert(App.navigator.page.id))
 	test.truthy(album ~= nil, "the page names an album the new library has")
 	test.equal(album.key, wanted.key, "the saved key found the album, not the id from the old scan")
 	test.equal(album.title, wanted.title)
 
-	test.equal(#App.history, 1, "home sits under the restored page")
-	test.equal(assert(App.history[1]).kind, "home")
-	App:back()
-	test.equal(App.page.kind, "home", "back leaves the restored page for home")
+	test.equal(#App.navigator.history, 1, "home sits under the restored page")
+	test.equal(assert(App.navigator.history[1]).kind, "home")
+	App.navigator:back()
+	test.equal(App.navigator.page.kind, "home", "back leaves the restored page for home")
 	App.services.playback.player:close()
 end)
 
@@ -119,7 +119,7 @@ test.it("falls back to home when the saved album is gone", function()
 	local library = fixture("/gone-fixtures")
 	useLibrary(library)
 
-	App:go({ kind = "album", id = assert(library.albums[2]).id })
+	App.navigator:go({ kind = "album", id = assert(library.albums[2]).id })
 	App.services.library.current = fixture("/gone-fixtures", { 1 })
 	App.services.library:save()
 	App.services.library:flush()
@@ -129,8 +129,8 @@ test.it("falls back to home when the saved album is gone", function()
 
 	local restored = App.services.library.current
 	test.truthy(restored ~= nil)
-	test.equal(App.page.kind, "home", "a page for an album the scan dropped is not opened")
-	test.equal(#App.history, 0, "home is the first page, so there is nothing under it")
+	test.equal(App.navigator.page.kind, "home", "a page for an album the scan dropped is not opened")
+	test.equal(#App.navigator.history, 0, "home is the first page, so there is nothing under it")
 	App.services.playback.player:close()
 end)
 
@@ -140,7 +140,7 @@ test.it("draws before the cached library is read, then restores the page and the
 	local library = fixture("/deferred-fixtures")
 	useLibrary(library)
 	local wanted = assert(library.albums[1])
-	App:go({ kind = "album", id = wanted.id })
+	App.navigator:go({ kind = "album", id = wanted.id })
 
 	local queue = Queue.new(library.tracks, 2, { source = "album" })
 	local bytes = json.encode({ version = 1, queue = queue:pack(), seconds = 12 })
@@ -149,12 +149,12 @@ test.it("draws before the cached library is read, then restores the page and the
 	App:init()
 	local service = App.services.library
 	test.equal(service:isLoading(), true, "the cache is not parsed in App:init")
-	test.equal(App.page.kind, "home", "the shell shows home until the saved album can be resolved")
+	test.equal(App.navigator.page.kind, "home", "the shell shows home until the saved album can be resolved")
 	test.equal(App.services.scan.job, nil, "no scan runs while the cache is being read")
 	test.equal(App.services.playback.player.queue, nil, "the session waits for the library")
 
 	local home = require("beat.app.pages.home")
-	test.truthy(home.view(App, App.page, { width = 1200, height = 800 }) ~= nil, "home draws its empty state")
+	test.truthy(home.view(App, App.navigator.page, { width = 1200, height = 800 }) ~= nil, "home draws its empty state")
 
 	-- The first ticks read the cache on a worker, a batch of records at a time.
 	local ticks = 0
@@ -165,8 +165,8 @@ test.it("draws before the cached library is read, then restores the page and the
 	end
 	test.equal(service:isLoading(), false, "the cache is in after a few ticks")
 	test.truthy(service.current ~= nil, "the launch has its library")
-	test.equal(App.page.kind, "album", "the saved page is opened once the library is in")
-	test.equal(App.page.id, wanted.id)
+	test.equal(App.navigator.page.kind, "album", "the saved page is opened once the library is in")
+	test.equal(App.navigator.page.id, wanted.id)
 	test.equal(App.services.scan.job, nil, "the loaded cache is not scanned again")
 
 	local restored = assert(App.services.playback.player.queue)

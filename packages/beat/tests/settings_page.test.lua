@@ -44,7 +44,7 @@ end
 
 test.it("a frame with nothing new reuses the page, and a changed setting shows on the next", function()
 	App:init({ scan = false })
-	App.page = App:pageFor({ kind = "settings" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings" })
 	local window = { width = 1080, height = 2400 } --[[@as wonderland.RenderWindow & beat.WindowCalls]]
 	local values = App.services.settings.values
 	values.volume, values.isMuted = 0.5, false
@@ -52,7 +52,7 @@ test.it("a frame with nothing new reuses the page, and a changed setting shows o
 	-- Two frames to settle: the first measures what it can and the second uses it.
 	for _ = 1, 2 do
 		element.beginFrame()
-		settingsPage.view(App, App.page, window)
+		settingsPage.view(App, App.navigator.page, window)
 	end
 
 	-- The page that was built is a few hundred elements and their props; reusing it is a copy.
@@ -63,7 +63,7 @@ test.it("a frame with nothing new reuses the page, and a changed setting shows o
 	jit.off()
 	collectgarbage("stop")
 	local before = collectgarbage("count")
-	local root = settingsPage.view(App, App.page, window)
+	local root = settingsPage.view(App, App.navigator.page, window)
 	local allocated = collectgarbage("count") - before
 	collectgarbage("restart")
 	if compiling then jit.on() end
@@ -72,7 +72,7 @@ test.it("a frame with nothing new reuses the page, and a changed setting shows o
 
 	values.volume = 0.37
 	element.beginFrame()
-	root = settingsPage.view(App, App.page, window)
+	root = settingsPage.view(App, App.navigator.page, window)
 	test.truthy(hasText(root, "37%"), "the changed volume is on the next frame")
 	test.falsy(hasText(root, "50%"), "and the old one is gone")
 end)

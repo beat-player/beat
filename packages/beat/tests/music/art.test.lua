@@ -305,9 +305,10 @@ test.it("makes a cached cover again when its file was deleted", function()
 	test.equal(gone, nil, "a cleaned cache has nothing to load: " .. tostring(err))
 
 	local source = assert(artwork.source(album))
-	local remade, writeErr = artwork.rewriteCache(source, file, artwork.CACHE_SIZE)
-	test.equal(remade, file)
-	test.truthy(fs.isfile(file), "the cover is written where the album names it: " .. tostring(writeErr))
+	local remade, _, remakeErr = artwork.forAlbum(album, 32, source)
+	test.truthy(remade ~= nil, "the cover is made again from its source: " .. tostring(remakeErr))
+	if remade ~= nil then remade:close() end
+	test.truthy(fs.isfile(file), "the cover is written where the album names it")
 
 	local fitted = artwork.forAlbum(album, 32)
 	test.truthy(fitted ~= nil, "the remade cache loads again")

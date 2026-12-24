@@ -60,11 +60,11 @@ end
 ---@param page beat.Route
 ---@return string
 local function drawn(page)
-	App.page = App:pageFor(page)
+	App.navigator.page = App.navigator:pageFor(page)
 	local module = require("beat.app.pages." .. page.kind)
 	local window = { width = 1200, height = 720 }
 	---@cast module beat.PageSurface
-	local screen = wonderland.headless.new(function() return module.view(App, App.page, window) end, { width = 1200, height = 4000 })
+	local screen = wonderland.headless.new(function() return module.view(App, App.navigator.page, window) end, { width = 1200, height = 4000 })
 	screen:draw()
 	local layout = screen:getPlugin("layout")
 	if type(layout) ~= "table" or type(layout.contexts) ~= "table" then return "" end

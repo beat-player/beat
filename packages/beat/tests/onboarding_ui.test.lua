@@ -139,7 +139,7 @@ test.skipIf(not canRender)("the folder step lists folders and its own actions", 
 	screen:click(use.x, use.y)
 	local message = last(messages)
 	test.equal(message.type, "folderSelect", "the click selects the folder showing")
-	local page = App.page
+	local page = App.navigator.page
 	assert(isFoldersPage(page), "the folder browser is the page showing")
 	test.equal(message.path, page.state.path, "with the path the browser read")
 
@@ -148,7 +148,7 @@ test.skipIf(not canRender)("the folder step lists folders and its own actions", 
 	test.equal(last(messages).type, "onboardingWelcome", "Back asks for the welcome step")
 	App:act(last(messages))
 	screen:draw()
-	local shown = App.page
+	local shown = App.navigator.page
 	assert(isFoldersPage(shown), "the folder browser is the page showing")
 	test.equal(shown.state.step, "welcome", "Back returns to the welcome step")
 	test.truthy(textCentre(screen, "Welcome to beat") ~= nil)
