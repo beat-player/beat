@@ -1,7 +1,7 @@
--- A native folder dialog, through winit. On the desktops whose chooser is a blocking call the
--- window waits in the system's own dialog, and the chosen path is written into a file the ticker
--- polls, so the rest of the app has one place to read a result whether the dialog was shown on
--- Windows, macOS or Linux.
+-- The system's folder and file dialogs, through winit, and on a phone the document picker of
+-- `documents.lua`. On the desktops whose chooser is a blocking call the window waits in the
+-- system's own dialog, and the chosen path is written into a file the ticker polls, so the rest of
+-- the app has one place to read a result whether the dialog was shown on Windows, macOS or Linux.
 --
 -- On Linux the waiting is done on a thread of its own: the portal speaks D-Bus and a chooser
 -- program waits on a pipe, and either would hold the window still -- no drawing, no playhead, no
@@ -34,7 +34,7 @@ local picker = {}
 ---@class beat.FolderPick
 ---@field file string
 ---@field platform string
----@field kind "folder"|"file"? # What the dialog asks for; a handle without one is a folder pick
+---@field kind "folder"|"file"? # What the dialog asks for; a pick without one is a folder pick
 ---@field bridge beat.DocumentsBridge? # The Android document picker, which answers here and not in the file
 ---@field thread threading.Handle? # The Linux worker showing the dialog, until its answer is read
 
@@ -97,33 +97,33 @@ local function dialogJob(file, title, kind, windowId, filters)
 	end
 end
 
---- Starts the dialog. A file is returned even when no native picker exists; `poll` says which.
+--- Shows the desktop's dialog: on a worker where the chooser would hold the frame loop, else here.
+--- A pick is returned even when no native picker exists; `poll` says which.
 ---@param window winit.Window?
----@param opts { title: string? }?
+---@param file string
+---@param kind "folder"|"file"
+---@param title string
+---@param filters winit.FileFilter[]?
 ---@return beat.FolderPick
-function picker.start(window, opts)
-	local file = os.tmpname() .. "-beat-folder"
+local function show(window, file, kind, title, filters)
 	local osName = jit.os or ""
 	local dialog = winit.FileDialog
-
-	fs.delete(file)
-
-	local pickFolder = dialog ~= nil and dialog.pickFolder or nil
-	if pickFolder == nil then
+	local pick = nil
+	if dialog ~= nil then
+		if kind == "file" then pick = dialog.pickFile else pick = dialog.pickFolder end
+	end
+	if pick == nil then
 		fs.write(file, "__NO_PICKER__")
-		return { file = file, platform = osName }
+		return { file = file, platform = osName, kind = kind }
 	end
 
-	local title = opts ~= nil and opts.title or "Choose music folder"
 	if inWorker() then
-		local windowId = parentId(window)
-		local ok, thread = pcall(threading.spawn, dialogJob(file, title, "folder", windowId, nil))
-		if ok then return { file = file, platform = osName, thread = thread } end
+		local ok, thread = pcall(threading.spawn, dialogJob(file, title, kind, parentId(window), filters))
+		if ok then return { file = file, platform = osName, kind = kind, thread = thread } end
 		-- A thread that cannot start is a dialog that is still better than none.
 	end
 
-	local ok, path = pcall(pickFolder, window, { title = title })
-
+	local ok, path = pcall(pick, window, { title = title, filters = filters })
 	if not ok or type(path) ~= "string" then
 		fs.write(file, "__NO_PICKER__")
 	elseif path == "" then
@@ -131,8 +131,17 @@ function picker.start(window, opts)
 	else
 		fs.write(file, path)
 	end
+	return { file = file, platform = osName, kind = kind }
+end
 
-	return { file = file, platform = osName }
+--- Asks for a folder.
+---@param window winit.Window?
+---@param opts { title: string? }?
+---@return beat.FolderPick
+function picker.start(window, opts)
+	local file = os.tmpname() .. "-beat-folder"
+	fs.delete(file)
+	return show(window, file, "folder", opts ~= nil and opts.title or "Choose music folder", nil)
 end
 
 --- Asks Android's document picker for a file. It has no use for the title, and the filters name
@@ -156,40 +165,13 @@ end
 ---@return beat.FolderPick
 function picker.startFile(window, opts)
 	local file = os.tmpname() .. "-beat-file"
-	local osName = jit.os or ""
-	local dialog = winit.FileDialog
-
 	fs.delete(file)
-
 	if platform.android then
 		local pick = startDocument(file)
 		if pick ~= nil then return pick end
 	end
-
-	local pickFile = dialog ~= nil and dialog.pickFile or nil
-	if pickFile == nil then
-		fs.write(file, "__NO_PICKER__")
-		return { file = file, platform = osName, kind = "file" }
-	end
-
 	local title = opts ~= nil and opts.title or "Choose profile"
-	local filters = opts ~= nil and opts.filters or nil
-	if inWorker() then
-		local windowId = parentId(window)
-		local ok, thread = pcall(threading.spawn, dialogJob(file, title, "file", windowId, filters))
-		if ok then return { file = file, platform = osName, kind = "file", thread = thread } end
-	end
-
-	local ok, path = pcall(pickFile, window, { title = title, filters = filters })
-	if not ok or type(path) ~= "string" then
-		fs.write(file, "__NO_PICKER__")
-	elseif path == "" then
-		fs.write(file, "__CANCEL__")
-	else
-		fs.write(file, path)
-	end
-
-	return { file = file, platform = osName, kind = "file" }
+	return show(window, file, "file", title, opts ~= nil and opts.filters or nil)
 end
 
 ---@param bridge beat.DocumentsBridge

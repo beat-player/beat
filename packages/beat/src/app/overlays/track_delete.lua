@@ -3,7 +3,7 @@
 -- them, and whether the deletion can be undone before the person confirms it.
 local wonderland = require("wonderland")
 local path = require("path")
-local dialog = require("beat.app.components.dialog")
+local confirmDialog = require("beat.app.overlays.confirm_dialog")
 local format = require("beat.app.components.helpers.format")
 local styles = require("beat.app.components.helpers.styles")
 local Scroll = require("beat.app.services.scroll")
@@ -33,9 +33,6 @@ local LIST_KEY = "track_delete:files"
 ---@field list wonderland.StyleBuilder?
 ---@field fileRow wonderland.StyleBuilder
 ---@field fileName wonderland.StyleBuilder
-
----@class beat.TrackDeleteOverlay: beat.OverlaySurface
-local trackDelete = {}
 
 ---@param kind "track"|"album"|"duplicates"
 ---@param count number
@@ -126,7 +123,7 @@ end
 ---@param app beat.App
 ---@param params beat.OverlayParams
 ---@return beat.TrackDeleteState?
-function trackDelete.new(app, params)
+local function new(app, params)
 	local kind = params.kind
 	if kind ~= "album" and kind ~= "duplicates" then kind = "track" end
 	local id = params.id
@@ -148,28 +145,6 @@ function trackDelete.new(app, params)
 	if #state.trackIds == 0 then return nil end
 	if state.kind == "duplicates" then app.services.scroll:reset(LIST_KEY) end
 	return state
-end
-
----@param app beat.App
----@param overlay beat.OverlayInstance<beat.TrackDeleteState>
----@param message beat.AnyMessage
-function trackDelete.update(app, overlay, message)
-	local state = overlay.state
-	if message.type == "scroll" and message.key == LIST_KEY then
-		app.serviceCollection:handle(message)
-		app:refresh()
-		return true
-	elseif message.type == "confirmDeleteTracks" then
-		app:close(overlay)
-		app.services.delete:deleteTracks(state.trackIds)
-		app:refresh()
-		return true
-	elseif message.type == "cancelDeleteTracks" then
-		app:close(overlay)
-		app:refresh()
-		return true
-	end
-	return false
 end
 
 -- What the panel is besides its list of files: its padding, heading, words and buttons. It is only
@@ -219,28 +194,27 @@ local function fileList(app, state, names, inner, window)
 	return div():style(assert(kept.list)):scroll(offset):onScroll(assert(state.scrollHandler)):children(rows), listHeight
 end
 
----@param app beat.App
----@param overlay beat.OverlayInstance<beat.TrackDeleteState>
----@param window wonderland.RenderWindow
----@return wonderland.Element
-function trackDelete.view(app, overlay, window)
-	local state = overlay.state
-	if state.heading == "" then return div() end
-
-	local ctx = app:ui(window)
-	local body = dialog.new(app, window, 420)
-	for at = 1, #state.lines do body:copy(assert(state.lines[at])) end
-	local names = state.fileNames
-	if names ~= nil and #names > 0 then body:add(fileList(app, state, names, body.inner, window)) end
-
-	return body:view({
-		title = state.heading,
-		dismiss = CANCEL,
-		actions = {
-			dialog.button(app, ctx, "Cancel", CANCEL),
-			dialog.button(app, ctx, "Delete", CONFIRM, "danger")
-		}
-	})
-end
-
-return trackDelete
+return confirmDialog.overlay({
+	width = 420,
+	confirm = CONFIRM,
+	cancel = CANCEL,
+	new = new,
+	---@param state beat.TrackDeleteState
+	describe = function(app, state, body)
+		if state.heading == "" then return nil end
+		for at = 1, #state.lines do body:copy(assert(state.lines[at])) end
+		local names = state.fileNames
+		if names ~= nil and #names > 0 then body:add(fileList(app, state, names, body.inner, body.window)) end
+		return state.heading
+	end,
+	---@param state beat.TrackDeleteState
+	run = function(app, state)
+		app.services.delete:deleteTracks(state.trackIds)
+	end,
+	update = function(app, _, message)
+		if message.type ~= "scroll" or message.key ~= LIST_KEY then return false end
+		app.serviceCollection:handle(message)
+		app:refresh()
+		return true
+	end
+})

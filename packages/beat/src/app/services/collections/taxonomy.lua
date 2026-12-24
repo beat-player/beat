@@ -6,8 +6,17 @@
 -- so a file that was moved or renamed keeps the listener's tags, rating and plays, and its path
 -- where it has none. A version-1 file keyed everything by path and is read into `legacy`, which
 -- `adopt` empties onto keys as soon as a library holds those paths.
+--
+-- They are user data, so the file lives beside settings rather than in the scan cache and survives
+-- a rescan.
+local json = require("json")
+local files = require("beat.files")
+local paths = require("beat.paths")
+local Log = require("beat.log")
 local names = require("beat.music.names")
 local Smart = require("beat.app.services.collections.smart")
+
+local VERSION = 2
 
 -- What a key filed under a track's path starts with, rather than with a fingerprint.
 local PATH_PREFIX = names.pathKey("")
@@ -55,6 +64,8 @@ local PATH_PREFIX = names.pathKey("")
 ---@field metrics { tracks: table<string, beat.Metric>, albums: table<string, beat.Metric>, tags: table<number, beat.Metric>, playlists: table<number, beat.Metric> }
 ---@field legacy beat.LegacyTaxonomy # Path-keyed entries no library has claimed yet
 ---@field revision number # Bumped by every mutation; derived results are cached against it
+---@field visible beat.Tag[]? # `visibleTags` as of `visibleRevision`
+---@field visibleRevision number?
 local Taxonomy = {}
 Taxonomy.__index = Taxonomy
 
@@ -78,8 +89,7 @@ function Taxonomy.new()
 end
 
 --- Marks the taxonomy changed. A view keeps what it derived from tags and playlists -- a
---- playlist's tracks, the sidebar's recent order -- and compares this number rather than being
---- told: overlays call the mutators below directly, so a signal on the service would miss them.
+--- playlist's tracks, the sidebar's recent order -- and compares this number rather than being told.
 ---@param self beat.Taxonomy
 local function touched(self)
 	self.revision += 1
@@ -155,12 +165,16 @@ function Taxonomy:addHiddenPlaylistTag(playlistId)
 	return tag
 end
 
+--- The tags worth drawing. Pages ask every frame, so the list is kept until the next mutation;
+--- callers only read it.
 ---@return beat.Tag[]
 function Taxonomy:visibleTags()
+	if self.visible ~= nil and self.visibleRevision == self.revision then return self.visible end
 	local tags = {}
 	for _, tag in ipairs(self.tags) do
 		if not tag.hidden then tags[#tags + 1] = tag end
 	end
+	self.visible, self.visibleRevision = tags, self.revision
 	return tags
 end
 
@@ -758,7 +772,7 @@ function Taxonomy:pack()
 	end
 
 	return {
-		version = 2,
+		version = VERSION,
 		tags = tags,
 		assignments = assignments,
 		playlists = playlists,
@@ -978,6 +992,47 @@ function Taxonomy.unpack(data)
 	useTags(self)
 	self:ensureTagPlaylists()
 	return self
+end
+
+--- Reads tags.json through the file worker's queue, so a save that has not reached the disk yet is
+--- what is read. A version-1 file keyed tracks by path; `adopt` moves those entries onto keys.
+---@param dir string?
+---@return beat.Taxonomy
+function Taxonomy.load(dir)
+	local file = paths.file("tags.json", dir)
+	local bytes = files.read(file)
+	if bytes == nil then return Taxonomy.new() end
+
+	local ok, decoded = pcall(|| -> json.decode(bytes):unpack())
+	if not ok then
+		Log.write("error", "tags could not be read: " .. tostring(decoded))
+		return Taxonomy.new()
+	end
+	if type(decoded) ~= "table" or (decoded.version ~= 1 and decoded.version ~= VERSION) then return Taxonomy.new() end
+
+	-- A version-1 file is the only record of which path each tag belonged to before adoption, so a
+	-- copy is kept beside it before the first version-2 save replaces it. The copy is queued ahead
+	-- of any save, and one already there is never touched.
+	if decoded.version == 1 then files.copy(file, paths.file("tags.v1.json", dir), nil, true) end
+
+	local unpacked, taxonomy = pcall(Taxonomy.unpack, decoded)
+	if not unpacked then return Taxonomy.new() end
+	return taxonomy
+end
+
+--- Encodes here, where the document is small, and has the file worker write it: a run of toggles
+--- is one write. The answer says whether the document could be encoded; a failed write is logged.
+---@param dir string?
+---@return boolean
+---@return string? err
+function Taxonomy:save(dir)
+	local ok, encoded = pcall(json.encode, self:pack())
+	if not ok then
+		Log.write("error", "tags could not be encoded: " .. tostring(encoded))
+		return false, tostring(encoded)
+	end
+	files.write(paths.file("tags.json", dir), encoded)
+	return true
 end
 
 return Taxonomy

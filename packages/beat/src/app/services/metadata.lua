@@ -9,7 +9,7 @@
 -- allowed, they are written again, and denied, their tracks keep the tags they had.
 local path = require("path")
 local threading = require("threading")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 local platform = require("beat.platform")
 local artwork = require("beat.music.artwork")
 local artworkCache = require("beat.music.artwork_cache")

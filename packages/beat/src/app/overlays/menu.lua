@@ -16,8 +16,6 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field messages table[]? # The fixed entries' messages, built when the menu opens
 ---@field entries beat.MenuAction[]? # The registry actions the menu shows, built when it opens
 ---@field rating { value: number, onRate: fun(stars: number): table }? # Its stars, when the subject has them
----@field playlistId number? # The manual playlist page a track menu was opened from
----@field index number? # And the row in that playlist the track sits at
 ---@field x number
 ---@field y number
 ---@field at { theme: beat.Theme, width: number, height: number, x: number, y: number, style: wonderland.StyleBuilder }? # The box that places the panel, kept for this opening
@@ -95,7 +93,7 @@ local CONTEXT = {
 -- library itself, so neither offers the entry.
 ---@param app beat.App
 ---@param trackId number
----@return number? playlistId
+---@return beat.Playlist? playlist
 ---@return number? index
 local function playlistRowFor(app, trackId)
 	local page = app.navigator.page
@@ -105,7 +103,7 @@ local function playlistRowFor(app, trackId)
 	if playlist == nil or playlist.builtin or playlist.smart or not playlist.manual then return nil, nil end
 	local tracks = collections:playlistTracks(playlist)
 	for at = 1, #tracks do
-		if tracks[at].id == trackId then return playlist.id, at end
+		if tracks[at].id == trackId then return playlist, at end
 	end
 	return nil, nil
 end
@@ -398,8 +396,8 @@ function menu.new(app, params)
 		local pointer = app.layoutPlugin ~= nil and app.window ~= nil and app.layoutPlugin:pointer(app.window) or nil
 		x, y = pointer?.x or 0, pointer?.y or 0
 	end
-	local playlistId, index
-	if menuName == "track" then playlistId, index = playlistRowFor(app, id) end
+	local playlist, index
+	if menuName == "track" then playlist, index = playlistRowFor(app, id) end
 
 	-- The entries are the registry's, and its visibility tests and message builders are the
 	-- plugin's: they are asked once when the menu opens, as the shuffle menu's messages are, rather
@@ -408,19 +406,13 @@ function menu.new(app, params)
 	-- A track menu opened on a manual playlist page can take its subject out of that list. The
 	-- entry is the menu's own rather than a plugin's: the playlist page is where the row and its
 	-- place come from, and this is the one menu that has a row to remove.
-	if menuName == "track" and playlistId ~= nil and index ~= nil then
-		local playlist = app.services.collections.taxonomy:playlist(playlistId)
-		if playlist ~= nil and not playlist.builtin and not playlist.smart and playlist.manual then
-			local track = app.services.collections:playlistTracks(playlist)[index]
-			if track ~= nil and track.id == id then
-				entries[#entries + 1] = {
-					title = "Remove from playlist",
-					icon = "close",
-					tone = "danger",
-					message = { type = "playlistRemove", playlist = playlist.id, index = index }
-				}
-			end
-		end
+	if playlist ~= nil and index ~= nil then
+		entries[#entries + 1] = {
+			title = "Remove from playlist",
+			icon = "close",
+			tone = "danger",
+			message = { type = "playlistRemove", playlist = playlist.id, index = index }
+		}
 	end
 
 	local rateWith = RATING[menuName]
@@ -433,8 +425,6 @@ function menu.new(app, params)
 		id = id,
 		x = x,
 		y = y,
-		playlistId = playlistId,
-		index = index,
 		entries = entries,
 		rating = rating
 	}

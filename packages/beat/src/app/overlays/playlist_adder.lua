@@ -324,34 +324,20 @@ function playlistAdder.update(app, overlay, message)
 		return true
 	end
 
-	local playlist = app.services.collections.taxonomy:playlist(state.playlistId)
+	local collections = app.services.collections
+	local playlist = collections.taxonomy:playlist(state.playlistId)
 	local library = app.services.library.current
 	if playlist == nil or library == nil then return false end
 
-	if kind == "playlistAddAlbum" then
-		local album = library:album(tonumber(message.id) or 0)
-		if album ~= nil then
-			app.services.collections.taxonomy:setPlaylistAlbum(playlist, album)
-			app.services.collections:save()
-			app.services.toasts:show("Added " .. album.title .. " to " .. playlist.name)
-		end
-		app:refresh()
-		return true
-	elseif kind == "playlistRemoveAlbum" then
-		local album = library:album(tonumber(message.id) or 0)
-		if album ~= nil then
-			app.services.collections.taxonomy:setPlaylistAlbum(playlist, album, false)
-			app.services.collections:save()
-			app.services.toasts:show("Removed " .. album.title .. " from " .. playlist.name)
-		end
-		app:refresh()
-		return true
-	elseif kind == "playlistAddTrack" then
-		local track = library:track(tonumber(message.id) or 0)
-		if track ~= nil then
-			app.services.collections.taxonomy:setPlaylistTrack(playlist, names.trackKey(track), true)
-			app.services.collections:save()
-			app.services.toasts:show("Added " .. track.title .. " to " .. playlist.name)
+	if kind == "playlistAddAlbum" or kind == "playlistRemoveAlbum" or kind == "playlistAddTrack" then
+		local id = tonumber(message.id) or 0
+		local item
+		if kind == "playlistAddTrack" then item = library:track(id) else item = library:album(id) end
+		if item ~= nil then
+			local on = kind ~= "playlistRemoveAlbum"
+			collections:setPlaylistItem(playlist, item, on)
+			local done = on and ("Added " .. item.title .. " to ") or ("Removed " .. item.title .. " from ")
+			app.services.toasts:show(done .. playlist.name)
 		end
 		app:refresh()
 		return true

@@ -25,7 +25,7 @@ local GO_HOME = { type = "navigate", page = ROUTE_HOME }
 local GO_LIBRARY = { type = "navigate", page = ROUTE_LIBRARY }
 local GO_PLAYLISTS = { type = "navigate", page = ROUTE_PLAYLISTS }
 local TOGGLE_SIDEBAR = { type = "toggleSidebar" }
-local NEW_PLAYLIST = { type = "open", overlay = "playlist_dialog", smart = false }
+local NEW_PLAYLIST = { type = "open", overlay = "playlist_dialog" }
 
 -- What a click on a playlist row says, by its id: the recent list is the same rows for as long as
 -- the playlist is, and the id is what the message names.

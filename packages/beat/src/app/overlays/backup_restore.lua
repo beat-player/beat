@@ -3,7 +3,7 @@
 -- what it removes. The lines are worked out when the panel opens; the backup does not change while
 -- it is shown.
 local fs = require("fs")
-local dialog = require("beat.app.components.dialog")
+local confirmDialog = require("beat.app.overlays.confirm_dialog")
 local edition = require("beat.edition")
 local format = require("beat.app.components.helpers.format")
 
@@ -20,13 +20,9 @@ local CONFIRM = { type = "backupRestoreConfirm" }
 ---@field folder string
 ---@field folderMissing boolean
 
----@class beat.BackupRestoreOverlay: beat.OverlaySurface
-local backupRestore = {}
-
 ---@param app beat.App
----@param _params beat.OverlayParams
 ---@return beat.BackupRestoreState?
-function backupRestore.new(app, _params)
+local function new(app)
 	local contents = app.services.backup.pending
 	if contents == nil then return nil end
 	local manifest = contents.manifest
@@ -79,49 +75,22 @@ function backupRestore.new(app, _params)
 	return { origin = origin, replaces = replaces, plugins = plugins, folder = folder, folderMissing = missing }
 end
 
----@param app beat.App
----@param overlay beat.OverlayInstance<beat.BackupRestoreState>
----@param message beat.AnyMessage
-function backupRestore.update(app, overlay, message)
-	if message.type == "backupRestoreConfirm" then
-		-- The restore takes the checked backup before the panel's close forgets it.
-		app.services.backup:restore()
-		app:close(overlay)
-		return true
-	elseif message.type == "backupRestoreCancel" then
-		app:close(overlay)
-		return true
-	end
-	return false
-end
-
----@param app beat.App
----@param _overlay beat.OverlayInstance<beat.BackupRestoreState>
-function backupRestore.close(app, _overlay)
-	app.services.backup:cancelRestore()
-end
-
----@param app beat.App
----@param overlay beat.OverlayInstance<beat.BackupRestoreState>
----@param window wonderland.RenderWindow
----@return wonderland.Element?
-function backupRestore.view(app, overlay, window)
-	local state = overlay.state
-	local ctx = app:ui(window)
-	local body = dialog.new(app, window, 460)
-	body:copy(state.origin)
-	body:copy(state.replaces)
-	body:copy(state.plugins)
-	body:copy(state.folder, state.folderMissing and "danger" or nil)
-	body:copy("What beat has on this device now cannot be brought back.")
-	return body:view({
-		title = "Restore this backup?",
-		dismiss = CANCEL,
-		actions = {
-			dialog.button(app, ctx, "Cancel", CANCEL),
-			dialog.button(app, ctx, "Replace", CONFIRM, "danger")
-		}
-	})
-end
-
-return backupRestore
+return confirmDialog.overlay({
+	width = 460,
+	confirm = CONFIRM,
+	cancel = CANCEL,
+	confirmLabel = "Replace",
+	new = new,
+	---@param state beat.BackupRestoreState
+	describe = function(_, state, body)
+		body:copy(state.origin)
+		body:copy(state.replaces)
+		body:copy(state.plugins)
+		body:copy(state.folder, state.folderMissing and "danger" or nil)
+		body:copy("What beat has on this device now cannot be brought back.")
+		return "Restore this backup?"
+	end,
+	-- The restore takes the checked backup before the dialog's close forgets it.
+	run = |app| -> app.services.backup:restore(),
+	close = |app| -> app.services.backup:cancelRestore()
+})

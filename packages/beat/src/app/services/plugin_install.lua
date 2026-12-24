@@ -6,7 +6,7 @@
 local files = require("beat.files")
 local path = require("path")
 local paths = require("beat.paths")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 local PluginFiles = require("beat.app.plugin_files")
 local edition = require("beat.edition")
 

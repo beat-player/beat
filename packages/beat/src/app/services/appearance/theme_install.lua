@@ -4,7 +4,7 @@ local fs = require("fs")
 local path = require("path")
 local trash = require("beat.trash")
 local files = require("beat.app.services.appearance.files")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 
 -- How often an open file dialog is checked for an answer.
 local PICK_INTERVAL = 0.25

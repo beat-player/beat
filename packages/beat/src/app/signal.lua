@@ -1,7 +1,8 @@
 -- Something a service announces after it has happened: the library was replaced, tags changed.
--- Only services listen, and only to services they were given, so who can hear what is decided by
--- what each service says it needs. Listeners are called in the order they connected, which is the
--- order the services were made in: a service always hears after everything it depends on.
+-- Services listen to the services they were given, so who can hear what is decided by what each
+-- service says it needs; a page that keeps state about a service's data listens once per service.
+-- Listeners are called in the order they connected: a service always hears after everything it
+-- depends on.
 ---@class beat.Signal<T>
 ---@field listeners fun(value: T)[]
 local Signal = {}
