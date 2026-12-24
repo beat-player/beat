@@ -12,6 +12,7 @@ return beat.plugin({
 	version = "1.0.0",
 	author = "beat",
 	description = "The plugins page, its switches and installing from a URL",
+	requires = { core = "^1.0.0", tasks = "^1.0.0" },
 	---@param handle beat.PluginHandle
 	setup = function(handle)
 		handle.service("pluginInstall", pluginInstall)

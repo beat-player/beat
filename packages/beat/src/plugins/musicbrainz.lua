@@ -3,47 +3,23 @@
 -- metadata plugin's writeMetadata message.
 local beat = require("beat")
 local service = require("beat.app.services.musicbrainz")
-local overlay = require("beat.app.overlays.musicbrainz_match")
 local settings = require("beat.app.services.musicbrainz.settings")
 local toastActions = require("beat.app.services.musicbrainz.toast_actions")
+local openActions = require("beat.plugins.open_actions")
 
-return beat.plugin({
-	name = "musicbrainz",
-	version = "1.0.0",
-	author = "beat",
-	description = "Matches album and track tags against MusicBrainz",
-	requires = { core = "^1.0.0", library = "^1.0.0", metadata = "^1.0.0" },
-	setup = function(handle)
-		handle.service("musicbrainz:service", service)
-		handle.overlay("musicbrainz:match", overlay)
-		handle.settings(settings.definition)
+-- The dialog is named by module, not read here: it is read when it is first opened.
+local matchDialog = "beat.app.overlays.musicbrainz_match"
 
-		handle.action({
-			menu = "album",
-			title = "Match on MusicBrainz",
-			icon = "search",
-			order = 70,
-			message = function(ctx)
-				local album = assert(ctx.album)
-				return { type = "open", overlay = "musicbrainz:match", kind = "album", id = album.id }
-			end
-		})
-		handle.action({
-			menu = "track",
-			title = "Match on MusicBrainz",
-			icon = "search",
-			order = 70,
-			message = function(ctx)
-				local track = assert(ctx.track)
-				return { type = "open", overlay = "musicbrainz:match", kind = "track", id = track.id }
-			end
-		})
-		handle.intercept("dismissToast", function(message, app, proceed)
-			proceed(message)
-			if type(message.at) == "number" then
-				local action = toastActions.take(message.at)
-				if type(action) == "table" then app:act(action) end
-			end
-		end)
-	end
-})
+return beat.plugin({ name = "musicbrainz", version = "1.0.0", author = "beat", description = "Matches album and track tags against MusicBrainz", requires = { core = "^1.0.0", tasks = "^1.0.0", library = "^1.0.0", metadata = "^1.0.0" }, setup = function(handle)
+	handle.service("musicbrainz:service", service)
+	handle.overlay("musicbrainz:match", matchDialog)
+	handle.settings(settings.definition)
+	openActions(handle, "musicbrainz:match", "search", 70, "Match on MusicBrainz")
+	handle.intercept("dismissToast", function(message, app, proceed)
+		proceed(message)
+		if type(message.at) == "number" then
+			local action = toastActions.take(message.at)
+			if type(action) == "table" then app:act(action) end
+		end
+	end)
+end })

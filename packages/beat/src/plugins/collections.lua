@@ -4,6 +4,7 @@
 local beat = require("beat")
 local collections = require("beat.app.services.collections")
 local sidebar = require("beat.app.services.sidebar")
+local openActions = require("beat.plugins.open_actions")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local playlistsPage = "beat.app.pages.playlists"
@@ -32,15 +33,6 @@ return beat.plugin({ name = "collections", version = "1.0.0", author = "beat", d
 	handle.overlay("tag_dialog", tagDialog)
 	handle.overlay("tag_delete", tagDelete)
 
-	handle.action({ menu = "track", title = "Tag track", icon = "tag", order = 25, message = |ctx| -> { type = "open", overlay = "tag_picker", kind = "track", id = assert(ctx.track).id } })
-	handle.action({ menu = "album", title = "Tag album", icon = "tag", order = 25, message = |ctx| -> { type = "open", overlay = "tag_picker", kind = "album", id = assert(ctx.album).id } })
-	handle.action({
-		menu = "playlist",
-		title = "Delete playlist",
-		icon = "close",
-		order = 10,
-		tone = "danger",
-		when = |ctx| -> ctx.playlist ~= nil and not ctx.playlist.builtin and ctx.playlist.autoTagId == nil,
-		message = |ctx| -> { type = "deletePlaylist", id = assert(ctx.playlist).id }
-	})
+	openActions(handle, "tag_picker", "tag", 25, "Tag album", "Tag track")
+	handle.action({ menu = "playlist", title = "Delete playlist", icon = "close", order = 10, tone = "danger", when = |ctx| -> ctx.playlist ~= nil and not ctx.playlist.builtin and ctx.playlist.autoTagId == nil, message = |ctx| -> { type = "deletePlaylist", id = assert(ctx.playlist).id } })
 end })
