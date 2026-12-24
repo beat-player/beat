@@ -242,8 +242,8 @@ function topbar.view(app, props)
 	end
 	if runningCount ~= 1 then runningProgress = nil end
 
-	local back = #app.history > 0
-	local forward = #app.future > 0
+	local back = #app.navigator.history > 0
+	local forward = #app.navigator.future > 0
 	local mix = theme.mix
 	local rippleGeneration = ripple.generation
 	local version = backVersion

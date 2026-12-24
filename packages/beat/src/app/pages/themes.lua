@@ -1,6 +1,7 @@
 -- The themes page: every theme as a small picture of the app wearing it, when it turns by itself, what
 -- there is to change about the one that is on, and the ways to get someone else's.
 local wonderland = require("wonderland")
+local fs = require("fs")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
 local settingsList = require("beat.app.components.settings_list")
@@ -93,6 +94,30 @@ local TOKENS = {
 ---@type beat.PageSurface
 local themes = {}
 
+---@return beat.Route
+function themes.restore() return { kind = "themes" } end
+
+local THEME_DROP = { icon = "add", title = "Drop to add this theme", copy = "It's put in your themes folder" }
+
+---@return beat.DropHint
+function themes.dropHint() return THEME_DROP end
+
+--- A theme file dropped on this page is added to the themes folder.
+---@param app beat.App
+---@param _page beat.PageInstance
+---@param paths string[]
+---@return boolean
+function themes.drop(app, _page, paths)
+	for _, path in ipairs(paths) do
+		if fs.isfile(path) and path:sub(-5):lower() == ".json" then
+			app:act({ type = "themeImport", path = path })
+			return true
+		end
+	end
+	app:act({ type = "toast", text = "Drop a .json theme file to add it", tone = "error" })
+	return true
+end
+
 ---@class beat.ThemesState: beat.PageState
 ---@field url string # What the link field holds
 ---@field name string? # What the name field holds, while it is not a name yet
@@ -122,13 +147,13 @@ local function handlersFor(app)
 		---@type beat.pages.ThemesHandlers
 		kept = {
 			---@param value string
-			url = function(value) app.page.state.url = value end,
+			url = function(value) app.navigator.page.state.url = value end,
 			---@return beat.AnyMessage
 			install = function() return INSTALL end,
 			---@param value string
 			---@return beat.AnyMessage
 			name = function(value)
-				app.page.state.name = value
+				app.navigator.page.state.name = value
 				return { type = "themeName", value = value }
 			end,
 			---@return beat.AnyMessage
@@ -141,7 +166,7 @@ local function handlersFor(app)
 			over = function(id)
 				---@return beat.AnyMessage?
 				return function()
-					if app.page.state.over == id then return nil end
+					if app.navigator.page.state.over == id then return nil end
 					return { type = "themesOver", custom = true, id = id }
 				end
 			end
@@ -826,7 +851,7 @@ function themes.view(app, page, window)
 	if app.window?.hasAlpha and file?.plugin == nil then add(transparency(kit)) end
 	add(adding(kit, page))
 
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, height))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
 	local body = div():style(sty():column():w(column):h(height):gap(gap)):children(children)
 	if mobile then return body end
 	return div():style(sty():row():wrel(1.0):h(height):justify("center")):onMouseMove(handlersFor(app).off):children(body)

@@ -100,6 +100,9 @@ end
 ---@type beat.PageSurface
 local home = {}
 
+---@return beat.Route
+function home.restore() return { kind = "home" } end
+
 -- Home is where Escape stops: there is nothing behind it to go back to.
 ---@param message beat.AnyMessage
 function home.update(_, _, message)

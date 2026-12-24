@@ -177,6 +177,9 @@ local RECENTLY_ADDED = { title = "Recently added" }
 ---@type beat.PageSurface
 local searchPage = {}
 
+---@return beat.Route
+function searchPage.restore() return { kind = "search" } end
+
 --- A phone opens this page with its own field in the keyboard's way: the top bar has no field
 --- there, and a search screen that waits for a tap before taking a letter is a screen that asks
 --- twice. Opening it from a tab starts a new search, so the last one's words go with the page
@@ -412,7 +415,7 @@ end
 ---@param contentHeight number
 local function setScrollLimit(app, window, pinned, contentHeight)
 	local headerRoom = pinned > 0 and metrics.headerBox(app, pinned) or 0
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, contentHeight + headerRoom))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight + headerRoom))
 end
 
 ---@param app beat.App
@@ -559,7 +562,7 @@ function searchPage.view(app, page, window)
 	end
 
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
-	local scroll = app.services.scroll:offset(app:pageKey())
+	local scroll = app.services.scroll:offset(app.navigator:key())
 	local albumFirst, albumLast, albumTop = app.services.scroll.slices(
 		albumRows,
 		1,

@@ -295,6 +295,9 @@ local sectionProps = { title = "" }
 ---@type beat.PageSurface
 local playlists = {}
 
+---@return beat.Route
+function playlists.restore() return { kind = "playlists" } end
+
 function playlists.new()
 	---@type beat.PlaylistsState
 	return { tagEditId = nil, tagEditDraft = "", hoverTagId = nil }
@@ -648,7 +651,7 @@ function playlists.view(app, page, window)
 	children[#children + 1] = div():style(columnStyle(theme, tagHeight, pillGap)):children(tagRows)
 	height = height + sectionGap + tagHeight
 
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, height))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
 
 	return div():style(columnStyle(theme, height, sectionGap)):children(children)
 end

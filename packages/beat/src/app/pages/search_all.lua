@@ -39,6 +39,22 @@ function searchAll.key(page)
 	return "searchAll:" .. (page.category or "")
 end
 
+---@param _app beat.App
+---@param page beat.PageInstance
+---@return beat.SavedPage
+function searchAll.save(_app, page)
+	return { kind = "searchAll", category = page.category }
+end
+
+---@param _app beat.App
+---@param saved beat.SavedPageInput
+---@return beat.Route?
+function searchAll.restore(_app, saved)
+	local category = saved.category
+	if category ~= "albums" and category ~= "artists" and category ~= "tracks" then return nil end
+	return { kind = "searchAll", category = category }
+end
+
 --- The tag filters under search. Selecting more than one narrows to tracks that have all of
 --- them; the Playlists page has the same idea as a saved smart playlist.
 ---@param app beat.App
@@ -219,7 +235,7 @@ function searchAll.view(app, page, window)
 	local count = #items
 	local totalRows = category == "albums" ? math.ceil(count / columns) : count
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
-	local scroll = app.services.scroll:offset(app:pageKey())
+	local scroll = app.services.scroll:offset(app.navigator:key())
 	local first, last, top = app.services.scroll.slices(
 		count,
 		perRow,
@@ -354,7 +370,7 @@ function searchAll.view(app, page, window)
 	end
 
 	local contentHeight = listStart + totalRows * rowHeight
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, contentHeight))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight))
 	return div()
 		:style(sty():column():wrel(1.0):h(contentHeight):gap(gap))
 		:children({ header, div():style(sty():column():wrel(1.0):h(totalRows * rowHeight)):children(list) })

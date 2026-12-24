@@ -29,9 +29,8 @@ function tagDelete.update(app, overlay, message)
 		-- The page that asked clears what it was keeping about the tag: its row's hover and the
 		-- name field if it was being edited. The search service drops the tag from its filter
 		-- when collections announce the change.
-		local page = app.page
-		if page?.kind == "playlists" then
-			page = app:currentPage()
+		local page = app.navigator.page
+		if page.kind == "playlists" then
 			if page.state.tagEditId == state.id then
 				page.state.tagEditId = nil
 				page.state.tagEditDraft = ""

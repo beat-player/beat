@@ -4,6 +4,7 @@
 -- Installing, importing, dropping and removing are messages a service answers by downloading or
 -- copying the bundle, deleting it, and rebuilding the app.
 local wonderland = require("wonderland")
+local fs = require("fs")
 local path = require("path")
 local ui = require("beat-ui")
 local cache = require("beat-ui.cache")
@@ -42,6 +43,30 @@ local OPEN_FOLDER = { type = "openPluginsFolder" }
 ---@type beat.PageSurface
 local plugins = {}
 
+---@return beat.Route
+function plugins.restore() return { kind = "plugins" } end
+
+local PLUGIN_DROP = { icon = "add", title = "Drop to install plugin", copy = "Release to add it to beat" }
+
+---@return beat.DropHint
+function plugins.dropHint() return PLUGIN_DROP end
+
+--- A plugin bundle dropped on this page is installed.
+---@param app beat.App
+---@param _page beat.PageInstance
+---@param paths string[]
+---@return boolean
+function plugins.drop(app, _page, paths)
+	for _, dropped in ipairs(paths) do
+		if fs.isfile(dropped) and dropped:sub(-4) == ".lua" then
+			app:act({ type = "pluginImport", path = dropped })
+			return true
+		end
+	end
+	app:act({ type = "toast", text = "Drop a .lua plugin bundle to install it", tone = "error" })
+	return true
+end
+
 ---@class beat.PluginsState: beat.PageState
 ---@field installUrl string # What the install field holds, until the form is submitted
 
@@ -68,12 +93,12 @@ local function handlersFor(app)
 		pair = {
 			---@param value string
 			input = function(value)
-				local state = app.page.state
+				local state = app.navigator.page.state
 				if state ~= nil then state.installUrl = value end
 			end,
 			---@return beat.PluginInstallMessage
 			submit = function()
-				local state = app.page.state
+				local state = app.navigator.page.state
 				local url = ""
 				if state ~= nil then
 					local value = state.installUrl
@@ -740,7 +765,7 @@ function plugins.view(app, page, window)
 	end
 
 	local body = div():style(sty():column():w(column):h(totalHeight):gap(gap)):children(children)
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, totalHeight))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, totalHeight))
 
 	if mobile then return body end
 	return div()

@@ -897,7 +897,7 @@ function sidebar.view(app, props)
 	-- The rail is sized once for both this view and the shell's content box: the caller passes the
 	-- width it already asked for so the two cannot land on either side of an animation step.
 	local side = props.side or sidebar.width(app, width)
-	local current = app.page
+	local current = app.navigator.page
 	local state = stateOf(app)
 	local settings = app.services.settings
 	local values = settings.values

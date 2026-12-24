@@ -252,7 +252,7 @@ local function finishAll(self)
 	if current ~= nil and self.app ~= nil then
 		for oldId, newId in pairs(moved) do
 			if current:album(oldId) == nil and current:album(newId) ~= nil then
-				self.app:followAlbum(oldId, newId)
+				self.app.navigator:follow("album", oldId, newId)
 			end
 		end
 	end

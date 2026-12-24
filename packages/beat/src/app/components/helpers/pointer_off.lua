@@ -11,6 +11,6 @@ local THEME = { type = "themesOver", custom = true }
 ---@return beat.AnyMessage?
 return function(app)
 	if app.services.sidebar.hover ~= nil then return PLAYLIST end
-	if app.page.kind == "themes" and app.page.state.over ~= nil then return THEME end
+	if app.navigator.page.kind == "themes" and app.navigator.page.state.over ~= nil then return THEME end
 	return nil
 end

@@ -98,7 +98,7 @@ local CONTEXT = {
 ---@return number? playlistId
 ---@return number? index
 local function playlistRowFor(app, trackId)
-	local page = app.page
+	local page = app.navigator.page
 	if page == nil or page.kind ~= "playlist" or page.id == nil then return nil, nil end
 	local collections = app.services.collections
 	local playlist = collections.taxonomy:playlist(page.id)

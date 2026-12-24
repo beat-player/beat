@@ -131,6 +131,30 @@ function artistPage.key(page)
 	return "artist:" .. tostring(page.id)
 end
 
+--- Written down by the artist's name, which survives a rescan; the id is only the order that scan
+--- found it in. An artist a later scan dropped has nothing to reopen, and is written down as home.
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.SavedPage
+function artistPage.save(app, page)
+	local library = app.services.library.current
+	local artist = library ~= nil ? (library:artist(page.id --[[@as number]] )) : nil
+	if artist == nil then return { kind = "home" } end
+	return { kind = "artist", artistName = artist.name }
+end
+
+---@param app beat.App
+---@param saved beat.SavedPageInput
+---@return beat.Route?
+function artistPage.restore(app, saved)
+	local library = app.services.library.current
+	local artistName = saved.artistName
+	if library == nil or type(artistName) ~= "string" then return nil end
+	local artist = library:findArtist(artistName)
+	if artist == nil then return nil end
+	return { kind = "artist", id = artist.id }
+end
+
 --- Read from the library each frame: a page kept in the history outlives the scan that made
 --- it, and says so rather than showing an artist that is gone.
 ---@param app beat.App
@@ -170,8 +194,8 @@ function artistPage.view(app, page, window)
 	local albumStart = heroHeight + topHeight + theme:space(144)
 	local contentHeight = albumStart + albumsHeight
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, contentHeight))
-	local scroll = app.services.scroll:offset(app:pageKey())
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight))
+	local scroll = app.services.scroll:offset(app.navigator:key())
 	local first, last, sliceTop = app.services.scroll.slices(
 		#artist.albums,
 		columns,

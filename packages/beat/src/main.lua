@@ -30,8 +30,14 @@ local function main()
 	-- Returning rather than exiting is also what lets the runtime print what it measured: `lde run
 	-- --profile` and `--memprof` write their reports after the program's main returns, and
 	-- `os.exit` skipped them. That is a desktop's deal: there the process ends when main returns.
-	App:flush()
-	App:releaseThreads()
+	--
+	-- Each service's `release` asks what it owns to stop without waiting for it or giving back
+	-- anything it may still be using. The one thing waited for is the phone's session and
+	-- notification going: that teardown is posted to Android's main thread, which does not get to
+	-- run another step before the process ends, so asking for it and waiting is the only way it
+	-- happens. A tag write nearly done and the file worker's queue each get a bounded moment.
+	App.serviceCollection:callEach("flush")
+	App.serviceCollection:callEach("release")
 
 	-- A phone's process does not. The native activity thread returning from android_main leaves
 	-- the activity finished and the process cached, kept up by the detached threads this close

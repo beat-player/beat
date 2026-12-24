@@ -697,4 +697,10 @@ function Scan:close()
 	self.pickQueue = {}
 end
 
+--- The process is leaving: the inspectors can be in the middle of a file read, and `close` is the
+--- cancel that does not wait for them.
+function Scan:release()
+	self:close()
+end
+
 return Scan

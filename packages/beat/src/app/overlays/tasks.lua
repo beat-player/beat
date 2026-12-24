@@ -47,11 +47,11 @@ function tasksPanel.update(app, overlay, message)
 		app:close(overlay)
 		return true
 	elseif message.type == "taskCancel" or message.type == "taskDismiss" then
-		app:toService(message)
+		app.serviceCollection:handle(message)
 		app:refresh()
 		return true
 	elseif message.type == "scroll" and message.key == "tasks" then
-		app:toService(message)
+		app.serviceCollection:handle(message)
 		app:refresh()
 		return true
 	end

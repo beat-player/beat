@@ -32,32 +32,21 @@
 ---@field service beat.ServiceInstance
 ---@field handle beat.MessageHandler
 
+--- The calls every service may take part in, made on each in the order they were built.
+---@alias beat.ServiceLifecycle "flush"|"discard"|"close"|"release"
+
 ---@class beat.ServiceCollection
 ---@field modules table<string, beat.Service>
 ---@field provided table<string, unknown>
----@field built table<string, unknown>? # What the last build made, by name, for the typed getter
+---@field byName table<string, beat.ServiceInstance>? # What the last build made, by name: the app's `beat.Services`
+---@field order beat.ServiceInstance[]? # Every service, each after everything it needs
+---@field owners table<string, beat.Owner>? # Who answers each message type, and with what
 local Collection = {}
 Collection.__index = Collection
 
----@class beat.BuiltServices
----@field byName table<string, beat.ServiceInstance>
----@field order beat.ServiceInstance[] # Every service, each after everything it needs
----@field owners table<string, beat.Owner> # Who answers each message type, and with what
-
 ---@return beat.ServiceCollection
 function Collection.new()
-	return setmetatable({ modules = {}, provided = {}, built = nil }, Collection)
-end
-
---- One built service by its name, as the app's `beat.Services` view knows it. The collection
---- builds whatever modules were added; a caller that names a built-in service gets its class.
----@generic K: keyof beat.Services
----@param name K
----@return beat.Services[K]
-function Collection:get(name)
-	local built = self.built
-	if built == nil then error("services have not been built", 2) end
-	return built[name]
+	return setmetatable({ modules = {}, provided = {} }, Collection)
 end
 
 ---@param name string
@@ -118,7 +107,8 @@ local function depsFor(name, needs, built)
 	return setmetatable(deps, DEPS_META)
 end
 
----@return beat.BuiltServices
+--- Makes every service, after everything it needs, and works out who answers each message type.
+---@return beat.ServiceCollection
 function Collection:build()
 	---@type table<string, unknown>
 	local built = {}
@@ -176,8 +166,31 @@ function Collection:build()
 
 	local byName = {}
 	for _, name in ipairs(names) do byName[name] = assert(instances[name], name .. " built no instance") end
-	self.built = byName
-	return { byName = byName, order = order, owners = owners }
+	self.byName, self.order, self.owners = byName, order, owners
+	return self
+end
+
+--- Makes one lifecycle call on every service that takes it, in the order they were built:
+---   flush    write what is kept until a moment later, before the app goes or hides
+---   discard  forget it: the files it would be written to were just replaced
+---   close    the app is being set up again
+---   release  the process is leaving: stop threads without waiting for them
+---@param call beat.ServiceLifecycle
+function Collection:callEach(call)
+	for _, service in ipairs(assert(self.order, "services have not been built")) do
+		local method = service[call]
+		if method ~= nil then method(service) end
+	end
+end
+
+--- Hands a message to the service that owns its type.
+---@param message beat.AnyMessage
+---@return boolean handled # False when no service owns the type
+function Collection:handle(message)
+	local owner = assert(self.owners, "services have not been built")[message.type]
+	if owner == nil then return false end
+	owner.handle(owner.service, message)
+	return true
 end
 
 return Collection

@@ -1,6 +1,8 @@
 -- The album screen: its cover, its details and its track table. The artist's name opens the
 -- artist's page.
+local fs = require("fs")
 local ui = require("beat-ui")
+local artwork = require("beat.music.artwork")
 local format = require("beat.app.components.helpers.format")
 local cover = require("beat.app.components.cover")
 local collection = require("beat.app.components.collection")
@@ -174,6 +176,68 @@ end
 ---@return string
 function albumPage.key(page)
 	return "album:" .. tostring(page.id)
+end
+
+--- Written down by the key the library files the album under, which survives a rescan; the id is
+--- only the order that scan found it in. An album a later scan dropped has nothing to reopen, and
+--- is written down as home.
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.SavedPage
+function albumPage.save(app, page)
+	local library = app.services.library.current
+	local album = library ~= nil ? (library:album(page.id --[[@as number]] )) : nil
+	if album == nil then return { kind = "home" } end
+	return { kind = "album", albumKey = album.key }
+end
+
+---@param app beat.App
+---@param saved beat.SavedPageInput
+---@return beat.Route?
+function albumPage.restore(app, saved)
+	local library = app.services.library.current
+	local albumKey = saved.albumKey
+	if library == nil or type(albumKey) ~= "string" then return nil end
+	local album = library:findAlbum(albumKey)
+	if album == nil then return nil end
+	return { kind = "album", id = album.id }
+end
+
+--- The album a page shows, while the library still has it.
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.Album?
+local function shownAlbum(app, page)
+	if type(page.id) ~= "number" then return nil end
+	local library = app.services.library.current
+	return library ~= nil ? (library:album(page.id)) : nil
+end
+
+local COVER_DROP = { icon = "disc", title = "Drop to set cover", copy = "Release to use it as the album's cover" }
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.DropHint?
+function albumPage.dropHint(app, page)
+	return shownAlbum(app, page) ~= nil and COVER_DROP or nil
+end
+
+--- An image dropped on an album is offered as its cover.
+---@param app beat.App
+---@param page beat.PageInstance
+---@param paths string[]
+---@return boolean
+function albumPage.drop(app, page, paths)
+	local album = shownAlbum(app, page)
+	if album == nil then return false end
+	for _, path in ipairs(paths) do
+		if fs.isfile(path) and artwork.isCoverImage(path) then
+			app:act({ type = "open", overlay = "cover_picker", kind = "album", id = album.id, path = path })
+			return true
+		end
+	end
+	app:act({ type = "toast", text = "Drop a JPEG or PNG image to change the cover", tone = "error" })
+	return true
 end
 
 --- Space, or the bar's play, with nothing queued: on an album page that means this album, which

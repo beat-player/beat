@@ -359,30 +359,6 @@ local function forgetPlaylistCaches(self, playlist)
 	self.recentPlaylistsCache = nil
 end
 
----@param list beat.PageInstance[]
----@param playlistId number
-local function removePlaylistPages(list, playlistId)
-	for at = #list, 1, -1 do
-		local page = list[at]
-		if page.kind == "playlist" and page.id == playlistId then table.remove(list, at) end
-	end
-end
-
---- Leaves a playlist's page if it is showing and drops it from the back and forward history:
---- the page would otherwise have nowhere to navigate and no list to draw.
----@param app beat.App
----@param playlistId number
-local function leaveDeletedPlaylist(app, playlistId)
-	local page = app.page
-	local showing = page ~= nil and page.kind == "playlist" and page.id == playlistId
-	removePlaylistPages(app.history, playlistId)
-	removePlaylistPages(app.future, playlistId)
-	if showing then
-		app:go({ kind = "playlists" })
-		removePlaylistPages(app.history, playlistId)
-	end
-end
-
 --- Removes a tag and its automatic playlist. The caller draws the frame; a used tag comes here
 --- only after the confirmation dialog, because its removal takes tracks out of a playlist.
 ---@param tagId number
@@ -414,8 +390,9 @@ function Collections:deletePlaylist(playlistId)
 	self:save()
 	self.playlistDeleted:fire(playlistId)
 	self.toasts:show("Playlist deleted · " .. playlist.name)
+	-- The list's page would otherwise have nowhere to navigate and no list to draw.
 	local app = self.app
-	if app ~= nil then leaveDeletedPlaylist(app, playlistId) end
+	if app ~= nil then app.navigator:forget("playlist", { [playlistId] = true }, { kind = "playlists" }) end
 end
 
 --- Takes one row out of a manual playlist. `index` names the track the page listed; a manual

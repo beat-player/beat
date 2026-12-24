@@ -156,7 +156,7 @@ end
 function trackDelete.update(app, overlay, message)
 	local state = overlay.state
 	if message.type == "scroll" and message.key == LIST_KEY then
-		app:toService(message)
+		app.serviceCollection:handle(message)
 		app:refresh()
 		return true
 	elseif message.type == "confirmDeleteTracks" then

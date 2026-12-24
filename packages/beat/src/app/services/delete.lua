@@ -273,7 +273,7 @@ function Delete:deleteTracks(trackIds)
 	for albumId in pairs(albumIds) do
 		if currentLibrary == nil or currentLibrary:album(albumId) == nil then goneAlbums[albumId] = true end
 	end
-	if next(goneAlbums) ~= nil then self.app:leaveDeletedAlbums(goneAlbums) end
+	if next(goneAlbums) ~= nil then self.app.navigator:forget("album", goneAlbums, { kind = "library" }) end
 	for albumId in pairs(albumIds) do self.covers:forget(albumId) end
 	self.library:save()
 
