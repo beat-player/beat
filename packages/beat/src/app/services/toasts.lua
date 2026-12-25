@@ -12,6 +12,8 @@ local time = wonderland.time
 -- An error is the one toast that has to be read whole, so it stays twice as long.
 local LIFE = 4.5
 local ERROR_LIFE = 8
+-- One there is more to read behind has to be seen and then reached.
+local OPENS_LIFE = 20
 local MAX_VISIBLE = 3
 
 ---@class beat.Toast
@@ -19,6 +21,8 @@ local MAX_VISIBLE = 3
 ---@field tone string
 ---@field at number
 ---@field expires number
+---@field life number # How long it stays, from when it was last looked at
+---@field opens beat.OpenMessage? # What a click on it opens, instead of only putting it away
 ---@field heldAt number? # When a move over it last held it, for the throttle below
 ---@field holdMessage beat.ToastHoldMessage? # The view's one message per toast, reused on every move
 ---@field holdHandler (fun(): beat.ToastHoldMessage)? # And the handler that answers a move with it
@@ -42,7 +46,7 @@ local HOLD_RECHECK = 0.2
 ---@class beat.ToastsService: beat.Service
 ---@field on beat.ToastsHandlers?
 ---@field list beat.Toast[]
----@field show fun(self: beat.ToastsService, text: string, tone: string?)
+---@field show fun(self: beat.ToastsService, text: string, tone: string?, opens: beat.OpenMessage?)
 local Toasts = {}
 Toasts.__index = Toasts
 
@@ -53,19 +57,26 @@ end
 
 ---@param text string
 ---@param tone string?
-function Toasts:show(text, tone)
+---@param opens beat.OpenMessage?
+function Toasts:show(text, tone, opens)
 	local now = time.now()
 	tone = tone or "info"
 
-	self.list[#self.list + 1] = {
-		text = text,
-		tone = tone,
-		at = now,
-		expires = now + (tone == "error" and ERROR_LIFE or LIFE)
-	}
+	local life = opens ~= nil and OPENS_LIFE or tone == "error" and ERROR_LIFE or LIFE
+	self.list[#self.list + 1] = { text = text, tone = tone, at = now, life = life, expires = now + life, opens = opens }
 	if #self.list > MAX_VISIBLE then table.remove(self.list, 1) end
 
 	if tone == "error" then Log.write("error", text) end
+end
+
+--- Puts away what opens something, once that is open.
+---@param overlay string
+---@param name string
+function Toasts:opened(overlay, name)
+	for at = #self.list, 1, -1 do
+		local opens = self.list[at].opens
+		if opens ~= nil and opens.overlay == overlay and opens.name == name then table.remove(self.list, at) end
+	end
 end
 
 Toasts.on = {
@@ -92,7 +103,7 @@ Toasts.on = {
 				local heldAt = toast.heldAt
 				if heldAt == nil or now - heldAt >= HOLD_RECHECK then
 					toast.heldAt = now
-					toast.expires = now + (toast.tone == "error" and ERROR_LIFE or LIFE)
+					toast.expires = now + toast.life
 				end
 				return
 			end
@@ -119,9 +130,7 @@ function Toasts:step(now)
 
 	for at = 1, count do
 		local toast = list[at]
-		local life = toast.tone == "error" and ERROR_LIFE or LIFE
-		local expires = toast.expires or (toast.at + life)
-		toast.expires = expires
+		local expires = toast.expires
 
 		if now < expires then
 			list[kept] = toast

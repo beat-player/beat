@@ -35,6 +35,8 @@
 ---@field const type "confirmLeave"
 ---@class beat.CancelLeaveMessage: beat.MessageFields
 ---@field const type "cancelLeave"
+---@class beat.CopyPluginCrashMessage: beat.MessageFields
+---@field const type "copyPluginCrash"
 ---@class beat.LeaveMessage: beat.MessageFields
 ---@field const type "leave"
 ---@class beat.ResetMessage: beat.MessageFields
@@ -627,6 +629,7 @@
 --- | beat.SystemBackMessage
 --- | beat.ConfirmLeaveMessage
 --- | beat.CancelLeaveMessage
+--- | beat.CopyPluginCrashMessage
 --- | beat.LeaveMessage
 --- | beat.ResetMessage
 --- | beat.RestartAppMessage

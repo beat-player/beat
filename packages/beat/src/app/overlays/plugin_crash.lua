@@ -1,0 +1,184 @@
+-- What a plugin raised and where, for whoever is going to fix it: the whole traceback, scrolled, and a
+-- button that copies it together with the versions it happened on.
+local wonderland = require("wonderland")
+local path = require("path")
+local dialog = require("beat.app.components.dialog")
+local measure = require("beat.app.components.helpers.measure")
+local styles = require("beat.app.components.helpers.styles")
+local Scroll = require("beat.app.services.scroll")
+local platform = require("beat.platform")
+local version = require("beat.version")
+
+local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+
+local LIST_KEY = "plugin_crash:log"
+---@type beat.DismissMessage
+local CLOSE = { type = "dismiss" }
+---@type beat.CopyPluginCrashMessage
+local COPY = { type = "copyPluginCrash" }
+
+---@class beat.PluginCrashState: beat.OverlayState
+---@field title string
+---@field report string # What Copy copies
+---@field log string
+---@field copied boolean
+---@field columns number? # How many characters `lines` was broken at
+---@field lines string[]
+---@field scrollMax number
+---@field scrollHandler fun(by: number?, to: number?): table
+
+--- A log broken into lines of so many characters: after a space where the last half of the line has
+--- one, or else inside a word, since a path has no better place. What goes on is indented so it does
+--- not read as a line of its own.
+---@param log string
+---@param columns number
+---@return string[]
+local function broken(log, columns)
+	local lines = {}
+	for line in (log:gsub("\t", "  ") .. "\n"):gmatch("(.-)\n") do
+		local lead = ""
+		while #lead + #line > columns do
+			local cut = columns - #lead
+			local space = line:sub(1, cut):match("^.*() ")
+			if space ~= nil and space > cut / 2 then cut = space end
+			-- Not between the bytes of one character.
+			while cut > 1 and (line:byte(cut + 1) or 0) >= 0x80 and (line:byte(cut + 1) or 0) < 0xC0 do cut -= 1 end
+			lines[#lines + 1] = lead .. line:sub(1, cut)
+			line, lead = line:sub(cut + 1), "    "
+		end
+		lines[#lines + 1] = lead .. line
+	end
+	return lines
+end
+
+---@param plugin beat.PluginStatus
+---@return string
+local function reportOf(plugin)
+	local system = platform.android and "Android" or platform.ios and "iOS" or platform.web and "the web," or jit.os
+	local file = plugin.file ~= nil and " (" .. path.basename(plugin.file) .. ")" or ""
+	return table.concat({
+		"beat " .. version .. " on " .. system .. " " .. jit.arch,
+		"plugin " .. plugin.name .. " " .. (plugin.version or "without a version") .. file,
+		"",
+		plugin.trace or plugin.reason or "no reason was given"
+	}, "\n")
+end
+
+---@param app beat.App
+---@param params beat.OverlayParams
+---@return beat.PluginCrashState?
+local function new(app, params)
+	---@type beat.PluginStatus?
+	local plugin
+	for _, status in ipairs(app.pluginStates) do
+		if status.name == params.name then plugin = status end
+	end
+	if plugin == nil or plugin.reason == nil then return nil end
+	app.services.toasts:opened("plugin_crash", plugin.name)
+	app.services.scroll:reset(LIST_KEY)
+	---@type beat.PluginCrashState
+	local state
+	state = {
+		title = plugin.name .. (plugin.state == "switched off" and " crashed" or " was not loaded"),
+		report = reportOf(plugin),
+		log = plugin.trace or plugin.reason or "",
+		copied = false,
+		lines = {},
+		scrollMax = 0,
+		scrollHandler = function(by, to)
+			return { type = "scroll", key = LIST_KEY, max = state.scrollMax, by = by, to = to }
+		end
+	}
+	return state
+end
+
+---@class beat.PluginCrashStyles
+---@field box wonderland.StyleBuilder?
+---@field row wonderland.StyleBuilder
+---@field line wonderland.StyleBuilder
+
+-- What the panel is besides its log.
+local AROUND_LOG = 260
+
+---@param app beat.App
+---@param state beat.PluginCrashState
+---@param body beat.components.Dialog
+---@return wonderland.Element
+---@return number height
+local function logView(app, state, body)
+	local theme = app.services.appearance.theme
+	local size = theme:type("xs")
+	local pad, bar = theme:px(12), theme:px(6)
+	local inner = body.inner - pad * 2 - bar
+	local face = sty():font("monospace"):text(size):fg(theme:color("text"))
+	local letter = (measure.width(app, ("0"):rep(40), face) or size * 0.62 * 40) / 40
+	local columns = math.max(16, math.floor(inner / letter))
+	if state.columns ~= columns then state.columns, state.lines = columns, broken(state.log, columns) end
+
+	local lines = state.lines
+	local lineHeight = math.ceil(size * 1.5)
+	local full = #lines * lineHeight + pad * 2
+	local room = math.max(lineHeight * 4, body.window.height - theme:px(AROUND_LOG))
+	local height = math.min(full, theme:px(320), room)
+	state.scrollMax = math.max(0, full - height)
+	local offset = math.min(app.services.scroll:offset(LIST_KEY), state.scrollMax)
+
+	local byHeight = styles.of(theme, "pluginCrash", body.inner)
+	local kept = byHeight[height] --[[@as beat.PluginCrashStyles?]]
+	if kept == nil then
+		kept = {
+			box = sty()
+				:column():w(body.inner):h(height):pad(pad):radius(theme:radius("sm")):bg(theme:color("bg"))
+				:bar(bar, theme:px(32), theme:color("faint")),
+			row = sty():row():w(inner):h(lineHeight):align("center"),
+			line = face:w(inner):h(lineHeight)
+		}
+		byHeight[height] = kept
+	end
+
+	local first, last, place = Scroll.slices(#lines, 1, lineHeight, math.max(0, offset - pad), height)
+	---@type wonderland.Element[]
+	local rows = {}
+	if place > 0 then rows[1] = div():style(sty():w(inner):h(place)) end
+	for at = first, last do
+		rows[#rows + 1] = div():style(kept.row):children(text(assert(lines[at])):style(kept.line))
+	end
+	local below = #lines * lineHeight - place - (last - first + 1) * lineHeight
+	if below > 0 then rows[#rows + 1] = div():style(sty():w(inner):h(below)) end
+	return div():style(assert(kept.box)):scroll(offset):onScroll(state.scrollHandler):children(rows), height
+end
+
+---@type beat.OverlaySurface
+local pluginCrash = {
+	leaves = true,
+	new = new,
+	update = function(app, overlay, message)
+		local state = overlay.state --[[@as beat.PluginCrashState]]
+		if message.type == "copyPluginCrash" then
+			if app.clipboard ~= nil then
+				app.clipboard:setText(state.report)
+				state.copied = true
+			end
+		elseif message.type == "scroll" and message.key == LIST_KEY then
+			app.serviceCollection:handle(message)
+		else
+			return false
+		end
+		app:refresh()
+		return true
+	end,
+	view = function(app, overlay, window)
+		local state = overlay.state --[[@as beat.PluginCrashState]]
+		local ctx = app:ui(window)
+		local body = dialog.new(app, window, 640, true)
+		body:copy("beat goes on without it. Whoever makes the plugin can use this to fix it.")
+		body:add(logView(app, state, body))
+		local actions = { dialog.button(app, ctx, "Close", CLOSE) }
+		if app.clipboard ~= nil then
+			actions[2] = dialog.button(app, ctx, state.copied and "Copied" or "Copy", COPY, "primary")
+		end
+		return body:view({ title = state.title, actions = actions })
+	end
+}
+
+return pluginCrash

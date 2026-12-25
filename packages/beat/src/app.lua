@@ -28,7 +28,6 @@ local ServiceCollection = require("beat.app.service_collection")
 local Navigator = require("beat.app.navigator")
 local Signal = require("beat.app.signal")
 local platform = require("beat.platform")
-local Log = require("beat.log")
 local Theme = require("beat.app.services.appearance.theme")
 local logo = require("beat.app.logo")
 
@@ -829,8 +828,7 @@ function App:route(message)
 end
 
 ---@class beat.Failure
----@field text string
----@field trace string
+---@field trace string # The error, and where it was raised
 ---@field file string? # The plugin file whose code was running
 
 --- Looks at an error where it was raised, while the code that raised it is still on the stack.
@@ -845,7 +843,7 @@ local function examine(err)
 		level += 1
 		info = debug.getinfo(level, "S")
 	end
-	return { text = tostring(err), trace = debug.traceback(tostring(err), 2), file = file }
+	return { trace = debug.traceback(tostring(err), 2), file = file }
 end
 
 --- Goes on after an error in a plugin's code: the plugin is switched off, what was being delivered
@@ -856,8 +854,7 @@ end
 local function recover(app, failure)
 	local plugin = failure.file ~= nil and app.registry:pluginOf(failure.file) or nil
 	if plugin == nil then error(failure.trace, 0) end
-	Log.write("error", "in plugin " .. plugin.name .. ": " .. failure.trace)
-	app.registry:disable(plugin, failure.text)
+	app.registry:disable(plugin, failure.trace)
 	app.queue, app.delivering = {}, false
 	app.drawing, app.uiContext = nil, nil
 	app:refresh()

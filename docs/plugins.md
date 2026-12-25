@@ -82,7 +82,9 @@ plugin is reported and its registrations are rolled back.
 An outside plugin that raises later is switched off until the next start, wherever its code was
 called from: a service, a page, an overlay, a settings card, a menu entry, a click handler or a
 canvas. beat goes on without it: its page says that it stopped working, a page or overlay it
-wrapped is the original again, and the error is on the Plugins page and in `beat.log`. A service
+wrapped is the original again, and the error is in `beat.log`. A notification
+opens the error with its traceback and a button that copies both, and so do the plugin's page and its row
+on the Plugins page. A service
 whose `needs` names something this version of beat does not have is switched off the same way.
 
 An outside plugin must namespace its own services, message types, pages, overlays and nav ids

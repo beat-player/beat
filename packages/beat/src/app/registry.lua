@@ -109,6 +109,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field playlist_adder beat.PlaylistAdderState
 ---@field playlist_delete beat.PlaylistDeleteState
 ---@field playlist_dialog beat.PlaylistDialogState
+---@field plugin_crash beat.PluginCrashState
 ---@field playlist_picker beat.CollectionPickerState
 ---@field queue beat.QueueState
 ---@field sort_menu beat.OverlayState
@@ -239,6 +240,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field file string? # The plugins-folder file, when this plugin came from one
 ---@field state "loaded"|"off"|"failed"|"doesn't fit"|"switched off"
 ---@field reason string? # Why it is not loaded, or why it was switched off
+---@field trace string? # That with where it was raised
 
 --- What a plugin module declares before it is loaded. `setup` is handed the handle that records
 --- everything it registers, so a plugin that cannot finish is taken back out of the app whole.
@@ -337,7 +339,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field themesList beat.ThemeEntry[]
 ---@field listeners table<string, beat.ListenerEntry[]>
 ---@field interceptors table<string, beat.InterceptorEntry[]>
----@field reports string[] # Problems found before the toasts service could be told
+---@field reports { text: string, crashed: string? }[] # Problems found before the toasts service could be told
 ---@field toasts beat.ToastsService?
 local Registry = {}
 Registry.__index = Registry
@@ -399,12 +401,13 @@ function Registry:pluginOf(file)
 end
 
 ---@param text string
-function Registry:report(text)
+---@param crashed string? # The plugin whose crash can be read, when it is about one
+function Registry:report(text, crashed)
 	if self.toasts ~= nil then
-		self.toasts:show(text, "error")
+		self.toasts:show(text, "error", crashed ~= nil and { type = "open", overlay = "plugin_crash", name = crashed } or nil)
 		return
 	end
-	self.reports[#self.reports + 1] = text
+	self.reports[#self.reports + 1] = { text = text, crashed = crashed }
 end
 
 --- The services are built; from now on a problem can be shown rather than only written down.
@@ -413,11 +416,11 @@ function Registry:attach(services)
 	self.toasts = services.toasts
 	local reports = self.reports
 	self.reports = {}
-	for _, text in ipairs(reports) do
+	for _, report in ipairs(reports) do
 		if self.toasts ~= nil then
-			self.toasts:show(text, "error")
+			self:report(report.text, report.crashed)
 		else
-			Log.write("error", text)
+			Log.write("error", report.text)
 		end
 	end
 end
@@ -432,10 +435,11 @@ function Registry:disable(plugin, err)
 	if plugin.disabled then return end
 	plugin.disabled = true
 	plugin.state = "switched off"
-	plugin.reason = tostring(err)
+	plugin.reason, plugin.trace = pluginGuard.reasonOf(err)
+	if plugin.trace ~= nil then Log.write("error", "in plugin " .. plugin.name .. ": " .. plugin.trace) end
 	-- A destination or a settings card of a plugin that is off is not there any more.
 	self.navCache, self.settingsCache = nil, nil
-	self:report("Plugin " .. plugin.name .. " was switched off: " .. tostring(err))
+	self:report("Plugin " .. plugin.name .. " crashed and was switched off", plugin.name)
 end
 
 ---@param kind string
@@ -540,7 +544,7 @@ local function guardService(self, module, plugin)
 	for kind, handle in pairs(ServiceCollection.handlers(module)) do
 		on[kind] = function(service, message)
 			if plugin.disabled then return end
-			local ok, err = pcall(handle, service, message)
+			local ok, err = xpcall(handle, pluginGuard.traced, service, message)
 			if not ok then self:disable(plugin, tostring(err)) end
 		end
 	end
@@ -548,7 +552,7 @@ local function guardService(self, module, plugin)
 	---@return beat.ServiceInstance?
 	local function guardedNew(...)
 		if plugin.disabled then return {} end
-		local built, instance = pcall(module.new, ...)
+		local built, instance = xpcall(module.new, pluginGuard.traced, ...)
 		if not built or instance == nil then
 			self:disable(plugin, built and "a service was not made" or tostring(instance))
 			return {}
@@ -559,7 +563,7 @@ local function guardService(self, module, plugin)
 			local call = instance[name] or module[name]
 			if call ~= nil then
 				instance[name] = function(service)
-					local ok, err = pcall(call, service)
+					local ok, err = xpcall(call, pluginGuard.traced, service)
 					if not ok then self:disable(plugin, tostring(err)) end
 				end
 			end
@@ -571,7 +575,7 @@ local function guardService(self, module, plugin)
 				if plugin.disabled then return nil, false end
 				-- Every value the tick reads is passed on: a plugin that only moved what a canvas
 				-- draws (a spinner turning) asks for a repaint, not a rebuild of the whole view.
-				local ok, changed, busy, repaint, hidden = pcall(step, service, now)
+				local ok, changed, busy, repaint, hidden = xpcall(step, pluginGuard.traced, service, now)
 				if not ok then
 					self:disable(plugin, tostring(changed))
 					return nil, false
@@ -975,7 +979,7 @@ local function applyMod(mod, value, disable, name, guard)
 		return guard(mod.value, mod.plugin, disable, value)
 	end
 	if mod.plugin.builtin then return mod.fn(value) end
-	local ok, wrapped = pcall(mod.fn, value)
+	local ok, wrapped = xpcall(mod.fn, pluginGuard.traced, value)
 	if not ok then
 		disable(mod.plugin, tostring(wrapped))
 	elseif wrapped == nil then
@@ -1028,7 +1032,7 @@ local function readSurface(self, plugin, name, check, guard)
 		if module == nil then error(problem, 0) end
 		return module
 	end
-	local ok, value = pcall(require, name)
+	local ok, value = xpcall(require, pluginGuard.traced, name)
 	local module, problem = nil, value
 	if ok then module, problem = check(value) end
 	if module == nil then
@@ -1142,7 +1146,7 @@ function Registry:actions(menu, ctx)
 				if entry.plugin.builtin then
 					visible = entry.when(ctx, self.app) == true
 				else
-					local ok, result = pcall(entry.when, ctx, self.app)
+					local ok, result = xpcall(entry.when, pluginGuard.traced, ctx, self.app)
 					if not ok then
 						self:disable(entry.plugin, tostring(result))
 						visible = false
@@ -1158,7 +1162,7 @@ function Registry:actions(menu, ctx)
 					if entry.plugin.builtin then
 						message = message(ctx, self.app)
 					else
-						local ok, result = pcall(message, ctx, self.app)
+						local ok, result = xpcall(message, pluginGuard.traced, ctx, self.app)
 						if not ok then
 							self:disable(entry.plugin, tostring(result))
 							message = nil
@@ -1238,7 +1242,7 @@ local function runInterceptors(self, list, message, app, at, current)
 			if entry.plugin.builtin then
 				entry.fn(current, app, proceed)
 			else
-				local ok, err = pcall(entry.fn, current, app, proceed)
+				local ok, err = xpcall(entry.fn, pluginGuard.traced, current, app, proceed)
 				if not ok then
 					self:disable(entry.plugin, tostring(err))
 					if not proceeded then
@@ -1278,7 +1282,7 @@ function Registry:notify(message, app)
 			if entry.plugin.builtin then
 				entry.fn(message, app)
 			else
-				local ok, err = pcall(entry.fn, message, app)
+				local ok, err = xpcall(entry.fn, pluginGuard.traced, message, app)
 				if not ok then self:disable(entry.plugin, tostring(err)) end
 			end
 		end

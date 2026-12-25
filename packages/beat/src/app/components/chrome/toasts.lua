@@ -69,8 +69,7 @@ function toasts.view(app, props)
 	local y = top
 	for _, toast in ipairs(app.services.toasts.list) do
 		local enter = motion.clock.reduce ? 1 : (motion:progress(toast.at, 0.18, now, motion.ease.outCubic))
-		local life = toast.tone == "error" ? 8 : 4.5
-		local expires = toast.expires or (toast.at + life)
+		local expires = toast.expires
 		local exit = motion.clock.reduce ? 1 : 1 - (motion:progress(expires - 0.3, 0.3, now, motion.ease.inCubic))
 		-- Both the fade and the lift are quantised so they reuse styles instead of interning
 		-- one per frame.
@@ -86,7 +85,9 @@ function toasts.view(app, props)
 		local run = measure.run(app, message, textStyle)
 		local _, breaks = message:gsub("\n", "")
 		local textHeight = run?.height or (breaks + 1) * math.floor(size * 1.35 + 0.5)
-		local height = math.max(theme:px(48), textHeight + theme:px(12) * 2)
+		-- What a click is for is said where there is more to read.
+		local hintHeight = toast.opens ~= nil and math.floor(size * 1.35 + 0.5) or 0
+		local height = math.max(theme:px(48), textHeight + hintHeight + theme:px(12) * 2)
 		local x = math.max(theme:space(8), window.width - width - theme:space(24))
 
 		-- A pointer moving over this toast is what keeps it there. The handler and the message it
@@ -104,9 +105,13 @@ function toasts.view(app, props)
 			toast.dismissMessage = dismiss
 		end
 
-		children[#children + 1] = div():style(sty():w(width):h(height):row():pad(theme:px(12), theme:px(14), theme:px(12), theme:px(14)):gap(theme:px(10)):align("center"):radius(theme:radius("sm")):bg(theme:color("elevated", alpha)):offset(x, y + lift):shadow(0, theme:px(8), theme:px(24), "#00000040")):onClick(dismiss):onMouseMove(holdHandler):children({
+		local words = text(message):style(theme:s():w(lineWidth):h(textHeight):text(size):fg(theme:color("text", alpha)))
+		children[#children + 1] = div():style(sty():w(width):h(height):row():pad(theme:px(12), theme:px(14), theme:px(12), theme:px(14)):gap(theme:px(10)):align("center"):radius(theme:radius("sm")):bg(theme:color("elevated", alpha)):offset(x, y + lift):shadow(0, theme:px(8), theme:px(24), "#00000040")):onClick(toast.opens or dismiss):onMouseMove(holdHandler):children({
 			iconGlyph(ctx, toast.tone == "error" ? "close" : "check", theme:px(18), tone),
-			text(message):style(theme:s():w(lineWidth):h(textHeight):text(size):fg(theme:color("text", alpha)))
+			toast.opens == nil and words or div():style(sty():column():w(lineWidth):h(textHeight + hintHeight)):children({
+				words,
+				text(ctx.mobile and "Tap for details" or "Click for details"):style(theme:s():w(lineWidth):h(hintHeight):text(size):fg(theme:color("muted", alpha)))
+			})
 		})
 		y = y + height + theme:px(8)
 	end

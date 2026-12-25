@@ -291,7 +291,7 @@ local function installedRow(app, ctx, entry, width)
 	end
 	if file ~= nil then
 		local buttonWidth = theme:px(84)
-		props.control = ui.button(
+		local remove = ui.button(
 			ctx,
 			{
 				label = "Remove",
@@ -301,8 +301,19 @@ local function installedRow(app, ctx, entry, width)
 				width = buttonWidth
 			}
 		)
-		props.controlWidth = buttonWidth
-		props.controlHeight = theme:px(32)
+		props.control, props.controlWidth, props.controlHeight = remove, buttonWidth, theme:px(32)
+		if entry.trace ~= nil then
+			local gap = theme:px(8)
+			local details = ui.button(ctx, {
+				label = "Details",
+				variant = "secondary",
+				onClick = { type = "open", overlay = "plugin_crash", name = entry.name },
+				height = theme:px(32),
+				width = buttonWidth
+			})
+			props.controlWidth = buttonWidth * 2 + gap
+			props.control = div():style(sty():row():w(props.controlWidth):h(theme:px(32)):gap(gap)):children({ details, remove })
+		end
 	end
 	return settingsList.row(app, props)
 end

@@ -7,6 +7,25 @@ local ui = require("beat-ui")
 
 local pluginGuard = {}
 
+--- What an error is caught with: the error, and where it was raised while that is still known.
+---@param err unknown
+---@return string
+function pluginGuard.traced(err)
+	return debug.traceback(tostring(err), 2)
+end
+
+local TRACE = "\nstack traceback:"
+
+--- The error alone, out of what `traced` caught.
+---@param caught string
+---@return string reason
+---@return string? trace # All of it, when it says where the error was raised
+function pluginGuard.reasonOf(caught)
+	local at = caught:find(TRACE, 1, true)
+	if at == nil then return caught, nil end
+	return caught:sub(1, at - 1), caught
+end
+
 ---@alias beat.PluginDisable fun(plugin: beat.Plugin, reason: string)
 
 --- What a page of a plugin that is off says in the plugin's place.
@@ -18,9 +37,9 @@ local function stopped(app, plugin, window)
 	app.services.scroll:setLimit(app.navigator:key(), 0)
 	return ui.emptyState(app:ui(window), {
 		title = plugin.name .. " stopped working",
-		copy = "It may have been made for another version of beat. Updating it may help.",
-		actionLabel = "Plugins",
-		action = { type = "navigate", page = { kind = "plugins" } }
+		copy = "The rest of beat is fine. It may need an update.",
+		actionLabel = "Details",
+		action = { type = "open", overlay = "plugin_crash", name = plugin.name }
 	})
 end
 
@@ -54,7 +73,7 @@ local function guard(surface, calls, needed, answers, plugin, disable, original)
 			local answer = answers[name]
 			guarded[name] = function(a, b, c)
 				if not plugin.disabled then
-					local ok, first, second = pcall(surface[name], a, b, c)
+					local ok, first, second = xpcall(surface[name], pluginGuard.traced, a, b, c)
 					if ok and first == nil and name == needed and name == "view" then
 						ok, first = false, "a page's view returned nothing to draw"
 					end
@@ -103,7 +122,7 @@ end
 function pluginGuard.setting(call, plugin, disable, answer)
 	return function(app, ctx)
 		if plugin.disabled then return answer() end
-		local ok, result = pcall(call, app, ctx)
+		local ok, result = xpcall(call, pluginGuard.traced, app, ctx)
 		if ok and result ~= nil then return result end
 		disable(plugin, ok and "its settings returned nothing" or tostring(result))
 		return answer()

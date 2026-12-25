@@ -126,6 +126,10 @@ local function reported(text)
 	for _, toast in ipairs(App.services.toasts.list) do
 		if toast.text:find(text, 1, true) ~= nil then return true end
 	end
+	-- What a plugin raised is on the plugins page and behind the toast rather than on it.
+	for _, plugin in ipairs(App.pluginStates) do
+		if plugin.reason ~= nil and plugin.reason:find(text, 1, true) ~= nil then return true end
+	end
 	return false
 end
 
@@ -721,7 +725,7 @@ test.it("switches off a service whose handler raises", function()
 
 	App:act({ type = "bad:ping" })
 	test.equal(calls, 1)
-	test.truthy(reported("Plugin bad was switched off"), "the failure was reported")
+	test.truthy(reported("Plugin bad crashed and was switched off"), "the failure was reported")
 
 	App:act({ type = "bad:ping" })
 	test.equal(calls, 1, "the switched-off service does not answer again")
@@ -745,7 +749,7 @@ test.it("switches off a plugin whose hook raises, after one report, and carries 
 
 	App.registry:page("home")
 	test.equal(calls, 1, "the switched-off plugin is not called again")
-	test.truthy(reported("Plugin broken was switched off"), "the failure was reported")
+	test.truthy(reported("Plugin broken crashed and was switched off"), "the failure was reported")
 
 	local reports = 0
 	for _, toast in ipairs(App.services.toasts.list) do
@@ -805,7 +809,7 @@ test.it("shows a page that raises as stopped, and stays usable", function()
 	test.equal(views, 1, "it is not asked again")
 	test.equal(App.navigator.page.kind, "bad:page")
 	test.truthy(findText(shown(), "bad stopped working") ~= nil, "the page says so")
-	test.truthy(reported("Plugin bad was switched off"))
+	test.truthy(reported("Plugin bad crashed and was switched off"))
 	test.truthy(assert(assert(entry("bad")).reason):find("aMethodAnOlderBeatHad", 1, true) ~= nil, "and why is kept for the plugins page")
 
 	App:act({ type = "navigate", page = { kind = "home" } })
@@ -856,6 +860,61 @@ test.it("survives every other call into a page and an overlay", function()
 		test.equal(#App.overlays, 0)
 		test.truthy(reported("in " .. call), call)
 	end
+end)
+
+test.it("opens what a plugin raised from its toast, and copies it", function()
+	if not canRender then return end
+	withPlugin(function(handle)
+		handle.page("bad:page", { view = function(app)
+			return app:aMethodAnOlderBeatHad(("long"):rep(80))
+		end })
+	end)
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window, App.assets = window, assets
+		App.services.covers:use(assets)
+		return shown()
+	end, { width = 900, height = 600 })
+	App.uiPlugin, App.layoutPlugin, App.clipboard = screen.plugins.ui, screen.plugins.layout, screen.clipboard
+	App:act({ type = "navigate", page = { kind = "bad:page" } })
+	screen:draw()
+
+	local toast = assert(App.services.toasts.list[1])
+	test.equal(toast.text:find("aMethodAnOlderBeatHad", 1, true), nil, "the toast is a sentence")
+	screen:draw()
+	test.truthy(findText(shown(), "Click for details") ~= nil)
+	local opens = assert(toast.opens)
+	test.truthy(toast.expires - toast.at > 10, "it waits to be reached")
+	App:act(opens)
+	screen:draw()
+	test.equal(#App.services.toasts.list, 0, "it is put away once it is open")
+	test.truthy(App:overlay("plugin_crash") ~= nil)
+	test.truthy(findText(shown(), "bad crashed") ~= nil)
+
+	App:act({ type = "copyPluginCrash" })
+	local copied = screen.clipboard:getText() or ""
+	for _, part in ipairs({ "beat ", "plugin bad 1.0.0", "aMethodAnOlderBeatHad", "stack traceback:", "plugins.test.lua" }) do
+		test.truthy(copied:find(part, 1, true) ~= nil, part)
+	end
+	screen:draw()
+	test.truthy(findText(shown(), "Copied") ~= nil)
+
+	App:act({ type = "dismiss" })
+	test.equal(App:overlay("plugin_crash"), nil)
+	App:act(opens)
+	test.truthy(App:overlay("plugin_crash") ~= nil, "the page's button and the plugins page open it again")
+	App:open("plugin_crash", { name = "core" })
+	test.equal(#App.overlays, 1, "a plugin that works has nothing to open")
+	screen:close()
+	App.uiPlugin, App.layoutPlugin, App.window, App.clipboard = nil, nil, nil, nil
+end)
+
+test.it("keeps where a plugin's setup raised", function()
+	withPlugin(function() error("not set up") end)
+	local failed = assert(entry("bad"))
+	test.equal(failed.state, "failed")
+	test.equal(assert(failed.reason):find("stack traceback", 1, true), nil)
+	test.truthy(assert(failed.trace):find("stack traceback", 1, true) ~= nil)
+	test.truthy(assert(assert(App.services.toasts.list[1]).opens).name == "bad")
 end)
 
 test.it("puts back a page a plugin wrapped badly", function()
@@ -921,7 +980,7 @@ test.it("goes on after an error in what a plugin left behind, but not after one 
 	App.plugins = { { event = function() return _G.__beat_click() end } }
 	App.delivering = true
 	App:dispatch({ name = "aboutToWait" }, handler)
-	test.truthy(reported("Plugin clicky was switched off"))
+	test.truthy(reported("Plugin clicky crashed and was switched off"))
 	test.equal(assert(entry("clicky")).state, "switched off")
 	App:act({ type = "toast", text = "still delivering" })
 	test.truthy(reported("still delivering"), "what it was in the middle of does not block the next message")

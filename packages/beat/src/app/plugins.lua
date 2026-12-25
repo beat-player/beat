@@ -4,6 +4,7 @@
 -- mistake in one stops the app; an outside plugin that does not fit is reported and left out,
 -- taking its own registrations with it.
 
+local pluginGuard = require("beat.app.plugin_guard")
 local settingsModel = require("beat.app.services.settings.model")
 
 local Plugins = {}
@@ -62,6 +63,7 @@ end
 ---@field file string? # The plugins-folder file, when it came from one; the switch is keyed by its name
 ---@field state "loaded"|"off"|"failed"|"doesn't fit"|"switched off"|"skipped"
 ---@field reason string?
+---@field trace string? # The reason with where it was raised, for one that crashed
 
 ---@param name string
 ---@param version string?
@@ -340,25 +342,28 @@ local function loadOne(registry, candidate, builtin, loaded, entries)
 	if builtin then plugin.required = not Plugins.isOptional(module.name) end
 	local undo = {}
 	local handle = handleFor(registry, plugin, undo, candidate.file)
-	local setupOk, setupErr = pcall(module.setup, handle)
+	local setupOk, setupErr = xpcall(module.setup, pluginGuard.traced, handle)
 	if not setupOk then
 		for at = #undo, 1, -1 do undo[at]() end
 		if builtin then error(setupErr, 0) end
-		local reason = tostring(setupErr)
-		registry:report("Plugin " .. plugin.name .. " was not loaded: " .. reason)
-		entries[#entries + 1] = withMetadata(
+		local reason, trace = pluginGuard.reasonOf(tostring(setupErr))
+		local clash = readsAsClash(reason)
+		registry:report("Plugin " .. plugin.name .. " was not loaded: " .. reason, not clash and plugin.name or nil)
+		local entry = withMetadata(
 			module,
 			builtin,
 			status(
 				plugin.name,
 				plugin.version,
 				source,
-				readsAsClash(tostring(setupErr)) and "doesn't fit" or "failed",
+				clash and "doesn't fit" or "failed",
 				reason,
 				builtin,
 				candidate.file
 			)
 		)
+		if not clash then entry.trace = trace end
+		entries[#entries + 1] = entry
 		if candidate.release ~= nil then candidate.release() end
 		return
 	end
