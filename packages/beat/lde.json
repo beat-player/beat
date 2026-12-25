@@ -18,7 +18,7 @@
 			"path": "../beat-ui"
 		},
 		"wonderland": {
-			"version": "^0.1.32",
+			"version": "^0.1.35",
 			"features": ["native"]
 		},
 		"fs": {
@@ -50,7 +50,7 @@
 			"version": "^0.1.32"
 		},
 		"threading": {
-			"version": "^0.3.4"
+			"version": "^0.3.5"
 		},
 		"archive": {
 			"git": "https://github.com/lde-org/archive.git"
@@ -115,7 +115,10 @@
 		"description": "A small, fast music player for the music you own",
 		"icon": [
 			"assets/beat-icon-512.png",
-			{ "file": "assets/beat-icon-maskable-512.png", "purpose": "maskable" }
+			{
+				"file": "assets/beat-icon-maskable-512.png",
+				"purpose": "maskable"
+			}
 		],
 		"themeColor": "#101012",
 		"backgroundColor": "#131417",
