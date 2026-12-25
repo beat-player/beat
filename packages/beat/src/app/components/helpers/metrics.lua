@@ -159,7 +159,7 @@ end
 
 --- The margin under a page's content: what lets the last of it come to rest above the player bar
 --- rather than against it.
----@param theme beat.Theme
+---@param theme beat.Theme | beat.ui.Theme
 ---@return number
 function metrics.pageEnd(theme) return theme:space(32) end
 

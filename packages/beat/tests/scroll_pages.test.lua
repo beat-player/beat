@@ -21,7 +21,7 @@ local function fixture(albums)
 		local dir = ("/beat-fixtures/Artist %02d/Album %03d"):format(album % 15, album)
 		for at = 1, 6 do
 			library:add(
-				{ format = "flac", duration = 100, sampleRate = 44100, channels = 2, tags = {
+				{ format = "flac", duration = 100, sampleRate = 44100, channels = 2, hasPicture = false, tags = {
 					title = ("Song %d of %d"):format(at, album), artist = ("Artist %02d"):format(album % 15), album = ("Album %03d"):format(album), track = at
 				} } --[[@as treble.audio.Inspect]],
 				{ path = dir .. "/" .. at .. ".flac", dir = dir, name = at .. ".flac", ext = "flac" }
@@ -72,7 +72,7 @@ end
 ---@param screen wonderland.Headless
 ---@return number
 local function solved(screen)
-	local laid = assert(screen.plugins.layout.contexts[screen.window].screen)
+	local laid = assert(assert(screen.plugins.layout.contexts[screen.window]).screen)
 	local furthest = 0
 	for at = 1, laid.count do
 		if laid.nodes[at - 1].scrolls == 1 then furthest = math.max(furthest, laid.bars[at - 1].max) end
