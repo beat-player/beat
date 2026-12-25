@@ -299,11 +299,24 @@ function artwork.forAlbum(album, maxSide, source)
 		return decoded, { r = r, g = g, b = b, accent = artwork.vivid(decoded) }
 	end
 
+	-- The colours are the picture's, not those of the size it is drawn at.
 	local fitted = artwork.fit(decoded, maxSide)
-	local r, g, b = artwork.dominant(fitted)
+	local r, g, b = artwork.dominant(decoded)
+	local accent = artwork.vivid(decoded)
 	decoded:close()
 
-	return fitted, { r = r, g = g, b = b, accent = artwork.vivid(fitted) }
+	return fitted, { r = r, g = g, b = b, accent = accent }
+end
+
+--- The accent of a cached cover, for whoever wants nothing else of it.
+---@param cache string
+---@return string? # `#rrggbb`
+function artwork.accentOf(cache)
+	local decoded = loadCached(cache)
+	if decoded == nil then return nil end
+	local accent = artwork.vivid(decoded)
+	decoded:close()
+	return accent
 end
 
 --- What a file says about a picture it holds, before decoding it.

@@ -9,6 +9,7 @@ local files = require("beat.files")
 ---@class beat.Session
 ---@field queue table<string, unknown>? # A packed `beat.Queue`; nothing when nothing was queued
 ---@field seconds number # How far into the current track
+---@field cover string? # The cached cover of the current track, which a launch takes its color from before it has a library
 
 --- The session file's decoded table: every field is checked before use.
 ---@class beat.SessionData
@@ -58,6 +59,16 @@ function Session.load(dir)
 	}
 end
 
+--- The cached cover of the track the last session stopped at, without reading its queue.
+---@param dir string?
+---@return string?
+function Session.cover(dir)
+	local bytes = files.read(sessionFile(dir))
+	if bytes == nil then return nil end
+	local ok, cover = pcall(function() return json.decode(bytes):pick({ cover = 1 }, {})[1] end)
+	return ok and type(cover) == "string" and cover or nil
+end
+
 -- A failure is logged rather than shown: a read-only config directory must not interrupt playback.
 ---@param session beat.Session
 ---@param dir string?
@@ -70,9 +81,10 @@ function Session.save(session, dir, queueJson)
 		-- The queue's part was encoded by `encodeQueue` and is still valid; only the number beside
 		-- it moved. The keys and their order are the same as an encode of the whole table would
 		-- write, so a session file written this way is read by the same loader.
-		encoded = '{"version":' .. tostring(VERSION) .. ',"queue":' .. queueJson .. ',"seconds":' .. tostring(session.seconds) .. '}'
+		local cover = session.cover ~= nil and ',"cover":' .. json.encode(session.cover) or ""
+		encoded = '{"version":' .. tostring(VERSION) .. ',"queue":' .. queueJson .. ',"seconds":' .. tostring(session.seconds) .. cover .. '}'
 	else
-		ok, encoded = pcall(json.encode, { version = VERSION, queue = session.queue, seconds = session.seconds })
+		ok, encoded = pcall(json.encode, { version = VERSION, queue = session.queue, seconds = session.seconds, cover = session.cover })
 		if not ok then
 			Log.write("error", "the session could not be encoded: " .. tostring(encoded))
 			return false

@@ -59,6 +59,10 @@ end
 -- filling quickly without taking every core from the rest of the machine.
 local WORKERS = 2
 
+-- One more for the color of the cover that is playing: the whole window may be drawn in it, so it does not
+-- wait for the covers of the page, or for a list to stop moving.
+local COLOUR_WORKERS = 1
+
 -- How long the workers are kept with nothing to decode. Each is a Lua state with the image
 -- decoders, the modules around them and the traces compiled for them, which is worth keeping
 -- between the rows of a scroll and the pages of a browse, and is a megabyte apiece held for
@@ -114,6 +118,8 @@ local stale = {}
 ---@field frame number # The view being built, which is what says a cover is still on screen
 ---@field pool threading.Pool? # The threads covers decode on, made when the first one is needed
 ---@field decoding { job: beat.CoverJob, handle: threading.PoolHandle? }[] # Covers on a worker, in the order they started
+---@field accent { album: beat.CoverAlbum, colour: string? }? # The color `accentOf` was last asked for, once it is known
+---@field accentHandle threading.PoolHandle? # The worker that is finding it
 ---@field quietSince number? # When the workers ran out of covers to decode, while they have none
 ---@field hiddenSince number? # When the window stopped showing, while it has not shown again
 ---@field notShowing boolean? # Whether the window is not showing, release or no release
@@ -133,11 +139,12 @@ Covers.tierFor = tierFor
 ---@param size number
 ---@param source { path: string, hasPicture: boolean, coverPath: string?, modified: number? }?
 ---@param isOriginal boolean
----@return number? width
+---@return (number|string)? width # Or the accent alone, for a size of nought
 ---@return number? height
 ---@return string? address
 ---@return { r: number, g: number, b: number, accent: string? }? colour
 local function decodeCover(coverCache, size, source, isOriginal)
+	if size == 0 then return require("beat.music.artwork").accentOf(coverCache) end
 	local pixels = require("beat.music.cover_pixels")
 	return pixels.decode(coverCache, size, source, isOriginal)
 end
@@ -171,7 +178,7 @@ end
 function Covers:workers()
 	local pool = self.pool
 	if pool == nil then
-		pool = threading.pool(WORKERS, decodeCover)
+		pool = threading.pool(WORKERS + COLOUR_WORKERS, decodeCover)
 		self.pool = pool
 	end
 	---@cast pool -nil
@@ -435,12 +442,37 @@ function Covers:colourOf(album)
 	return nil
 end
 
+--- The accent of an album's cover, whether or not anything draws it. Nothing while it is being found: ask
+--- again on the next tick.
+---@param album beat.CoverAlbum
+---@return string? colour
+---@return boolean isComing
+function Covers:accentOf(album)
+	local drawn = self:colourOf(album)
+	if drawn ~= nil and drawn.accent ~= nil then return drawn.accent, false end
+
+	local handle, known = self.accentHandle, self.accent
+	if handle ~= nil then
+		if not handle:done() then return nil, true end
+		self.accentHandle = nil
+		local ok, colour = pcall(handle.join, handle)
+		if known ~= nil then known.colour = ok and type(colour) == "string" and colour or nil end
+	end
+	if known ~= nil and known.album == album then return known.colour, false end
+
+	local cache = album.coverCache
+	if cache == nil then return nil, false end
+	self.accentHandle = self:workers():run(cache, 0, {}, false)
+	if self.accentHandle ~= nil then self.accent = { album = album } end
+	return nil, true
+end
+
 --- Lets the workers go once they have had nothing to decode for a while. None of them is running
 --- a cover by then, so closing the pool waits for nothing. Asked on every tick, hidden or not.
 ---@param now number
 function Covers:restWorkers(now)
 	local pool = self.pool
-	if pool == nil or #self.jobs > 0 or #self.decoding > 0 then
+	if pool == nil or #self.jobs > 0 or #self.decoding > 0 or self.accentHandle ~= nil then
 		self.quietSince = nil
 		return
 	end
@@ -640,6 +672,7 @@ end
 --- Drops what is known about one album, for when a later track brings its embedded picture.
 ---@param albumId number
 function Covers:forget(albumId)
+	if self.accent ~= nil and self.accent.album.id == albumId and self.accentHandle == nil then self.accent = nil end
 	local byTier = self.entries[albumId]
 	if byTier ~= nil then
 		if self.assets ~= nil then
@@ -731,6 +764,7 @@ function Covers:close()
 		end
 	end
 	self.decoding = {}
+	self.accent, self.accentHandle = nil, nil
 
 	local pool = self.pool
 	if pool ~= nil then

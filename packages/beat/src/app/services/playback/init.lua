@@ -331,7 +331,9 @@ function Playback:flush()
 			queueJson = self.sessionQueueJson
 		end
 	end
-	Session.save({ queue = packed, seconds = self.player:position() }, nil, queueJson)
+	local current, library = queue ~= nil and queue:current() or nil, self.library.current
+	local album = current ~= nil and library ~= nil and library:album(current.albumId) or nil
+	Session.save({ queue = packed, seconds = self.player:position(), cover = album?.coverCache }, nil, queueJson)
 	rememberSession(self)
 	self.sessionDueAt = nil
 end

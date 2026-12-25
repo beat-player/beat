@@ -368,9 +368,9 @@ end
 ---@return boolean|number? busy
 function LibraryService:libraryStep(now)
 	if self.finishing then
+		-- Done, there is still what it left behind to be collected.
 		local done = self:finishStep(now + FINISH_BUDGET)
-		if done then return true end
-		return false, true
+		return done, true
 	end
 	if self.collecting then
 		self:collectStep(now + COLLECT_BUDGET)
@@ -398,7 +398,8 @@ function LibraryService:libraryStep(now)
 		return changed, true
 	end
 	self.changeAt = nil
-	return changed
+	-- The sort that closes the load is the next tick's: without asking for one it would be a second away.
+	return changed, self.finishing
 end
 
 --- Runs the collector until the tick's share of a frame is spent or it has been round.

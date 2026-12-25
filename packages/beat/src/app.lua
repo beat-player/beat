@@ -544,6 +544,8 @@ function App:init(opts)
 		self.services.settings:save()
 	end
 
+	self.services.albumAccent:resume()
+
 	self.overlays, self.leaving, self.held = {}, {}, nil
 	self.navigator = Navigator.new(self)
 

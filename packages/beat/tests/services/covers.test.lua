@@ -664,3 +664,35 @@ test.it("lets its workers go once they have had nothing to decode for a while", 
 	test.truthy(covers.pool, "the next cover starts them again")
 	covers:close()
 end)
+
+test.it("finds the color of the cover that is playing while a list moves and its covers wait", function()
+	local picture = image.new(64, 64, 4)
+	ffi.fill(picture.pixels, 64 * 64 * 4, 255)
+	local pixels = ffi.cast("uint8_t*", picture.pixels)
+	for at = 0, 64 * 64 - 1 do pixels[at * 4 + 1], pixels[at * 4 + 2] = 20, 20 end
+	local file = root .. "/red.png"
+	assert(fs.write(file, assert(picture:encode("png"))))
+	picture:close()
+
+	local covers = Covers.new({ scroll = { isMoving = function() return true end } })
+	local album = { id = 1, coverCache = file }
+	covers:beginFrame()
+	for id = 2, 9 do covers:request({ id = id, coverCache = file }, 64) end
+	local colour, isComing = covers:accentOf(album)
+	test.equal(colour, nil)
+	test.truthy(isComing)
+	local deadline = time.now() + 5
+	while isComing and time.now() < deadline do
+		threading.sleep(1)
+		colour, isComing = covers:accentOf(album)
+	end
+	test.equal(colour, require("beat.music.artwork").accentOf(file))
+	test.truthy(colour ~= "#ffffff")
+
+	-- One with a cover that cannot be read is not asked for over and over.
+	local broken = { id = 3, coverCache = root .. "/none.png" }
+	repeat colour, isComing = covers:accentOf(broken) until not isComing
+	test.equal(colour, nil)
+	test.equal(covers.accentHandle, nil)
+	covers:close()
+end)

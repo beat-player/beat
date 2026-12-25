@@ -164,6 +164,7 @@ test.it("draws before the cached library is read, then restores the page and the
 		ticks += 1
 	end
 	test.equal(service:isLoading(), false, "the cache is in after a few ticks")
+	test.truthy(select(2, service:step(0)), "and the sort that closes it is not left to the idle tick")
 	test.truthy(service.current ~= nil, "the launch has its library")
 	test.equal(App.navigator.page.kind, "album", "the saved page is opened once the library is in")
 	test.equal(App.navigator.page.id, wanted.id)
@@ -210,6 +211,38 @@ test.it("opens the album or artist it was left on before the rest of the library
 		test.equal(#early.albums, 400)
 		App.services.playback.player:close()
 	end
+end)
+
+test.it("is drawn in the color of the cover that was playing from the first frame", function()
+	freshConfig()
+	local image, ffi = require("image"), require("ffi")
+	local picture = image.new(32, 32, 4)
+	local pixels = ffi.cast("uint8_t*", picture.pixels)
+	for at = 0, 32 * 32 - 1 do pixels[at * 4], pixels[at * 4 + 1], pixels[at * 4 + 2], pixels[at * 4 + 3] = 30, 60, 220, 255 end
+	local cover = configDirectory .. "/cover.png"
+	test.truthy(fs.write(cover, assert(picture:encode("png"))))
+	picture:close()
+
+	App:init({ scan = false })
+	App:act({ type = "accent", name = "album" })
+	App.services.settings:save()
+	local library = fixture("/colour-fixtures")
+	useLibrary(library)
+	assert(library.albums[1]).coverCache = cover
+	App.services.playback.player.queue = Queue.new(assert(library.albums[1]).tracks, 1)
+	App.services.playback:flush()
+	files.drain()
+
+	App:init()
+	test.truthy(App.services.library:isLoading(), "there is no library yet to say what is playing")
+	test.equal(App.services.appearance.albumColour, require("beat.music.artwork").accentOf(cover))
+	App.services.playback.player:close()
+
+	-- The cache may have been cleaned since.
+	fs.delete(cover)
+	App:init()
+	test.equal(App.services.appearance.albumColour, nil)
+	App.services.playback.player:close()
 end)
 
 test.it("leaves a person on the page they opened while the library was read, with home behind it", function()
