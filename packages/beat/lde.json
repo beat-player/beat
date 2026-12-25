@@ -110,5 +110,17 @@
 			}
 		]
 	},
+	"web": {
+		"title": "beat",
+		"description": "A small, fast music player for the music you own",
+		"icon": [
+			"assets/beat-icon-512.png",
+			{ "file": "assets/beat-icon-maskable-512.png", "purpose": "maskable" }
+		],
+		"themeColor": "#101012",
+		"backgroundColor": "#131417",
+		"offline": true,
+		"manifest": { "categories": ["music", "entertainment"] }
+	},
 	"$schema": "https://raw.githubusercontent.com/lde-org/lde/master/schemas/lde.schema.json"
 }
