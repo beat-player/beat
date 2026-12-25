@@ -612,6 +612,11 @@ function Player:cycleRepeat()
 	if self.queue ~= nil then self.queue:cycleRepeat() end
 end
 
+---@param mode beat.RepeatMode
+function Player:setRepeat(mode)
+	if self.queue ~= nil then self.queue.repeatMode = mode end
+end
+
 ---@return beat.Track?
 function Player:current()
 	return self.queue ? (self.queue:current()) : nil

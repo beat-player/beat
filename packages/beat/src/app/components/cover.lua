@@ -33,6 +33,7 @@ end
 ---@field size number # Width and height of the square
 ---@field radius number? # Default 8
 ---@field glow boolean? # A soft halo in the picture's dominant colour
+---@field original boolean? # From the picture in the music rather than the cached copy of it, for one that is looked at by itself
 ---@field sheen boolean? # Lightens under the pointer, for a cover that opens something
 
 ---@class beat.components.CoverStyles
@@ -132,7 +133,7 @@ function cover.view(app, props)
 	-- The scan worker writes each cover into the local cache before its track events arrive, so
 	-- decoding these files while the rest of the library is still being scanned is cheap. Covers
 	-- fill in as albums appear instead of waiting for the scan to finish.
-	local asset = app.services.covers:request(album, size)
+	local asset = app.services.covers:request(album, size, props.original)
 	local radius = props.radius or 8
 	local styles = stylesFor(theme, size, radius)
 

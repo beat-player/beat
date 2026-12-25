@@ -94,6 +94,7 @@ end
 ---@field label string? # The word above the title: ALBUM, PLAYLIST; none leaves the line out
 ---@field icons wonderland.Element? # Marks drawn beside the label
 ---@field cover fun(size: number): wonderland.Element # The square above the title block
+---@field coverAction beat.Message? # What a click on the cover does
 ---@field coverMenu beat.Message? # The menu a right-click on the cover opens
 ---@field title string
 ---@field subtitle string? # The line under the title; none leaves it out
@@ -355,6 +356,7 @@ function collection.view(app, props)
 	end
 
 	local cover = div():style(style.cover)
+	if props.coverAction ~= nil then cover:onClick(props.coverAction) end
 	if props.coverMenu ~= nil then cover:onContextMenu(props.coverMenu) end
 	cover:children(props.cover(coverSize))
 

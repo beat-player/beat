@@ -53,9 +53,11 @@ local LINES = {
 ---@type beat.pages.ThemesChoice[]
 local SCALES = {
 	{ label = "90%", value = 0.9, message = { type = "uiScale", value = 0.9 } },
-	{ label = "100%", value = 1, message = { type = "uiScale", value = 1 } },
-	{ label = "125%", value = 1.25, message = { type = "uiScale", value = 1.25 } }
+	{ label = "100%", value = 1, message = { type = "uiScale", value = 1 } }
 }
+if platform.maxScale >= 1.25 then
+	SCALES[3] = { label = "125%", value = 1.25, message = { type = "uiScale", value = 1.25 } }
+end
 ---@type beat.pages.ThemesChoice[]
 local WIDTHS = {
 	{ label = "Narrow", value = 220, message = { type = "sidebarWidth", width = 220 } },

@@ -596,7 +596,7 @@ end
 local function cycleRepeat(self, message)
 	if not isPlaybackService(self) then return end
 	if message.type ~= "repeat" then return end
-	self.player:cycleRepeat()
+	if message.mode ~= nil then self.player:setRepeat(message.mode) else self.player:cycleRepeat() end
 end
 
 Playback.on = {

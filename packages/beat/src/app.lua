@@ -149,6 +149,8 @@ end
 --- | { name: "fileDrop", paths: string[]? }
 --- | { name: "mediaKey", action: string }
 --- | { name: "mediaSeek", seconds: number }
+--- | { name: "mediaShuffle", shuffle: boolean }
+--- | { name: "mediaLoop", loop: "none"|"track"|"all" }
 --- | { name: "mousePress" }
 --- | { name: "keyPress", key: winit.KeyName, modifiers: winit.KeyModifiers? }
 
@@ -158,7 +160,7 @@ end
 ---@field setGlass (fun(self: wonderland.RenderWindow, on: boolean): boolean)?
 ---@field setDark (fun(self: wonderland.RenderWindow, dark: boolean))?
 ---@field captureMediaKeys (fun(self: wonderland.RenderWindow): string[])?
----@field setNowPlaying (fun(self: wonderland.RenderWindow, playing: winit.NowPlaying?))? # iOS: what the lock screen and Control Center show
+---@field setNowPlaying (fun(self: wonderland.RenderWindow, playing: winit.NowPlaying?))? # iOS and Linux: what the system's own player controls show
 ---@field hide (fun(self: wonderland.RenderWindow))? # Off the screen and the taskbar; the loop and its media keys keep working
 ---@field show (fun(self: wonderland.RenderWindow))? # Back on screen, restored and in front
 ---@field setBackHandled (fun(self: wonderland.RenderWindow, handled: boolean))? # Android: the back gesture is the app's, as a keyPress of "back"
@@ -977,6 +979,14 @@ function App:event(event, handler)
 		end
 	elseif name == "mediaSeek" then
 		self:act({ type = "seek", seconds = event.seconds })
+	elseif name == "mediaShuffle" then
+		-- One that keeps albums together is a shuffle too, and is not swapped for a plain one.
+		local queue = self.services.playback.player.queue
+		if queue ~= nil and queue.shuffle ~= event.shuffle then
+			self:act({ type = "shuffleMode", mode = event.shuffle and "tracks" or "off" })
+		end
+	elseif name == "mediaLoop" then
+		self:act({ type = "repeat", mode = event.loop == "track" and "one" or event.loop == "all" and "all" or "off" })
 	else
 		local message = inputMessage(event)
 		if message ~= nil then self:act(message) end

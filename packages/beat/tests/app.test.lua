@@ -1061,7 +1061,68 @@ test.it("plays, pauses, stops and skips from the media keys", function()
 	App:event({ name = "mediaKey", action = "previous" })
 	test.equal(assert(assert(player.queue):current()).id, first, "previous comes back")
 
+	-- What the desktop's controls set is what it is then, however often they say it.
+	local queue = assert(player.queue)
+	for _ = 1, 2 do
+		App:event({ name = "mediaShuffle", shuffle = true })
+		test.equal(queue.shuffleMode, "tracks")
+	end
+	queue:setShuffleMode("albums")
+	App:event({ name = "mediaShuffle", shuffle = true })
+	test.equal(queue.shuffleMode, "albums", "a shuffle that keeps albums together is one already")
+	App:event({ name = "mediaShuffle", shuffle = false })
+	test.equal(queue.shuffleMode, "off")
+	App:event({ name = "mediaLoop", loop = "track" })
+	test.equal(queue.repeatMode, "one")
+	App:event({ name = "mediaLoop", loop = "all" })
+	test.equal(queue.repeatMode, "all")
+	App:event({ name = "mediaLoop", loop = "none" })
+	test.equal(queue.repeatMode, "off")
+
 	player:close()
+end)
+
+test.it("opens an album's cover over the page when it is clicked, and closes it with another click", function()
+	if not canRender then return end
+	App:init({ scan = false })
+	local library = fixture()
+	App.services.settings.values.root = "/music"
+	App.services.library.current = library
+	App.services.scan.job = nil
+	App.services.motion.clock.reduce = true
+	App.navigator.page = App.navigator:pageFor({ kind = "album", id = assert(library.albums[1]).id })
+	local shell = require("beat.app.shell")
+	--- What a press comes to is handed to the app, as the window's loop does.
+	---@param screen wonderland.Headless<beat.AnyMessage>
+	---@param x number
+	---@param y number
+	local function press(screen, x, y)
+		for _, name in ipairs({ "mousePress", "mouseRelease" }) do
+			local message = screen:event({ name = name, window = screen.window, x = x, y = y, button = 1 })
+			if type(message) == "table" then App:act(message) end
+		end
+	end
+	for _, size in ipairs({ { 1200, 720 }, { 412, 892 } }) do
+		local screen = wonderland.headless.new(function(window, assets)
+			App.window, App.assets = window, assets
+			App.services.covers:use(assets)
+			return shell.view(App, window)
+		end, { width = size[1], height = size[2] })
+		App.uiPlugin, App.layoutPlugin = screen.plugins.ui, screen.plugins.layout
+		screen:draw()
+		-- On a phone the cover is in the middle, and beside the title everywhere else.
+		local metrics = require("beat.app.components.helpers.metrics")
+		local theme = App.services.appearance.theme
+		local x = size[1] < 760 and size[1] / 2 or size[1] - metrics.contentWidth(App, size[1]) + theme:px(40)
+		press(screen, x, theme:px(200))
+		test.truthy(App:overlay("cover_view") ~= nil, ("the cover opens at %d wide"):format(size[1]))
+		screen:draw()
+		press(screen, size[1] / 2, size[2] / 2)
+		test.truthy(App:overlay("cover_view") == nil, "and closes")
+		screen:close()
+	end
+	App.uiPlugin, App.layoutPlugin, App.window = nil, nil, nil
+	App.services.playback.player:close()
 end)
 
 test.it("carries on after a restart from the track and the place it was left at", function()

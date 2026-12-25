@@ -77,7 +77,7 @@ local function themeFor(values, list)
 	local name, file = resolve(values, list)
 	local accent = file?.accent or values.accent
 	if not theme.isPreset(accent) then accent = theme.pickedColour(accent) end
-	local made = theme.new(name, accent, (file?.scale or values.uiScale) * platform.screen().density, {
+	local made = theme.new(name, accent, math.min(file?.scale or values.uiScale, platform.maxScale) * platform.screen().density, {
 		roundness = values.roundness,
 		border = values.border,
 		glass = values.glass,
@@ -268,7 +268,7 @@ end
 --- The scale as it was chosen, without the screen's density.
 ---@return number
 function Appearance:scaleChoice()
-	return self.file?.scale or self.settings.values.uiScale
+	return math.min(self.file?.scale or self.settings.values.uiScale, platform.maxScale)
 end
 
 --- Changes one thing about the theme that is on. One a person made keeps it in its own file; the ones

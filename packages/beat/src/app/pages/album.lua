@@ -138,6 +138,7 @@ local function buildUi(app, album)
 			window = nil,
 			label = nil,
 			cover = coverFor,
+			coverAction = openCover,
 			coverMenu = coverMenu,
 			moreAction = coverMenu,
 			title = album.title,

@@ -61,13 +61,18 @@ end
 ---@param coverCache string
 ---@param size number
 ---@param source beat.ArtworkSource?
+---@param isOriginal boolean? # From the source itself, and only from the cache where that cannot be read
 ---@return number? width
 ---@return number? height
 ---@return string? address
 ---@return { r: number, g: number, b: number, accent: string? }? colour
-function coverPixels.decode(coverCache, size, source)
+function coverPixels.decode(coverCache, size, source, isOriginal)
 	local artwork = require("beat.music.artwork")
-	local loaded, fitted, colour = pcall(artwork.forAlbum, { coverCache = coverCache }, size, source)
+	local loaded, fitted, colour = false, nil, nil
+	if isOriginal and source ~= nil and source.path ~= nil then loaded, fitted, colour = pcall(artwork.forTrack, source, size) end
+	if not loaded or fitted == nil then
+		loaded, fitted, colour = pcall(artwork.forAlbum, { coverCache = coverCache }, size, source)
+	end
 	if not loaded or fitted == nil then return nil end
 
 	local width, height = fitted.width, fitted.height

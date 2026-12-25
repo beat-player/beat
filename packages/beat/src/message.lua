@@ -154,6 +154,7 @@
 ---@field to number
 ---@class beat.RepeatMessage: beat.MessageFields
 ---@field const type "repeat"
+---@field mode beat.RepeatMode? # The one after the one that is on, without it
 ---@class beat.TrackStartedMessage: beat.MessageFields
 ---@field const type "trackStarted"
 ---@field track beat.Track

@@ -23,6 +23,10 @@ platform.web = jit.arch == "wasm32"
 -- Whether there is a folder a person can keep theme files in and open: a phone app's own is not one.
 platform.themeFiles = not platform.android and not platform.ios and not platform.web
 
+-- The largest the interface can be scaled: a phone's screen has no room for one that is larger than it
+-- was laid out to be.
+platform.maxScale = (platform.android or platform.ios) and 1 or 1.5
+
 ---@class beat.platform.Screen
 ---@field density number # Physical pixels per density-independent pixel (1 on a desktop)
 ---@field top number # Physical pixels the status bar and camera cutout cover at the top

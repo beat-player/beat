@@ -45,10 +45,10 @@ function coverView.view(app, overlay, window)
 	return div()
 		:style(sty():fill():offset(0, 0):z(124):column():align("center"):justify("center"):bg(theme:color("overlay")))
 		:onClick({ type = "dismiss" })
-		-- Asking the cover for this side rather than the page's smaller one hands back the scan's
-		-- largest cached picture instead of the thumbnail the header was drawn from.
+		-- The picture as it is in the music, which the scan's cached square is a smaller copy of. That
+		-- one is what shows until it is read.
 		:children({
-			cover.view(app, { album = album, size = side, radius = theme:radius("lg"), glow = true })
+			cover.view(app, { album = album, size = side, radius = theme:radius("lg"), glow = true, original = true })
 				:onClick({ type = "dismiss" })
 		})
 end

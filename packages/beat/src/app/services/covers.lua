@@ -32,6 +32,11 @@ local CACHE_MARGIN = 4
 local MIN_TIER = 16
 local MAX_TIER = 2048
 
+-- The tier of a picture that is looked at by itself: read from the music rather than from the scan's
+-- cached copy, and as large as a texture gets. It is above every other, so what is here already
+-- stands in for it, and it goes when nothing asks for it any more.
+local ORIGINAL_TIER = MAX_TIER * 2
+
 --- The tier a box of `size` physical pixels draws from.
 ---@param size number
 ---@return number
@@ -127,13 +132,14 @@ Covers.tierFor = tierFor
 ---@param coverCache string
 ---@param size number
 ---@param source { path: string, hasPicture: boolean, coverPath: string?, modified: number? }?
+---@param isOriginal boolean
 ---@return number? width
 ---@return number? height
 ---@return string? address
 ---@return { r: number, g: number, b: number, accent: string? }? colour
-local function decodeCover(coverCache, size, source)
+local function decodeCover(coverCache, size, source, isOriginal)
 	local pixels = require("beat.music.cover_pixels")
-	return pixels.decode(coverCache, size, source)
+	return pixels.decode(coverCache, size, source, isOriginal)
 end
 
 ---@param deps { scroll: beat.CoverScroll, settings: beat.SettingsService? }
@@ -349,10 +355,11 @@ end
 --- worker spent to make the screen no better.
 ---@param album beat.CoverAlbum
 ---@param size number # Side of the box in physical pixels
+---@param original boolean? # The picture in the music, whatever the box's size
 ---@return wonderland.Asset?
-function Covers:request(album, size)
+function Covers:request(album, size, original)
 	local albumId = album.id
-	local tier = tierFor(size)
+	local tier = original and ORIGINAL_TIER or tierFor(size)
 	local frame = self.frame
 	---@type table<number, beat.CoverEntry>?
 	local byTier = self.entries[albumId]
@@ -551,7 +558,7 @@ function Covers:step(now)
 			stored = true
 		else
 			pool = pool or self:workers()
-			local handle = pool:run(cache, job.size, artwork.source(job.album) or {})
+			local handle = pool:run(cache, math.min(job.size, MAX_TIER), artwork.source(job.album) or {}, job.size == ORIGINAL_TIER)
 			if handle == nil then break end
 			started += 1
 			decoding[#decoding + 1] = { job = job, handle = handle }

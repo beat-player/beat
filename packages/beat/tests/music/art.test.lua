@@ -368,3 +368,31 @@ test.it("reports when an album gains its first cached cover", function()
 	test.equal(second.albumId, first.albumId)
 	test.equal(assert(library.albums[1]).coverCache, "/tmp/cover.jpg")
 end)
+
+test.it("reads the picture in the music for one that is looked at by itself", function()
+	local coverPixels = require("beat.music.cover_pixels")
+	local dir = os.tmpname() .. "-beat-art-original"
+	fs.mkdirAll(dir)
+	local function picture(side)
+		local made = solid(side, side, 10, 120, 200)
+		local bytes = assert(made:encode("png"))
+		made:close()
+		return bytes
+	end
+	local cached, original = dir .. "/cached.png", dir .. "/cover.png"
+	assert(fs.write(cached, picture(32)))
+	assert(fs.write(original, picture(90)))
+	local source = { path = original, hasPicture = false, coverPath = original }
+
+	local function side(from, isOriginal)
+		local width, _, address = coverPixels.decode(cached, 64, from, isOriginal)
+		coverPixels.free(address)
+		return width
+	end
+	test.equal(side(source, false), 32, "a page has the cached one")
+	test.equal(side(source, true), 64, "which this is not, up to the size a texture may have")
+	-- The music may be on a drive that is not there now.
+	fs.delete(original)
+	test.equal(side(source, true), 32)
+	fs.rmdir(dir)
+end)

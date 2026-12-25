@@ -10,7 +10,7 @@
 -- IntSupplier that hands back the controls pressed since the last tick. Audio focus and a media
 -- stream at zero arrive through that same queue, because only Java can hear them.
 --
--- On iOS the window shows it: winit has `setNowPlaying` there, and the controls come back as the
+-- On iOS and Linux the window shows it: winit has `setNowPlaying` there, and the controls come back as the
 -- `mediaKey` and `mediaSeek` events the app already answers. Elsewhere this service does nothing.
 local platform = require("beat.platform")
 local dex = require("beat.app.services.system.dex")
@@ -63,6 +63,8 @@ local shared = nil
 ---@field sentWantsPlay boolean
 ---@field sentAudible boolean
 ---@field sentPausedByFocus boolean
+---@field sentShuffle boolean?
+---@field sentRepeat beat.RepeatMode?
 ---@field sentPause boolean? # Whether the last report said other audio may pause playback
 ---@field lastCommandAt number # When the Java control queue was last polled
 ---@field pausedByFocus boolean # This service paused playback for a transient loss, so the gain resumes it
@@ -238,7 +240,7 @@ end
 ---@param now number
 ---@param track beat.Track
 ---@param pauseForOtherAudio boolean
----@return { active: boolean, title: string?, artist: string?, album: string?, art: string?, duration: number, position: number, wantsPlay: boolean, audible: boolean, pausedByFocus: boolean }?
+---@return { active: boolean, title: string?, artist: string?, album: string?, art: string?, duration: number, position: number, wantsPlay: boolean, audible: boolean, pausedByFocus: boolean, shuffle: boolean, repeatMode: beat.RepeatMode }?
 local function due(self, now, track, pauseForOtherAudio)
 	-- Play intent and audible sound are separate: a loading, buffering or seeking track still
 	-- wants focus and the foreground service, while the session shows what is heard right now.
@@ -248,6 +250,8 @@ local function due(self, now, track, pauseForOtherAudio)
 	local position = player:position()
 	local duration = player:duration()
 	local seconds = math.floor(duration)
+	local queue = player.queue
+	local shuffle, repeatMode = queue ~= nil and queue.shuffle or false, queue ~= nil and queue.repeatMode or "off"
 	local expected = self.sentPosition + (self.sentAudible and (now - self.sentAt) or 0)
 	if track.id == self.sentTrackId
 		and wantsPlay == self.sentWantsPlay
@@ -256,6 +260,8 @@ local function due(self, now, track, pauseForOtherAudio)
 		and seconds == self.sentDuration
 		and math.abs(position - expected) <= DRIFT
 		and pauseForOtherAudio == self.sentPause
+		and shuffle == self.sentShuffle
+		and repeatMode == self.sentRepeat
 	then
 		return nil
 	end
@@ -265,6 +271,7 @@ local function due(self, now, track, pauseForOtherAudio)
 	self.sentTrackId, self.sentDuration, self.sentPosition, self.sentAt = track.id, seconds, position, now
 	self.sentWantsPlay, self.sentAudible, self.sentPausedByFocus, self.sentPause =
 		wantsPlay, audible, self.pausedByFocus, pauseForOtherAudio
+	self.sentShuffle, self.sentRepeat = shuffle, repeatMode
 	return {
 		active = true,
 		title = track.title,
@@ -275,13 +282,18 @@ local function due(self, now, track, pauseForOtherAudio)
 		position = position,
 		wantsPlay = wantsPlay,
 		audible = audible,
-		pausedByFocus = self.pausedByFocus
+		pausedByFocus = self.pausedByFocus,
+		shuffle = shuffle,
+		repeatMode = repeatMode
 	}
 end
 
 -- How often a playing track is looked at for a change the system has to be told: a new track and a pause
 -- wake the app anyway, so this is for the end of one track running into the next.
 local WINDOW_INTERVAL = 1
+
+-- What winit calls the ways of repeating.
+local LOOPS = { off = "none", all = "all", one = "track" }
 
 --- Tells the window what is playing, where it is the window that shows it.
 ---@param self beat.MediaService
@@ -308,7 +320,9 @@ local function showOnWindow(self, now, window)
 			art = state.art,
 			duration = state.duration,
 			position = state.position,
-			isPlaying = state.audible
+			isPlaying = state.audible,
+			shuffle = state.shuffle,
+			loop = LOOPS[state.repeatMode]
 		})
 	end
 	return self.sentWantsPlay and WINDOW_INTERVAL or false

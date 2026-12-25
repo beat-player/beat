@@ -188,3 +188,20 @@ test.it("says who a track is by in every list or in none", function()
 	test.truthy(named(true))
 	test.truthy(appearance.theme.trackArtists)
 end)
+
+test.it("is never larger than a phone has room for", function()
+	local platform = require("beat.platform")
+	local largest = platform.maxScale
+	App:init({ scan = false })
+	local appearance = App.services.appearance
+	App:act({ type = "uiScale", value = 1.25 })
+	test.equal(appearance.theme.scale, 1.25 * platform.screen().density)
+	-- Settings from a computer, or from before there was a limit.
+	platform.maxScale = 1
+	App:act({ type = "uiScale", value = 1.25 })
+	test.equal(appearance.theme.scale, platform.screen().density)
+	test.equal(appearance:scaleChoice(), 1)
+	platform.maxScale = largest
+	App:act({ type = "uiScale", value = 1 })
+	App.services.playback.player:close()
+end)
