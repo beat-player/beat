@@ -433,6 +433,19 @@ function PluginFiles.release()
 	return #list > 0
 end
 
+--- Which plugin file the code of a stack frame came from: a module of its bundle, whose chunk is
+--- named after it, or the file itself.
+---@param source string # As `debug.getinfo` says it
+---@return string? name # The file's name
+function PluginFiles.ownerOf(source)
+	local name = source:gsub("^[@=]", "")
+	local owner = owners[name]
+	if owner ~= nil then return owner end
+	local folder = paths.file("plugins")
+	if name:sub(1, #folder) == folder then return path.basename(name) end
+	return nil
+end
+
 --- The plugin this file in the plugins folder declared the last time it ran, if it ever did.
 ---@param name string # The file name
 ---@return beat.PluginIdentity?

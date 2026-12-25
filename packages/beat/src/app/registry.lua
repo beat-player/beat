@@ -7,8 +7,10 @@
 -- value it is changing and returns a new one; a replace ignores it. Both are kept in the order
 -- they were registered and applied when the value is asked for, so a page is never frozen into
 -- whichever plugin happened to look at it first.
+local path = require("path")
 local Log = require("beat.log")
 local ServiceCollection = require("beat.app.service_collection")
+local pluginGuard = require("beat.app.plugin_guard")
 
 --- What a page keeps while it is showing and while it waits in the history. Each page module
 --- declares its own state class, and `new` returns it.
@@ -386,6 +388,16 @@ function Registry:hasPlugin(name)
 	return plugin ~= nil and not plugin.disabled
 end
 
+--- The outside plugin a file of the plugins folder loaded.
+---@param file string # Its name
+---@return beat.Plugin?
+function Registry:pluginOf(file)
+	for _, plugin in ipairs(self.plugins) do
+		if plugin.file ~= nil and path.basename(plugin.file) == file then return plugin end
+	end
+	return nil
+end
+
 ---@param text string
 function Registry:report(text)
 	if self.toasts ~= nil then
@@ -508,6 +520,9 @@ local function serviceShape(value)
 	return true
 end
 
+---@type beat.ServiceLifecycle[]
+local LIFECYCLE = { "flush", "discard", "close", "release" }
+
 --- The module a service is built from, with its per-frame step and its handlers guarded when an
 --- outside plugin owns it. The step's guard goes on the instance after it is made, not on a copy
 --- of the module: a service's methods are usually found through the metatable its `new` put on
@@ -532,8 +547,23 @@ local function guardService(self, module, plugin)
 	---@param ... unknown
 	---@return beat.ServiceInstance?
 	local function guardedNew(...)
-		local instance = module.new(...)
-		if instance == nil then return nil end
+		if plugin.disabled then return {} end
+		local built, instance = pcall(module.new, ...)
+		if not built or instance == nil then
+			self:disable(plugin, built and "a service was not made" or tostring(instance))
+			return {}
+		end
+
+		-- Closing the app writes what every service holds: one that cannot is not in the way of the rest.
+		for _, name in ipairs(LIFECYCLE) do
+			local call = instance[name] or module[name]
+			if call ~= nil then
+				instance[name] = function(service)
+					local ok, err = pcall(call, service)
+					if not ok then self:disable(plugin, tostring(err)) end
+				end
+			end
+		end
 
 		local step = instance.step or module.step
 		if step ~= nil then
@@ -553,8 +583,11 @@ local function guardService(self, module, plugin)
 		return instance
 	end
 
+	---@param reason string
+	local function unmet(reason) self:disable(plugin, reason) end
+
 	---@type beat.Service
-	local guarded = { needs = module.needs, on = on, new = guardedNew }
+	local guarded = { needs = module.needs, on = on, new = guardedNew, unmet = unmet }
 	return guarded
 end
 
@@ -602,6 +635,7 @@ function Registry:addPage(kind, surface, plugin)
 	-- A module name defers reading the page until it is first asked for; a table is checked now.
 	if type(surface) ~= "string" then
 		if not pageShape(surface) then error(pageProblem(surface), 0) end
+		if not plugin.builtin then surface = pluginGuard.page(surface, plugin, self.disableFn) end
 	end
 	if self.pages[kind] ~= nil then error("page " .. kind .. " is registered twice", 0) end
 
@@ -621,6 +655,7 @@ function Registry:addOverlay(name, surface, plugin)
 	namespace(plugin, "overlay", name)
 	if type(surface) ~= "string" then
 		if not overlayShape(surface) then error(overlayProblem(surface), 0) end
+		if not plugin.builtin then surface = pluginGuard.overlay(surface, plugin, self.disableFn) end
 	end
 	if self.overlays[name] ~= nil then error("overlay " .. name .. " is registered twice", 0) end
 
@@ -760,13 +795,19 @@ function Registry:addSettings(definition, plugin)
 		error("plugin " .. plugin.name .. " registered settings twice", 0)
 	end
 
+	local view, height = definition.view, definition.height
+	if not plugin.builtin then
+		view = pluginGuard.setting(view, plugin, self.disableFn, pluginGuard.nothing)
+		height = pluginGuard.setting(height, plugin, self.disableFn, || -> 0)
+	end
+
 	---@type beat.PluginSettings
 	local entry = {
 		plugin = plugin,
 		title = definition.title or plugin.name,
 		defaults = definition.defaults,
-		view = definition.view,
-		height = definition.height,
+		view = view,
+		height = height,
 		index = #self.settingsList + 1
 	}
 	self.settingsList[#self.settingsList + 1] = entry
@@ -926,20 +967,29 @@ end
 ---@param value T
 ---@param disable fun(plugin: beat.Plugin, reason: string)
 ---@param name string
+---@param guard function? # `pluginGuard.page` or `pluginGuard.overlay`: of the kind the value is
 ---@return T
-local function applyMod(mod, value, disable, name)
-	if mod.kind == "replace" then return mod.value end
+local function applyMod(mod, value, disable, name, guard)
+	if mod.kind == "replace" then
+		if guard == nil or mod.plugin.builtin then return mod.value end
+		return guard(mod.value, mod.plugin, disable, value)
+	end
 	if mod.plugin.builtin then return mod.fn(value) end
 	local ok, wrapped = pcall(mod.fn, value)
 	if not ok then
 		disable(mod.plugin, tostring(wrapped))
 	elseif wrapped == nil then
 		disable(mod.plugin, "wrap returned nothing for " .. name)
-	else
+	elseif guard == nil or wrapped == value then
 		return wrapped
+	else
+		return guard(wrapped, mod.plugin, disable, value)
 	end
 	return value
 end
+
+-- Services are guarded where they are registered.
+local GUARDS = { pages = pluginGuard.page, overlays = pluginGuard.overlay }
 
 --- The mods registered for one value, applied over it in registration order.
 ---@generic T
@@ -956,11 +1006,36 @@ local function applyMods(self, field, name, value)
 		local disable = self.disableFn
 		for _, mod in ipairs(list) do
 			if not mod.plugin.disabled then
-				value = applyMod(mod, value, disable, name)
+				value = applyMod(mod, value, disable, name, GUARDS[field])
 			end
 		end
 	end
 	return value
+end
+
+--- A surface registered by module name, read. An outside plugin's that cannot be read switches the
+--- plugin off and is answered for, like one that raises.
+---@generic T
+---@param self beat.Registry
+---@param plugin beat.Plugin
+---@param name string
+---@param check fun(value: unknown): T?, string?
+---@param guard fun(surface: T, plugin: beat.Plugin, disable: fun(plugin: beat.Plugin, reason: string)): T
+---@return T
+local function readSurface(self, plugin, name, check, guard)
+	if plugin.builtin then
+		local module, problem = check(require(name))
+		if module == nil then error(problem, 0) end
+		return module
+	end
+	local ok, value = pcall(require, name)
+	local module, problem = nil, value
+	if ok then module, problem = check(value) end
+	if module == nil then
+		self:disable(plugin, tostring(problem))
+		module = {} --[[@as T]]
+	end
+	return guard(module, plugin, self.disableFn)
 end
 
 --- The page surface registered as `kind`, read from its module name on the first ask, with the
@@ -975,10 +1050,8 @@ local function resolvePage(self, kind)
 	-- A page registered by module name is read the first time something asks for it, so a launch
 	-- does not compile every screen the app can open.
 	if type(value) == "string" then
-		local module, problem = checkedPage(require(value))
-		if module == nil then error(problem, 0) end
-		value = module
-		registration.value = module
+		value = readSurface(self, registration.plugin, value, checkedPage, pluginGuard.page)
+		registration.value = value
 	end
 	return applyMods(self, "pages", kind, value)
 end
@@ -993,10 +1066,8 @@ local function resolveOverlay(self, name)
 	if registration == nil then return nil end
 	local value = registration.value
 	if type(value) == "string" then
-		local module, problem = checkedOverlay(require(value))
-		if module == nil then error(problem, 0) end
-		value = module
-		registration.value = module
+		value = readSurface(self, registration.plugin, value, checkedOverlay, pluginGuard.overlay)
+		registration.value = value
 	end
 	return applyMods(self, "overlays", name, value)
 end

@@ -79,6 +79,12 @@ plugin whose requirement is missing or does not match is listed as "Doesn't fit"
 `setup` receives only the handle. A mistake in a built-in stops the app; a mistake in an outside
 plugin is reported and its registrations are rolled back.
 
+An outside plugin that raises later is switched off until the next start, wherever its code was
+called from: a service, a page, an overlay, a settings card, a menu entry, a click handler or a
+canvas. beat goes on without it: its page says that it stopped working, a page or overlay it
+wrapped is the original again, and the error is on the Plugins page and in `beat.log`. A service
+whose `needs` names something this version of beat does not have is switched off the same way.
+
 An outside plugin must namespace its own services, message types, pages, overlays and nav ids
 with `name .. ":"` — `handle.service("my-plugin:search", ...)`, `handle.page("my-plugin:search", ...)`,
 a message type `{ type = "my-plugin:done", custom = true }`. Actions, listeners, interceptors,

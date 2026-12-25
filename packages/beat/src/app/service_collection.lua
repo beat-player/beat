@@ -16,6 +16,7 @@
 ---@field needs string[]? # Services, or provided values, this one is made with
 ---@field on table<string, unknown>? # The message types it answers, each with its handler; each type has one owner. Each service names its handlers' own types on its class, because a handler takes the message class its key names
 ---@field new fun(...): beat.ServiceInstance? # The instance: its state and its methods
+---@field unmet (fun(reason: string))? # An outside plugin's: told of something in `needs` there is none of, which stops the app for one of beat's own
 ---@field step (fun(self: beat.ServiceInstance, now: number): boolean?, boolean|number?, boolean?)? # For a service that keeps none of its state on the instance
 
 --- What a service's `new` returns. Every field past the state is optional: a service takes only
@@ -133,7 +134,14 @@ function Collection:build()
 
 		state[name] = "making"
 		path[#path + 1] = name
-		for _, dependency in ipairs(module.needs or {}) do make(dependency, path) end
+		for _, dependency in ipairs(module.needs or {}) do
+			local missing = self.modules[dependency] == nil and self.provided[dependency] == nil
+			if missing and module.unmet ~= nil then
+				module.unmet(name .. " needs " .. dependency .. ", which this version of beat does not have")
+			else
+				make(dependency, path)
+			end
+		end
 		path[#path] = nil
 
 		local instance = module.new(depsFor(name, module.needs or {}, built))

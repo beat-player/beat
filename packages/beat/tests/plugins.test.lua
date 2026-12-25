@@ -757,6 +757,184 @@ test.it("switches off a plugin whose hook raises, after one report, and carries 
 	test.truthy(reported("still working"), "the rest of the app still delivers messages")
 end)
 
+local pointers = elements.pointers
+
+local function findText(node, value)
+	if elements.textOf(node) == value then return node end
+	local child = node.childFirst
+	for _ = 1, node.childCount do
+		local nextChild = assert(pointers[child])
+		local found = findText(nextChild, value)
+		if found ~= nil then return found end
+		child = nextChild.nextSibling
+	end
+	return nil
+end
+
+--- An app with one outside plugin, on a screen that shows its page.
+---@param setup fun(handle: beat.PluginHandle)
+local function withPlugin(setup)
+	App:init({ scan = false, plugins = { beat.plugin({ name = "bad", version = "1.0.0", setup = setup }) } })
+	App.services.settings.values.root = "/beat-plugin-fixtures"
+	App.services.library.current = fixture()
+	App.services.scan.job = nil
+end
+
+---@return wonderland.Element
+local function shown() return require("beat.app.shell").view(App, assert(App.window)) end
+
+test.it("shows a page that raises as stopped, and stays usable", function()
+	if not canRender then return end
+	local views = 0
+	withPlugin(function(handle)
+		handle.page("bad:page", { view = function(app)
+			views += 1
+			return app:aMethodAnOlderBeatHad()
+		end })
+	end)
+	local screen = wonderland.headless.new(function(window, assets)
+		App.window, App.assets = window, assets
+		App.services.covers:use(assets)
+		return shown()
+	end, { width = 900, height = 600 })
+	App.uiPlugin, App.layoutPlugin = screen.plugins.ui, screen.plugins.layout
+
+	App:act({ type = "navigate", page = { kind = "bad:page" } })
+	screen:draw()
+	screen:draw()
+	test.equal(views, 1, "it is not asked again")
+	test.equal(App.navigator.page.kind, "bad:page")
+	test.truthy(findText(shown(), "bad stopped working") ~= nil, "the page says so")
+	test.truthy(reported("Plugin bad was switched off"))
+	test.truthy(assert(assert(entry("bad")).reason):find("aMethodAnOlderBeatHad", 1, true) ~= nil, "and why is kept for the plugins page")
+
+	App:act({ type = "navigate", page = { kind = "home" } })
+	screen:draw()
+	test.equal(App.navigator.page.kind, "home")
+	App:act({ type = "back" })
+	screen:draw()
+	test.equal(App.navigator.page.kind, "bad:page", "its page is still one to come back to")
+	screen:close()
+	App.uiPlugin, App.layoutPlugin, App.window = nil, nil, nil
+end)
+
+test.it("draws a page that works, and stops one that draws nothing", function()
+	withPlugin(function(handle)
+		handle.page("bad:page", { view = || -> wonderland.div() })
+		handle.page("bad:empty", { view = || -> nil --[[@as wonderland.Element]] })
+	end)
+	App.window = { width = 900, height = 600 }
+	App.navigator:go({ kind = "bad:page" })
+	App.registry:page("bad:page").view(App, App.navigator.page, assert(App.window))
+	test.equal(assert(entry("bad")).state, "loaded")
+	test.truthy(App.registry:page("bad:empty").view(App, App.navigator.page, assert(App.window)) ~= nil)
+	test.equal(assert(entry("bad")).state, "switched off")
+	App.window = nil
+end)
+
+test.it("survives every other call into a page and an overlay", function()
+	for _, call in ipairs({ "key", "new", "update", "leave", "save", "drop", "dropHint" }) do
+		withPlugin(function(handle)
+			handle.page("bad:page", { view = || -> wonderland.div(), [call] = function() error("in " .. call) end })
+		end)
+		App.navigator:go({ kind = "bad:page" })
+		App:act({ type = "bad:unheard", custom = true })
+		local surface = App.registry:page("bad:page")
+		if surface.drop ~= nil then surface.drop(App, App.navigator.page, {}) end
+		if surface.dropHint ~= nil then surface.dropHint(App, App.navigator.page) end
+		App.navigator:go({ kind = "home" })
+		test.equal(App.navigator.page.kind, "home")
+		test.truthy(reported("in " .. call), call)
+	end
+	for _, call in ipairs({ "new", "update", "close", "gone" }) do
+		withPlugin(function(handle)
+			handle.overlay("bad:panel", { new = || -> {}, view = || -> nil, [call] = function() error("in " .. call) end })
+		end)
+		App:open("bad:panel")
+		App:act({ type = "bad:unheard", custom = true })
+		App:closeOverlays(true)
+		test.equal(#App.overlays, 0)
+		test.truthy(reported("in " .. call), call)
+	end
+end)
+
+test.it("puts back a page a plugin wrapped badly", function()
+	withPlugin(function(handle)
+		handle.wrap("page:home", || -> { view = function() error("the wrap exploded") end })
+	end)
+	App.window = { width = 900, height = 600 }
+	local home = App.registry:page("home")
+	test.truthy(home.view(App, App.navigator.page, assert(App.window)) ~= nil, "beat's own page is drawn in the same frame")
+	test.truthy(reported("the wrap exploded"))
+	App.window = nil
+end)
+
+test.it("starts without a service that cannot be made", function()
+	local setups = {
+		["aServiceAnOlderBeatHad"] = { needs = { "aServiceAnOlderBeatHad" }, new = || -> {} },
+		["cannot be made"] = { new = function() error("cannot be made") end },
+		["was not made"] = { new = function() end }
+	}
+	for reason, module in pairs(setups) do
+		withPlugin(function(handle) handle.service("bad:service", module) end)
+		test.truthy(reported(reason), reason)
+		App:act({ type = "toast", text = "still here" })
+		test.truthy(reported("still here"))
+	end
+end)
+
+test.it("saves and closes past a service that cannot", function()
+	withPlugin(function(handle)
+		handle.service("bad:service", { new = || -> {
+			flush = function() error("cannot flush") end,
+			close = function() error("cannot close") end
+		} })
+	end)
+	App.serviceCollection:callEach("flush")
+	test.truthy(reported("cannot flush"))
+	App:init({ scan = false })
+end)
+
+test.it("draws a settings card that raises as nothing", function()
+	withPlugin(function(handle)
+		handle.settings({ defaults = {}, view = function() error("no card") end, height = function() error("no height") end })
+	end)
+	local card
+	for _, candidate in ipairs(App.registry:settings()) do
+		if candidate.plugin.name == "bad" then card = candidate end
+	end
+	local ctx = { plugin = "bad", values = {}, width = 100, set = || -> { type = "keep" } } --[[@as beat.PluginSettingsContext]]
+	card = assert(card)
+	test.equal(card.height(App, ctx), 0)
+	test.truthy(card.view(App, ctx) ~= nil)
+	test.truthy(reported("no height"))
+end)
+
+test.it("goes on after an error in what a plugin left behind, but not after one of beat's own", function()
+	writePlugin("clicky.lua", [[
+		return { name = "clicky", version = "1.0.0", setup = function()
+			_G.__beat_click = function() local _ = nil; return _.x end
+		end }
+	]])
+	App:init({ scan = false })
+	local plugins, handler = App.plugins, { setMode = function() end } --[[@as winit.EventManager]]
+	App.plugins = { { event = function() return _G.__beat_click() end } }
+	App.delivering = true
+	App:dispatch({ name = "aboutToWait" }, handler)
+	test.truthy(reported("Plugin clicky was switched off"))
+	test.equal(assert(entry("clicky")).state, "switched off")
+	App:act({ type = "toast", text = "still delivering" })
+	test.truthy(reported("still delivering"), "what it was in the middle of does not block the next message")
+
+	App.plugins = { { event = function() error("beat's own mistake") end } }
+	local ok, err = pcall(App.dispatch, App, { name = "aboutToWait" }, handler)
+	App.plugins = plugins
+	_G.__beat_click = nil
+	test.equal(ok, false)
+	test.truthy(tostring(err):find("beat's own mistake", 1, true) ~= nil)
+	test.truthy(tostring(err):find("stack traceback", 1, true) ~= nil, "with where it was raised")
+end)
+
 test.it("loads a bundle from the plugins folder and keeps the host's copy of a bundled module", function()
 	writePlugin("probe.lua", PROBE)
 	App:init({ scan = false })
