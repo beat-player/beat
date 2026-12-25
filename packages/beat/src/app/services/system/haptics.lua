@@ -119,7 +119,6 @@ local STRENGTH = {
 	newEqualizerPreset = "tick",
 	editEqualizerPreset = "tick",
 	saveEqualizerPresetRename = "tap",
-	cancelEqualizerPresetRename = "tick",
 	confirmAccent = "tap",
 	-- Scanning and the folder picker.
 	startScan = "tap",

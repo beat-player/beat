@@ -71,13 +71,13 @@ end
 test.it("a frame with nothing new reuses the tiles and still shows every playlist", function()
 	App:init({ scan = false })
 	App.services.library.current = fixture()
-	App.page = App:pageFor({ kind = "playlists" })
+	App.navigator.page = App.navigator:pageFor({ kind = "playlists" })
 	local window = { width = 1080, height = 2400 } --[[@as wonderland.RenderWindow]]
 
 	-- Warm enough frames that the compiler has finished with the page: what it records counts too.
 	for _ = 1, 60 do
 		element.beginFrame()
-		playlistsPage.view(App, App.page --[[@as beat.PageInstance<beat.PlaylistsState>]], window)
+		playlistsPage.view(App, App.navigator.page --[[@as beat.PageInstance<beat.PlaylistsState>]], window)
 	end
 
 	element.beginFrame()
@@ -87,7 +87,7 @@ test.it("a frame with nothing new reuses the tiles and still shows every playlis
 	jit.off()
 	collectgarbage("stop")
 	local before = collectgarbage("count")
-	local root = playlistsPage.view(App, App.page --[[@as beat.PageInstance<beat.PlaylistsState>]], window)
+	local root = playlistsPage.view(App, App.navigator.page --[[@as beat.PageInstance<beat.PlaylistsState>]], window)
 	local allocated = collectgarbage("count") - before
 	collectgarbage("restart")
 	if compiling then jit.on() end

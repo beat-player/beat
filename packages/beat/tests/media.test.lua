@@ -180,7 +180,11 @@ test.it("a leave message writes what services hold and stops the loop", function
 	local flushed, exits = 0, 0
 	---@type beat.App
 	local app = setmetatable({
-		flush = function() flushed += 1 end,
+		serviceCollection = {
+			callEach = function(_, lifecycle)
+				if lifecycle == "flush" then flushed += 1 end
+			end
+		},
 		loopHandler = {
 			exit = function() exits += 1 end,
 			close = function() end,

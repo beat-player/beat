@@ -187,7 +187,7 @@ end
 ---@return number
 local function activeTab(app)
 	if app:overlay("mobile_menu") ~= nil then return #OWN_ITEMS end
-	local kind = app.page.kind
+	local kind = app.navigator.page.kind
 	if kind == "searchAll" then kind = "search" elseif kind == "playlist" then kind = "playlists" end
 	for at = 1, #OWN_ITEMS do
 		if OWN_ITEMS[at].kind == kind then return at end
@@ -279,7 +279,7 @@ local function tabElement(app, ctx, theme, width, at)
 		mark = ui.icon(ctx, glyph)
 	end
 	-- Search already showing asks for its field rather than for the page again.
-	local action = item.kind == "search" and app.page.kind == "search" and FOCUS_SEARCH or item.message
+	local action = item.kind == "search" and app.navigator.page.kind == "search" and FOCUS_SEARCH or item.message
 	local pill = div():style(set.pill):hover(set.hover):clip():onClick(action):children(mark)
 	if opened > 0 then
 		pill:children(text(item.label):style(cache.of(ctx, tabLabelStyle, "mobileNavLabel", colour) --[[@as wonderland.StyleBuilder]]))
@@ -331,7 +331,7 @@ function mobileNav.view(app, props)
 	local ctx = props.ui
 	local theme = app.services.appearance.theme
 	local _, inset = metrics.insets()
-	local page = app.page
+	local page = app.navigator.page
 	local active = activeTab(app)
 	labelWidths(app, ctx)
 	advanceTabs(app, active)

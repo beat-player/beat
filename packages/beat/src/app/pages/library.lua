@@ -151,6 +151,9 @@ end
 ---@type beat.PageSurface
 local libraryPage = {}
 
+---@return beat.Route
+function libraryPage.restore() return { kind = "library" } end
+
 local SORT_LABELS = {
 	title = "Title",
 	artist = "Artist",
@@ -367,8 +370,8 @@ function libraryPage.view(app, page, window)
 	local totalRows = list and #albums or math.ceil(#albums / columns)
 	local contentHeight = headerHeight + theme:space(18) + totalRows * rowHeight
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, contentHeight))
-	local scroll = app.services.scroll:offset(app:pageKey())
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight))
+	local scroll = app.services.scroll:offset(app.navigator:key())
 	local listStart = headerHeight + theme:space(18)
 	local first, last, top = app.services.scroll.slices(
 		#albums,

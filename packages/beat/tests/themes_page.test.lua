@@ -67,7 +67,7 @@ local function themesScreen()
 	fs.write(reef, [[{ "name": "Reef" }]])
 	App:init({ scan = false })
 	App.services.settings.values.root = configDirectory
-	App.page = App:pageFor({ kind = "themes" })
+	App.navigator.page = App.navigator:pageFor({ kind = "themes" })
 	local screen = wonderland.headless.new(function(window, assets)
 		App.window, App.assets = window, assets
 		App.services.covers:use(assets)
@@ -109,13 +109,13 @@ test.skipIf(not canRender)("a press on a theme's name types a new one in its pla
 	press(screen, "s", "s")
 	test.equal(savedName(), "Reefs", "what is typed is the name")
 	press(screen, "return")
-	test.equal(App.page.state.naming, nil, "return is done with it")
+	test.equal(App.navigator.page.state.naming, nil, "return is done with it")
 	test.truthy(textCentre(screen, "Reefs"), "and the shelf says the new one")
 	test.equal(App.services.settings.values.theme, before, "naming a theme does not turn it on")
 
 	local night = assert(textCentre(screen, "Night"))
 	screen:click(night.x, night.y)
-	test.equal(App.page.state.naming, nil, "a built-in theme keeps its name")
+	test.equal(App.navigator.page.state.naming, nil, "a built-in theme keeps its name")
 	test.equal(App.services.settings.values.theme, "night", "a press on it turns it on")
 	screen:close()
 end)
@@ -127,7 +127,7 @@ test.skipIf(not canRender)("leaving the field is being done with the name", func
 	screen:draw()
 	for _ = 1, 4 do press(screen, "backspace") end
 	press(screen, "escape")
-	test.equal(App.page.kind, "themes", "escape leaves the field and not the page")
+	test.equal(App.navigator.page.kind, "themes", "escape leaves the field and not the page")
 	test.truthy(textCentre(screen, savedName() or ""), "a theme with no name typed keeps one")
 	test.truthy((savedName() or ""):match("%S"))
 	screen:close()

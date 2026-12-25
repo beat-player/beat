@@ -40,7 +40,7 @@ end
 ---@param self beat.RippleService
 local function clearLeftBehind(self)
 	local app = self.app
-	local page = app.page
+	local page = app.navigator.page
 	local overlays = app.overlays
 	local overlay = overlays ~= nil and overlays[#overlays] or nil
 

@@ -221,7 +221,7 @@ local function eachRail(sides, visit)
 		App.services.library.current = Library.new("/beat-fixtures")
 		App.services.collections.taxonomy = Taxonomy.new()
 		App.services.collections.taxonomy:addPlaylist("Night Mix", false)
-		App.page = App:pageFor({ kind = "home" })
+		App.navigator.page = App.navigator:pageFor({ kind = "home" })
 
 		for _, side in ipairs(sides) do
 			local screen = wonderland.headless.new(function(window, assets)

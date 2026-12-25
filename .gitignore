@@ -4,6 +4,7 @@
 .lde-native/
 /beat
 /packages/beat/beat
+/packages/beat/web/
 /packages/beat/docs/
 /packages/beat/dist/
 lde.lock

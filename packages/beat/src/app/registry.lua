@@ -15,7 +15,7 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@class beat.PageState
 
 --- A page of the app, found by its route kind rather than by a module name. `S` is the state the
---- page module declares; `App.page` and the history hold one without naming it.
+--- page module declares; the navigator's page and its history hold one without naming it.
 ---@class beat.PageInstance<S: beat.PageState = beat.PageState>
 ---@field kind string
 ---@field id number?
@@ -29,11 +29,44 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field id number?
 ---@field category "albums"|"artists"|"tracks"?
 
+--- A page written down for the next launch. It is not a route: an album or artist is named by
+--- what the library files it under -- a key or a name that survives a rescan -- rather than the
+--- id the page was built with, which is only the order that scan found things in.
+---@class beat.SavedPage
+---@field kind string
+---@field category "albums"|"artists"|"tracks"?
+---@field albumKey string?
+---@field artistName string?
+---@field playlistId number?
+
+--- A page as the settings file wrote it down: its fields are whatever JSON decoded, so each is
+--- unknown until the page's `restore` reads it.
+---@class beat.SavedPageInput
+---@field kind string
+---@field category unknown
+---@field albumKey unknown
+---@field artistName unknown
+---@field playlistId unknown
+
+--- What the window shows while files are dragged over a page that takes them.
+---@class beat.DropHint
+---@field icon string
+---@field title string
+---@field copy string
+
+--- What a page module answers. Besides drawing and messages: `save` is what the next launch reopens
+--- the page from, its kind alone when absent; `restore` is the route a saved page reopens, nil when
+--- it no longer resolves, and a page without one is not reopened; `drop` is true when it took the
+--- files dropped on the window; `dropHint` is what the window says while files are dragged over it.
 ---@class beat.PageSurface
 ---@field key (fun(page: beat.PageKey): string)? # Which page this is, for scroll and for not navigating to itself; the kind when absent
 ---@field new (fun(app: beat.App, page: beat.PageInstance): beat.PageState?)? # The state a page starts with
 ---@field update (fun(app: beat.App, page: beat.PageInstance, message: beat.AnyMessage): boolean?)? # True when the message was this page's
 ---@field leave (fun(app: beat.App, page: beat.PageInstance))? # What the page drops when it is left
+---@field save (fun(app: beat.App, page: beat.PageInstance): beat.SavedPage)?
+---@field restore (fun(app: beat.App, saved: beat.SavedPageInput): beat.Route?)?
+---@field drop (fun(app: beat.App, page: beat.PageInstance, paths: string[]): boolean?)?
+---@field dropHint (fun(app: beat.App, page: beat.PageInstance): beat.DropHint?)?
 ---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element
 ---@field header (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element?, number)? # What stays put above the page's scrolling body, and its height; nil scrolls the whole page
 
@@ -74,12 +107,12 @@ local ServiceCollection = require("beat.app.service_collection")
 ---@field playlist_adder beat.PlaylistAdderState
 ---@field playlist_delete beat.PlaylistDeleteState
 ---@field playlist_dialog beat.PlaylistDialogState
----@field playlist_picker beat.PlaylistPickerState
+---@field playlist_picker beat.CollectionPickerState
 ---@field queue beat.QueueState
 ---@field sort_menu beat.OverlayState
 ---@field tag_delete beat.TagDeleteState
 ---@field tag_dialog beat.TagDialogState
----@field tag_picker beat.TagPickerState
+---@field tag_picker beat.CollectionPickerState
 ---@field tasks beat.TasksPanelState
 ---@field theme_rename beat.ThemeRenameState
 ---@field track_delete beat.TrackDeleteState
@@ -976,6 +1009,13 @@ local function resolveService(self, name)
 	local registration = self.services[name]
 	if registration == nil then return nil end
 	return applyMods(self, "services", name, registration.value)
+end
+
+--- Whether a page is registered for a kind: a saved page whose plugin is gone has none.
+---@param kind string
+---@return boolean
+function Registry:hasPage(kind)
+	return self.pages[kind] ~= nil
 end
 
 ---@param kind string

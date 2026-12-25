@@ -337,11 +337,11 @@ if mode then
 	local scrollStep = tonumber(os.getenv("BEAT_BENCH_STEP") or "") or 40
 
 	App.services.settings.values.view = pageName == "library-list" and "list" or "grid"
-	App.page = App:pageFor(route)
+	App.navigator.page = App.navigator:pageFor(route)
 	draw()
 	if pageName == "search" then App:act({ type = "search", value = "the night" }) end
 	settleCovers()
-	App.services.scroll.offsets[App:pageKey()] = 0
+	App.services.scroll.offsets[App.navigator:key()] = 0
 	draw()
 
 	local function percentiles(times)
@@ -506,7 +506,7 @@ if mode then
 	warm(120)
 
 	if mode == "scroll" then
-		local key = App:pageKey()
+		local key = App.navigator:key()
 		run("scroll " .. pageName, frames, function(at)
 			App.services.scroll.offsets[key] = at * scrollStep
 			if stepCovers and at % 8 == 0 then App.services.covers:step(now()) end
@@ -516,7 +516,7 @@ if mode then
 	elseif mode == "playing" or mode == "now-playing" then
 		local state = installPlayer(assert(library.albums[1]))
 		local spectrum = App.services.playback.spectrum
-		App.page = App:pageFor(route)
+		App.navigator.page = App.navigator:pageFor(route)
 		if mode == "now-playing" then
 			App:open("now_playing")
 			App.services.motion.clock:set("overlay.now_playing", 1)
@@ -563,7 +563,7 @@ local pages = {
 }
 
 for _, route in ipairs(pages) do
-	App.page = App:pageFor(route)
+	App.navigator.page = App.navigator:pageFor(route)
 	viewTime = 0
 	local cold = now()
 	draw()
@@ -572,9 +572,9 @@ for _, route in ipairs(pages) do
 	scenario("redraw " .. route.kind, 60, nil, draw)
 end
 
-App.page = App:pageFor({ kind = "library" })
+App.navigator.page = App.navigator:pageFor({ kind = "library" })
 settleCovers()
-local key = App:pageKey()
+local key = App.navigator:key()
 scenario("scroll library grid", 240, function(frame)
 	App.services.scroll.offsets[key] = frame * 40
 	if frame % 8 == 0 then App.services.covers:step(now()) end
@@ -613,7 +613,7 @@ scenario("navigate artists", 60, function(frame)
 	App:act({ type = "navigate", page = { kind = "artist", id = artist.id } })
 end, draw)
 
-App.page = App:pageFor({ kind = "search" })
+App.navigator.page = App.navigator:pageFor({ kind = "search" })
 local typed = "the night"
 scenario("search typing", #typed, function(frame)
 	App:act({ type = "search", value = typed:sub(1, frame) })
@@ -621,7 +621,7 @@ end, draw)
 scenario("redraw search results", 60, nil, draw)
 App:act({ type = "search", value = "" })
 
-App.page = App:pageFor({ kind = "home" })
+App.navigator.page = App.navigator:pageFor({ kind = "home" })
 App.services.motion.clock.reduce = false
 local slideStart = now()
 scenario("page slide", 64, function(frame)
@@ -633,7 +633,7 @@ end, draw)
 -- and the spectrum is given new levels every frame as the decoder would.
 do
 	local state = installPlayer(assert(library.albums[1]))
-	App.page = App:pageFor({ kind = "home" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
 	settleCovers()
 	local spectrum = App.services.playback.spectrum
 	---@type wonderland.RenderWindow

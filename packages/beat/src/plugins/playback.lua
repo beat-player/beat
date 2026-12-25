@@ -4,6 +4,7 @@ local beat = require("beat")
 local playback = require("beat.app.services.playback")
 local equalizer = require("beat.app.services.equalizer")
 local media = require("beat.app.services.system.media")
+local tray = require("beat.app.services.system.tray")
 
 -- Overlays are named by module, not read here: one is read when it is first opened.
 local nowPlaying = "beat.app.overlays.now_playing"
@@ -18,6 +19,8 @@ return beat.plugin({ name = "playback", version = "1.0.0", author = "beat", desc
 	handle.service("equalizer", equalizer)
 	-- The lock screen's player and the shade's controls, on a phone.
 	handle.service("media", media)
+	-- The notification-area icon a minimized window goes to, whose menu is the player's controls.
+	handle.service("tray", tray)
 
 	handle.overlay("now_playing", nowPlaying)
 	handle.overlay("more", more)

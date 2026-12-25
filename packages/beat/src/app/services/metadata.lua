@@ -9,7 +9,7 @@
 -- allowed, they are written again, and denied, their tracks keep the tags they had.
 local path = require("path")
 local threading = require("threading")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 local platform = require("beat.platform")
 local artwork = require("beat.music.artwork")
 local artworkCache = require("beat.music.artwork_cache")
@@ -252,7 +252,7 @@ local function finishAll(self)
 	if current ~= nil and self.app ~= nil then
 		for oldId, newId in pairs(moved) do
 			if current:album(oldId) == nil and current:album(newId) ~= nil then
-				self.app:followAlbum(oldId, newId)
+				self.app.navigator:follow("album", oldId, newId)
 			end
 		end
 	end

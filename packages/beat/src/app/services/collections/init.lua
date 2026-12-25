@@ -4,7 +4,7 @@
 -- place that writes them, and everything that shows them hears about a change here rather than
 -- being told to redraw.
 local names = require("beat.music.names")
-local TagStore = require("beat.app.services.collections.store")
+local Taxonomy = require("beat.app.services.collections.taxonomy")
 local Signal = require("beat.app.signal")
 local time = require("wonderland.time")
 
@@ -68,23 +68,30 @@ Collections.needs = { "library", "toasts", "options", "app" }
 -- nothing. Callers only read them.
 local NO_TAGS = {}
 
+--- Drops everything derived from the library and the taxonomy, so no cached array keeps old tracks
+--- alive.
+---@param self beat.CollectionsService
+local function forgetDerived(self)
+	self.playlistTracksCache = {}
+	self.recentPlaylistsCache = nil
+	self.itemTagsCache = setmetatable({}, { __mode = "k" })
+	self.playlistKeysCache = setmetatable({}, { __mode = "k" })
+end
+
 ---@param deps { library: beat.LibraryService, toasts: beat.ToastsService, app: beat.App?, options: { taxonomy: beat.Taxonomy? }? }
 ---@return beat.CollectionsService
 function Collections.new(deps)
 	local reused = deps.options ~= nil and deps.options.taxonomy or nil
 	local self = setmetatable({
 		app = deps.app,
-		taxonomy = reused or TagStore.load(),
+		taxonomy = reused or Taxonomy.load(),
 		library = deps.library,
 		toasts = deps.toasts,
 		changed = Signal.new(),
 		playlistDeleted = Signal.new(),
-		dirtyAt = nil,
-		playlistTracksCache = {},
-		recentPlaylistsCache = nil,
-		itemTagsCache = setmetatable({}, { __mode = "k" }),
-		playlistKeysCache = setmetatable({}, { __mode = "k" })
+		dirtyAt = nil
 	}, Collections)
+	forgetDerived(self)
 
 	-- The cache loaded at start is a library the tags from a version-1 file can be claimed against
 	-- before anything draws. A scan starts from an empty library and its tracks arrive one at a
@@ -106,20 +113,17 @@ end
 function Collections:adopt(library)
 	if library == nil then return end
 	-- A library being replaced drops what was derived from the old one even where the taxonomy did
-	-- not move: the cached arrays would otherwise keep its tracks alive until each playlist's row
-	-- was drawn again.
-	self.playlistTracksCache = {}
-	self.itemTagsCache = setmetatable({}, { __mode = "k" })
-	self.playlistKeysCache = setmetatable({}, { __mode = "k" })
+	-- not move.
+	forgetDerived(self)
 	if self.taxonomy:adopt(library) then self:save() end
 end
 
 --- Writes the taxonomy. The document is encoded here, where it is small, and written by the file
 --- worker, so the toggle that asked for it does not hold the frame drawing its check; listeners are
---- told as the write is queued, and `TagStore.load` reads what the queue will leave.
+--- told as the write is queued, and `Taxonomy.load` reads what the queue will leave.
 function Collections:save()
 	self.dirtyAt = nil
-	local ok = TagStore.save(self.taxonomy)
+	local ok = self.taxonomy:save()
 	if not ok then
 		self.toasts:show("Could not save tags", "error")
 		return
@@ -178,6 +182,17 @@ local function isTrackItem(value)
 	return type((value --[[@as beat.Track]]).albumId) == "number"
 end
 
+--- The album or track a picker or a menu names, in the library showing.
+---@param kind "track"|"album"|string
+---@param id number
+---@return beat.Album|beat.Track|nil
+function Collections:item(kind, id)
+	local library = self.library.current
+	if library == nil then return nil end
+	if kind == "album" then return library:album(id) end
+	return library:track(id)
+end
+
 --- The tags an item carries, as a set read from the taxonomy once per revision: an album's set is
 --- every tag all of its tracks carry, so the picker's row check is one lookup rather than a walk of
 --- the album for every tag it lists. The sets are derived state, so they are kept until the
@@ -187,14 +202,8 @@ end
 ---@return table<number, boolean>
 function Collections:itemTagSet(kind, id)
 	local library = self.library.current
-	if library == nil then return NO_TAGS end
-	local item
-	if kind == "album" then
-		item = library:album(id)
-	else
-		item = library:track(id)
-	end
-	if item == nil then return NO_TAGS end
+	local item = self:item(kind, id)
+	if library == nil or item == nil then return NO_TAGS end
 
 	local taxonomy = self.taxonomy
 	local entry = self.itemTagsCache[item]
@@ -295,28 +304,16 @@ end
 ---@param on boolean
 ---@return number changed # How many tracks the tag was put on or taken off
 function Collections:setItemTag(kind, id, tagId, on)
-	local library = self.library.current
 	local taxonomy = self.taxonomy
-	if library == nil or taxonomy.tagById[tagId] == nil then return 0 end
+	local item = self:item(kind, id)
+	if item == nil or taxonomy.tagById[tagId] == nil then return 0 end
 	local changed = 0
-	if kind == "album" then
-		local album = library:album(id)
-		if album == nil then return 0 end
-		local tracks = album.tracks
-		for at = 1, #tracks do
-			local key = names.trackKey(tracks[at])
-			if taxonomy:isTagged(key, tagId) ~= on then
-				taxonomy:setTag(key, tagId, on)
-				changed += 1
-			end
-		end
-	else
-		local track = library:track(id)
-		if track == nil then return 0 end
-		local key = names.trackKey(track)
+	local tracks = isAlbumItem(item) and item.tracks or { item }
+	for at = 1, #tracks do
+		local key = names.trackKey(tracks[at])
 		if taxonomy:isTagged(key, tagId) ~= on then
 			taxonomy:setTag(key, tagId, on)
-			changed = 1
+			changed += 1
 		end
 	end
 	return changed
@@ -351,36 +348,76 @@ function Collections:createTag(name, kind, id)
 	return tag, applied
 end
 
+--- Renames a visible tag and its automatic playlist; nil when the name is empty or taken.
+---@param tagId number
+---@param name string
+---@return beat.Tag?
+function Collections:renameTag(tagId, name)
+	local tag = self.taxonomy:renameTag(tagId, name)
+	if tag ~= nil then self:save() end
+	return tag
+end
+
+--- A playlist the listener made: by hand, and from tags as well when any are given.
+---@param name string
+---@param tagIds number[]
+---@param match "all"|"any"
+---@return beat.Playlist? # Nil when the name is empty
+function Collections:createPlaylist(name, tagIds, match)
+	local playlist = self.taxonomy:addPlaylist(name, #tagIds > 0, tagIds, match, { manual = true })
+	if playlist ~= nil then self:save() end
+	return playlist
+end
+
+--- A playlist holding one album or track, named after it. A playlist cannot be renamed and a bare
+--- "New playlist" would be a name it kept forever, so the item's own name is numbered when a list
+--- already has it.
+---@param item beat.Album|beat.Track
+---@return beat.Playlist?
+function Collections:createPlaylistWith(item)
+	local title = item.title
+	if title == nil or title:match("%S") == nil then title = "New playlist" end
+	local taken = {}
+	for _, playlist in ipairs(self.taxonomy.playlists) do taken[names.fold(playlist.name)] = true end
+	local name = title
+	local suffix = 2
+	while taken[names.fold(name)] do
+		name = title .. " " .. suffix
+		suffix += 1
+	end
+	local playlist = self.taxonomy:addPlaylist(name, false, nil, nil, { manual = true })
+	if playlist ~= nil then self:setPlaylistItem(playlist, item, true) end
+	return playlist
+end
+
+--- Puts an album's tracks or one track into a playlist by hand, or takes them out, and writes.
+---@param playlist beat.Playlist
+---@param item beat.Album|beat.Track
+---@param on boolean
+function Collections:setPlaylistItem(playlist, item, on)
+	if isAlbumItem(item) then
+		self.taxonomy:setPlaylistAlbum(playlist, item, on)
+	elseif isTrackItem(item) then
+		self.taxonomy:setPlaylistTrack(playlist, names.trackKey(item), on)
+	end
+	self:save()
+end
+
+--- A playlist the listener may delete: one they made, not a built-in list or a tag's own.
+---@param playlistId number
+---@return beat.Playlist?
+function Collections:deletablePlaylist(playlistId)
+	local playlist = self.taxonomy:playlist(playlistId)
+	if playlist == nil or playlist.builtin or playlist.autoTagId ~= nil then return nil end
+	return playlist
+end
+
 ---@param self beat.CollectionsService
 ---@param playlist beat.Playlist
 local function forgetPlaylistCaches(self, playlist)
 	self.playlistTracksCache[playlist] = nil
 	self.playlistKeysCache[playlist] = nil
 	self.recentPlaylistsCache = nil
-end
-
----@param list beat.PageInstance[]
----@param playlistId number
-local function removePlaylistPages(list, playlistId)
-	for at = #list, 1, -1 do
-		local page = list[at]
-		if page.kind == "playlist" and page.id == playlistId then table.remove(list, at) end
-	end
-end
-
---- Leaves a playlist's page if it is showing and drops it from the back and forward history:
---- the page would otherwise have nowhere to navigate and no list to draw.
----@param app beat.App
----@param playlistId number
-local function leaveDeletedPlaylist(app, playlistId)
-	local page = app.page
-	local showing = page ~= nil and page.kind == "playlist" and page.id == playlistId
-	removePlaylistPages(app.history, playlistId)
-	removePlaylistPages(app.future, playlistId)
-	if showing then
-		app:go({ kind = "playlists" })
-		removePlaylistPages(app.history, playlistId)
-	end
 end
 
 --- Removes a tag and its automatic playlist. The caller draws the frame; a used tag comes here
@@ -407,15 +444,16 @@ end
 --- list leaves for the playlists screen.
 ---@param playlistId number
 function Collections:deletePlaylist(playlistId)
-	local playlist = self.taxonomy:playlist(playlistId)
-	if playlist == nil or playlist.builtin or playlist.autoTagId ~= nil then return end
+	local playlist = self:deletablePlaylist(playlistId)
+	if playlist == nil then return end
 	self.taxonomy:removePlaylist(playlistId)
 	forgetPlaylistCaches(self, playlist)
 	self:save()
 	self.playlistDeleted:fire(playlistId)
 	self.toasts:show("Playlist deleted · " .. playlist.name)
+	-- The list's page would otherwise have nowhere to navigate and no list to draw.
 	local app = self.app
-	if app ~= nil then leaveDeletedPlaylist(app, playlistId) end
+	if app ~= nil then app.navigator:forget("playlist", { [playlistId] = true }, { kind = "playlists" }) end
 end
 
 --- Takes one row out of a manual playlist. `index` names the track the page listed; a manual
@@ -430,8 +468,7 @@ function Collections:removePlaylistTrack(playlistId, index)
 	if playlist == nil or playlist.builtin or playlist.smart or not playlist.manual then return nil end
 	local track = self:playlistTracks(playlist)[index]
 	if track == nil then return nil end
-	self.taxonomy:setPlaylistTrack(playlist, names.trackKey(track), false)
-	self:save()
+	self:setPlaylistItem(playlist, track, false)
 	self.toasts:show("Removed from " .. playlist.name)
 	return track
 end
@@ -448,8 +485,7 @@ function Collections:restorePlaylistTrack(playlistId, trackId)
 	local library = self.library.current
 	local track = library ~= nil and library:track(trackId) or nil
 	if playlist == nil or track == nil or playlist.builtin or playlist.smart or not playlist.manual then return nil end
-	self.taxonomy:setPlaylistTrack(playlist, names.trackKey(track), true)
-	self:save()
+	self:setPlaylistItem(playlist, track, true)
 	return track
 end
 
@@ -464,9 +500,7 @@ function Collections:forgetTracks(keys)
 		if self.taxonomy:forgetTrack(key) then changed = true end
 	end
 	if not changed then return end
-	self.playlistTracksCache = {}
-	self.itemTagsCache = setmetatable({}, { __mode = "k" })
-	self.playlistKeysCache = setmetatable({}, { __mode = "k" })
+	forgetDerived(self)
 	self:save()
 end
 
@@ -486,8 +520,8 @@ Collections.on = {
 	deletePlaylist = function(self, message)
 		if not isCollectionsService(self) then return end
 		if message.type ~= "deletePlaylist" then return end
-		local playlist = self.taxonomy:playlist(message.id)
-		if playlist == nil or playlist.builtin or playlist.autoTagId ~= nil then return end
+		local playlist = self:deletablePlaylist(message.id)
+		if playlist == nil then return end
 		local app = self.app
 		if app ~= nil then
 			app:open("playlist_delete", { id = playlist.id })

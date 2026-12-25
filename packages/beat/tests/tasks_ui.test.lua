@@ -119,7 +119,7 @@ test.skipIf(not canRender)("shows the task button only while there are tasks", f
 	local settingsState = {}
 	---@type beat.PageInstance<TasksUiTest.SettingsState>
 	local settingsPage = { kind = "settings", state = settingsState }
-	App.page = settingsPage
+	App.navigator.page = settingsPage
 
 	local previousLayout = App.layoutPlugin
 	---@type wonderland.Headless?
@@ -162,7 +162,7 @@ test.skipIf(not canRender)("draws the task panel at desktop and phone widths", f
 	local settingsState = {}
 	---@type beat.PageInstance<TasksUiTest.SettingsState>
 	local settingsPage = { kind = "settings", state = settingsState }
-	App.page = settingsPage
+	App.navigator.page = settingsPage
 
 	local tasks = App.services.tasks
 	tasks:start({

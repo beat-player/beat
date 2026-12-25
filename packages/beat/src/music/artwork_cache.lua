@@ -54,6 +54,53 @@ function artworkCache.fileIn(directory, source, modified, maxSide)
 	return path.join(directory, md5.sumhexa(key) .. ".jpg")
 end
 
+--- The cache file a track's cover is written to: the picture inside its file, named by the file's
+--- modified time, or the picture beside it, named by the picture's own (the track's when the scan
+--- did not stat it). Nil when the track has neither.
+---@param root string
+---@param track { path: string, hasPicture: boolean, coverPath: string?, modified: number?, coverModified: number? }
+---@param maxSide number
+---@return string? file
+function artworkCache.fileFor(root, track, maxSide)
+	if track.hasPicture then return artworkCache.file(root, track.path, track.modified, maxSide) end
+	if track.coverPath == nil then return nil end
+	return artworkCache.file(root, track.coverPath, track.coverModified or track.modified, maxSide)
+end
+
+--- Writes one fitted cover to its cache file and closes the image, making the cache directory
+--- when a cleaned cache took it with it.
+---@param file string
+---@param fitted image.Image
+---@return string? file
+---@return string? err
+function artworkCache.write(file, fitted)
+	local folder = path.dirname(file)
+	if not fs.isdir(folder) then
+		fs.mkdirAll(folder)
+		if not fs.isdir(folder) then
+			fitted:close()
+			return nil, "cannot create " .. folder
+		end
+	end
+
+	local encoded, encodeErr = fitted:encode("jpg", { quality = 90 })
+	fitted:close()
+	if encoded == nil then return nil, encodeErr end
+
+	-- Inspectors may race for the same album's cache file when an album spans folders, and a
+	-- cover worker may be making one again while the scan writes it. Write a sibling temporary and
+	-- rename it into place, so a reader never sees a partial JPEG.
+	local temp = file .. "." .. tostring(os.time()) .. "." .. tostring(math.random(1, 1000000)) .. ".tmp"
+	if not fs.write(temp, encoded) then return nil, "cannot write " .. temp end
+	local moved, moveErr = fs.move(temp, file)
+	if not moved then
+		fs.delete(temp)
+		return nil, moveErr or ("cannot move " .. temp)
+	end
+
+	return file, nil
+end
+
 --- Remove cached covers this scan did not use. Called only after a complete, successful scan:
 --- a cancelled or failed scan must leave the previous cache alone.
 ---@param root string

@@ -11,7 +11,7 @@ local threading = require("threading")
 local files = require("beat.files")
 local paths = require("beat.paths")
 local App = require("beat.app")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 local backupArchive = require("beat.app.services.backup.archive")
 
 local realDirectory = paths.directory

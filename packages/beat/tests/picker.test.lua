@@ -1,7 +1,7 @@
 require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
-local picker = require("beat.app.services.scan.picker")
+local picker = require("beat.app.services.system.picker")
 
 local function resultFile(value)
 	local file = os.tmpname() .. "-beat-picker-test"

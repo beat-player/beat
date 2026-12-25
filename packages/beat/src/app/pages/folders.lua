@@ -31,6 +31,9 @@ local WELCOME = { type = "onboardingWelcome" }
 ---@type beat.PageSurface
 local folders = {}
 
+---@return beat.Route
+function folders.restore() return { kind = "folders" } end
+
 -- The path field takes typing and answers Enter. It is handed the value it was typed, but its
 -- submit handler is not, so the draft is read from the page the app is showing. Neither handler
 -- needs the frame that drew it, so one pair is made for the app rather than a closure a frame.
@@ -49,11 +52,11 @@ local function pathHandler(app)
 		pair = {
 			---@param value string
 			input = function(value)
-				local state = app.page.state
+				local state = app.navigator.page.state
 				if state ~= nil then state.pathDraft = value end
 			end,
 			submit = function()
-				local state = app.page.state
+				local state = app.navigator.page.state
 				return { type = "folderGo", path = state ~= nil and state.pathDraft or nil }
 			end
 		}
@@ -71,7 +74,7 @@ local scrollHandlers = setmetatable({}, { __mode = "k" })
 local function scrollHandler(app)
 	local handler = scrollHandlers[app]
 	if handler == nil then
-		handler = |by, to| -> { type = "scroll", key = app:pageKey(), by = by, to = to }
+		handler = |by, to| -> { type = "scroll", key = app.navigator:key(), by = by, to = to }
 		scrollHandlers[app] = handler
 	end
 	return handler
@@ -156,7 +159,7 @@ function folders.update(app, page, message)
 		app:act({ type = "startScan", root = message.path or state.path })
 		return true
 	elseif message.type == "cancelFolders" then
-		app:back()
+		app.navigator:back()
 		return true
 	else
 		return false

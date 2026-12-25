@@ -8,7 +8,6 @@
 local fs = require("fs")
 local path = require("path")
 local names = require("beat.music.names")
-local Library = require("beat.music.library")
 local audio = require("treble.audio")
 
 local AUDIO = { flac = true, mp3 = true, opus = true, ogg = true, wav = true, m4a = true }
@@ -30,7 +29,6 @@ local JUNK = { ["@eaDir"] = true, ["#recycle"] = true, ["System Volume Informati
 
 ---@class beat.Scanner
 ---@field root string
----@field library beat.Library? # Built only when the caller wants the rows as well as the events
 ---@field phase "enumerate"|"inspect"|"done"|"cancelled"
 ---@field files string[] # Paths, with the rest of the entry made when it is inspected
 ---@field entryIndex number # The next file `takeEntries` hands over
@@ -46,9 +44,12 @@ local JUNK = { ["@eaDir"] = true, ["#recycle"] = true, ["System Volume Informati
 ---@field errors { path: string, message: string }[]
 ---@field current string?
 ---@field version number
----@field onTrack fun(info: treble.audio.Inspect, entry: { path: string, dir: string, name: string, ext: string, modifyTime: number? }, cover: string?)?
+---@field onTrack fun(info: treble.audio.Inspect, entry: beat.ScannedFile, cover: string?)? # Each file read
 local Scanner = {}
 Scanner.__index = Scanner
+
+--- One file the inspection pass read, as `onTrack` is handed it.
+---@alias beat.ScannedFile { path: string, dir: string, name: string, ext: string, modifyTime: number? }
 
 --- A normalized path, typed where the path module's own table does not name its answer.
 ---@param p string
@@ -58,16 +59,13 @@ local function normalize(p)
 end
 
 ---@param root string
----@param opts { library: boolean? }? # `library = false` is the scan job: it builds its own rows, not a second copy
 ---@return beat.Scanner
-function Scanner.new(root, opts)
+function Scanner.new(root)
 	local normalized = normalize(root)
-	local keepLibrary = opts == nil or opts.library ~= false
 
 	return setmetatable(
 		{
 			root = normalized,
-			library = keepLibrary ? Library.new(normalized) : nil,
 			phase = "enumerate",
 			files = {},
 			entryIndex = 1,
@@ -203,7 +201,6 @@ local function inspectOne(self)
 	if entry == nil then
 		self.phase = "done"
 		self.current = nil
-		if self.library ~= nil then self.library:finish() end
 		self.version += 1
 		return
 	end
@@ -227,10 +224,8 @@ local function inspectOne(self)
 			}
 		end
 	else
-		local cover = self.dirCovers[dir]
-		if self.library ~= nil then self.library:add(info, fileEntry, cover) end
 		self.trackCount += 1
-		if self.onTrack ~= nil then self.onTrack(info, fileEntry, cover) end
+		if self.onTrack ~= nil then self.onTrack(info, fileEntry, self.dirCovers[dir]) end
 	end
 
 	self.version += 1

@@ -5,28 +5,8 @@
 local beat = require("beat")
 local debug = require("beat.app.services.debug")
 
----@type beat.OverlaySurface
-local overlay = {}
-
-function overlay.new()
-	return {}
-end
-
----@param app beat.App
----@param _overlay beat.OverlayInstance
----@param window wonderland.RenderWindow
----@return wonderland.Element
-function overlay.view(app, _overlay, window)
-	return debug.overlay(app, window)
-end
-
-return beat.plugin({
-	name = "debug",
-	version = "1.0.0",
-	author = "beat",
-	description = "FPS, frame time and memory over the top of the screen",
-	setup = function(handle)
-		handle.service("debug", debug)
-		handle.overlay("debug", overlay)
-	end
-})
+return beat.plugin({ name = "debug", version = "1.0.0", author = "beat", description = "FPS, frame time and memory over the top of the screen", setup = function(handle)
+	handle.service("debug", debug)
+	-- The shell draws this overlay itself, under the toasts, without opening it.
+	handle.overlay("debug", { new = || -> {}, view = |app, _overlay, window| -> debug.overlay(app, window) })
+end })

@@ -188,7 +188,7 @@ local newTileProps = {
 	width = 0,
 	mobile = false,
 	ui = nil --[[@as beat.ui.Context]],
-	onCreate = { type = "open", overlay = "playlist_dialog", smart = false }
+	onCreate = { type = "open", overlay = "playlist_dialog" }
 }
 
 -- The props of the icons the tags draw, written again for each one: the icon reads them and keeps
@@ -270,21 +270,6 @@ local function flushTagLine(tagRows, tagLine, lineStyle)
 	return {}, 0
 end
 
---- The tags worth drawing, kept against the taxonomy revision: the page asks every frame, and the
---- answer is the same list until a tag is made, renamed or removed.
----@type { taxonomy: beat.Taxonomy, revision: number, tags: beat.Tag[] }?
-local tagsCache
-
----@param taxonomy beat.Taxonomy
-local function visibleTags(taxonomy)
-	local kept = tagsCache
-	if kept == nil or kept.taxonomy ~= taxonomy or kept.revision ~= taxonomy.revision then
-		kept = { taxonomy = taxonomy, revision = taxonomy.revision, tags = taxonomy:visibleTags() }
-		tagsCache = kept
-	end
-	return kept.tags
-end
-
 local NEW_TAG = { type = "open", overlay = "tag_dialog" }
 
 -- The four headings' props, written again for each heading: the component reads them and keeps
@@ -295,7 +280,42 @@ local sectionProps = { title = "" }
 ---@type beat.PageSurface
 local playlists = {}
 
-function playlists.new()
+---@return beat.Route
+function playlists.restore() return { kind = "playlists" } end
+
+---@param app beat.App
+---@param state beat.PlaylistsState
+local function stopEditing(app, state)
+	state.tagEditId = nil
+	state.tagEditDraft = ""
+	app:focusField(nil)
+end
+
+-- The collections services this page listens to, so a page opened again does not listen twice.
+---@type table<beat.CollectionsService, true>
+local listening = setmetatable({}, { __mode = "k" })
+
+--- A tag deleted while this page shows -- from its own pill, or from the dialog that pill opens --
+--- takes the page's edit and hover with it once collections announce the change, as the search
+--- service drops it from its filter. A page in the history already let both go when it was left.
+---@param app beat.App
+local function listen(app)
+	local collections = app.services.collections
+	if listening[collections] then return end
+	listening[collections] = true
+	collections.changed:connect(function()
+		local page = app.navigator.page
+		if page.kind ~= "playlists" then return end
+		local state = page.state --[[@as beat.PlaylistsState]]
+		local tagById = collections.taxonomy.tagById
+		if state.tagEditId ~= nil and tagById[state.tagEditId] == nil then stopEditing(app, state) end
+		if state.hoverTagId ~= nil and tagById[state.hoverTagId] == nil then state.hoverTagId = nil end
+	end)
+end
+
+---@param app beat.App
+function playlists.new(app)
+	listen(app)
 	---@type beat.PlaylistsState
 	return { tagEditId = nil, tagEditDraft = "", hoverTagId = nil }
 end
@@ -327,20 +347,15 @@ function playlists.update(app, page, message)
 		app:refresh()
 		return true
 	elseif message.type == "cancelTagEdit" then
-		state.tagEditId = nil
-		state.tagEditDraft = ""
-		app:focusField(nil)
+		stopEditing(app, state)
 		app:refresh()
 		return true
 	elseif message.type == "renameTag" then
-		local tag = app.services.collections.taxonomy:renameTag(state.tagEditId --[[@as number]],  state.tagEditDraft )
+		local tag = app.services.collections:renameTag(state.tagEditId --[[@as number]], state.tagEditDraft)
 		if tag == nil then
 			app.services.toasts:show("Choose a tag name that is not already used", "error")
 		else
-			app.services.collections:save()
-			state.tagEditId = nil
-			state.tagEditDraft = ""
-			app:focusField(nil)
+			stopEditing(app, state)
 			app.services.toasts:show("Tag renamed · " .. tag.name)
 		end
 		app:refresh()
@@ -359,15 +374,6 @@ function playlists.update(app, page, message)
 			if tag.count > 0 then
 				app:open("tag_delete", { id = tag.id })
 			else
-				-- The row's hover and the name field if this tag was being edited belong to this
-				-- page, so they go with the tag here; the search service drops it from its filter
-				-- when collections announce the change.
-				if state.tagEditId == tag.id then
-					state.tagEditId = nil
-					state.tagEditDraft = ""
-					app:focusField(nil)
-				end
-				if state.hoverTagId == tag.id then state.hoverTagId = nil end
 				app.services.collections:deleteTag(tag.id)
 				app:refresh()
 			end
@@ -388,7 +394,7 @@ function playlists.view(app, page, window)
 	local mobile = metrics.mobile(app, window.width)
 	local taxonomy = app.services.collections.taxonomy
 	local content = metrics.contentWidth(app, window.width)
-	local tags = visibleTags(taxonomy)
+	local tags = taxonomy:visibleTags()
 
 	-- No create buttons up here: a playlist is made from the + tile that opens its own grid, and a
 	-- tag from the + pill at the end of the tags, so each is made where it will appear.
@@ -648,7 +654,7 @@ function playlists.view(app, page, window)
 	children[#children + 1] = div():style(columnStyle(theme, tagHeight, pillGap)):children(tagRows)
 	height = height + sectionGap + tagHeight
 
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, height))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
 
 	return div():style(columnStyle(theme, height, sectionGap)):children(children)
 end

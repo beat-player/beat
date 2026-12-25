@@ -1,16 +1,18 @@
--- What a collection on disk says about itself: how a name is folded for comparison, how a file
--- name breaks into a title, and the key an album is grouped by. Nothing here writes for the
+-- What a collection on disk says about itself: how a name is folded for comparison, what a file's
+-- tags and name make of a track, and the key an album is grouped by. Nothing here writes for the
 -- screen -- a track time or a counted noun belongs to the components. A scan worker loads this
 -- file without the app, so it must stay free of anything that draws.
+local path = require("path")
+local searchFold = require("beat.music.search_fold")
+
 local names = {}
 
---- A name folded for search. `string.lower` is ASCII-only, which is the right promise: a query
---- keeps its own script, and the Latin part of a title is compared without case.
----@param value string?
----@return string
-function names.fold(value)
-	return (value or ""):lower()
-end
+-- What a file that names no artist is filed under; nothing about its folder says otherwise.
+local UNKNOWN_ARTIST = "Unknown Artist"
+
+--- A name folded for comparison: the same fold search uses, so a name sorts, dedupes and searches
+--- alike.
+names.fold = searchFold.text
 
 ---@param name string
 ---@return string
@@ -21,7 +23,7 @@ end
 --- A file named `01 - Song.flac` is a song called `Song` when nothing wrote a title tag.
 ---@param name string
 ---@return string
-function names.stripTrackPrefix(name)
+local function stripTrackPrefix(name)
 	local stripped = name:gsub("^%s*%d+[%s%-_%.]+", "")
 
 	if stripped == "" then return name end
@@ -31,11 +33,9 @@ end
 
 ---@param value string?
 ---@return number?
-function names.yearOf(value)
+local function yearOf(value)
 	if value == nil then return nil end
-	local year = tonumber(value:match("%d%d%d%d"))
-
-	return year
+	return tonumber(value:match("%d%d%d%d"))
 end
 
 ---@param value string?
@@ -104,6 +104,58 @@ end
 ---@return boolean
 function names.isSingleKey(key)
 	return key:sub(1, 7) == "single\0"
+end
+
+--- What a scan's read of one file makes of its track. A file that names no artist is unknown, and
+--- one that names no album is a single whose own title names its album. A scan that already
+--- decided which album a file belongs to hands that key over as `entry.key`: what a file was
+--- grouped into is not always something its own tags say twice.
+---@param tags treble.Tags
+---@param entry { path: string, dir: string, name: string, key: string? }
+---@return string title
+---@return string artist
+---@return string album
+---@return string albumArtist
+---@return number? number
+---@return number? year
+---@return string key
+---@return boolean single # Whether the file names no album
+function names.describe(tags, entry)
+	local title = hasText(tags.title) and tags.title or stripTrackPrefix(names.stripExtension(entry.name))
+	local artist = hasText(tags.artist) and tags.artist or UNKNOWN_ARTIST
+	local single = not hasText(tags.album)
+	local album = single and title or tags.album
+	local albumArtist = hasText(tags.albumArtist) and tags.albumArtist or artist
+	local number = tags.track or tonumber(entry.name:match("^%s*(%d+)"))
+	local key = entry.key or names.albumKey(tags, entry.dir, entry.path)
+	return title, artist, album --[[@as string]], albumArtist, number, yearOf(tags.date), key, single
+end
+
+--- Fills in what a cache record does not say, the way `describe` would have: a missing title is
+--- the file's name, a missing artist is unknown, and a missing album makes the track a single named
+--- after its own title. What the record does say is kept.
+---@param file string
+---@param title string?
+---@param artist string # Empty when the record names none
+---@param album string
+---@param albumArtist string
+---@param key string?
+---@return string title
+---@return string artist
+---@return string album
+---@return string albumArtist
+---@return string key
+function names.complete(file, title, artist, album, albumArtist, key)
+	local hadAlbum = album ~= ""
+	if title == nil or title == "" then title = stripTrackPrefix(names.stripExtension(path.basename(file))) end
+	if artist == "" then artist = UNKNOWN_ARTIST end
+	if album == "" then album = title end
+	if albumArtist == "" then albumArtist = artist end
+	if key == nil then
+		local tags = hadAlbum and { album = album, albumArtist = albumArtist } or { albumArtist = albumArtist }
+		key = names.albumKey(tags, path.dirname(file), file)
+	end
+	return title, artist, album, albumArtist, key
 end
 
 return names

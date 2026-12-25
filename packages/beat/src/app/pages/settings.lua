@@ -118,6 +118,9 @@ end
 ---@type beat.PageSurface
 local settings = {}
 
+---@return beat.Route
+function settings.restore() return { kind = "settings" } end
+
 -- About how wide a theme's picture is among the settings.
 local PICTURE_WIDTH = 116
 
@@ -825,7 +828,7 @@ function settings.view(app, page, window)
 
 	pageBuild.app, pageBuild.window = app, window
 	local element = wonderland.memo("settings.page", pageVersion, buildPage)
-	app.services.scroll:setLimit(app:pageKey(), metrics.pageScrollLimit(app, window, pageBuild.height))
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, pageBuild.height))
 	return element
 end
 

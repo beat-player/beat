@@ -7,7 +7,7 @@ local files = require("beat.files")
 local path = require("path")
 local bands = require("beat.app.services.equalizer.bands")
 local autoeq = require("beat.app.services.equalizer.autoeq")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 
 --- The messages this service answers, each with the handler that takes it.
 ---@class beat.EqualizerHandlers

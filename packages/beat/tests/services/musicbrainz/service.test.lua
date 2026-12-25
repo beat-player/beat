@@ -189,7 +189,8 @@ end
 ---@param untilFn fun(): boolean
 ---@return boolean
 local function drive(untilFn)
-	local owner = assert(App.owners["musicbrainz:matchAlbum"])
+	local owner = assert(App.serviceCollection.owners)["musicbrainz:matchAlbum"]
+	assert(owner)
 	local service = owner.service
 	local now = 100
 	for _ = 1, 300 do
@@ -349,7 +350,7 @@ end
 
 ---@return mb.Service
 local function mbService()
-	local service = assert(App.owners["musicbrainz:search"]).service
+	local service = assert(assert(App.serviceCollection.owners)["musicbrainz:search"]).service
 	assert(isMbService(service))
 	return service
 end

@@ -377,7 +377,7 @@ function queuePanel.update(app, overlay, message)
 		-- The list scrolls by itself. A light overlay closes on a message it does not take, and
 		-- scrolling the queue is not a press elsewhere. It takes the message here, so the redraw
 		-- a service's answer gets from the message pump has to be asked for.
-		app:toService(message)
+		app.serviceCollection:handle(message)
 		app:refresh()
 		return true
 	elseif message.type == "toggleQueue" then
@@ -404,7 +404,7 @@ function queuePanel.update(app, overlay, message)
 		if haptics ~= nil then
 			if message.type == "queueRemove" then haptics:heavy() else haptics:tick() end
 		end
-		app:toService(message)
+		app.serviceCollection:handle(message)
 		app:refresh()
 		return true
 	elseif message.type == "queueChanged" then

@@ -83,6 +83,27 @@ function playlistPage.key(page)
 	return "playlist:" .. tostring(page.id)
 end
 
+--- A playlist id is written down with its list, so it stays the same across launches.
+---@param _app beat.App
+---@param page beat.PageInstance
+---@return beat.SavedPage
+function playlistPage.save(_app, page)
+	if type(page.id) ~= "number" then return { kind = "playlist" } end
+	return { kind = "playlist", playlistId = page.id }
+end
+
+---@param app beat.App
+---@param saved beat.SavedPageInput
+---@return beat.Route?
+function playlistPage.restore(app, saved)
+	local taxonomy = app.services.collections.taxonomy
+	local playlistId = saved.playlistId
+	if taxonomy == nil or type(playlistId) ~= "number" then return nil end
+	local playlist = taxonomy:playlist(playlistId)
+	if playlist == nil then return nil end
+	return { kind = "playlist", id = playlist.id }
+end
+
 --- Read from the taxonomy each frame: a page kept in the history outlives the playlist that
 --- was deleted while it waited.
 ---@param app beat.App

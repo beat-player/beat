@@ -1,27 +1,7 @@
--- The screen is a lot of Lua -- beat's views, and wonderland's layout, text and quad walks -- and a
--- session compiles thousands of traces. LuaJIT's defaults (1000 traces, 512 KiB of machine code)
--- are run through within seconds of browsing, and running out flushes every compiled trace at once:
--- the layout then ran interpreted for whole stretches, and a frame took ten times as long, on and
--- off, depending on when the flush landed. Room for everything the app compiles keeps it compiled;
--- what that keeps is the traces themselves, a few MiB of heap that a flush would only build again.
---
--- LuaJIT's unroll factor of 15 unrolls a loop body fifteen times into the trace that records it,
--- and a frame's loops -- the layout walk, the quad writer, a render pass's encoder -- are long
--- enough that fifteen of them pass the 4000-instruction limit of one trace. Each of those then
--- aborts with "trace too long", is retried, and aborts again: the whole walk runs interpreted
--- because a trace that never fits is a trace that never covers it. Recording a handful of copies
--- of a body keeps the frame's loops under the limit: a scroll of the library measured over three
--- interleaved runs went from 63% of a frame compiled with the defaults to 85% with the six below,
--- and its interpreted share from 18% to 8%. The same three runs put a frame of the home scroll a
--- fifth faster (0.22 ms to 0.18 ms) and left the playing screen's where it was.
---
 -- An exit from a trace is given a trace of its own after ten uses by default, and a screen has thousands
 -- of exits that a session takes a few dozen times: a third of the traces, and of their memory, went to
 -- those. After sixty a walk through the pages ends a megabyte smaller, and a scroll measured over three
 -- runs takes no more instructions a frame.
---
--- A LuaJIT built without the compiler (iOS) has no `jit.opt`; `BEAT_INTERP=1` turns the compiler
--- off to run as such a build does (see `beat.interp`).
 local interp = require("beat.interp")
 if jit.opt ~= nil then jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunroll=6", "hotexit=60") end
 
@@ -32,7 +12,6 @@ if jit.opt ~= nil then jit.opt.start("maxtrace=4000", "maxmcode=8192", "loopunro
 -- at 120, and the frames that collect more often are ones that allocate little to begin with.
 collectgarbage("setpause", 120)
 
-local ffi = require("ffi")
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local fs = require("fs")
@@ -46,69 +25,76 @@ local edition = require("beat.edition")
 local metrics = require("beat.app.components.helpers.metrics")
 local settingsModel = require("beat.app.services.settings.model")
 local ServiceCollection = require("beat.app.service_collection")
+local Navigator = require("beat.app.navigator")
 local Signal = require("beat.app.signal")
 local platform = require("beat.platform")
 local Theme = require("beat.app.services.appearance.theme")
-local files = require("beat.files")
-
--- How long a closing app waits for the file worker to write what was queued. Long enough for a
--- settings, tags and session write and a library cache on a slow mount; short enough that a mount
--- that stopped answering does not keep a closed window's process alive.
-local FILES_SHUTDOWN_MS = 3000
-
--- The PNG decoded: the window, its title bar and the tray all take the same bytes. They are a quarter
--- of a megabyte the window system has a copy of once it is given them, so they are kept only for as
--- long as the tray is showing them (see `App.trayIcon`).
----@type { icon: { width: number, height: number, rgba: string }? }
-local iconCache = setmetatable({}, { __mode = "v" })
+local logo = require("beat.app.logo")
 
 -- Beat's own plugins, by module name under `beat.plugins`. Each registers the services, pages and
 -- overlays of one feature; outside plugins are loaded after them, from the config directory's
 -- `plugins` folder, or through `opts.plugins` for a caller that supplies them itself.
 local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "debug" }
 
-local MEDIA_MESSAGES = {
-	playPause = "togglePlay",
-	play = "play",
-	pause = "pause",
-	stop = "stop",
-	next = "next",
-	previous = "previous"
+-- What the window's keys, media keys and tray menu items ask for: by event, the field of it that
+-- names the input, and the message each input sends. The tray's playback items are the same
+-- messages the player bar sends. A key held with Ctrl is looked up as `ctrl+` and the key when the
+-- key alone sends nothing.
+local INPUT_MESSAGES = {
+	keyPress = {
+		field = "key",
+		messages = {
+			space = { type = "togglePlay" },
+			left = { type = "seek", by = -5 },
+			right = { type = "seek", by = 5 },
+			escape = { type = "escape" },
+			back = { type = "systemBack" },
+			["/"] = { type = "openSearch" },
+			["ctrl+f"] = { type = "openSearch" },
+			["ctrl+o"] = { type = "chooseFolder" },
+			["ctrl+,"] = { type = "navigate", page = { kind = "settings" } }
+		}
+	},
+	mediaKey = {
+		field = "action",
+		messages = {
+			playPause = { type = "togglePlay" },
+			play = { type = "play" },
+			pause = { type = "pause" },
+			stop = { type = "stop" },
+			next = { type = "next" },
+			previous = { type = "previous" }
+		}
+	},
+	trayMenu = {
+		field = "id",
+		messages = {
+			toggle = { type = "togglePlay" },
+			next = { type = "next" },
+			previous = { type = "previous" }
+		}
+	}
 }
 
--- What the tray menu's playback items mean to the app: the same messages the player bar sends.
-local TRAY_MESSAGES = {
-	toggle = "togglePlay",
-	next = "next",
-	previous = "previous"
-}
+--- The message a key, media key or tray menu item sends, made fresh: whoever handles it may keep it.
+---@param event beat.AppEvent
+---@return beat.AnyMessage?
+local function inputMessage(event)
+	local input = INPUT_MESSAGES[event.name]
+	if input == nil then return nil end
+	local name = event[input.field]
+	local template = input.messages[name]
+	local modifiers = event.modifiers
+	if template == nil and modifiers ~= nil and modifiers.ctrl then
+		template = input.messages["ctrl+" .. tostring(name)]
+	end
+	if template == nil then return nil end
 
---- Where a navigation goes: a page kind and what picks the one page of that kind. `App:go` turns
---- it into a `beat.PageInstance`, which is what `App.page` and the history hold.
----@alias beat.Route
---- | { kind: "home" }
---- | { kind: "search" }
---- | { kind: "searchAll", category: "albums"|"artists"|"tracks" }
---- | { kind: "library" }
---- | { kind: "settings" }
---- | { kind: "plugins" }
---- | { kind: "themes" }
---- | { kind: "folders" }
---- | { kind: "album", id: number }
---- | { kind: "artist", id: number }
---- | { kind: "playlists" }
---- | { kind: "playlist", id: number }
---- | beat.PageKey
-
---- A page written down for the next launch. It is not a route: an album or artist is named by
---- what the library files it under -- a key or a name that survives a rescan -- rather than the
---- id the page was built with, which is only the order that scan found things in.
----@class beat.SavedPage
----@field kind string
----@field category "albums"|"artists"|"tracks"?
----@field albumKey string?
----@field artistName string?
----@field playlistId number?
+	---@type beat.AnyMessage
+	local message = {}
+	for field, value in pairs(template) do message[field] = value end
+	return message
+end
 
 --- The app's services by name, each one made before everything that needs it.
 ---@class beat.Services
@@ -141,6 +127,7 @@ local TRAY_MESSAGES = {
 ---@field textInput beat.TextInputService
 ---@field tasks beat.TasksService
 ---@field toasts beat.ToastsService
+---@field tray beat.TrayService
 ---@field update beat.UpdateService
 
 --- The window calls the app makes that the layout's own window alias does not name: a backend may
@@ -184,9 +171,7 @@ local TRAY_MESSAGES = {
 ---@field assets wonderland.Assets?
 ---@field glass boolean? # Whether the window was last asked to be see-through
 ---@field darkTitle boolean? # And its title bar dark
----@field page beat.PageInstance
----@field history beat.PageInstance[]
----@field future beat.PageInstance[]
+---@field navigator beat.Navigator # The page showing and the pages back and forward of it
 ---@field overlays beat.OverlayInstance<beat.OverlayState>[] # Open over the page, the last one on top
 ---@field leaving beat.OverlayInstance<beat.OverlayState>[] # Closed, and drawn until they have folded away
 ---@field drawing beat.OverlayInstance<beat.OverlayState>? # The one whose view is being built
@@ -197,170 +182,20 @@ local TRAY_MESSAGES = {
 ---@field backTaken boolean? # The window's back gesture comes to the app rather than closing it
 ---@field loopHandler winit.EventManager? # What the last event came with: what leaving ends the loop through
 ---@field fileDrag boolean? # Files are being dragged over the window, until they leave or are dropped
----@field trayShown boolean? # True while the minimize-to-tray icon is in the notification area
----@field trayTrackId number? # What the icon was last built for, so an unchanged message does not build it again
----@field trayTitle string?
----@field trayArtist string?
----@field trayPlaying boolean?
----@field trayIcon table?
 ---@field wasHidden boolean? # Whether the last tick saw a window nothing is showing
 ---@field rest beat.Rest # What is given back once nothing changes
 ---@field instance beat.Instance? # The claim on the config directory this copy runs under; another launch asks through it for the window
 ---@field registry beat.Registry # What plugins registered, and what the app asks it for
 ---@field pluginStates beat.PluginStatus[] # Every plugin the page lists: loaded, off, failed, doesn't fit. Not `plugins`: that is wonderland's own list of its screen plugins, and the window's events are walked down it
 ---@field services beat.Services # The app's services by name: `app.services.search`
----@field serviceOrder beat.ServiceInstance[] # Every service, each after everything it needs
----@field owners table<string, beat.Owner> # Who answers each message type, and with what
+---@field serviceCollection beat.ServiceCollection # What built them; steps, flushes and releases them in order
 ---@field messages beat.Signal<beat.AnyMessage> # Every message, as it is delivered
+---@field settled beat.Signal<nil> # Fired once a message and every message it caused have been delivered
 ---@field queue beat.AnyMessage[] # Messages waiting their turn
 ---@field delivering boolean
----@field persistedPageKey string? # The page key the settings file already names
 ---@field generation number # Bumped whenever the app is rebuilt, so a tick that restarts mid-step stops
 ---@field uiContext { window: wonderland.RenderWindow, theme: beat.Theme, assets: wonderland.Assets?, width: number, height: number, contentWidth: number, contentHeight: number, mobile: boolean, focusedId: string?, context: beat.ui.Context }?
 local App = wonderland.app("Beat")
-
---- Which page a route or a page is: two with the same key are the same page, and share where
---- they were scrolled to.
----@param page beat.PageKey
----@return string
-function App:keyOf(page)
-	local surface = self.registry:page(page.kind)
-	return surface.key ~= nil ? surface.key(page) : page.kind
-end
-
---- The page a saved route names, or nothing when it no longer resolves. It is read from the
---- library and collections the page itself would read: an album or artist id is only the order a
---- scan found it in, so the saved page names the album key and artist name instead, while a
---- playlist id is written down with its list and stays the same across launches.
---- A page as the settings file wrote it down: its fields are whatever JSON decoded, so each is
---- unknown until the route reads it.
----@class beat.SavedPageInput
----@field kind unknown
----@field category unknown
----@field albumKey unknown
----@field artistName unknown
----@field playlistId unknown
-
---- Whether a value is a saved page: a table, whose fields the route reads as unknown.
----@param saved unknown
----@return saved is beat.SavedPageInput
-local function isSavedPage(saved)
-	return type(saved) == "table"
-end
-
----@param saved unknown
----@return beat.Route?
-function App:savedRoute(saved)
-	if not isSavedPage(saved) then return nil end
-	if type(saved.kind) ~= "string" then return nil end
-	local page = saved
-	local kind = page.kind
-
-	if kind == "home" then
-		return { kind = "home" }
-	elseif kind == "folders" then
-		return { kind = "folders" }
-	elseif kind == "library" then
-		return { kind = "library" }
-	elseif kind == "settings" then
-		return { kind = "settings" }
-	elseif kind == "themes" then
-		return { kind = "themes" }
-	elseif kind == "plugins" then
-		return { kind = "plugins" }
-	elseif kind == "playlists" then
-		return { kind = "playlists" }
-	elseif kind == "search" then
-		return { kind = "search" }
-	elseif kind == "searchAll" then
-		local category = page.category
-		if category ~= "albums" and category ~= "artists" and category ~= "tracks" then return nil end
-		return { kind = "searchAll", category = category }
-	elseif kind == "album" then
-		local library = self.services.library.current
-		local albumKey = page.albumKey
-		if library == nil or type(albumKey) ~= "string" then return nil end
-		local album = library:findAlbum(albumKey)
-		if album == nil then return nil end
-		return { kind = "album", id = album.id }
-	elseif kind == "artist" then
-		local library = self.services.library.current
-		local artistName = page.artistName
-		if library == nil or type(artistName) ~= "string" then return nil end
-		local artist = library:findArtist(artistName)
-		if artist == nil then return nil end
-		return { kind = "artist", id = artist.id }
-	elseif kind == "playlist" then
-		local taxonomy = self.services.collections.taxonomy
-		local playlistId = page.playlistId
-		if taxonomy == nil or type(playlistId) ~= "number" then return nil end
-		local playlist = taxonomy:playlist(playlistId)
-		if playlist == nil then return nil end
-		return { kind = "playlist", id = playlist.id }
-	end
-	return nil
-end
-
---- The route a page is opened again from: its kind and what picks the one page of that kind, and
---- never its state, which the page module builds when it opens. An album page whose album a later
---- scan dropped has nothing to reopen, and is written down as home.
----@param page beat.PageInstance
----@return beat.SavedPage
-function App:routeOf(page)
-	if page.kind == "album" then
-		local library = self.services.library.current
-		local album = library ~= nil ? (library:album(page.id --[[@as number]] )) : nil
-		if album == nil then return { kind = "home" } end
-		return { kind = "album", albumKey = album.key }
-	elseif page.kind == "artist" then
-		local library = self.services.library.current
-		local artist = library ~= nil ? (library:artist(page.id --[[@as number]] )) : nil
-		if artist == nil then return { kind = "home" } end
-		return { kind = "artist", artistName = artist.name }
-	elseif page.kind == "playlist" and type(page.id) == "number" then
-		return { kind = "playlist", playlistId = page.id }
-	elseif page.kind == "searchAll" then
-		return { kind = "searchAll", category = page.category }
-	end
-	return { kind = page.kind }
-end
-
---- Writes down the page showing, so the next launch opens it again. A phone can end the process at
---- any moment, so this is written on every navigation rather than on the way out. Going to the
---- page already showing is not a change, and costs no write.
-function App:persistPage()
-	local key = self:keyOf(self.page)
-	if key == self.persistedPageKey then return end
-	self.persistedPageKey = key
-	self.services.settings.values.lastPage = self:routeOf(self.page)
-	-- Not through `changed`: that waits for the hand to be still, and the process may not be
-	-- alive by then.
-	self.services.settings:save()
-end
-
---- A page for a route, with the state its module starts it with.
----@param route beat.Route
----@return beat.PageInstance
-function App:pageFor(route)
-	---@type beat.PageInstance
-	local page = { kind = route.kind, state = {} }
-	for field, value in pairs(route) do page[field] = value end
-	local surface = self.registry:page(page.kind)
-	page.state = surface.new ~= nil and surface.new(self, page) or {}
-	return page
-end
-
---- The page showing, with its state. A page put in place without one -- a test sets `App.page`
---- to a bare route -- is given the state its module starts with.
----@return beat.PageInstance
-function App:currentPage()
-	local page = self.page
-	if page.state == nil then
-		local surface = self.registry:page(page.kind)
-		page.state = surface.new ~= nil and surface.new(self, page) or {}
-	end
-	return page
-end
 
 -- How long a menu or a dialog takes to come out, and to go: going is quicker, because it is over.
 local OVERLAY_OPENS = 0.18
@@ -501,44 +336,13 @@ function App:overlay(name)
 	return nil
 end
 
---- What a page change or a new library takes away: every overlay, and whatever the page being
---- left keeps only while it is looked at.
-function App:closeTransient()
-	self:closeOverlays(true)
-	local page = self.page
-	if page ~= nil then
-		local surface = self.registry:page(page.kind)
-		if surface.leave ~= nil then surface.leave(self, self:currentPage()) end
-	end
-end
-
---- Beat's logo, decoded for both the window's icon and the tray's: the same picture, and the
---- same bytes either backend takes.
----@return { width: number, height: number, rgba: string }?
-function App:icon()
-	local cached = iconCache.icon
-	if cached == nil then
-		local artwork = require("beat.music.artwork")
-		local iconData = require("beat.app.icon")
-		local icon = artwork.decodePNG(iconData)
-		if icon == nil then return nil end
-		cached = {
-			width = icon.width,
-			height = icon.height,
-			rgba = ffi.string(icon.pixels, icon.width * icon.height * 4)
-		}
-		iconCache.icon = cached
-	end
-	return cached
-end
-
 --- Gives the window the logo as its icon, where the backend can take one. X11 reads it from the
 --- `_NET_WM_ICON` property; a backend without `setIcon` leaves the window as it was.
 ---@param window wonderland.RenderWindow & beat.WindowCalls
 function App:setIcon(window)
 	if self.iconSet or window.setIcon == nil then return end
 
-	local icon = self:icon()
+	local icon = logo()
 	if icon == nil then return end
 
 	window:setIcon(icon.width, icon.height, icon.rgba)
@@ -590,185 +394,19 @@ function App:takeBack(window)
 	window:setBackHandled(true)
 end
 
---- Takes the window off the screen now, before the work a close still has to do. The process ends
---- a few milliseconds after the loop does, but it writes files and shuts its Lua state down first,
---- and a window left up for that reads as an app that did not close. Destroying it is the process
---- ending; a backend that cannot take a window away leaves it to that.
----@param window (wonderland.RenderWindow & beat.WindowCalls)?
-function App:dismissWindow(window)
-	window = window or self.window
-	if window ~= nil and window.hide ~= nil then window:hide() end
-end
-
 --- Ends the app: the window goes, what its services would have written a moment from now is
---- written, and the loop stops, which on a phone finishes the activity.
-function App:leave()
-	self:dismissWindow()
-	self:flush()
-	if self.loopHandler ~= nil then self.loopHandler:exit() end
-end
-
---- Asks every service that owns a thread to stop, without waiting for it or giving back anything it
---- may still be using. What the process calls once its window is gone and just before its main
---- returns: the process ending is what reclaims the threads, their rings and their channels. No
---- thread is joined here -- one of them can be inside a read that takes seconds -- and nothing a
---- thread can still reach is closed or freed. The one thing waited for is the phone's session and
---- notification going: that teardown is posted to Android's main thread, which does not get to run
---- another step before the process ends, so asking for it and waiting is the only way it happens.
-function App:releaseThreads()
-	if self.services == nil then return end
-	local playback = self.services.playback
-	if playback ~= nil and playback.release ~= nil then playback:release() end
-
-	local media = self.services.media
-	if media ~= nil and media.release ~= nil then media:release() end
-
-	-- A tag write is a file being rewritten, and one that is nearly done is worth the moment it
-	-- takes; `release` waits no longer than that and leaves anything else to the process ending.
-	local metadata = self.services.metadata
-	if metadata ~= nil and metadata.release ~= nil then metadata:release() end
-
-	-- What the services queued for the disk as they flushed -- settings, tags, the session, the
-	-- library cache, a deletion still in the trash -- gets a bounded moment to land. A job stuck on
-	-- a mount that stopped answering is left to the process ending, as a tag write is.
-	files.release(FILES_SHUTDOWN_MS)
-
-	-- The scan's inspectors can be in the middle of a file read; `close` cancels them and joins
-	-- them on the next scan, which never comes because the process is leaving.
-	local scan = self.services.scan
-	if scan ~= nil then
-		-- The scan service may grow a `release` of its own; until then its `close` is the
-		-- non-blocking cancel it always was.
-		if scan.release ~= nil then
-			scan.release(scan)
-		elseif scan.close ~= nil then
-			scan.close(scan)
-		end
-	end
-end
-
---- The icon, tooltip and menu the notification area shows, from what is loaded and playing. The
---- tooltip names the track; the menu mirrors the player bar's controls, in the order a menu reads.
----@return winit.Tray?
-function App:trayData()
-	local icon = self:icon()
-	if icon == nil then return nil end
-
-	local playback = self.services.playback
-	local current = playback:current()
-	local tooltip = "beat"
-	if current ~= nil then
-		tooltip = current.artist ~= "" ? (current.title .. " – " .. current.artist) : current.title
-	end
-
-	return {
-		icon = { width = icon.width, height = icon.height, rgba = icon.rgba },
-		tooltip = tooltip,
-		menu = {
-			{ id = "toggle", label = playback.player:isPlaying() ? "Pause" : "Play" },
-			{ id = "next", label = "Next" },
-			{ id = "previous", label = "Previous" },
-			{ separator = true },
-			{ id = "show", label = "Show beat", default = true },
-			{ id = "quit", label = "Quit" }
-		}
-	}
-end
-
---- Records what the tray was just built from, so a later message that changes none of it does not
---- build the tooltip, labels and icon wrapper again.
----@param icon table?
-function App:rememberTray(icon)
-	local playback = self.services.playback
-	local current = playback:current()
-	self.trayTrackId = current ~= nil and current.id or nil
-	self.trayTitle = current ~= nil and current.title or nil
-	self.trayArtist = current ~= nil and current.artist or nil
-	self.trayPlaying = playback.player:isPlaying()
-	self.trayIcon = icon
-end
-
---- Keeps the icon in step with what is loaded and playing. Only while it is showing: a window
---- that was never minimized has no icon to update.
+--- written, and the loop stops, which on a phone finishes the activity. The player's X, the close
+--- button and the tray's Quit all come here.
 ---
---- Messages arrive every time the player moves, and the menu shows only a track's name and its
---- play state: what `trayData` reads is compared first, and an unchanged tray is left alone rather
---- than built again for a tooltip that reads the same.
-function App:updateTray()
-	if not self.trayShown then return end
+--- The window is taken off the screen first, before the work a close still has to do. The process
+--- ends a few milliseconds after the loop does, but it writes files and shuts its Lua state down
+--- first, and a window left up for that reads as an app that did not close. Destroying it is the
+--- process ending; a backend that cannot take a window away leaves it to that.
+function App:leave()
 	local window = self.window
-	if window == nil or window.setTray == nil then return end
-
-	local playback = self.services.playback
-	local current = playback:current()
-	local trackId = current ~= nil and current.id or nil
-	local title = current ~= nil and current.title or nil
-	local artist = current ~= nil and current.artist or nil
-	local playing = playback.player:isPlaying()
-	local icon = self:icon()
-	if
-		icon ~= nil
-		and icon == self.trayIcon
-		and trackId == self.trayTrackId
-		and title == self.trayTitle
-		and artist == self.trayArtist
-		and playing == self.trayPlaying
-	then
-		return
-	end
-
-	local tray = self:trayData()
-	if tray ~= nil then
-		window:setTray(tray)
-		self:rememberTray(icon)
-	end
-end
-
---- A minimized window goes off the screen and the taskbar, with its loop, media keys and sound
---- still running. The icon that brings it back goes into the notification area, and what the
---- services would have written on close is written now: the process may be killed while hidden.
----@param window wonderland.RenderWindow & beat.WindowCalls
-function App:minimizeToTray(window)
-	local hide, setTray = window.hide, window.setTray
-	if hide == nil or setTray == nil then return end
-	local tray = self:trayData()
-	if tray == nil then return end
-	self.window = window
-	hide(window)
-	self.trayShown = true
-	setTray(window, tray)
-	self:rememberTray(self:icon())
-	self:flush()
-end
-
---- Brings a hidden window back, restored and in front, and takes the icon away. A click on the
---- icon and the menu's default item both come here.
----@param window wonderland.RenderWindow & beat.WindowCalls
-function App:showFromTray(window)
-	self.trayShown = false
-	self.trayIcon = nil
-	if window.show ~= nil then window:show() end
-	if window.removeTray ~= nil then window:removeTray() end
-end
-
---- What another launch of beat asks for: this copy's window, in front -- out of the tray if it is
---- there, up from the taskbar if it is minimized. A backend that cannot raise a window leaves it
---- where it is.
----@param window wonderland.RenderWindow & beat.WindowCalls
-function App:bringForward(window)
-	if self.trayShown then
-		self:showFromTray(window)
-	elseif window.show ~= nil then
-		window:show()
-	end
-end
-
---- Writes what services keep until a moment later: a setting still settling, where listening got
---- to. The close button and the tray's Quit both take the app away, so both call this.
-function App:flush()
-	for _, service in ipairs(self.serviceOrder) do
-		if service.flush ~= nil then service:flush() end
-	end
+	if window ~= nil and window.hide ~= nil then window:hide() end
+	self.serviceCollection:callEach("flush")
+	if self.loopHandler ~= nil then self.loopHandler:exit() end
 end
 
 --- Plugins are part of the app from its first frame, so applying a switch means building the app
@@ -786,15 +424,13 @@ end
 function App:restart(fresh)
 	local window = self.window
 	if fresh then
-		for _, service in ipairs(self.serviceOrder) do
-			if service.discard ~= nil then service:discard() end
-		end
+		self.serviceCollection:callEach("discard")
 		self:init({})
 		self.window = window
 		self:refresh()
 		return
 	end
-	self:flush()
+	self.serviceCollection:callEach("flush")
 	local library = self.services.library
 	local current = library.current
 	local scan = self.services.scan
@@ -822,9 +458,7 @@ end
 function App:init(opts)
 	opts = opts or {}
 	self.generation = (self.generation or 0) + 1
-	for _, service in ipairs(self.serviceOrder or {}) do
-		if service.close ~= nil then service:close() end
-	end
+	if self.serviceCollection ~= nil then self.serviceCollection:callEach("close") end
 	-- The plugin modules from the old build belong to the files that provided them: release them
 	-- before the folder's bundles run again so a reinstalled bundle is not refused as a clash
 	-- with its own old copy, and the old code cannot keep running in its place.
@@ -833,12 +467,10 @@ function App:init(opts)
 	self.delivering = false
 	self.uiContext = nil
 	self.fileDrag = nil
-	self.trayShown = nil
-	self.trayTrackId, self.trayTitle, self.trayArtist = nil, nil, nil
-	self.trayPlaying, self.trayIcon = nil, nil
 	self.wasHidden = nil
 	self.rest = Rest.new()
 	self.messages = Signal.new()
+	self.settled = Signal.new()
 	self.registry = Registry.new(self)
 	-- Read once, before any service exists, because what is switched off decides which plugin
 	-- files are only listed rather than loaded. The same values are handed to the settings
@@ -870,6 +502,7 @@ function App:init(opts)
 	local function emit(message) self:act(message) end
 	collection:provide("emit", emit)
 	collection:provide("messages", self.messages)
+	collection:provide("settled", self.settled)
 	collection:provide("options", opts)
 	collection:provide("registry", self.registry)
 	collection:provide("settingsValues", settingsValues)
@@ -885,46 +518,12 @@ function App:init(opts)
 		local context = contexts?.[self.window]
 		return context?.pointer
 	end)
-	local built = collection:build()
+	collection:build()
+	self.serviceCollection = collection
 	-- The plugin system's boundary: the registry builds services by the names it was given, and
-	-- `beat.Services` is what those names mean to the rest of the app. Every built-in service is
-	-- named here; an outside plugin can add more without changing this view.
-	---@type beat.Services
-	local services = {
-		albumAccent = collection:get("albumAccent"),
-		appearance = collection:get("appearance"),
-		backup = collection:get("backup"),
-		collections = collection:get("collections"),
-		covers = collection:get("covers"),
-		debug = collection:get("debug"),
-		delete = collection:get("delete"),
-		equalizer = collection:get("equalizer"),
-		files = collection:get("files"),
-		haptics = collection:get("haptics"),
-		http = collection:get("http"),
-		lastfm = collection:get("lastfm"),
-		library = collection:get("library"),
-		media = collection:get("media"),
-		metadata = collection:get("metadata"),
-		motion = collection:get("motion"),
-		playback = collection:get("playback"),
-		pluginInstall = collection:get("pluginInstall"),
-		ripple = collection:get("ripple"),
-		scan = collection:get("scan"),
-		scroll = collection:get("scroll"),
-		search = collection:get("search"),
-		settings = collection:get("settings"),
-		sidebar = collection:get("sidebar"),
-		storage = collection:get("storage"),
-		system = collection:get("system"),
-		textInput = collection:get("textInput"),
-		tasks = collection:get("tasks"),
-		toasts = collection:get("toasts"),
-		update = collection:get("update")
-	}
-	self.services = services
-	self.serviceOrder = built.order
-	self.owners = built.owners
+	-- `beat.Services` is what those names mean to the rest of the app. An outside plugin's service
+	-- is there under its own name, and one whose plugin is off is not there at all.
+	self.services = collection.byName --[[@as beat.Services]]
 	-- From here a plugin that fails can say so in the window rather than only in the log.
 	self.registry:attach(self.services)
 
@@ -939,46 +538,14 @@ function App:init(opts)
 		self.services.settings:save()
 	end
 
-	self.history = {}
-	self.future = {}
 	self.overlays, self.leaving, self.held = {}, {}, nil
-	self.pendingPage = nil
+	self.navigator = Navigator.new(self)
 
-	-- The cache from the last scan is read after the first frame, so a saved page naming an album
-	-- or artist cannot be resolved yet: it is chosen once the library is in. Until then the shell
-	-- shows the page a launch without that library would show, and the scan and the session wait
-	-- rather than treating the empty library as a library without songs.
+	-- Until the cache from the last scan is in, the scan and the session wait rather than treating
+	-- the empty library as a library without songs.
 	local libraryService = self.services.library
-	local loading = libraryService:isLoading()
-	local saved = values.root ~= nil and values.lastPage or nil
-	local waiting = loading and type(saved) == "table" and (saved.kind == "album" or saved.kind == "artist")
-	local restored = saved ~= nil and not waiting and self:savedRoute(saved) or nil
-	local fallback = { kind = values.root == nil ? "folders" : "home" }
-	self.page = self:pageFor(restored or fallback)
-	if waiting then self.pendingPage = { saved = saved, page = self.page } end
-	-- A restored page is where the launch already was, not a navigation, so nothing is written
-	-- back. Home goes under it: the phone's back gesture leaves the restored page for home rather
-	-- than asking whether to close the app.
-	self.persistedPageKey = self:keyOf(self.page)
-	if restored ~= nil and restored.kind ~= "home" then
-		self.history[1] = self:pageFor({ kind = "home" })
-	end
-
-	if loading then
-		libraryService.loaded:connect(function()
-			local pending = self.pendingPage
-			self.pendingPage = nil
-			if pending ~= nil and self.page == pending.page then
-				local route = self:savedRoute(pending.saved)
-				if route ~= nil then
-					self.page = self:pageFor(route)
-					self.history = {}
-					if route.kind ~= "home" then self.history[1] = self:pageFor({ kind = "home" }) end
-					self.persistedPageKey = self:keyOf(self.page)
-				end
-			end
-			self.services.scan:resume()
-		end)
+	if libraryService:isLoading() then
+		libraryService.loaded:connect(function() self.services.scan:resume() end)
 	else
 		self.services.scan:resume()
 	end
@@ -1097,118 +664,11 @@ function App:focusField(name, at)
 	end
 end
 
----@return string
-function App:pageKey()
-	return self:keyOf(self.page)
-end
-
 --- A ticker asleep for the idle interval still has a frame to show when something starts
 --- moving: a page slide, a toast, a theme fade. Wake it now rather than waiting for the next
 --- idle tick, which is later than the animation itself.
 function App:wake()
 	if self.ticker ~= nil then self.ticker.due = 0 end
-end
-
----@param route beat.Route
----@param keepFocus boolean? # Whether a field already being typed in keeps the keyboard across the page change
-function App:go(route, keepFocus)
-	if self:keyOf(route) == self:pageKey() then
-		-- A click on the page already showing does not navigate, but a screen opened over it has
-		-- to go -- the album link in the playing view points at the album already underneath it --
-		-- and it must still not leave a transition from a moment ago frozen on its first frame.
-		self:closeOverlays()
-		self:wake()
-		return
-	end
-
-	self:closeTransient()
-	if not keepFocus then self:focusField(nil) end
-	self.history[#self.history + 1] = self.page
-	self.future = {}
-
-	self.page = self:pageFor(route)
-	self:persistPage()
-	-- A screen going away uncovers the page, which is movement enough.
-	if not self:isScreenLeaving() then self.services.motion:slide(1) end
-	self:wake()
-	self:refresh()
-end
-
---- Back and forward bring a page back as it was left: its state comes with it.
----@param from beat.PageInstance[]
----@param to beat.PageInstance[]
----@param direction number
-function App:travel(from, to, direction)
-	if #from == 0 then return end
-	to[#to + 1] = self.page
-	self:closeTransient()
-	self:focusField(nil)
-	self.page = assert(table.remove(from))
-	self:persistPage()
-	if not self:isScreenLeaving() then self.services.motion:slide(direction) end
-	self:wake()
-	self:refresh()
-end
-
---- A metadata write can move every track of an album to a new album id, because albums are
---- grouped by their name and album artist. A page showing the old album, and every history entry
---- that named it, follows the tracks to the album they made rather than being left on an id the
---- library no longer has.
----@param fromId number
----@param toId number
-function App:followAlbum(fromId, toId)
-	if fromId == toId then return end
-	local changed = false
-	local page = self.page
-	if page ~= nil and page.kind == "album" and page.id == fromId then
-		page.id = toId
-		changed = true
-	end
-	---@param list beat.PageInstance[]
-	local function follow(list)
-		for _, kept in ipairs(list) do
-			if kept.kind == "album" and kept.id == fromId then
-				kept.id = toId
-				changed = true
-			end
-		end
-	end
-	follow(self.history)
-	follow(self.future)
-	if changed then
-		self:persistPage()
-		self:refresh()
-	end
-end
-
---- Takes pages that named deleted albums out of the history. A listener deleting the album they
---- are looking at lands on the library, the way deleting an open playlist lands on playlists.
----@param ids table<number, boolean>
-function App:leaveDeletedAlbums(ids)
-	local function drop(list)
-		for at = #list, 1, -1 do
-			local page = list[at]
-			if page ~= nil and page.kind == "album" and page.id ~= nil and ids[page.id] then
-				table.remove(list, at)
-			end
-		end
-	end
-	drop(self.history)
-	drop(self.future)
-	local page = self.page
-	if page ~= nil and page.kind == "album" and page.id ~= nil and ids[page.id] then
-		self:go({ kind = "library" })
-		drop(self.history)
-		drop(self.future)
-	end
-end
-
-function App:back()
-	self:travel(self.history, self.future, -1)
-end
-
-function App:forward()
-	self:travel(self.future, self.history, 1)
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -1252,21 +712,7 @@ function App:act(message)
 	-- Whatever the message changed is worth a frame now rather than one at the idle interval,
 	-- which is longer than the animations it starts.
 	self:wake()
-	-- While the window sits in the tray the menu names the track and its play state, so a message
-	-- that changes either also refreshes the icon.
-	self:updateTray()
-end
-
---- Hands a message straight to the service that owns its type, past the overlays and the page.
---- An overlay that takes a message for itself -- so that a light panel does not close on it --
---- still has the service answer it, through here.
----@param message beat.AnyMessage
----@return boolean handled # False when no service owns the type
-function App:toService(message)
-	local owner = self.owners[message.type]
-	if owner == nil then return false end
-	owner.handle(owner.service, message)
-	return true
+	self.settled:fire(nil)
 end
 
 --- Whether a message is one of the router's own kinds. The router's union is exhaustive: a
@@ -1318,11 +764,11 @@ local function deliverTo(app, message)
 		at = math.min(at - 1, #app.overlays)
 	end
 
-	local page = app:currentPage()
+	local page = app.navigator.page
 	local surface = app.registry:page(page.kind)
 	if surface.update ~= nil and surface.update(app, page, message) then return end
 
-	if app:toService(message) then
+	if app.serviceCollection:handle(message) then
 		app:refresh()
 		return
 	end
@@ -1353,29 +799,25 @@ end
 ---   restartApp                              build the app again in this process, applying plugin switches
 ---@param message beat.RouteMessage
 function App:route(message)
+	local navigator = self.navigator
 	if message.type == "navigate" then
-		self:go(message.page, message.keepFocus == true)
+		navigator:go(message.page, message.keepFocus == true)
 	elseif message.type == "restartApp" then
 		self:restart()
 	elseif message.type == "back" or message.type == "escape" then
-		self:back()
+		navigator:back()
 	elseif message.type == "leave" then
 		self:leave()
 	elseif message.type == "systemBack" then
-		if #self.history > 0 then
-			self:back()
+		if #navigator.history > 0 then
+			navigator:back()
 		else
 			self:open("confirm_leave")
 		end
 	elseif message.type == "forward" then
-		self:forward()
+		navigator:forward()
 	elseif message.type == "reset" then
-		self:closeTransient()
-		self:focusField(nil)
-		self.history, self.future = {}, {}
-		self.page = self:pageFor(message.page)
-		self:persistPage()
-		self:refresh()
+		navigator:reset(message.page)
 	elseif message.type == "open" then
 		self:open(message.overlay, message)
 	elseif message.type == "focus" then
@@ -1395,6 +837,39 @@ function App:update(message, _window)
 	self:act(message)
 end
 
+--- Files dragged over the window, or no longer: the shell draws what the page would do with them.
+---@param app beat.App
+---@param dragging true?
+local function setFileDrag(app, dragging)
+	if app.fileDrag == dragging then return end
+	app.fileDrag = dragging
+	app:refresh()
+end
+
+--- Files dropped on the window. A folder builds a library wherever it is dropped, and a backup is
+--- a zip, and nothing else beat takes is: it is offered for restoring, and the backup service says
+--- so when the zip is not one of its own. Anything else is the page's to take.
+---@param app beat.App
+---@param paths string[]
+local function dropFiles(app, paths)
+	for _, path in ipairs(paths) do
+		if fs.isdir(path) then
+			app:act({ type = "startScan", root = path })
+			return
+		end
+	end
+	for _, path in ipairs(paths) do
+		if path:sub(-4):lower() == ".zip" and fs.isfile(path) then
+			app:act({ type = "backupOpen", path = path })
+			return
+		end
+	end
+	local page = app.navigator.page
+	local surface = app.registry:page(page.kind)
+	if surface.drop ~= nil and surface.drop(app, page, paths) then return end
+	app:act({ type = "toast", text = "Drop a folder to build a library", tone = "error" })
+end
+
 --- What the window's own events mean to the app, as messages: the app decides nothing here.
 --- A test writes only the fields the app reads, so the parameter is the wider `beat.AppEvent`.
 ---@param event beat.AppEvent
@@ -1402,185 +877,48 @@ end
 function App:event(event, handler)
 	-- What leaving is asked of: the loop, which ends, and the activity with it.
 	self.loopHandler = handler
-
-	if event.name == "windowClose" then
-		-- The app goes with the window. It leaves the screen now: what its services would have
-		-- written a moment from now -- a setting still settling, where listening got to -- is
-		-- written after that, and the process ends right after.
-		self:dismissWindow()
-		self:flush()
-		return nil
-	end
-
+	local name = event.name
 	local window = event.window or self.window
 
-	if event.name == "minimize" then
-		if window ~= nil and self.services.settings.values.minimizeToTray then
-			self:minimizeToTray(window)
+	if name == "windowClose" or (name == "trayMenu" and event.id == "quit") then
+		-- The app goes with the window, the tray's Quit the same way the close button does.
+		self:leave()
+	elseif name == "minimize" then
+		-- What the services would have written on close is written now: the process may be
+		-- killed while the window sits in the tray.
+		if window ~= nil and self.services.tray:minimize(window) then
+			self.window = window
+			self.serviceCollection:callEach("flush")
 		end
-		return nil
-	end
-
-	if event.name == "trayClick" then
-		if window ~= nil then
-			self:showFromTray(window)
-		end
-		return nil
-	end
-
-	if event.name == "trayMenu" then
-		if event.id == "show" then
-			if window ~= nil then
-				---@cast window wonderland.RenderWindow & beat.WindowCalls
-				self:showFromTray(window)
-			end
-		elseif event.id == "quit" then
-			-- The same take-down the close button does, then the loop stops: the window goes
-			-- before the writes that follow it.
-			self:dismissWindow()
-			self:flush()
-			if handler ~= nil then handler:exit() end
-		else
-			local messageType = TRAY_MESSAGES[event.id]
-			if messageType ~= nil then self:act({ type = messageType }) end
-		end
-		return nil
-	end
-
-	if event.name == "fileDragEnter" then
-		if not self.fileDrag then
-			self.fileDrag = true
-			self:refresh()
-		end
-		return nil
-	elseif event.name == "fileDragMove" then
-		return nil
-	elseif event.name == "fileDragLeave" then
-		if self.fileDrag then
-			self.fileDrag = nil
-			self:refresh()
-		end
-		return nil
-	end
-
-	if event.name == "fileDrop" then
-		if self.fileDrag then
-			self.fileDrag = nil
-			self:refresh()
-		end
-		for _, drop in ipairs(event.paths or {}) do
-			if fs.isdir(drop) then
-				self:act({ type = "startScan", root = drop })
-				return nil
-			end
-		end
-		-- A backup is a zip, and nothing else beat takes is: wherever it is dropped, it is offered
-		-- for restoring, and the backup service says so when the zip is not one of its own.
-		for _, drop in ipairs(event.paths or {}) do
-			if drop:sub(-4):lower() == ".zip" and fs.isfile(drop) then
-				self:act({ type = "backupOpen", path = drop })
-				return nil
-			end
-		end
-		local page = self.page
-		if page ~= nil and page.kind == "plugins" then
-			for _, drop in ipairs(event.paths or {}) do
-				if fs.isfile(drop) and drop:sub(-4) == ".lua" then
-					self:act({ type = "pluginImport", path = drop })
-					return nil
-				end
-			end
-			self:act({ type = "toast", text = "Drop a .lua plugin bundle to install it", tone = "error" })
-			return nil
-		end
-		if page ~= nil and page.kind == "themes" then
-			for _, drop in ipairs(event.paths or {}) do
-				if fs.isfile(drop) and drop:sub(-5):lower() == ".json" then
-					self:act({ type = "themeImport", path = drop })
-					return nil
-				end
-			end
-			self:act({ type = "toast", text = "Drop a .json theme file to add it", tone = "error" })
-			return nil
-		end
-		if page ~= nil and page.kind == "album" and type(page.id) == "number" then
-			local library = self.services.library.current
-			local album = library ~= nil and library:album(page.id) or nil
-			if album ~= nil and platform.changesMusic() then
-				local artwork = require("beat.music.artwork")
-				for _, drop in ipairs(event.paths or {}) do
-					if fs.isfile(drop) and artwork.isCoverImage(drop) then
-						self:act({
-							type = "open",
-							overlay = "cover_picker",
-							kind = "album",
-							id = album.id,
-							path = drop
-						})
-						return nil
-					end
-				end
-				self:act({ type = "toast", text = "Drop a JPEG or PNG image to change the cover", tone = "error" })
-				return nil
-			end
-		end
-		self:act({ type = "toast", text = "Drop a folder to build a library", tone = "error" })
-		return nil
-	end
-
-	if event.name == "focusIn" then
+	elseif name == "trayClick" or (name == "trayMenu" and event.id == "show") then
+		if window ~= nil then self.services.tray:show(window) end
+	elseif name == "fileDragEnter" then
+		setFileDrag(self, true)
+	elseif name == "fileDragLeave" then
+		setFileDrag(self, nil)
+	elseif name == "fileDrop" then
+		setFileDrag(self, nil)
+		dropFiles(self, event.paths or {})
+	elseif name == "focusIn" or name == "mousePress" then
 		-- Back in front of the user: a field that still has the focus is one the keyboard was
 		-- taken from while the app was away.
 		local textInput = self.services ~= nil and self.services.textInput or nil
 		if textInput ~= nil and textInput.tap ~= nil then textInput:tap() end
-		return nil
-	end
-
-	if event.name == "mousePress" then
-		-- A press on the search field changes layout focus without producing a message. The
-		-- focus ring is drawn from that state, so ask for the frame that shows it, and wake the
-		-- ticker so the search service sees the focus and builds its index while the field waits.
-		local textInput = self.services ~= nil and self.services.textInput or nil
-		if textInput ~= nil and textInput.tap ~= nil then textInput:tap() end
-		self:refresh()
-		self:wake()
-		return nil
-	end
-
-	if event.name == "mediaKey" then
-		local messageType = MEDIA_MESSAGES[event.action]
-		if messageType ~= nil then self:act({ type = messageType }) end
-		return nil
-	end
-
-	if event.name == "mediaSeek" then
+		if name == "mousePress" then
+			-- A press on the search field changes layout focus without producing a message. The
+			-- focus ring is drawn from that state, so ask for the frame that shows it, and wake the
+			-- ticker so the search service sees the focus and builds its index while the field
+			-- waits.
+			self:refresh()
+			self:wake()
+		end
+	elseif name == "mediaSeek" then
 		self:act({ type = "seek", seconds = event.seconds })
-		return nil
+	else
+		local message = inputMessage(event)
+		if message ~= nil then self:act(message) end
+		if name == "keyPress" then self:refresh() end
 	end
-
-	if event.name ~= "keyPress" then return nil end
-	local key = event.key
-	local modifiers = event.modifiers or {}
-
-	if key == "space" then
-		self:act({ type = "togglePlay" })
-	elseif key == "left" then
-		self:act({ type = "seek", by = -5 })
-	elseif key == "right" then
-		self:act({ type = "seek", by = 5 })
-	elseif key == "escape" then
-		self:act({ type = "escape" })
-	elseif key == "back" then
-		self:act({ type = "systemBack" })
-	elseif key == "/" or (modifiers.ctrl and key == "f") then
-		self:act({ type = "openSearch" })
-	elseif modifiers.ctrl and key == "o" then
-		self:act({ type = "chooseFolder" })
-	elseif modifiers.ctrl and key == "," then
-		self:act({ type = "navigate", page = { kind = "settings" } })
-	end
-
-	self:refresh()
 	return nil
 end
 
@@ -1610,7 +948,7 @@ function App:tick(now, window)
 	self.window = window
 	if self.instance ~= nil and self.instance:poll() then
 		---@cast window wonderland.RenderWindow & beat.WindowCalls
-		self:bringForward(window)
+		self.services.tray:bringForward(window)
 	end
 	local hidden = window.visible == false
 	self.services.playback.player:setBackground(hidden)
@@ -1649,7 +987,11 @@ function App:tick(now, window)
 	-- the view has to be built again for, and `repaint` what only what a canvas draws moved: a
 	-- track that is playing is a playhead and a spectrum, which a repaint of the screen already
 	-- built shows without the view and the solve a rebuild would cost on every frame of it.
-	local services = self.serviceOrder
+	local services = self.serviceCollection.order
+	if not services then
+		return IDLE_TICK
+	end
+
 	local generation = self.generation
 	for at = 1, #services do
 		local service = services[at]

@@ -73,43 +73,6 @@ local function overlayLayerStyle(ctx)
 	return sty():fill():offset(0, 0):z(OVERLAY_LAYER_Z)
 end
 
----@class beat.ShellDropHint
----@field icon string # A glyph name from beat-ui's icon set
----@field title string
----@field copy string
-
---- What a file drag over the window is about to do on the page showing, or nil on a page that
---- takes no drop of its own. Only pages that act on a drop draw the full-page overlay.
----@param app beat.App
----@param page beat.PageInstance
----@return beat.ShellDropHint?
-local function dropHint(app, page)
-	if page.kind == "plugins" then
-		return {
-			icon = "add",
-			title = "Drop to install plugin",
-			copy = "Release to add it to beat"
-		}
-	end
-
-	if page.kind == "themes" then
-		return { icon = "add", title = "Drop to add this theme", copy = "It's put in your themes folder" }
-	end
-
-	if page.kind == "album" and type(page.id) == "number" then
-		local library = app.services.library.current
-		if library ~= nil and library:album(page.id) ~= nil then
-			return {
-				icon = "disc",
-				title = "Drop to set cover",
-				copy = "Release to use it as the album's cover"
-			}
-		end
-	end
-
-	return nil
-end
-
 -- The drop layer stays on the root's own paint layer, where it is drawn last: the page and the
 -- bars are under it, while toasts and open overlays keep their own layers over it. The scrim is
 -- the theme's background at near-dialog opacity so the page under it does not compete with the
@@ -285,7 +248,7 @@ local handlers = setmetatable({}, { __mode = "k" })
 ---@param app beat.App
 ---@return fun(by: number?, to: number?): beat.Message
 local function scrollHandler(app)
-	return |by, to| -> { type = "scroll", key = app:pageKey(), by = by, to = to }
+	return |by, to| -> { type = "scroll", key = app.navigator:key(), by = by, to = to }
 end
 
 --- The pointer leaving a playlist row of one app, or a theme: what it was showing for it goes away.
@@ -441,7 +404,7 @@ function shell.view(app, window)
 	local mobile = metrics.mobile(app, width)
 	local uiCtx = app:ui(window)
 	local bar = (app.services.playback:current()) ~= nil ? (theme:px(mobile ? 64 : 88)) : 0
-	local page = app:currentPage()
+	local page = app.navigator.page
 	local send = handlersOf(app)
 
 	-- A full-screen overlay is the screen, not a panel over one: the page, the sidebar and the bar
@@ -483,11 +446,7 @@ function shell.view(app, window)
 	if app.services.scan:needsFolder() then
 		-- The first launch is the welcome card and nothing else; it is the page, too, so its
 		-- messages reach it. The folder browser draws inside the same card.
-		if page.kind ~= "folders" then
-			app.page = app:pageFor({ kind = "folders" })
-			app:persistPage()
-			page = app.page
-		end
+		if page.kind ~= "folders" then page = app.navigator:replace({ kind = "folders" }) end
 		local card = onboarding.view(app, page, window, app.registry:page("folders").view)
 		local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
 		if toastLayer == nil then return card end
@@ -505,7 +464,7 @@ function shell.view(app, window)
 	local topbarHeight = metrics.topbarHeight(app, width)
 	local bodyHeight = pageHeight - topbarHeight
 	local pad = metrics.pad(app, width)
-	local scroll = app.services.scroll:offset(app:pageKey())
+	local scroll = app.services.scroll:offset(app.navigator:key())
 
 	local motion = app.services.motion
 	---@type wonderland.StyleBuilder?
@@ -586,7 +545,9 @@ function shell.view(app, window)
 	local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
 	if toastLayer ~= nil then root:children(toastLayer) end
 
-	local drop = app.fileDrag and dropHint(app, page) or nil
+	-- What a file drag over the window is about to do on the page showing: only pages that act on
+	-- a drop draw the full-page overlay.
+	local drop = app.fileDrag and surface.dropHint ~= nil and surface.dropHint(app, page) or nil
 	if drop ~= nil then
 		local dropBox = cache.of(uiCtx, dropOverlayStyle, "shellFileDropOverlay")
 		local dropFrame = cache.of(uiCtx, dropFrameStyle, "shellFileDropFrame")

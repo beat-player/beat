@@ -502,10 +502,10 @@ function collection.view(app, props)
 	-- The helper counts the shell's top padding above the content and a margin under it, so the
 	-- last row still reaches the fold and comes to rest clear of the bottom bar.
 	local limit = metrics.pageScrollLimit(app, window, contentHeight)
-	app.services.scroll:setLimit(app:pageKey(), limit)
+	app.services.scroll:setLimit(app.navigator:key(), limit)
 	-- An offset kept from a taller layout is clamped here too, so a page that grew shorter does
 	-- not open scrolled past its own list.
-	local scroll = math.min(app.services.scroll:offset(app:pageKey()), limit)
+	local scroll = math.min(app.services.scroll:offset(app.navigator:key()), limit)
 	local trackStart = heroHeight + listPadTop + tableHeaderHeight
 	local first, last, top = app.services.scroll.slices(
 		#props.tracks,

@@ -66,7 +66,7 @@ local function open(width, height, density)
 	App.services.collections.taxonomy = Taxonomy.new()
 	App.services.collections.save = function() end
 	App.services.playback.player.queue = Queue.new(library.tracks, 1)
-	App.page = App:pageFor({ kind = "library" })
+	App.navigator.page = App.navigator:pageFor({ kind = "library" })
 	local screen = wonderland.headless.new(function(window, assets)
 		App.window, App.assets = window, assets
 		App.services.covers:use(assets)
@@ -161,7 +161,7 @@ test.skipIf(not canRender)("the page answers beside a dialog that is leaving", f
 	test.equal(#App.leaving, 1)
 	local home = assert(textAt(screen, "Home"))
 	screen:event({ name = "mousePress", window = screen.window, x = home.x, y = home.y, button = 1 })
-	test.equal(App.page.kind, "home", "its dim does not swallow the press")
+	test.equal(App.navigator.page.kind, "home", "its dim does not swallow the press")
 	screen:close()
 end)
 
@@ -378,8 +378,8 @@ test.skipIf(not canRender)("a phone drags the full player down, and lets it go o
 	finger(screen, "mousePress", from)
 	finger(screen, "mouseRelease", from)
 	pass(screen, 0.02)
-	test.equal(App.page.kind, "album", "a tap on the cover is still its album")
-	test.equal(App.page.id, assert(library.albums[1]).id)
+	test.equal(App.navigator.page.kind, "album", "a tap on the cover is still its album")
+	test.equal(App.navigator.page.id, assert(library.albums[1]).id)
 	screen:close()
 end)
 

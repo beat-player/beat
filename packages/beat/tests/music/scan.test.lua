@@ -27,8 +27,13 @@ local function copy(from, to)
 	assert(fs.copy(from, to))
 end
 
+--- Scans a tree to the end, building the library from what the scanner reads as the scan job does.
+---@return beat.Scanner
+---@return beat.Library
 local function scanAll(root)
 	local scanner = Scanner.new(root)
+	local library = Library.new(scanner.root)
+	scanner.onTrack = function(info, entry, cover) library:add(info, entry, cover) end
 	local rounds = 0
 
 	while not scanner:isDone() do
@@ -36,8 +41,9 @@ local function scanAll(root)
 		rounds = rounds + 1
 		test.less(rounds, 10000, "the scan finished")
 	end
+	library:finish()
 
-	return scanner
+	return scanner, library
 end
 
 local function removeTree(root)
@@ -121,8 +127,7 @@ test.it("scans folders, groups albums, reads the cover beside them", function()
 	copy(TONE, path.join(hidden, "secret.wav"))
 	fs.write(path.join(root, "notes.txt"), "not music")
 
-	local scanner = scanAll(root)
-	local library = assert(scanner.library)
+	local scanner, library = scanAll(root)
 
 	test.equal(#library.tracks, 4, "four playable files")
 	test.equal(#library.albums, 4, "each file with no album tag is its own album")
@@ -156,25 +161,6 @@ test.it("scans folders, groups albums, reads the cover beside them", function()
 	removeTree(root)
 end)
 
-test.it("scans without building the worker a second library", function()
-	local root = tempDir()
-	copy(TONE, path.join(root, "one.wav"))
-
-	local seen = 0
-	local scanner = Scanner.new(root, { library = false })
-	scanner.onTrack = function() seen = seen + 1 end
-
-	while not scanner:isDone() do
-		scanner:step(0.05, os.clock)
-	end
-
-	test.falsy(scanner.library, "the worker does not keep every track twice")
-	test.equal(seen, 1, "it still reports every inspected track")
-	test.equal(scanner:progress().tracks, 1)
-
-	removeTree(root)
-end)
-
 test.it("cancels without finishing the library", function()
 	local root = tempDir()
 	copy(TONE, path.join(root, "one.wav"))
@@ -193,8 +179,7 @@ test.it("reports a corrupt file and keeps scanning", function()
 	fs.write(path.join(root, "broken.flac"), "not a flac")
 	copy(TONE, path.join(root, "good.wav"))
 
-	local scanner = scanAll(root)
-	local library = assert(scanner.library)
+	local scanner, library = scanAll(root)
 	test.equal(#library.tracks, 1)
 	test.equal(scanner.skipped, 1)
 	test.equal(#scanner.errors, 1)
@@ -248,7 +233,7 @@ test.it("searches titles, albums and artists", function()
 	assert(fs.isdir(dir))
 	copy(TONE, path.join(dir, "01 Night Drive.wav"))
 
-	local library = assert(scanAll(root).library)
+	local _, library = scanAll(root)
 	local albums, _, tracks = library:search("night")
 
 	test.equal(#albums, 1)

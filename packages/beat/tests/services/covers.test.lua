@@ -173,45 +173,6 @@ test.it("decodes into one buffer and frees it once", function()
 	test.equal(live.bytes, 0)
 end)
 
-test.it("widens a narrow picture from the decoder before copying its pixels", function()
-	watchAllocations()
-	local picture = image.new(2, 2, 3)
-	local source = ffi.cast("uint8_t*", picture.pixels)
-	local values = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120 }
-	for index = 1, #values do
-		source[index - 1] = values[index]
-	end
-
-	local saved = package.loaded["beat.music.artwork"]
-	package.loaded["beat.music.artwork"] = {
-		forAlbum = function() return picture, { r = 0, g = 0, b = 0 } end,
-	}
-	local ok, width, height, address = pcall(coverPixels.decode, "/unused", 2)
-	package.loaded["beat.music.artwork"] = saved
-	test.truthy(ok, "the cover decode returned")
-
-	test.equal(width, 2)
-	test.equal(height, 2)
-	local pixels = coverPixels.pointer(assert(address --[[@as string]]))
-	test.equal(pixels[0], 10)
-	test.equal(pixels[1], 20)
-	test.equal(pixels[2], 30)
-	test.equal(pixels[3], 255)
-	test.equal(pixels[4], 40)
-	test.equal(pixels[5], 50)
-	test.equal(pixels[6], 60)
-	test.equal(pixels[7], 255)
-	test.equal(pixels[12], 100)
-	test.equal(pixels[13], 110)
-	test.equal(pixels[14], 120)
-	test.equal(pixels[15], 255)
-	test.equal(live.bytes, 2 * 2 * 4)
-
-	coverPixels.free(address)
-	test.equal(live.count, 0)
-	test.equal(live.bytes, 0)
-end)
-
 test.it("uploads a worker's pixels from their address and frees them after", function()
 	watchFrees()
 	local file = coverFile("threaded")

@@ -404,7 +404,7 @@ test.skipIf(not canRender)("draws the tray setting at desktop and phone widths",
 	local settingsState = {}
 	---@type beat.PageInstance<TrayTest.SettingsState>
 	local settingsPage = { kind = "settings", state = settingsState }
-	App.page = settingsPage
+	App.navigator.page = settingsPage
 
 	local desktop = screen(1200, 760)
 	desktop.window.setTray = function() end

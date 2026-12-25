@@ -14,7 +14,7 @@ local threading = require("threading")
 local files = require("beat.files")
 local paths = require("beat.paths")
 local platform = require("beat.platform")
-local Picker = require("beat.app.services.scan.picker")
+local Picker = require("beat.app.services.system.picker")
 local documents = require("beat.app.services.system.documents")
 local archive = require("beat.app.services.backup.archive")
 local edition = require("beat.edition")
@@ -104,7 +104,7 @@ end
 --- the zip is written once the worker has caught up, so the backup is what the app has now.
 function Backup:afterChoice()
 	self.status = "waiting"
-	self.app:flush()
+	self.app.serviceCollection:callEach("flush")
 end
 
 --- Writes the zip on a thread. A phone writes it into the config directory under a dot name (left
@@ -253,7 +253,7 @@ function Backup:restore()
 	if contents == nil or self.status ~= nil then return end
 	self.pending = nil
 	self.status = "restoring"
-	self.app:flush()
+	self.app.serviceCollection:callEach("flush")
 
 	local dir = paths.directory()
 	local outstanding = 0
