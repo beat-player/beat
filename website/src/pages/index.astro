@@ -15,6 +15,7 @@ import phoneAlbum from "../assets/phone/3-album.png";
 import phoneLight from "../assets/phone/8-now-playing-light.png";
 
 const repo = "https://github.com/beat-player/beat";
+const web = "https://try.beat.rocks";
 const file = (name: string) => `${repo}/releases/download/nightly/beat-${name}`;
 const asset = (name: string) =>
 	`${import.meta.env.BASE_URL.replace(/\/$/, "")}/${name}`;
@@ -198,9 +199,12 @@ const downloads = [
 						beat is a small, fast player for the music files you
 						already have.
 					</p>
-					<a class="button" id="get" href="#download">
-						Download beat
-					</a>
+					<div class="start">
+						<a class="button" id="get" href="#download">
+							Download beat
+						</a>
+						<a href={web}>or try it in your browser</a>
+					</div>
 				</div>
 			</section>
 
@@ -521,6 +525,12 @@ const downloads = [
 		line-height: 1.3;
 		max-width: 25ch;
 		text-wrap: balance;
+	}
+	.start {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem 1.5rem;
 	}
 	.button {
 		background: var(--ink);
