@@ -5,6 +5,7 @@
 /beat
 /packages/beat/beat
 /packages/beat/web/
+/packages/beat/.wrangler/
 /packages/beat/docs/
 /packages/beat/dist/
 lde.lock

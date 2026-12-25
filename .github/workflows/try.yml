@@ -1,0 +1,60 @@
+# Builds beat for the web from master and puts it on try.beat.rocks (packages/beat/wrangler.jsonc). The
+# address is made by the first deploy. It needs two repository secrets:
+#   CLOUDFLARE_API_TOKEN    from Cloudflare's "Edit Cloudflare Workers" template, with the zone beat.rocks
+#   CLOUDFLARE_ACCOUNT_ID
+name: Try beat
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "packages/**"
+      - ".github/workflows/try.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The last push is the one that ends up there.
+concurrency:
+  group: try
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: lde-org/setup-lde@v2
+        with:
+          version: nightly
+
+      - name: Install shader compiler and test driver
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools mesa-vulkan-drivers libvulkan1
+
+      - name: Install dependencies
+        run: lde sync -C packages/beat
+
+      # A page runs the Lua that is tested here, and a failure leaves the last one up.
+      - name: Test
+        run: lde test -C packages/beat
+
+      - name: Build
+        run: lde compile -C packages/beat --target web --outfile web
+
+      - name: Deploy
+        working-directory: packages/beat
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN is not set: beat was built, and not put on try.beat.rocks"
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy
