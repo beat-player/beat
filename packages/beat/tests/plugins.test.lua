@@ -887,10 +887,10 @@ test.it("opens what a plugin raised from its toast, and copies it", function()
 	App:act(opens)
 	screen:draw()
 	test.equal(#App.services.toasts.list, 0, "it is put away once it is open")
-	test.truthy(App:overlay("plugin_crash") ~= nil)
+	test.truthy(App:overlay("crash") ~= nil)
 	test.truthy(findText(shown(), "bad crashed") ~= nil)
 
-	App:act({ type = "copyPluginCrash" })
+	App:act({ type = "copyCrash" })
 	local copied = screen.clipboard:getText() or ""
 	for _, part in ipairs({ "beat ", "plugin bad 1.0.0", "aMethodAnOlderBeatHad", "stack traceback:", "plugins.test.lua" }) do
 		test.truthy(copied:find(part, 1, true) ~= nil, part)
@@ -899,10 +899,10 @@ test.it("opens what a plugin raised from its toast, and copies it", function()
 	test.truthy(findText(shown(), "Copied") ~= nil)
 
 	App:act({ type = "dismiss" })
-	test.equal(App:overlay("plugin_crash"), nil)
+	test.equal(App:overlay("crash"), nil)
 	App:act(opens)
-	test.truthy(App:overlay("plugin_crash") ~= nil, "the page's button and the plugins page open it again")
-	App:open("plugin_crash", { name = "core" })
+	test.truthy(App:overlay("crash") ~= nil, "the page's button and the plugins page open it again")
+	App:open("crash", { name = "core" })
 	test.equal(#App.overlays, 1, "a plugin that works has nothing to open")
 	screen:close()
 	App.uiPlugin, App.layoutPlugin, App.window, App.clipboard = nil, nil, nil, nil

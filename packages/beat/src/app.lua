@@ -183,6 +183,7 @@ end
 ---@field loopHandler winit.EventManager? # What the last event came with: what leaving ends the loop through
 ---@field fileDrag boolean? # Files are being dragged over the window, until they leave or are dropped
 ---@field wasHidden boolean? # Whether the last tick saw a window nothing is showing
+---@field lastCrash string? # What the last run went down with, until it is read
 ---@field rest beat.Rest # What is given back once nothing changes
 ---@field instance beat.Instance? # The claim on the config directory this copy runs under; another launch asks through it for the window
 ---@field registry beat.Registry # What plugins registered, and what the app asks it for
@@ -526,6 +527,9 @@ function App:init(opts)
 	self.services = collection.byName --[[@as beat.Services]]
 	-- From here a plugin that fails can say so in the window rather than only in the log.
 	self.registry:attach(self.services)
+	if self.lastCrash ~= nil and self.generation == 1 then
+		self.services.toasts:show("beat crashed last time", "error", { type = "open", overlay = "crash" })
+	end
 
 	local values = self.services.settings.values
 

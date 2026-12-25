@@ -1,24 +1,24 @@
--- What a plugin raised and where, for whoever is going to fix it: the whole traceback, scrolled, and a
--- button that copies it together with the versions it happened on.
+-- What a plugin, or beat itself in its last run, went down with and where, for whoever is going to
+-- fix it: the whole traceback, scrolled, and a button that copies it with the versions it happened on.
 local wonderland = require("wonderland")
 local path = require("path")
 local dialog = require("beat.app.components.dialog")
 local measure = require("beat.app.components.helpers.measure")
 local styles = require("beat.app.components.helpers.styles")
 local Scroll = require("beat.app.services.scroll")
-local platform = require("beat.platform")
-local version = require("beat.version")
+local crash = require("beat.crash")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
-local LIST_KEY = "plugin_crash:log"
+local LIST_KEY = "crash:log"
 ---@type beat.DismissMessage
 local CLOSE = { type = "dismiss" }
----@type beat.CopyPluginCrashMessage
-local COPY = { type = "copyPluginCrash" }
+---@type beat.CopyCrashMessage
+local COPY = { type = "copyCrash" }
 
----@class beat.PluginCrashState: beat.OverlayState
+---@class beat.CrashState: beat.OverlayState
 ---@field title string
+---@field copy string # What is said over the log
 ---@field report string # What Copy copies
 ---@field log string
 ---@field copied boolean
@@ -54,34 +54,51 @@ end
 ---@param plugin beat.PluginStatus
 ---@return string
 local function reportOf(plugin)
-	local system = platform.android and "Android" or platform.ios and "iOS" or platform.web and "the web," or jit.os
 	local file = plugin.file ~= nil and " (" .. path.basename(plugin.file) .. ")" or ""
 	return table.concat({
-		"beat " .. version .. " on " .. system .. " " .. jit.arch,
+		crash.build(),
 		"plugin " .. plugin.name .. " " .. (plugin.version or "without a version") .. file,
 		"",
 		plugin.trace or plugin.reason or "no reason was given"
 	}, "\n")
 end
 
+--- What a crash is shown from: a plugin's by its name, or else beat's own in the run before this one.
+---@param app beat.App
+---@param name unknown
+---@return string? title
+---@return string? copy
+---@return string? report
+local function subject(app, name)
+	if name == nil then
+		if app.lastCrash == nil then return nil end
+		return "beat crashed last time", "Send this along when you report it.", app.lastCrash
+	end
+	for _, plugin in ipairs(app.pluginStates) do
+		if plugin.name == name and plugin.reason ~= nil then
+			return plugin.name .. (plugin.state == "switched off" and " crashed" or " was not loaded"),
+				"beat goes on without it. Whoever makes the plugin can use this to fix it.", reportOf(plugin)
+		end
+	end
+	return nil
+end
+
 ---@param app beat.App
 ---@param params beat.OverlayParams
----@return beat.PluginCrashState?
+---@return beat.CrashState?
 local function new(app, params)
-	---@type beat.PluginStatus?
-	local plugin
-	for _, status in ipairs(app.pluginStates) do
-		if status.name == params.name then plugin = status end
-	end
-	if plugin == nil or plugin.reason == nil then return nil end
-	app.services.toasts:opened("plugin_crash", plugin.name)
+	local title, copy, report = subject(app, params.name)
+	if title == nil or copy == nil or report == nil then return nil end
+	app.services.toasts:opened("crash", params.name --[[@as string?]])
 	app.services.scroll:reset(LIST_KEY)
-	---@type beat.PluginCrashState
+	---@type beat.CrashState
 	local state
 	state = {
-		title = plugin.name .. (plugin.state == "switched off" and " crashed" or " was not loaded"),
-		report = reportOf(plugin),
-		log = plugin.trace or plugin.reason or "",
+		title = title,
+		copy = copy,
+		report = report,
+		-- The versions at the top are for whoever is sent it.
+		log = report:match("\n\n(.*)$") or report,
 		copied = false,
 		lines = {},
 		scrollMax = 0,
@@ -92,7 +109,7 @@ local function new(app, params)
 	return state
 end
 
----@class beat.PluginCrashStyles
+---@class beat.CrashStyles
 ---@field box wonderland.StyleBuilder?
 ---@field row wonderland.StyleBuilder
 ---@field line wonderland.StyleBuilder
@@ -101,7 +118,7 @@ end
 local AROUND_LOG = 260
 
 ---@param app beat.App
----@param state beat.PluginCrashState
+---@param state beat.CrashState
 ---@param body beat.components.Dialog
 ---@return wonderland.Element
 ---@return number height
@@ -123,8 +140,8 @@ local function logView(app, state, body)
 	state.scrollMax = math.max(0, full - height)
 	local offset = math.min(app.services.scroll:offset(LIST_KEY), state.scrollMax)
 
-	local byHeight = styles.of(theme, "pluginCrash", body.inner)
-	local kept = byHeight[height] --[[@as beat.PluginCrashStyles?]]
+	local byHeight = styles.of(theme, "crashOverlay", body.inner)
+	local kept = byHeight[height] --[[@as beat.CrashStyles?]]
 	if kept == nil then
 		kept = {
 			box = sty()
@@ -149,12 +166,12 @@ local function logView(app, state, body)
 end
 
 ---@type beat.OverlaySurface
-local pluginCrash = {
+local crashOverlay = {
 	leaves = true,
 	new = new,
 	update = function(app, overlay, message)
-		local state = overlay.state --[[@as beat.PluginCrashState]]
-		if message.type == "copyPluginCrash" then
+		local state = overlay.state --[[@as beat.CrashState]]
+		if message.type == "copyCrash" then
 			if app.clipboard ~= nil then
 				app.clipboard:setText(state.report)
 				state.copied = true
@@ -168,10 +185,10 @@ local pluginCrash = {
 		return true
 	end,
 	view = function(app, overlay, window)
-		local state = overlay.state --[[@as beat.PluginCrashState]]
+		local state = overlay.state --[[@as beat.CrashState]]
 		local ctx = app:ui(window)
 		local body = dialog.new(app, window, 640, true)
-		body:copy("beat goes on without it. Whoever makes the plugin can use this to fix it.")
+		body:copy(state.copy)
 		body:add(logView(app, state, body))
 		local actions = { dialog.button(app, ctx, "Close", CLOSE) }
 		if app.clipboard ~= nil then
@@ -181,4 +198,4 @@ local pluginCrash = {
 	end
 }
 
-return pluginCrash
+return crashOverlay

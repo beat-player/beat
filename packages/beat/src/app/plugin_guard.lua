@@ -39,7 +39,7 @@ local function stopped(app, plugin, window)
 		title = plugin.name .. " stopped working",
 		copy = "The rest of beat is fine. It may need an update.",
 		actionLabel = "Details",
-		action = { type = "open", overlay = "plugin_crash", name = plugin.name }
+		action = { type = "open", overlay = "crash", name = plugin.name }
 	})
 end
 

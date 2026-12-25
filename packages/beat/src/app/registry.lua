@@ -109,7 +109,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field playlist_adder beat.PlaylistAdderState
 ---@field playlist_delete beat.PlaylistDeleteState
 ---@field playlist_dialog beat.PlaylistDialogState
----@field plugin_crash beat.PluginCrashState
+---@field crash beat.CrashState
 ---@field playlist_picker beat.CollectionPickerState
 ---@field queue beat.QueueState
 ---@field sort_menu beat.OverlayState
@@ -404,7 +404,7 @@ end
 ---@param crashed string? # The plugin whose crash can be read, when it is about one
 function Registry:report(text, crashed)
 	if self.toasts ~= nil then
-		self.toasts:show(text, "error", crashed ~= nil and { type = "open", overlay = "plugin_crash", name = crashed } or nil)
+		self.toasts:show(text, "error", crashed ~= nil and { type = "open", overlay = "crash", name = crashed } or nil)
 		return
 	end
 	self.reports[#self.reports + 1] = { text = text, crashed = crashed }

@@ -39,5 +39,5 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.overlay("menu", menu)
 	handle.overlay("mobile_menu", mobileMenu)
 	handle.overlay("confirm_leave", confirmLeave)
-	handle.overlay("plugin_crash", "beat.app.overlays.plugin_crash")
+	handle.overlay("crash", "beat.app.overlays.crash")
 end })

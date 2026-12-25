@@ -307,7 +307,7 @@ local function installedRow(app, ctx, entry, width)
 			local details = ui.button(ctx, {
 				label = "Details",
 				variant = "secondary",
-				onClick = { type = "open", overlay = "plugin_crash", name = entry.name },
+				onClick = { type = "open", overlay = "crash", name = entry.name },
 				height = theme:px(32),
 				width = buttonWidth
 			})

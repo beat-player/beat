@@ -16,6 +16,7 @@ local function main()
 
 	local App = require("beat.app")
 	App.instance = claim
+	App.lastCrash = require("beat.crash").take()
 	-- The hardware volume keys are the player's while it is in front, and a player's keys are the
 	-- media stream's.
 	platform.useMediaVolumeKeys()
@@ -28,12 +29,16 @@ local function main()
 	if platform.android then os.exit(0, false) end
 end
 
-local ok, err = xpcall(main, debug.traceback)
+local ok, err = xpcall(main, function(err)
+	local loaded, crash = pcall(require, "beat.crash")
+	return loaded and crash.traced(err) or debug.traceback(tostring(err), 2)
+end)
 
 if not ok then
 	pcall(function()
 		require("beat.log").write("fatal", tostring(err))
 	end)
+	pcall(function() require("beat.crash").save(tostring(err)) end)
 
 	error(err, 0)
 end

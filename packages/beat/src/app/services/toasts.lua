@@ -71,7 +71,7 @@ end
 
 --- Puts away what opens something, once that is open.
 ---@param overlay string
----@param name string
+---@param name string?
 function Toasts:opened(overlay, name)
 	for at = #self.list, 1, -1 do
 		local opens = self.list[at].opens
