@@ -6,7 +6,9 @@
 -- the position it answers is the last snapshot moved on by the time since it arrived. That
 -- interpolation is what lets the bar and the clocks run at the display's rate while the audio
 -- thread reports a dozen times a second.
+local ffi = require("ffi")
 local threading = require("threading")
+local PcmRing = require("beat.app.services.playback.pcm")
 
 --- One command or event on its way to or from the audio thread. Which fields mean something is
 --- what `kind` says; both sides serialize it with string.buffer.
@@ -39,6 +41,8 @@ local threading = require("threading")
 ---@field floor number?
 ---@field commandId number?
 ---@field message string?
+---@field from number? # The frame a `pcm` event's samples start at
+---@field data string? # Those samples: mono floats
 
 --- The audio-side backend `beat.Player` drives: the app's thread client, or a test stand-in.
 ---@interface beat.AudioBackend
@@ -100,6 +104,7 @@ local threading = require("threading")
 ---@field released boolean # Whether the thread was only told to stop, never joined
 ---@field unjoined boolean # Whether a shutdown left the thread (and its channels) running
 ---@field dead boolean # Whether the audio thread ended without being asked
+---@field pcm ffi.cdata*? # The spectrum's ring, where the audio thread cannot write it itself
 ---@field error string?
 ---@field onTrackEnd fun(completed: boolean?)?
 ---@field onError fun(message: string)?
@@ -193,7 +198,8 @@ function AudioClient.new(pcmAddress)
 	local commands = threading.channel()
 	local events = threading.channel()
 
-	local ok, handle = pcall(threading.spawn, function()
+	-- In a browser it is apart: the page may be busy for longer than any buffer lasts.
+	local ok, handle, isApart = pcall(threading.isolate, function()
 		require("beat.app.services.playback.audio_thread").run(commands, events, pcmAddress)
 	end)
 	if not ok then
@@ -202,7 +208,24 @@ function AudioClient.new(pcmAddress)
 		error(handle, 2)
 	end
 
-	return AudioClient.attach(commands, events, handle --[[@as threading.Handle]])
+	local client = AudioClient.attach(commands, events, handle --[[@as threading.Handle]])
+	if isApart and pcmAddress ~= nil then client.pcm = PcmRing.fromAddress(pcmAddress).pointer end
+	return client
+end
+
+--- Copies samples an audio thread with memory of its own has sent into the spectrum's ring.
+---@param from number
+---@param data string
+function AudioClient:takePcm(from, data)
+	local ring = self.pcm
+	if ring == nil then return end
+	local size = PcmRing.CAPACITY
+	local count = #data / 4
+	local samples = ffi.cast("const float*", data)
+	local at = from % size
+	local first = math.min(count, size - at)
+	ffi.copy(ring + at, samples, first * 4)
+	if first < count then ffi.copy(ring, samples + first, (count - first) * 4) end
 end
 
 --- Marks the command just sent as one whose track is not heard yet. Snapshots carry the id of the
@@ -290,6 +313,11 @@ function AudioClient:load(tracks, startAt, autoplay, repeatOne)
 		end
 	end
 
+	local handle = self.handle
+	if handle ~= nil then
+		for at = 1, #queued do handle:giveFile(queued[at].path) end
+	end
+
 	self.pendingTracks = {}
 	self.collecting = false
 	self.endedId = nil
@@ -335,6 +363,7 @@ function AudioClient:enqueue(path, sampleRate, channels, duration)
 		self.pendingTracks[#self.pendingTracks + 1] = track
 		return
 	end
+	if self.handle ~= nil then self.handle:giveFile(path) end
 	self:send({ kind = "enqueue", track = track }, false)
 end
 
@@ -523,6 +552,8 @@ function AudioClient:update(now)
 		local kind = event.kind
 		if kind == "snapshot" then
 			self:apply(event)
+		elseif kind == "pcm" then
+			self:takePcm(event.from or 0, event.data or "")
 		elseif kind == "ended" then
 			self.loading = false
 			self.buffering = false

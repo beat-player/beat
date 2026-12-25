@@ -15,6 +15,7 @@ local ffi = require("ffi")
 local threading = require("threading")
 local treble = require("treble")
 local memory = require("beat.memory")
+local platform = require("beat.platform")
 
 -- The decoded audio kept ahead of the device. More than a network mount's read should ever take;
 -- the reader stops filling here and waits for the audio side to drain.
@@ -149,6 +150,29 @@ function Prefetch.waitStopped(milliseconds)
 	return #stopped.records == 0
 end
 
+-- After this many reads that came too early a file is opened the way that waits: see `scan/inspect.lua`.
+local EARLY_READS = 8
+
+--- Opens a file. In a browser a read would hold up everything on this thread, and so the sound that is
+--- being played, until the disk has answered: there it fails instead, and the file is opened again once
+--- its data has arrived.
+---@param path string
+---@return treble.Source? source
+---@return string? err
+local function open(path)
+	if platform.web then
+		local browser = require("beat.app.services.system.browser")
+		for _ = 1, EARLY_READS do
+			browser.later(path, true)
+			local source, err = treble.Audio.fromPath(path)
+			if not browser.later(path, false) then return source, err end
+			if source ~= nil then source:close() end
+			while browser.loading(path) do threading.sleep(8) end
+		end
+	end
+	return treble.Audio.fromPath(path)
+end
+
 --- What runs in the reader's own Lua state. It opens the path, decodes into the ring it allocated,
 --- and follows seek/quit commands until it is asked to stop.
 ---@param path string
@@ -156,7 +180,7 @@ end
 ---@param events threading.Channel
 ---@param startFrame number
 function Prefetch.run(path, commands, events, startFrame)
-	local source, err = treble.Audio.fromPath(path)
+	local source, err = open(path)
 	if source == nil then
 		events:push({ kind = "error", message = err or "the audio file could not be opened" })
 		commands:wait(WAIT_MS)

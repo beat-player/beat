@@ -14,6 +14,8 @@
 -- all: it blocks on the command channel until the app asks for something, after releasing the
 -- device it might otherwise hold for an hour.
 require("beat.interp") -- this thread's state honours BEAT_INTERP too
+local ffi = require("ffi")
+local threading = require("threading")
 local treble = require("treble")
 local time = require("wonderland.time")
 local Log = require("beat.log")
@@ -140,6 +142,8 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field floor number?
 ---@field commandId number?
 ---@field message string?
+---@field from number? # The frame a `pcm` event's samples start at
+---@field data string? # Those samples: mono floats
 
 ---@class beat.AudioThread.State
 ---@field index number # The track being heard, as the app numbered the queue when it loaded it
@@ -856,16 +860,38 @@ function AudioThread.playingWait(state, heard)
 	return heard > 0 and WAIT_PLAYING or WAIT_UNHEARD
 end
 
+--- Sends the app what the spectrum's ring has got since the last time, where the app cannot read it.
+---@param producer beat.Spectrum
+---@param sent number # The frame after the last one it has
+---@param send fun(event: beat.AudioThreadMessage)
+---@return number sent
+local function sendPcm(producer, sent, send)
+	local written, size = producer.written, PcmRing.CAPACITY
+	if written < sent or written - sent > size or producer.floor > sent then
+		sent = math.max(producer.floor, written - size)
+	end
+	while sent < written do
+		local at = sent % size
+		local count = math.min(written - sent, size - at)
+		send({ kind = "pcm", from = sent, data = ffi.string(producer.ring + at, count * 4) })
+		sent += count
+	end
+	return sent
+end
+
 --- Runs until a quit command, on the channels the app thread made. `pcmAddress` is the eight-byte
 --- address of the ring the app's spectrum reads.
 ---@param commands threading.Channel
 ---@param events threading.Channel
 ---@param pcmAddress string?
 function AudioThread.run(commands, events, pcmAddress)
+	-- An app that shares no memory with this thread is sent the samples.
+	local isApart = threading.isApart()
+	local pcmSent = 0
 	---@type beat.Spectrum?
 	local producer = nil
 	if pcmAddress ~= nil and pcmAddress ~= "" then
-		producer = Spectrum.new(PcmRing.fromAddress(pcmAddress).pointer)
+		producer = Spectrum.new(isApart ? nil : PcmRing.fromAddress(pcmAddress).pointer)
 	end
 
 	---@type beat.AudioThread.State
@@ -992,6 +1018,7 @@ function AudioThread.run(commands, events, pcmAddress)
 			-- The snapshot's own `playing` is what treble says; a device that has stopped
 			-- advancing is reported as paused instead, and a buffering track never plays.
 			snapshot.playing = playing
+			if isApart and producer ~= nil and not state.background then pcmSent = sendPcm(producer, pcmSent, send) end
 			if (due or differs(state, snapshot)) and send(snapshot) then
 				remember(state, snapshot)
 				forced = false
