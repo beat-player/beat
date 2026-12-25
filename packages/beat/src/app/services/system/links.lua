@@ -9,6 +9,7 @@ local links = {}
 
 local isAndroid = rawget(_G, "LDE_ANDROID_APP") ~= nil
 local isIos = rawget(jit, "ios") == true
+local isWeb = jit.arch == "wasm32"
 
 --- Ask Android to show a URL in whatever activity handles it: the browser, or the app that
 --- registered the scheme. The activity is the app's, so the intent needs no new task of its own.
@@ -107,6 +108,7 @@ end
 function links.open(url)
 	if type(url) ~= "string" or not url:match("^https?://") then return false end
 
+	if isWeb then return require("beat.app.services.system.browser").open(url) end
 	if isAndroid then return openAndroid(url) end
 	if isIos then return openIos(url) end
 
@@ -129,8 +131,9 @@ end
 ---@param dir string
 ---@return boolean
 function links.openFolder(dir)
-	-- An iOS app cannot run another program, and no app opens a folder it is handed.
-	if isIos or type(dir) ~= "string" or not fs.isdir(dir) then return false end
+	-- An iOS app cannot run another program, and no app opens a folder it is handed. A page's folders
+	-- are only its own.
+	if isIos or isWeb or type(dir) ~= "string" or not fs.isdir(dir) then return false end
 	-- Of the app's own folders Android is only shown the plugins.
 	if isAndroid then return dir == paths.file("plugins") and openAndroidPlugins() end
 

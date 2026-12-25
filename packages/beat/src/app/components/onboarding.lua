@@ -8,6 +8,7 @@ local cache = require("beat-ui.cache")
 local measure = require("beat.app.components.helpers.measure")
 local metrics = require("beat.app.components.helpers.metrics")
 local logo = require("beat.app.components.logo")
+local platform = require("beat.platform")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -15,7 +16,9 @@ local onboarding = {}
 
 local WELCOME_TITLE = "Welcome to beat"
 local WELCOME_COPY = "Point beat at your music and it builds your library as you listen."
-local WELCOME_HINT = "You can change the folder later in Settings."
+-- A browser asks whether to "upload" the folder, which sounds like something else.
+local WELCOME_HINT = platform.web and "Your music stays on this device. Nothing is uploaded."
+	or "You can change the folder later in Settings."
 local BROWSE_LABEL = "Browse folders"
 
 -- The two actions of the welcome step. A click on either only sends one of these; nothing here
@@ -140,7 +143,9 @@ function onboarding.view(app, page, window, browserView)
 	local titleHeight = math.floor(titleSize * 1.35)
 	local hintHeight = math.floor(theme:type("xs") * 1.4)
 	local headerGap = theme:space(10)
-	local actionsHeight = theme:px(40) + theme:space(8) + theme:px(32)
+	-- A page has no folders to browse before it is given one.
+	local canBrowse = not platform.web
+	local actionsHeight = theme:px(40) + (canBrowse and theme:space(8) + theme:px(32) or 0)
 	local maxHeight = window.height - outer * 2
 
 	if page.state.step == "welcome" then
@@ -172,7 +177,8 @@ function onboarding.view(app, page, window, browserView)
 			ctx,
 			{ label = "Choose music folder", onClick = CHOOSE_FOLDER, variant = "primary", width = buttonWidth, height = theme:px(40) }
 		)
-		local browse = ui.button(ctx, { label = BROWSE_LABEL, onClick = BROWSE_FOLDERS, variant = "quiet", height = theme:px(32) })
+		local browse = canBrowse
+			and ui.button(ctx, { label = BROWSE_LABEL, onClick = BROWSE_FOLDERS, variant = "quiet", height = theme:px(32) }) or nil
 		local card = div():style(styles.card):children({
 			div():style(styles.header):children({
 				logo.view(app, { size = logSize, colour = theme:color("accent") }),

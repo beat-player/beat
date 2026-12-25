@@ -133,6 +133,15 @@ function Scan:fraction()
 	return math.max(0, math.min(1, progress.inspected / progress.files))
 end
 
+--- Says that a browser forgot the folder of the last visit, or only gives it back after a click. The
+--- library is still there, and what it is about to be played from is not.
+---@param root string
+function Scan:askForFolder(root)
+	local asking = require("beat.app.services.system.browser").folder(root) == "asking"
+	self.toasts:show(asking and "Click anywhere to let beat read your music folder again"
+		or "Choose your music folder again in Settings to play it", asking and "info" or "error")
+end
+
 --- A launch draws the last complete scan, so it only scans when there is nothing to draw; a
 --- manual Rescan replaces what is there. `App:init` used to decide this before anything had a
 --- chance to draw. A cache from the previous layout can still be drawn, but the tracks it may
@@ -141,10 +150,11 @@ end
 function Scan:resume(granted)
 	local root = self.settings.values.root
 	if root == nil or self.options.scan == false then return end
+	if platform.web and not platform.canReadMusic(root) then self:askForFolder(root) end
 	if self.library.current ~= nil and (self.library.outdated == nil or #self.library.outdated == 0) then return end
 	-- A phone keeps the music folder behind a permission. Without it the folder reads as empty,
 	-- and a scan of it would save an empty library over the one the listener is about to allow.
-	if granted ~= true and not platform.canReadMusic() then
+	if granted ~= true and not platform.canReadMusic(root) then
 		self.awaitingAccess = true
 		self.accessCheckedAt = time.now()
 		platform.requestMusicAccess()
@@ -433,7 +443,12 @@ Scan.on = {
 		if not isScanService(self) then return end
 		if message.type ~= "rescan" then return end
 		local root = self.settings.values.root
-		if root ~= nil then self:start(root) end
+		if root ~= nil and platform.web and not platform.canReadMusic(root) then
+			-- Reading it as it is would empty the library.
+			self:startPick({})
+		elseif root ~= nil then
+			self:start(root)
+		end
 	end,
 
 	---@param self beat.ServiceInstance
@@ -526,7 +541,7 @@ function Scan:step(now)
 		local checkedAt = self.accessCheckedAt
 		if checkedAt == nil or now - checkedAt >= ACCESS_INTERVAL then
 			self.accessCheckedAt = now
-			if platform.canReadMusic() then
+			if platform.canReadMusic(self.settings.values.root) then
 				self.awaitingAccess = false
 				self.accessCheckedAt = nil
 				self:resume(true)

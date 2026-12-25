@@ -17,8 +17,11 @@ platform.android = rawget(_G, "LDE_ANDROID_APP") ~= nil
 --- Whether this is an iPhone or an iPad. `jit.os` is "OSX" there too, so it cannot tell.
 platform.ios = rawget(jit, "ios") == true
 
+--- Whether this is a page in a browser. It has one thread, files that are the browser's, and no other programs.
+platform.web = jit.arch == "wasm32"
+
 -- Whether there is a folder a person can keep theme files in and open: a phone app's own is not one.
-platform.themeFiles = not platform.android and not platform.ios
+platform.themeFiles = not platform.android and not platform.ios and not platform.web
 
 ---@class beat.platform.Screen
 ---@field density number # Physical pixels per density-independent pixel (1 on a desktop)
@@ -65,7 +68,7 @@ end
 ---@param window { scale: number?, insets: { top: number, bottom: number }? }
 ---@return boolean changed
 function platform.followWindow(window)
-	if jit.os ~= "OSX" and not platform.ios then return false end
+	if jit.os ~= "OSX" and not platform.ios and not platform.web then return false end
 	local density, insets = window.scale, window.insets or NEUTRAL
 	if density == nil then return false end
 	local known = screen
@@ -94,12 +97,20 @@ function platform.defaultMusicFolder()
 	return nil
 end
 
+--- Whether tags can be written to the music and files of it deleted: a browser only lets it be read.
+---@return boolean
+function platform.changesMusic()
+	return not platform.web
+end
+
 --- What to call a music folder on the screen. An iPhone's is a path nobody can type or visit; it is
 --- named the way the Files app names it.
 ---@param root string
 ---@return string
 function platform.folderName(root)
 	if platform.ios and root == platform.defaultMusicFolder() then return "beat, in the Files app" end
+	-- A page only learns what the folder is called.
+	if platform.web then return (root:gsub("^/files/", "")) end
 	return root
 end
 
@@ -120,9 +131,12 @@ local function audioPermission()
 	return assert(android.activity()).sdkVersion >= 33 and AUDIO_PERMISSION_33 or AUDIO_PERMISSION_OLD
 end
 
---- Whether the app may read the music folder. Always true off Android.
+--- Whether the app may read the music folder. Always true on a desktop and on iOS. In a browser a folder
+--- of an earlier visit has to be given again, by a click at least.
+---@param root string?
 ---@return boolean
-function platform.canReadMusic()
+function platform.canReadMusic(root)
+	if platform.web then return root == nil or require("beat.app.services.system.browser").folder(root) == "here" end
 	if not platform.android then return true end
 	local android = AndroidApi.load()
 	if android == nil then return true end

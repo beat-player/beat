@@ -97,11 +97,21 @@ local function dialogJob(file, title, kind, windowId, filters)
 	end
 end
 
+--- A browser's dialog, which does not hold up the page: it answers `poll` itself.
+---@param kind "folder"|"file"
+---@param filters winit.FileFilter[]?
+---@return beat.FolderPick
+local function pickInBrowser(kind, filters)
+	require("beat.app.services.system.browser").pick(kind, filters)
+	return { file = "", platform = "Web", kind = kind }
+end
+
 --- Starts the dialog. A file is returned even when no native picker exists; `poll` says which.
 ---@param window winit.Window?
 ---@param opts { title: string? }?
 ---@return beat.FolderPick
 function picker.start(window, opts)
+	if platform.web then return pickInBrowser("folder", nil) end
 	local file = os.tmpname() .. "-beat-folder"
 	local osName = jit.os or ""
 	local dialog = winit.FileDialog
@@ -155,6 +165,7 @@ end
 ---@param opts { title: string?, filters: winit.FileFilter[]? }?
 ---@return beat.FolderPick
 function picker.startFile(window, opts)
+	if platform.web then return pickInBrowser("file", opts ~= nil and opts.filters or nil) end
 	local file = os.tmpname() .. "-beat-file"
 	local osName = jit.os or ""
 	local dialog = winit.FileDialog
@@ -211,6 +222,7 @@ end
 function picker.poll(pick)
 	if pick == nil then return nil end
 	if pick.bridge ~= nil then return pollDocument(pick.bridge) end
+	if platform.web then return require("beat.app.services.system.browser").picked() end
 
 	if fs.isfile(pick.file) then
 		local value = fs.read(pick.file)
@@ -253,7 +265,7 @@ end
 --- already returned by the time the app can cancel it. What is left is the answer file.
 ---@param pick beat.FolderPick?
 function picker.cancel(pick)
-	if pick ~= nil then
+	if pick ~= nil and not platform.web then
 		fs.delete(pick.file)
 		local part = pick.file .. ".part"
 		fs.delete(part)

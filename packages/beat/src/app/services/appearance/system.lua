@@ -18,7 +18,7 @@ local HKEY_CURRENT_USER = 0x80000001
 local RRF_RT_REG_DWORD = 0x10
 
 --- Whether this platform can be asked at all.
-system.supported = not platform.android and not platform.ios
+system.supported = not platform.android and not platform.ios and not platform.web
 
 ---@type string?
 local answerFile

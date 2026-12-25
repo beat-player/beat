@@ -314,10 +314,12 @@ local function buildPage()
 		)
 	end
 	local root = values.root
-	if root ~= checkedRoot then
+	-- A browser may bring back the folder of an earlier visit at any time.
+	if root ~= checkedRoot or platform.web and rootMissing then
 		checkedRoot = root
 		rootMissing = root ~= nil and not fs.isdir(root)
-		missingDescription = rootMissing and ("Can't find " .. tostring(root)) or ""
+		missingDescription = rootMissing and (platform.web and ("Choose " .. platform.folderName(tostring(root)) .. " again to play it")
+			or "Can't find " .. tostring(root)) or ""
 	end
 	local libraryRows = {
 		settingsList.rowAt(

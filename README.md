@@ -90,7 +90,11 @@ Needs [lde](https://lde.sh/docs/general/setup/installation), a C compiler, and `
 lde run -C packages/beat      # run from source
 lde compile -C packages/beat  # build the executable
 lde test -C packages/beat     # run the tests
+
+lde compile -C packages/beat --target web --outfile web  # a page: serve the folder over https
 ```
+
+In a browser, beat plays the folder you give it; nothing is uploaded. It needs WebGPU. Chrome and Edge remember the folder, others ask for it again after a reload. A page can't change your files, so editing tags and deleting tracks are left out.
 
 `BEAT_STORE=play LDE_ANDROID_PACKAGE=dev.bycruz.beat` makes the Google Play version: Play updates it, and it does not install or load outside plugins.
 

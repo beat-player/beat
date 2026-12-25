@@ -37,7 +37,8 @@
 			"version": "^0.1.4"
 		},
 		"curl-sys": {
-			"version": "^0.1.8"
+			"version": "^0.1.8",
+			"optional": true
 		},
 		"process": {
 			"version": "^0.1.2"
@@ -57,7 +58,9 @@
 	},
 	"features": {
 		"android": ["androidapi"],
-		"ios": ["objcapi"]
+		"ios": ["objcapi"],
+		"unix": ["curl-sys"],
+		"windows": ["curl-sys"]
 	},
 	"devDependencies": {
 		"lde-test": {

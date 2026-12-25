@@ -1506,7 +1506,7 @@ function App:event(event, handler)
 		if page ~= nil and page.kind == "album" and type(page.id) == "number" then
 			local library = self.services.library.current
 			local album = library ~= nil and library:album(page.id) or nil
-			if album ~= nil then
+			if album ~= nil and platform.changesMusic() then
 				local artwork = require("beat.music.artwork")
 				for _, drop in ipairs(event.paths or {}) do
 					if fs.isfile(drop) and artwork.isCoverImage(drop) then

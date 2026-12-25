@@ -8,7 +8,8 @@ local cache = require("beat-ui.cache")
 local metrics = require("beat.app.components.helpers.metrics")
 local stats = require("beat.app.services.debug.stats")
 local interp = require("beat.interp")
-local profile = require("jit.profile")
+-- Not in a browser, where there is no compiler to look at either.
+local hasProfile, profile = pcall(require, "jit.profile")
 local fs = require("fs")
 
 local time = wonderland.time
@@ -274,7 +275,7 @@ end
 --- counters. Sampling never changes what the compiler does; `i10` only samples every ten
 --- milliseconds and, unlike `f` or `l`, leaves the compiled traces alone.
 function Debug:startProfile()
-	if self.profiling then return end
+	if self.profiling or not hasProfile then return end
 	self.profiling = true
 	local counters = { N = 0, I = 0, C = 0, G = 0, J = 0 }
 	local traces = { compiled = 0, aborted = 0 }

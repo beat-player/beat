@@ -90,7 +90,7 @@ end
 --- Starts an export: the folder dialog on a desktop, straight to writing on a phone.
 function Backup:export()
 	if self.status ~= nil then return end
-	if self:documents() ~= nil then
+	if platform.web or self:documents() ~= nil then
 		self.folder = nil
 		self:afterChoice()
 		return
@@ -122,7 +122,7 @@ function Backup:startExport()
 	---@type beat.BackupExportOptions
 	local options = {
 		beat = hasVersion and type(version) == "string" and version or "unknown",
-		platform = platform.android and "Android" or platform.ios and "iOS" or (jit and jit.os or "unknown"),
+		platform = platform.android and "Android" or platform.ios and "iOS" or platform.web and "Web" or (jit and jit.os or "unknown"),
 		created = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]],
 		plugins = self.includePlugins
 	}
@@ -154,6 +154,12 @@ function Backup:exported(written, detail, count)
 		local err = bridge:save(detail, "beat-backup-" .. os.date("%Y-%m-%d") .. ".zip")
 		if err ~= nil then self:handed("error", err) end
 		return
+	end
+	if platform.web then
+		local data = fs.read(detail)
+		if data == nil then return self:handed("error", "cannot read " .. detail) end
+		require("beat.app.services.system.browser").save("beat-backup-" .. os.date("%Y-%m-%d") .. ".zip", data)
+		return self:handed("saved", "your downloads")
 	end
 	self.status = nil
 	self.toasts:show("Backup saved to " .. detail .. " (" .. tostring(count) .. " files)", "info")

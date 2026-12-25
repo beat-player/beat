@@ -66,6 +66,9 @@ function log.write(level, message)
 		end)
 	end
 
+	-- The console is where a browser shows them; the file is out of reach there.
+	if jit.arch == "wasm32" then print("[" .. level .. "] " .. text) end
+
 	return pcall(function()
 		local directory = paths.directory()
 

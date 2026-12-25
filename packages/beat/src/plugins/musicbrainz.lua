@@ -2,6 +2,7 @@
 -- and ranks through the app's HTTP service, and the dialog writes the chosen tags through the
 -- metadata plugin's writeMetadata message.
 local beat = require("beat")
+local platform = require("beat.platform")
 local service = require("beat.app.services.musicbrainz")
 local overlay = require("beat.app.overlays.musicbrainz_match")
 local settings = require("beat.app.services.musicbrainz.settings")
@@ -16,13 +17,14 @@ return beat.plugin({
 	setup = function(handle)
 		handle.service("musicbrainz:service", service)
 		handle.overlay("musicbrainz:match", overlay)
-		handle.settings(settings.definition)
+		if platform.changesMusic() then handle.settings(settings.definition) end
 
 		handle.action({
 			menu = "album",
 			title = "Match on MusicBrainz",
 			icon = "search",
 			order = 70,
+			when = platform.changesMusic,
 			message = function(ctx)
 				local album = assert(ctx.album)
 				return { type = "open", overlay = "musicbrainz:match", kind = "album", id = album.id }
@@ -33,6 +35,7 @@ return beat.plugin({
 			title = "Match on MusicBrainz",
 			icon = "search",
 			order = 70,
+			when = platform.changesMusic,
 			message = function(ctx)
 				local track = assert(ctx.track)
 				return { type = "open", overlay = "musicbrainz:match", kind = "track", id = track.id }

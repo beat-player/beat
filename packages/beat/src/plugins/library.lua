@@ -1,6 +1,7 @@
 -- The library the app browses: what a scan found, the covers and search built on it, every screen
 -- that lists it, and the menu entries that start or queue what is on one of those screens.
 local beat = require("beat")
+local platform = require("beat.platform")
 local library = require("beat.app.services.library")
 local covers = require("beat.app.services.covers")
 local scan = require("beat.app.services.scan")
@@ -50,12 +51,12 @@ return beat.plugin({ name = "library", version = "1.0.0", author = "beat", descr
 		icon = "close",
 		order = 70,
 		tone = "danger",
-		when = |ctx| -> ctx.album ~= nil and #duplicates.find(ctx.album.tracks) > 0,
+		when = |ctx| -> platform.changesMusic() and ctx.album ~= nil and #duplicates.find(ctx.album.tracks) > 0,
 		message = |ctx| -> { type = "deleteDuplicates", id = assert(ctx.album).id }
 	})
-	handle.action({ menu = "album", title = "Delete album", icon = "close", order = 90, tone = "danger", message = |ctx| -> { type = "deleteAlbum", id = assert(ctx.album).id } })
+	handle.action({ menu = "album", title = "Delete album", icon = "close", order = 90, tone = "danger", when = platform.changesMusic, message = |ctx| -> { type = "deleteAlbum", id = assert(ctx.album).id } })
 
 	handle.action({ menu = "track", title = "Play now", icon = "play", order = 10, message = |ctx| -> { type = "playTrack", trackId = assert(ctx.track).id, restart = true } })
 	handle.action({ menu = "track", title = "Add to playlist", icon = "playlists", order = 20, message = |ctx| -> { type = "open", overlay = "playlist_picker", kind = "track", id = assert(ctx.track).id } })
-	handle.action({ menu = "track", title = "Delete track", icon = "close", order = 90, tone = "danger", message = |ctx| -> { type = "deleteTrack", id = assert(ctx.track).id } })
+	handle.action({ menu = "track", title = "Delete track", icon = "close", order = 90, tone = "danger", when = platform.changesMusic, message = |ctx| -> { type = "deleteTrack", id = assert(ctx.track).id } })
 end })

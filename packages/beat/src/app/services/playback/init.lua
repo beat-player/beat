@@ -4,6 +4,7 @@
 -- `spectrum` to draw the bar; nothing outside changes them, so every control that moves playback
 -- arrives here as a message. Last.fm is deliberately not here: it watches what this plays from
 -- its own service, and nothing about playing depends on it.
+local platform = require("beat.platform")
 local Player = require("beat.app.services.playback.player")
 local Queue = require("beat.app.services.playback.queue")
 local Session = require("beat.app.services.playback.session")
@@ -901,7 +902,16 @@ function Playback:step(now)
 	local err = self.player:takeError()
 	if err ~= nil then
 		---@cast err string
-		self.toasts:show(err, "error")
+		local root = self.settings.values.root
+		if platform.web and not platform.canReadMusic(root) then
+			-- Every track after it is out of reach, too. The click that wanted to play may ask for the folder.
+			self.player:stop()
+			if require("beat.app.services.system.browser").folder(assert(root)) == "missing" then
+				self.emit({ type = "chooseFolder" })
+			end
+		else
+			self.toasts:show(err, "error")
+		end
 		changed = true
 	end
 
