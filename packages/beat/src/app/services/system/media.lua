@@ -291,6 +291,9 @@ end
 -- How often a playing track is looked at for a change the system has to be told: a new track and a pause
 -- wake the app anyway, so this is for the end of one track running into the next.
 local WINDOW_INTERVAL = 1
+-- How often while a track was asked for and is not heard yet, or the other way round, hidden or not:
+-- the controls that asked are what a person is looking at.
+local SETTLE_INTERVAL = 0.05
 
 -- What winit calls the ways of repeating.
 local LOOPS = { off = "none", all = "all", one = "track" }
@@ -300,6 +303,7 @@ local LOOPS = { off = "none", all = "all", one = "track" }
 ---@param now number
 ---@param window wonderland.RenderWindow & beat.WindowCalls
 ---@return number|false interval
+---@return number? hiddenInterval
 local function showOnWindow(self, now, window)
 	local show = assert(window.setNowPlaying)
 	local track = self.playback.player:current()
@@ -325,7 +329,8 @@ local function showOnWindow(self, now, window)
 			loop = LOOPS[state.repeatMode]
 		})
 	end
-	return self.sentWantsPlay and WINDOW_INTERVAL or false
+	if self.sentWantsPlay ~= self.sentAudible then return SETTLE_INTERVAL, SETTLE_INTERVAL end
+	return self.sentWantsPlay and WINDOW_INTERVAL or false, nil
 end
 
 ---@param now number
@@ -337,7 +342,8 @@ function Media:step(now)
 	if not platform.android then
 		local window = self.window ~= nil and self.window() or nil
 		if window == nil or window.setNowPlaying == nil then return false, false, false, nil end
-		return false, showOnWindow(self, now, window), false, nil
+		local interval, hiddenInterval = showOnWindow(self, now, window)
+		return false, interval, false, hiddenInterval
 	end
 	if self.failed then return false, false, false, nil end
 

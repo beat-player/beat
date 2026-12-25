@@ -87,6 +87,7 @@ local SAVE_TICK = 0.03
 ---@field replaced beat.Signal<beat.Library> # Fired with the new library, after the old one is gone
 ---@field changed beat.Signal<nil> # Tracks were added or the scan finished
 ---@field finished beat.Signal<beat.Library> # Fired with the library once a scan is over, after `changed`
+---@field ahead beat.Signal<nil> # Fired while the cache is read, once what the page of the last launch shows is in
 ---@field loaded beat.Signal<beat.Library?> # Fired with the library once the cached one is in, or nil when there was none
 local LibraryService = {}
 LibraryService.__index = LibraryService
@@ -129,6 +130,7 @@ function LibraryService.new(deps)
 		replaced = Signal.new(),
 		changed = Signal.new(),
 		finished = Signal.new(),
+		ahead = Signal.new(),
 		loaded = Signal.new()
 	}, LibraryService)
 
@@ -153,6 +155,17 @@ function LibraryService:isLoading()
 	return self.loading
 end
 
+--- What the page of the last launch shows of the library, by what its records have in common: it is
+--- read first.
+---@param saved unknown # The page as the settings keep it
+---@return { slot: number, value: string }?
+local function recordsOf(saved)
+	if type(saved) ~= "table" then return nil end
+	if type(saved.albumKey) == "string" then return { slot = rows.KEY, value = saved.albumKey } end
+	if type(saved.artistName) == "string" then return { slot = rows.ALBUM_ARTIST, value = saved.artistName } end
+	return nil
+end
+
 --- Starts the thread that reads the cache. Its function closes over strings and the channel, which
 --- the spawn keeps alive until the thread is joined or, once detached, has finished.
 function LibraryService:startLoad()
@@ -165,8 +178,9 @@ function LibraryService:startLoad()
 
 	local events, credits = threading.channel(), threading.channel()
 	local file = LibraryCache.file()
+	local first = recordsOf(self.settings.values.lastPage)
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH, credits)
+		require("beat.app.services.library.cache").pour(file, root, events, LOAD_BATCH, credits, first)
 	end)
 	if not ok then
 		Log.write("error", "the library cache could not be read on a thread: " .. tostring(handle))
@@ -304,6 +318,17 @@ function LibraryService:pumpLoad(deadline)
 			local credits = self.loadCredits
 			if credits ~= nil and taken % LibraryCache.CREDIT == 0 then credits:push(true) end
 			if time.now() >= deadline then break end
+		elseif kind == "ahead" then
+			-- Closed as if it were all there is, which gives the album its order and its cover; what
+			-- comes after opens it again.
+			local library = self.current
+			if library ~= nil then
+				library:finish()
+				self.ahead:fire(nil)
+				-- The page is worth a frame now rather than at the pace of the rest.
+				self.changeAt = nil
+				return true
+			end
 		elseif kind == "done" then
 			-- The records are all in, but the sort that closes them has not run: the page is built
 			-- once when it has, not for an order the next ticks replace.

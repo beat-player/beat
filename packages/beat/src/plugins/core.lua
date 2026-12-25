@@ -12,6 +12,7 @@ local toasts = require("beat.app.services.toasts")
 local scroll = require("beat.app.services.scroll")
 
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
+local openingPage = "beat.app.pages.opening"
 local settingsPage = "beat.app.pages.settings"
 local themesPage = "beat.app.pages.themes"
 local accentPicker = "beat.app.overlays.accent_picker"
@@ -31,6 +32,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("toasts", toasts)
 	handle.service("scroll", scroll)
 
+	handle.page("opening", openingPage)
 	handle.page("settings", settingsPage)
 	handle.page("themes", themesPage)
 	handle.overlay("accent_picker", accentPicker)

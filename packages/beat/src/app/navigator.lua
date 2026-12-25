@@ -7,6 +7,7 @@
 --- turns it into a `beat.PageInstance`, which is what the page showing and the history hold.
 ---@alias beat.Route
 --- | { kind: "home" }
+--- | { kind: "opening" }
 --- | { kind: "search" }
 --- | { kind: "searchAll", category: "albums"|"artists"|"tracks" }
 --- | { kind: "library" }
@@ -39,8 +40,8 @@ end
 
 --- The page the last launch was on, or the one a launch without it shows. The cache from the last
 --- scan is read after the first frame, so a saved page naming an album or artist cannot be resolved
---- yet: a saved page that does not resolve while the library loads is tried again once it is in,
---- unless something else was opened by then.
+--- yet: until the library is in, the launch is on a page with nothing on it, and then on that one, or on
+--- home if it is gone. Something else that was opened by then stays.
 ---@param app beat.App
 ---@return beat.Navigator
 function Navigator.new(app)
@@ -48,16 +49,19 @@ function Navigator.new(app)
 	local values = app.services.settings.values
 	local saved = values.root ~= nil and values.lastPage or nil
 	local route = self:savedRoute(saved)
-	self:restore(route or { kind = values.root == nil ? "folders" : "home" }, route ~= nil)
-
 	local library = app.services.library
-	if route == nil and saved ~= nil and library:isLoading() then
-		local waiting = self.page
+	local waits = route == nil and library:isLoading() and isSavedPage(saved) and app.registry:hasPage(saved.kind)
+	self:restore(route or { kind = values.root == nil ? "folders" : waits ? "opening" : "home" }, route ~= nil)
+
+	if waits then
+		library.ahead:connect(function()
+			local early = self.page.kind == "opening" and self:savedRoute(saved) or nil
+			if early ~= nil then self:restore(early, true) end
+		end)
 		library.loaded:connect(function()
-			local showing = waiting ~= nil and self.page == waiting
-			waiting = nil
-			local later = showing and self:savedRoute(saved) or nil
-			if later ~= nil then self:restore(later, true) end
+			if self.page.kind ~= "opening" then return end
+			local later = self:savedRoute(saved)
+			self:restore(later or { kind = "home" }, later ~= nil)
 		end)
 	end
 	return self
@@ -169,7 +173,8 @@ function Navigator:go(route, keepFocus)
 	end
 
 	self:leave(keepFocus)
-	self.history[#self.history + 1] = self.page
+	-- Nobody was on a page that was still to open.
+	self.history[#self.history + 1] = self.page.kind == "opening" and self:pageFor({ kind = "home" }) or self.page
 	self.future = {}
 	self:arrive(self:pageFor(route), 1)
 end

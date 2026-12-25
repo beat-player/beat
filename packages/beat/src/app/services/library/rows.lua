@@ -33,8 +33,10 @@ local COUNT = #FIELDS
 
 -- Where the fields something other than a library reads sit in a row.
 rows.PATH = 1
+rows.KEY = 2
 rows.ARTIST = 4
 rows.ALBUM = 5
+rows.ALBUM_ARTIST = 6
 rows.COVER_CACHE = 17
 rows.MODIFIED = 18
 

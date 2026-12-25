@@ -383,14 +383,16 @@ LibraryCache.CREDIT = LibraryCache.AHEAD / 2
 --- large library never makes one frame decode all of it.
 ---
 --- This is the body of the loading thread; the caller that started it keeps the other end of the
---- channels. `missing`, `error` and `rejected` say why no more records follow, and `done` is always
+--- channels. With `first`, the records that are of it are sent before all others and an `ahead` after
+--- them: a launch opens on the album it was left on without waiting for the rest. `missing`, `error` and `rejected` say why no more records follow, and `done` is always
 --- the last message of a cache that was read.
 ---@param file string
 ---@param root string
 ---@param events threading.Channel
 ---@param batch number # Records one message carries
 ---@param credits threading.Channel? # Where the window says it has taken `CREDIT` more messages; without it nothing waits
-function LibraryCache.pour(file, root, events, batch, credits)
+---@param first { slot: number, value: string }? # What a record has in one of its slots to be sent first
+function LibraryCache.pour(file, root, events, batch, credits, first)
 	---@param kind string
 	---@param message string?
 	local function stop(kind, message)
@@ -410,7 +412,21 @@ function LibraryCache.pour(file, root, events, batch, credits)
 	local message = { kind = "records", records = records }
 	local sent = 0
 
+	---@type table<unknown, boolean>
+	local ahead = {}
+	if first ~= nil then
+		local slot, value = first.slot, first.value
+		local read, answer = pcall(eachRow, module, file, root, function(row)
+			if row[slot] ~= value then return true end
+			ahead[row[rows.PATH]] = true
+			return events:push({ kind = "records", records = { row } })
+		end)
+		-- What is wrong with the file is said by the read below, which meets the same.
+		if read and answer == "done" and next(ahead) ~= nil then events:push({ kind = "ahead" }) end
+	end
+
 	local ok, outcome, outdated = pcall(eachRow, module, file, root, function(row)
+		if ahead[row[rows.PATH]] then return true end
 		count += 1
 		local record = held[count] --[[@as table<number, unknown>]]
 		rows.copy(row, record)

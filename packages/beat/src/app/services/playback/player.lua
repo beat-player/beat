@@ -84,12 +84,15 @@ local function applyVolume(self)
 	self.player:setVolume(self.isMuted ? 0 : self.volume * self.fadeGain)
 end
 
---- A manual start fades in over 120 ms; an automatic track change keeps the target volume.
+--- A manual start fades in over 120 ms; an automatic track change keeps the target volume. The fade is
+--- moved on by the app's ticks, and a hidden app has one a second: there it would be a second of
+--- silence, so there is none.
 ---@param self beat.Player
 local function beginFade(self)
-	self.fadeGain = 0
+	local isFading = not self.background
+	self.fadeGain = isFading and 0 or 1
 	self.fadeStart = nil
-	self.fadeActive = true
+	self.fadeActive = isFading
 end
 
 -- A track that starts or stops being the one playing is announced once, here, rather than by
@@ -485,6 +488,11 @@ end
 function Player:setBackground(background)
 	if self.background == background then return end
 	self.background = background
+	if background and self.fadeActive then
+		self.fadeGain = 1
+		self.fadeActive = false
+		applyVolume(self)
+	end
 	local backgroundPlayer = self.player
 	if backgroundPlayer ~= nil then
 		local setBackground = backgroundPlayer.setBackground

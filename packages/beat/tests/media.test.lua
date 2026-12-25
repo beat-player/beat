@@ -403,6 +403,16 @@ test.it("shows what is playing on a window that has a place for it, and says onl
 	test.equal(#shown, 2)
 	test.equal(assert(shown[2]).isPlaying, false)
 
+	-- Resumed, and a moment from being heard: what the controls show has to follow that at once, and
+	-- a hidden window's ticks are a second apart unless one is asked for.
+	state.wants = true
+	local _, interval, _, hidden = media:step(1.7)
+	test.truthy(assert(interval) <= 0.1 and assert(hidden) <= 0.1, "it looks again soon")
+	state.audible = true
+	_, interval, _, hidden = media:step(1.75)
+	test.equal(assert(shown[#shown]).isPlaying, true)
+	test.equal(hidden, nil, "and is left alone after that")
+
 	media.playback.player.current = function() return nil end
 	media:step(2)
 	media:step(3)

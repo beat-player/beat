@@ -149,7 +149,7 @@ test.it("draws before the cached library is read, then restores the page and the
 	App:init()
 	local service = App.services.library
 	test.equal(service:isLoading(), true, "the cache is not parsed in App:init")
-	test.equal(App.navigator.page.kind, "home", "the shell shows home until the saved album can be resolved")
+	test.equal(App.navigator.page.kind, "opening", "no other page is shown until the saved album can be resolved")
 	test.equal(App.services.scan.job, nil, "no scan runs while the cache is being read")
 	test.equal(App.services.playback.player.queue, nil, "the session waits for the library")
 
@@ -173,6 +173,59 @@ test.it("draws before the cached library is read, then restores the page and the
 	test.equal(#restored.tracks, #library.tracks, "the session is restored after the library")
 	test.equal(assert(restored:current()).path, assert(library.tracks[2]).path)
 	test.equal(App.services.playback.player:position(), 12, "it starts where the old session stopped")
+	App.services.playback.player:close()
+end)
+
+test.it("opens the album or artist it was left on before the rest of the library is read", function()
+	for _, kind in ipairs({ "album", "artist" }) do
+		freshConfig()
+		App:init({ scan = false })
+		-- The one it was left on is the last in the cache.
+		local order = {}
+		for at = 1, 400 do order[at] = at end
+		local library = fixture("/ahead-fixtures", order)
+		useLibrary(library)
+		local wanted = assert(library:album(assert(library.tracks[#library.tracks]).albumId))
+		App.navigator:go({ kind = kind, id = kind == "album" and wanted.id or wanted.artistId })
+
+		App:init()
+		local service = App.services.library
+		for _ = 1, 2000 do
+			if App.navigator.page.kind ~= "opening" then break end
+			local _, busy = service:step(0)
+			if busy then threading.sleep(1) end
+		end
+		test.equal(App.navigator.page.kind, kind)
+		test.truthy(service:isLoading(), "the rest is still to come")
+		local early = assert(service.current)
+		local id = assert(App.navigator.page.id)
+		local tracks = kind == "album" and assert(early:album(id)).tracks or assert(early:artist(id)).tracks
+		test.equal(#tracks, 2, "all of its songs are there")
+		test.equal(assert(tracks[1]).title, wanted.title .. " Track 1", "in their order")
+		test.equal(App.services.playback.player.queue, nil)
+
+		service:load()
+		test.equal(App.navigator.page.kind, kind, "it stays")
+		test.equal(#early.tracks, #library.tracks, "and nothing is there twice")
+		test.equal(#early.albums, 400)
+		App.services.playback.player:close()
+	end
+end)
+
+test.it("leaves a person on the page they opened while the library was read, with home behind it", function()
+	freshConfig()
+	App:init({ scan = false })
+	local library = fixture("/early-fixtures")
+	useLibrary(library)
+	App.navigator:go({ kind = "album", id = assert(library.albums[1]).id })
+
+	App:init()
+	test.equal(App.navigator.page.kind, "opening")
+	App.navigator:go({ kind = "settings" })
+	App.services.library:load()
+	test.equal(App.navigator.page.kind, "settings")
+	App.navigator:back()
+	test.equal(App.navigator.page.kind, "home", "there is no way back to a page with nothing on it")
 	App.services.playback.player:close()
 end)
 

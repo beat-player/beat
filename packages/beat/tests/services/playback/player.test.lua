@@ -104,6 +104,23 @@ test.it("does not fade when the queue repeats the same track", function()
 	test.equal(volumes[#volumes], 1)
 end)
 
+test.it("starts at the target volume while the app is hidden, whose ticks are too far apart to fade", function()
+	local oneTrack = track(1, "/one.flac", 100)
+	local player = Player.new()
+	local volumes = standIn(player)
+	player:setBackground(true)
+	player:playTracks({ oneTrack }, 1)
+	test.equal(volumes[#volumes], 1, "it is heard at once")
+
+	-- One that was fading in as the app was hidden is not left part of the way.
+	player:setBackground(false)
+	player:playTracks({ oneTrack }, 1)
+	test.equal(volumes[#volumes], 0)
+	player:update(100)
+	player:setBackground(true)
+	test.equal(volumes[#volumes], 1)
+end)
+
 test.it("changes repeat and shuffle without touching the current audio", function()
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100), track(3, "/three.flac", 100) }
 	local touched = 0
