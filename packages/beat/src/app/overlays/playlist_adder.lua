@@ -611,7 +611,7 @@ function playlistAdder.view(app, overlay, window)
 	local toggleHeight = theme:px(34)
 	local sectionHeight = theme:px(20)
 	local barWidth = theme:px(6)
-	local _, inset = metrics.insets()
+	local inset = metrics.bottomCover()
 
 	local count = state.mode == "albums" and #albums or #tracks
 	local contentStyles = adderStyles(theme, content)

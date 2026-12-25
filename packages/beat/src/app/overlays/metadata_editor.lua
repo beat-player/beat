@@ -287,10 +287,11 @@ function editor.view(app, overlay, window)
 		kept.label = theme:s():w(labelWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis()
 	end
 
-	local rows = {}
+	local rows, places = {}, {}
 	for at = 1, #state.fields do
 		local field = state.fields[at]
 		local key = field.key
+		places[assert(FOCUS[key])] = (at - 1) * (rowHeight + rowGap)
 		rows[at] = div():style(assert(kept.row)):children({
 			iconColumn(ctx, theme, field.icon),
 			text(field.label):style(kept.label),
@@ -304,7 +305,7 @@ function editor.view(app, overlay, window)
 			})
 		})
 	end
-	body:add(div():style(sty():column():w(inner):h(rowsHeight):gap(rowGap)):children(rows), rowsHeight)
+	body:add(div():style(sty():column():w(inner):h(rowsHeight):gap(rowGap)):children(rows), rowsHeight, places)
 	if state.rewriteLabel ~= nil then body:copy(state.rewriteLabel) end
 
 	return body:view({

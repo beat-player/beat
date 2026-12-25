@@ -320,3 +320,33 @@ test.it("slows the keyboard poll when the field is not being typed into", functi
 	platform.android = wasAndroid
 	screen:close()
 end)
+
+test.it("makes room for the keyboard while a field has it, and takes it back", function()
+	if not canRender then return end
+
+	local platform = require("beat.platform")
+	local realRead, wasAndroid = platform.readKeyboard, platform.android
+	local covered = 0
+	platform.android = true
+	platform.readKeyboard = function() return covered end
+
+	local screen, layout, _, service = harness({})
+	test.falsy((service:step(1)), "the keyboard is asked for, and is not there yet")
+	covered = 640
+	test.truthy((service:step(1.1)), "the app is drawn again for it")
+	test.equal(platform.keyboard, 640)
+	test.falsy((service:step(1.2)), "and not for one that stays")
+	-- The keyboard's own back arrow leaves the focus where it is.
+	covered = 0
+	test.truthy((service:step(1.3)))
+	test.equal(platform.keyboard, 0)
+
+	covered = 640
+	service:step(1.4)
+	layout:setFocus(screen.window, nil)
+	test.truthy((service:step(1.5)), "a field that is left takes the keyboard with it")
+	test.equal(platform.keyboard, 0)
+
+	platform.readKeyboard, platform.android = realRead, wasAndroid
+	screen:close()
+end)

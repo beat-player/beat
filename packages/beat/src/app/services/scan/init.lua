@@ -570,7 +570,14 @@ function Scan:step(now)
 			self.pick = nil
 			self.pickRequest = nil
 			if status == "no-picker" then
-				self.toasts:show("No system folder dialog is available on this machine", "error")
+				-- beat can list folders itself. A plugin that asked is told there was no answer.
+				if request == nil or request.reply == nil then
+					self.toasts:show("Your system has no folder dialog, so beat shows its own")
+					-- The first launch is on that page already, a step before its folders.
+					self.emit(self:needsFolder() and { type = "onboardingBrowse" } or { type = "navigate", page = { kind = "folders" } })
+				else
+					self.toasts:show("No system folder dialog is available on this machine", "error")
+				end
 			end
 			if request ~= nil and request.reply ~= nil then
 				self.emit({ type = request.reply, path = nil })

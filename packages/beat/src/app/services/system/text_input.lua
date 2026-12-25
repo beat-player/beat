@@ -429,6 +429,15 @@ local function pollInterval(self, now)
 	return QUIET_INTERVAL
 end
 
+--- Notes how much of the window the keyboard covers, which is nothing once no field has it.
+---@return boolean changed
+function TextInput:followKeyboard()
+	local height = self.shown and platform.readKeyboard() or 0
+	if height == platform.keyboard then return false end
+	platform.keyboard = height
+	return true
+end
+
 --- The keyboard follows the field, and what was typed is taken while it has one: a window with
 --- no field asks for no ticks, which is a phone that is not being typed into.
 ---@param now number
@@ -452,37 +461,42 @@ function TextInput:step(now)
 
 	if value == nil or cursor == nil then
 		if self.shown then self:hide() end
-		return false, false
+		return self:followKeyboard(), false
 	end
+
+	-- What stands on the bottom edge, or in the middle, makes room for the keyboard. It comes and
+	-- goes without the focus changing, so it is asked for as often as what it typed is.
+	local moved = self:followKeyboard()
 
 	if not self.shown then
 		self:show(value, cursor, field)
-		return false, pollInterval(self, now)
+		return moved, pollInterval(self, now)
 	end
 
 	-- Focus moved to another field while the keyboard stayed up: its text is what the mirror
 	-- must hold, even where the window was not told the keyboard changed hands.
 	if field ~= self.field then
 		self:show(value, cursor, field)
-		return false, pollInterval(self, now)
+		return moved, pollInterval(self, now)
 	end
 
 	-- The field changed without the keyboard: a clear mark, a tap that moved the caret, a page
 	-- change. The keyboard's mirror is told before its next edit, so composing stays over the
 	-- word it is composing.
 	if value ~= self.expected or cursor ~= self.expectedCursor then
-		if self.bridge == nil or cursor == nil then return false, false end
+		if self.bridge == nil or cursor == nil then return moved, false end
 		self.bridge:sync(value, cursor)
 		self.expected, self.expectedCursor = value, cursor
 	end
 
 	if self:drain() > 0 then self.activeUntil = now + ACTIVE_WINDOW end
-	return false, pollInterval(self, now)
+	return moved, pollInterval(self, now)
 end
 
 --- The app is going or being set up again: the keyboard belongs to a field that is gone.
 function TextInput:close()
 	self:hide()
+	platform.keyboard = 0
 	self.bridge = nil
 end
 

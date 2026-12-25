@@ -25,6 +25,8 @@ local SWATCH_GAP = 8
 local CODE_WIDTH = 112
 local FIELD_HEIGHT = 38
 
+local CODE_FIELD = { accentCode = 0 }
+
 --- The colour a hue, saturation and brightness name, as the hex a style or a canvas draws.
 ---@param hue number # From nought to one
 ---@param saturation number
@@ -421,7 +423,9 @@ local function addColor(app, ctx, body, state, kept, inner)
 	local appearance = app.services.appearance
 	local theme = appearance.theme
 	local names = appearance:accents()
-	local size = theme:px(SWATCH_SIZE)
+	-- On a phone they are as big as the box beside them leaves room for.
+	local room = inner - theme:px(CODE_WIDTH) - theme:px(12) - (#names - 1) * theme:px(SWATCH_GAP)
+	local size = math.min(theme:px(SWATCH_SIZE), math.floor(room / #names))
 	if kept.swatches == nil then
 		kept.swatches = sty()
 			:row():w(#names * size + (#names - 1) * theme:px(SWATCH_GAP)):h(theme:px(FIELD_HEIGHT)):gap(theme:px(SWATCH_GAP))
@@ -457,7 +461,8 @@ local function addColor(app, ctx, body, state, kept, inner)
 			}),
 			swatches
 		),
-		theme:px(FIELD_HEIGHT)
+		theme:px(FIELD_HEIGHT),
+		CODE_FIELD
 	)
 end
 

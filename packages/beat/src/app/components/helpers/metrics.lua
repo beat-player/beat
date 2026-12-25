@@ -31,6 +31,12 @@ function metrics.insets()
 	return screen.top, screen.bottom
 end
 
+--- What a sheet on the bottom edge has to clear: the navigation bar, or the on-screen keyboard over it.
+---@return number
+function metrics.bottomCover()
+	return math.max(platform.screen().bottom, platform.keyboard)
+end
+
 ---@class beat.components.metrics.Sizes
 ---@field window number?
 ---@field theme beat.Theme

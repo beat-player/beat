@@ -10,6 +10,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local measure = require("beat.app.components.helpers.measure")
 local metrics = require("beat.app.components.helpers.metrics")
+local platform = require("beat.platform")
 local popup = require("beat.app.components.popup")
 local styles = require("beat.app.components.helpers.styles")
 
@@ -47,6 +48,7 @@ local dialog = {}
 ---@field sheet boolean # Whether it stands on the bottom edge of a phone
 ---@field parts wonderland.Element[]
 ---@field height number # Of the parts and the gaps before them
+---@field fields table<string, number> # Where each named field is, from the top of the first part's gap
 local Dialog = {}
 Dialog.__index = Dialog
 
@@ -95,14 +97,19 @@ function dialog.new(app, window, wanted, sheet)
 		inner = width - ctx.theme:px(PAD) * 2 - ctx:stroke() * 2,
 		sheet = stands,
 		parts = {},
-		height = 0
+		height = 0,
+		fields = {}
 	}, Dialog)
 end
 
 --- The next thing in the panel, `inner` wide at most.
 ---@param element wonderland.Element
 ---@param height number
-function Dialog:add(element, height)
+---@param fields table<string, number>? # The fields in it by name, and how far down each is: the one that is typed in is kept above the on-screen keyboard
+function Dialog:add(element, height, fields)
+	if fields ~= nil then
+		for name, at in pairs(fields) do self.fields[name] = self.height + self.app.services.appearance.theme:px(GAP) + at end
+	end
 	self.parts[#self.parts + 1] = element
 	self.height += height + self.app.services.appearance.theme:px(GAP)
 end
@@ -127,7 +134,7 @@ end
 
 ---@param props beat.ui.FieldProps
 function Dialog:field(props)
-	self:add(ui.field(self.app:ui(self.window), props), self.app.services.appearance.theme:px(FIELD_HEIGHT))
+	self:add(ui.field(self.app:ui(self.window), props), self.app.services.appearance.theme:px(FIELD_HEIGHT), { [props.name] = 0 })
 end
 
 --- One of the buttons along the foot, as wide as what it says.
@@ -154,6 +161,23 @@ function dialog.button(app, ctx, label, onClick, variant, icon)
 	})
 end
 
+--- Where the top of a panel in the middle goes while the on-screen keyboard is up: in the middle of
+--- what that leaves, or against it, or as far up as shows the field that is typed in.
+---@param height number
+---@return number
+function Dialog:topAbove(height)
+	local theme = self.app.services.appearance.theme
+	local first = metrics.insets()
+	local room = self.window.height - platform.keyboard - first
+	if height <= room then return first + math.floor((room - height) / 2) end
+	local layout = self.app.layoutPlugin
+	local focused = layout ~= nil and layout.getFocusedId ~= nil and layout:getFocusedId(self.window) or nil
+	local field = focused ~= nil and self.fields[focused] or nil
+	local top = first + room - height
+	if field == nil then return top end
+	return math.max(top, first + theme:px(GAP) - (theme:px(PAD) + theme:stroke() + theme:px(CLOSE_SIZE) + field))
+end
+
 ---@param props beat.components.DialogProps
 ---@return wonderland.Element
 function Dialog:view(props)
@@ -173,7 +197,7 @@ function Dialog:view(props)
 	local height = pad * 2 + theme:stroke() * 2 + theme:px(CLOSE_SIZE) + self.height
 	if props.actions ~= nil then height += theme:px(GAP) + theme:px(BUTTON_HEIGHT) end
 	-- A sheet clears the gesture bar and its lower corners are pushed past the edge it stands on.
-	local _, inset = metrics.insets()
+	local inset = metrics.bottomCover()
 	local radius = theme:radius("xl")
 	local under = sheet and inset + radius or 0
 	local panelStyle = kept.panels[height + under]
@@ -191,7 +215,13 @@ function Dialog:view(props)
 		panel = div():style(sty():w(self.width):h(height + inset)):children(panel)
 		panel = popup.fold(self.app, panel, self.width, height + inset, "up")
 	else
-		panel = popup.fold(self.app, panel, self.width, height, "middle")
+		local shown
+		panel, shown = popup.fold(self.app, panel, self.width, height, "middle")
+		if platform.keyboard > 0 then
+			local left = math.floor((self.window.width - self.width) / 2)
+			local top = self:topAbove(height) + math.floor((height - shown) / 2)
+			panel = div():style(sty():w(self.width):h(shown):offset(left, top)):children(panel)
+		end
 	end
 
 	local z = props.z or 124

@@ -16,8 +16,8 @@ local winit = require("winit")
 
 --- The winit module as it arrives on a worker thread, or nil when it could not be loaded.
 ---@class beat.WorkerFileDialog
----@field pickFile fun(window: unknown, opts: { title: string?, filters: winit.FileFilter[]? }?): string?
----@field pickFolder fun(window: unknown, opts: { title: string? }?): string?
+---@field pickFile fun(window: unknown, opts: { title: string?, filters: winit.FileFilter[]? }?): string?, string?
+---@field pickFolder fun(window: unknown, opts: { title: string? }?): string?, string?
 
 ---@class beat.WorkerWinit
 ---@field FileDialog beat.WorkerFileDialog?
@@ -30,6 +30,11 @@ local function loadWinit()
 end
 
 local picker = {}
+
+-- What the answer file holds where there is no path: the dialog was closed, or there was none, with
+-- why after it.
+local CANCEL = "__CANCEL__"
+local NO_PICKER = "__NO_PICKER__"
 
 ---@class beat.FolderPick
 ---@field file string
@@ -56,6 +61,17 @@ local function parentId(window)
 	return ok and id or nil
 end
 
+--- What a dialog came to, as the answer file says it.
+---@param called boolean
+---@param path unknown # Or what went wrong, when the call did not come back
+---@param err string? # Why there was no dialog
+---@return string
+local function answerOf(called, path, err)
+	if not called then return NO_PICKER .. tostring(path) end
+	if type(path) == "string" and path ~= "" then return path end
+	return err ~= nil and NO_PICKER .. err or CANCEL
+end
+
 --- The job a worker runs. It is made here, before spawning, with only copyable upvalues -- a file,
 --- a title, a kind, the parent's window id and plain filters -- so `threading` can carry it into
 --- its own state, where the dialog modules are loaded without the window or its display.
@@ -66,6 +82,7 @@ end
 ---@param filters winit.FileFilter[]?
 ---@return fun()
 local function dialogJob(file, title, kind, windowId, filters)
+	local toAnswer = answerOf
 	return function()
 		local workerFs = require("fs")
 		local function answer(value)
@@ -75,25 +92,18 @@ local function dialogJob(file, title, kind, windowId, filters)
 
 		local winitModule = loadWinit()
 		local dialog = winitModule ~= nil and winitModule.FileDialog or nil
-		---@type (fun(window: unknown, opts: { title: string?, filters: winit.FileFilter[]? }?): string?)?
+		---@type (fun(window: unknown, opts: { title: string?, filters: winit.FileFilter[]? }?): string?, string?)?
 		local pick
 		if dialog ~= nil then
 			if kind == "file" then pick = dialog.pickFile else pick = dialog.pickFolder end
 		end
 		if pick == nil then
-			answer("__NO_PICKER__")
+			answer(toAnswer(false, "winit has none here"))
 			return
 		end
 
 		local parent = windowId ~= nil and { id = windowId } or nil
-		local called, path = pcall(pick, parent, { title = title, filters = filters })
-		if not called or type(path) ~= "string" then
-			answer("__NO_PICKER__")
-		elseif path == "" then
-			answer("__CANCEL__")
-		else
-			answer(path)
-		end
+		answer(toAnswer(pcall(pick, parent, { title = title, filters = filters })))
 	end
 end
 
@@ -122,7 +132,7 @@ local function show(window, file, kind, title, filters)
 		if kind == "file" then pick = dialog.pickFile else pick = dialog.pickFolder end
 	end
 	if pick == nil then
-		fs.write(file, "__NO_PICKER__")
+		fs.write(file, NO_PICKER)
 		return { file = file, platform = osName, kind = kind }
 	end
 
@@ -132,14 +142,7 @@ local function show(window, file, kind, title, filters)
 		-- A thread that cannot start is a dialog that is still better than none.
 	end
 
-	local ok, path = pcall(pick, window, { title = title, filters = filters })
-	if not ok or type(path) ~= "string" then
-		fs.write(file, "__NO_PICKER__")
-	elseif path == "" then
-		fs.write(file, "__CANCEL__")
-	else
-		fs.write(file, path)
-	end
+	fs.write(file, answerOf(pcall(pick, window, { title = title, filters = filters })))
 	return { file = file, platform = osName, kind = kind }
 end
 
@@ -219,8 +222,12 @@ function picker.poll(pick)
 
 		fs.delete(pick.file)
 		value = value:gsub("[\r\n]+$", "")
-		if value == "__NO_PICKER__" then return nil, "no-picker" end
-		if value == "__CANCEL__" then return nil, "cancelled" end
+		if value:sub(1, #NO_PICKER) == NO_PICKER then
+			local why = value:sub(#NO_PICKER + 1)
+			if why ~= "" then require("beat.log").write("warn", "no file dialog: " .. why) end
+			return nil, "no-picker"
+		end
+		if value == CANCEL then return nil, "cancelled" end
 		if pick.kind == "file" then
 			if value ~= "" and fs.isfile(value) then return value end
 		elseif value ~= "" and fs.isdir(value) then

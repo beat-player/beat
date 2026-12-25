@@ -31,6 +31,9 @@ platform.themeFiles = not platform.android and not platform.ios and not platform
 ---@type beat.platform.Screen?
 local screen
 
+--- What `platform.readKeyboard` last said while a field had the keyboard, and nought without one.
+platform.keyboard = 0
+
 local NEUTRAL = { density = 1, top = 0, bottom = 0 }
 
 ---@return beat.platform.Screen
@@ -87,6 +90,50 @@ function platform.screen()
 		screen = platform.android and readAndroidScreen() or NEUTRAL
 	end
 	return screen
+end
+
+-- JNIEnv slots for the one number that is read out of an object, and `WindowInsets.Type.ime()`.
+local GET_FIELD_ID = 94
+local GET_INT_FIELD = 100
+local INSETS_IME = 8
+
+--- How much of the window the on-screen keyboard covers now, from the bottom edge up, in pixels.
+---@return number
+function platform.readKeyboard()
+	if not platform.android then return 0 end
+	local android = AndroidApi.load()
+	if android == nil then return 0 end
+	local jni = android.jni
+	local activity = assert(android.activity())
+
+	local height = jni.frame(function()
+		local window = jni.call(activity.clazz, "android/app/Activity", "getWindow", "()Landroid/view/Window;", "object")
+		local decor = jni.call(window, "android/view/Window", "getDecorView", "()Landroid/view/View;", "object")
+
+		---@param object ffi.cdata*
+		---@param class string
+		local function bottomOf(object, class)
+			local env = ffi.cast("struct beat_jni_env*", jni.env())
+			local functions = env.functions
+			local fieldId = ffi.cast("void*(*)(void*, void*, const char*, const char*)", functions[GET_FIELD_ID])
+			local intField = ffi.cast("int32_t(*)(void*, void*, void*)", functions[GET_INT_FIELD])
+			return tonumber(intField(env, object, fieldId(env, jni.class(class), "bottom", "I")))
+		end
+
+		if activity.sdkVersion >= 30 then
+			local insets = jni.call(decor, "android/view/View", "getRootWindowInsets", "()Landroid/view/WindowInsets;", "object")
+			if insets == nil then return 0 end
+			local ime = jni.call(insets, "android/view/WindowInsets", "getInsets", "(I)Landroid/graphics/Insets;", "object", INSETS_IME)
+			return bottomOf(ime, "android/graphics/Insets")
+		end
+		-- Before Android 11 it is only known by what it leaves of the window.
+		local frame = jni.new("android/graphics/Rect", "()V")
+		jni.call(decor, "android/view/View", "getWindowVisibleDisplayFrame", "(Landroid/graphics/Rect;)V", "void", frame)
+		local whole = jni.call(decor, "android/view/View", "getHeight", "()I", "int") --[[@as number]]
+		local covered = whole - bottomOf(frame, "android/graphics/Rect")
+		return covered > whole * 0.15 and covered or 0
+	end)
+	return height or 0
 end
 
 --- The music folder a first launch uses without asking, where the platform has one.
