@@ -1093,6 +1093,14 @@ function Registry:hasPage(kind)
 	return self.pages[kind] ~= nil
 end
 
+--- Whether a page is one of beat's own.
+---@param kind string
+---@return boolean
+function Registry:isBuiltInPage(kind)
+	local registration = self.pages[kind]
+	return registration ~= nil and registration.plugin.builtin
+end
+
 ---@param kind string
 ---@return beat.PageSurface
 function Registry:page(kind)

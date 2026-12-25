@@ -157,16 +157,21 @@ function metrics.viewportHeight(app, width, height)
 	return height - metrics.topbarHeight(app, width) - metrics.bottomHeight(app, width)
 end
 
---- How far a page can scroll: its content, the shell's top padding above it and a margin under
---- it, less the room the window gives it between the bars. The margin is what lets the last of
---- the content come to rest above the player bar rather than against it.
+--- The margin under a page's content: what lets the last of it come to rest above the player bar
+--- rather than against it.
+---@param theme beat.Theme
+---@return number
+function metrics.pageEnd(theme) return theme:space(32) end
+
+--- How far a page can scroll: its content, the shell's top padding above it and the margin under
+--- it, less the room the window gives it between the bars.
 ---@param app beat.App
 ---@param window { width: number, height: number }
 ---@param contentHeight number
 ---@return number
 function metrics.pageScrollLimit(app, window, contentHeight)
 	local theme = app.services.appearance.theme
-	local room = theme:space(20) + theme:space(32)
+	local room = theme:space(20) + metrics.pageEnd(theme)
 	return math.max(0, contentHeight + room - metrics.viewportHeight(app, window.width, window.height))
 end
 

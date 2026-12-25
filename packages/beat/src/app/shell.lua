@@ -294,7 +294,7 @@ end
 ---@return wonderland.StyleBuilder
 local function pageBodyStyle(ctx, bodyHeight, pad, top)
 	return sty()
-		:column():wrel(1.0):h(bodyHeight):pad(top, pad, 0, pad):gap(ctx:space(18))
+		:column():wrel(1.0):h(bodyHeight):pad(top, pad, metrics.pageEnd(ctx.theme), pad):gap(ctx:space(18))
 		:bar(ctx:px(8), ctx:px(40), ctx:color("faint"))
 end
 
@@ -455,7 +455,11 @@ function shell.view(app, window)
 	end
 
 	local surface = app.registry:page(page.kind)
+	local pageScroll, pageKey = app.services.scroll, app.navigator:key()
+	pageScroll:forgetLimit(pageKey)
 	local content = surface.view(app, page, window)
+	-- One of beat's own that did not say how far it scrolls has nothing below what is shown.
+	if pageScroll:limit(pageKey) == nil and app.registry:isBuiltInPage(page.kind) then pageScroll:setLimit(pageKey, 0) end
 	local header, headerHeight = nil, 0
 	if surface.header ~= nil then header, headerHeight = surface.header(app, page, window) end
 
@@ -464,7 +468,7 @@ function shell.view(app, window)
 	local topbarHeight = metrics.topbarHeight(app, width)
 	local bodyHeight = pageHeight - topbarHeight
 	local pad = metrics.pad(app, width)
-	local scroll = app.services.scroll:offset(app.navigator:key())
+	local scroll = pageScroll:offset(pageKey)
 
 	local motion = app.services.motion
 	---@type wonderland.StyleBuilder?

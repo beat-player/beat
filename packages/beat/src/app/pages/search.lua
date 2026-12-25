@@ -414,7 +414,8 @@ end
 ---@param pinned number # The pinned header's height, 0 without one
 ---@param contentHeight number
 local function setScrollLimit(app, window, pinned, contentHeight)
-	local headerRoom = pinned > 0 and metrics.headerBox(app, pinned) or 0
+	-- The top margin is part of the header's box, and the body under it has none of its own.
+	local headerRoom = pinned > 0 and metrics.headerBox(app, pinned) - app.services.appearance.theme:space(20) or 0
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight + headerRoom))
 end
 
@@ -529,10 +530,10 @@ function searchPage.view(app, page, window)
 		height = height + sectionGap + sectionHeight + sectionGap + albumRows * cardHeight + math.max(0, albumRows - 1) * rowGap
 	end
 	if artistLimit > 0 then
-		height = height + sectionGap + sectionHeight + sectionGap + artistLimit * artistRowHeight
+		height = height + sectionGap + sectionHeight + sectionGap + artistLimit * artistRowHeight + (artistLimit - 1) * columnGap
 	end
 	if trackLimit > 0 then
-		height = height + sectionGap + sectionHeight + sectionGap + trackLimit * trackRowHeight
+		height = height + sectionGap + sectionHeight + sectionGap + trackLimit * trackRowHeight + (trackLimit - 1) * columnGap
 	end
 
 	local total = #albums + #artists + #tracks
@@ -561,26 +562,27 @@ function searchPage.view(app, page, window)
 		trackRowTop = cursor + columnGap
 	end
 
+	-- A row of a list is as far from the next as the column's gap puts it.
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
 	local scroll = app.services.scroll:offset(app.navigator:key())
 	local albumFirst, albumLast, albumTop = app.services.scroll.slices(
 		albumRows,
 		1,
-		cardHeight,
+		cardHeight + columnGap,
 		math.max(0, scroll - albumRowTop),
 		viewport
 	)
 	local artistFirst, artistLast, artistTop = app.services.scroll.slices(
 		artistLimit,
 		1,
-		artistRowHeight,
+		artistRowHeight + columnGap,
 		math.max(0, scroll - artistRowTop),
 		viewport
 	)
 	local trackFirst, trackLast, trackTop = app.services.scroll.slices(
 		trackLimit,
 		1,
-		trackRowHeight,
+		trackRowHeight + columnGap,
 		math.max(0, scroll - trackRowTop),
 		viewport
 	)
@@ -619,7 +621,7 @@ function searchPage.view(app, page, window)
 			shelf.style = shelfStyle
 		end
 		if albumFirst > 1 then
-			local padHeight = albumTop + (albumFirst - 2) * columnGap
+			local padHeight = albumTop - columnGap
 			children[#children + 1] = div():style(padStyle(pads.albumTop, padHeight))
 		end
 		for rowAt = albumFirst, albumLast do
@@ -652,7 +654,7 @@ function searchPage.view(app, page, window)
 			artistBox.row, artistBox.hover, artistBox.art, artistBox.name = built.row, built.hover, built.art, built.name
 		end
 		if artistFirst > 1 then
-			local padHeight = artistTop + (artistFirst - 2) * columnGap
+			local padHeight = artistTop - columnGap
 			children[#children + 1] = div():style(padStyle(pads.artistTop, padHeight))
 		end
 		for at = artistFirst, artistLast do
@@ -697,7 +699,7 @@ function searchPage.view(app, page, window)
 			idsCache = ids
 		end
 		if trackFirst > 1 then
-			local padHeight = trackTop + (trackFirst - 2) * columnGap
+			local padHeight = trackTop - columnGap
 			children[#children + 1] = div():style(padStyle(pads.trackTop, padHeight))
 		end
 		for at = trackFirst, trackLast do

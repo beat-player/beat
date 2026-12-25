@@ -85,6 +85,12 @@ function Scroll:setLimit(key, max)
 	self.limits[key] = max
 end
 
+--- Forgets how far a box can scroll, for a page that is about to say it again, or not at all.
+---@param key string
+function Scroll:forgetLimit(key)
+	self.limits[key] = nil
+end
+
 --- Back to the top, with no target following it: what a box that has just opened or emptied does.
 ---@param key string
 function Scroll:reset(key)
@@ -104,8 +110,10 @@ local function applyScroll(self, message)
 
 	self.movingAt = time.now()
 
-	local offset = self.offsets[key] or 0
+	-- What scrolls may have become shorter since it was last moved: it is where it can be seen to be,
+	-- not where it was, or the way back would begin with nothing happening.
 	local limit = tonumber(message.max) or self.limits[key]
+	local offset = math.min(self.offsets[key] or 0, limit or math.huge)
 	---@param value number
 	local function clampScroll(value)
 		value = math.max(0, value)
@@ -126,7 +134,7 @@ local function applyScroll(self, message)
 
 	local by = tonumber(message.by) or 0
 	local distance = by * self.appearance.theme:px(60)
-	local target = self.targets[key] or offset
+	local target = math.min(self.targets[key] or offset, limit or math.huge)
 
 	if by % 1 ~= 0 then
 		-- A touchpad or a fine wheel says how far it moved in fractions of a notch, many times a

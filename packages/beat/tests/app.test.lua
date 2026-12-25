@@ -1715,8 +1715,8 @@ test.skipIf(not canRender)("builds only the search results in view", function()
 	local albumRows = math.ceil(math.min(#library.albums, columns * 2) / columns)
 	local height = theme:px(18)
 		+ theme:space(16) + theme:px(24) + theme:space(16) + albumRows * cardHeight + math.max(0, albumRows - 1) * theme:space(16)
-		+ theme:space(16) + theme:px(24) + theme:space(16) + 10 * theme:px(56)
-		+ theme:space(16) + theme:px(24) + theme:space(16) + 100 * theme:px(48)
+		+ theme:space(16) + theme:px(24) + theme:space(16) + 10 * theme:px(56) + 9 * gap
+		+ theme:space(16) + theme:px(24) + theme:space(16) + 100 * theme:px(48) + 99 * gap
 		+ theme:space(24)
 	local expectedLimit = metrics.pageScrollLimit(App, screen.window, height)
 

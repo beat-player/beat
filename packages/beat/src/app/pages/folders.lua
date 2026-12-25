@@ -311,6 +311,7 @@ function folders.view(app, page, window, width, height)
 		ui.iconButton(ctx, { name = "chevronUp", size = upSize, onClick = UP })
 	})
 
+	app.services.scroll:setLimit(app.navigator:key(), math.max(0, #state.entries * rowHeight + theme:px(12) - listHeight))
 	local scroll = app.services.scroll:offset("folders")
 	local list = div():style(styles.list):scroll(scroll):onScroll(scrollHandler(app))
 	if #state.entries == 0 then

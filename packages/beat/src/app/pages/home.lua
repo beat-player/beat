@@ -192,6 +192,7 @@ function home.view(app, page, window)
 		height = height + sectionHeight + cardHeight + gap * 2
 	end
 
+	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
 	local column = styles.of(theme, "homeColumn", height) --[[@as { style: wonderland.StyleBuilder }]]
 	if column.style == nil then column.style = sty():column():wrel(1.0):h(height):gap(gap) end
 	return div():style(column.style):children(children)
