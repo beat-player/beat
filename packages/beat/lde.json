@@ -47,7 +47,7 @@
 			"version": "^0.1.2"
 		},
 		"winit": {
-			"version": "^0.1.22"
+			"version": "^0.1.32"
 		},
 		"threading": {
 			"version": "^0.3.4"
