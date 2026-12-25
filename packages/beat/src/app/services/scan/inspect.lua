@@ -5,6 +5,9 @@
 -- The shard and what the library already knows about its files arrive as the thread's own copies;
 -- nothing here reads the app's tables. Closing the channel is what a cancelled scan looks like
 -- from inside: every push then answers false, and the shard stops at the next file.
+--
+-- In a browser the threads share the page's own, so a shard never waits for a file there: it asks for
+-- several at once and inspects each when its data has arrived.
 require("beat.interp") -- an inspector thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local json = require("json")
@@ -12,6 +15,8 @@ local names = require("beat.music.names")
 local artwork = require("beat.music.artwork")
 local audio = require("treble.audio")
 local time = require("wonderland.time")
+local threading = require("threading")
+local platform = require("beat.platform")
 local rows = require("beat.app.services.library.rows")
 
 local Inspect = {}
@@ -19,6 +24,13 @@ local Inspect = {}
 local COVER_SIZE = artwork.CACHE_SIZE
 local PROGRESS_EVERY = 32
 local PROGRESS_SECONDS = 0.25
+local BROWSER_FILES = 16 -- a shard has under way at once in a browser
+-- After this many reads that came too early a file is read the way that waits: the browser keeps
+-- only so much, and a file that is gone never arrives.
+local EARLY_READS = 8
+-- An Opus file has to be read from end to end for its fingerprint. A browser may be reading it off a
+-- network drive, so its tracks go by their paths there.
+local SKIM = platform.web and { skim = true } or nil
 
 -- Error text is shown in a toast and on the settings screen: bytes that would draw as garbage are
 -- replaced rather than passed through.
@@ -54,6 +66,17 @@ end
 ---@field skipped number
 ---@field errors { path: string, message: string }[]
 ---@field current string?
+---@field making table<string, beat.InspectedFile> # The file each album's cover is being made from
+---@field browser beat.BrowserFiles? # Only in a browser
+
+---@class beat.BrowserFiles
+---@field later fun(file: string, on: boolean): boolean
+---@field loading fun(file: string): boolean
+
+---@class beat.InspectedFile
+---@field entry beat.ScanEntry
+---@field early number # Reads of it that came before its data
+---@field info treble.audio.Inspect?
 
 ---@param state beat.InspectorState
 ---@param path string
@@ -65,10 +88,32 @@ local function recordError(state, path, message)
 	end
 end
 
+--- Calls `read`, which reads the file or the picture beside it, without waiting for either in a
+--- browser. What it answers is worth nothing when it was too early.
 ---@param state beat.InspectorState
----@param entry beat.ScanEntry
----@return boolean keepGoing # False when the channel closed, which is a cancelled scan
-local function inspectOne(state, entry)
+---@param file beat.InspectedFile
+---@param read function
+---@return boolean early
+---@return boolean ok
+---@return unknown result
+local function readFrom(state, file, read, ...)
+	local browser = state.browser
+	if browser == nil or file.early >= EARLY_READS then return false, pcall(read, ...) end
+	local path, cover = file.entry.path, file.entry.cover
+	browser.later(path, true)
+	if cover ~= nil then browser.later(cover, true) end
+	local ok, result = pcall(read, ...)
+	local early = browser.later(path, false)
+	if cover ~= nil and browser.later(cover, false) then early = true end
+	if early then file.early += 1 end
+	return early, ok, result
+end
+
+---@param state beat.InspectorState
+---@param file beat.InspectedFile
+---@return boolean? keepGoing # False when the channel closed, which is a cancelled scan; nil to come back to the file
+local function inspectOne(state, file)
+	local entry = file.entry
 	local stat = fs.stat(entry.path)
 	local fileEntry = {
 		path = entry.path,
@@ -90,36 +135,51 @@ local function inspectOne(state, entry)
 		end
 	end
 
-	local ok, info = pcall(audio.inspect, entry.path)
-	if not ok or info == nil then
-		recordError(state, entry.path, ok ? "not an audio file this library reads" : tostring(info))
-		return true
+	local info = file.info
+	if info == nil then
+		local early, ok, result = readFrom(state, file, audio.inspect, entry.path, SKIM)
+		if early then return nil end
+		if not ok or result == nil then
+			recordError(state, entry.path, ok ? "not an audio file this library reads" : tostring(result))
+			return true
+		end
+		info = result --[[@as treble.audio.Inspect]]
+		file.info = info
 	end
 
 	local key = names.albumKey(info.tags, entry.dir, entry.path)
 	local coverCache = state.cached[key]
 	if coverCache == nil then
+		local source
 		if info.hasPicture then
-			coverCache = artwork.cacheCover(
-				{ path = entry.path, hasPicture = true, coverPath = entry.cover, modified = fileEntry.modifyTime },
-				COVER_SIZE,
-				state.root
-			)
+			source = { path = entry.path, hasPicture = true, coverPath = entry.cover, modified = fileEntry.modifyTime }
 		elseif not names.isSingleKey(key) and entry.cover ~= nil and not state.triedFolder[key] then
 			-- A single is its own album, so the picture beside it belongs to no album of its own.
-			state.triedFolder[key] = true
 			local coverStat = fs.stat(entry.cover)
-			coverCache = artwork.cacheCover(
-				{
-					path = entry.path,
-					hasPicture = false,
-					coverPath = entry.cover,
-					modified = fileEntry.modifyTime,
-					coverModified = coverStat?.modifyTime
-				},
-				COVER_SIZE,
-				state.root
-			)
+			source = {
+				path = entry.path,
+				hasPicture = false,
+				coverPath = entry.cover,
+				modified = fileEntry.modifyTime,
+				coverModified = coverStat?.modifyTime
+			}
+		end
+
+		if source ~= nil then
+			-- One cover an album: its other files come back when this one has it.
+			local maker = state.making[key]
+			if maker ~= nil and maker ~= file then return nil end
+			state.making[key] = file
+			local early, ok, result = readFrom(state, file, artwork.cacheCover, source, COVER_SIZE, state.root)
+			if early then
+				-- Made of half a picture.
+				if ok and type(result) == "string" then fs.delete(result) end
+				return nil
+			end
+			state.making[key] = nil
+			if not ok then error(result, 0) end
+			if not info.hasPicture then state.triedFolder[key] = true end
+			coverCache = result --[[@as string?]]
 		end
 
 		if coverCache ~= nil then state.cached[key] = coverCache end
@@ -142,29 +202,59 @@ end
 ---@return boolean finished # False when a push closed the channel: the scan was cancelled
 local function walk(state, entries)
 	local lastProgress = time.now()
+	local browser = state.browser
+	local most = browser ~= nil and BROWSER_FILES or 1
+	---@type beat.InspectedFile[]
+	local files = {}
+	local at, count = 0, 0
 
-	for _, entry in ipairs(entries) do
-		-- A cancelled scan closes the channel the job reads and sends this shard one message.
-		-- The check is between files, so a read already under way is finished rather than torn.
-		if state.control:pop() ~= nil then return false end
-
-		state.current = entry.path
-		if not inspectOne(state, entry) then return false end
-		state.inspected += 1
-
-		local now = time.now()
-		if state.inspected % PROGRESS_EVERY == 0 or now - lastProgress >= PROGRESS_SECONDS then
-			local sent = state.events:push({
-				type = "progress",
-				worker = state.index,
-				inspected = state.inspected,
-				tracks = state.tracks,
-				skipped = state.skipped,
-				current = clean(state.current)
-			})
-			if not sent then return false end
-			lastProgress = now
+	while at < #entries or count > 0 do
+		while count < most and at < #entries do
+			at += 1
+			count += 1
+			files[count] = { entry = entries[at], early = 0 }
 		end
+
+		local left = 0
+		for index = 1, count do
+			-- A cancelled scan closes the channel the job reads and sends this shard one message.
+			-- The check is between files, so a read already under way is finished rather than torn.
+			if state.control:pop() ~= nil then return false end
+
+			local file = assert(files[index])
+			local entry = file.entry
+			local outcome
+			if browser == nil or not (browser.loading(entry.path) or entry.cover ~= nil and browser.loading(entry.cover)) then
+				state.current = entry.path
+				outcome = inspectOne(state, file)
+				if outcome == false then return false end
+			end
+
+			if outcome == nil then
+				left += 1
+				files[left] = file
+			else
+				state.inspected += 1
+				local now = time.now()
+				if state.inspected % PROGRESS_EVERY == 0 or now - lastProgress >= PROGRESS_SECONDS then
+					local sent = state.events:push({
+						type = "progress",
+						worker = state.index,
+						inspected = state.inspected,
+						tracks = state.tracks,
+						skipped = state.skipped,
+						current = clean(state.current)
+					})
+					if not sent then return false end
+					lastProgress = now
+				end
+			end
+		end
+
+		for index = left + 1, count do files[index] = nil end
+		-- Nothing has arrived: the page has the time until something does.
+		if left == count then threading.sleep(8) end
+		count = left
 	end
 
 	return true
@@ -196,7 +286,9 @@ function Inspect.run(entries, known, root, events, control, index)
 		tracks = 0,
 		skipped = 0,
 		errors = {},
-		current = nil
+		current = nil,
+		making = {},
+		browser = platform.web and require("beat.app.services.system.browser") or nil
 	}
 
 	local ok, finished = pcall(walk, state, entries)

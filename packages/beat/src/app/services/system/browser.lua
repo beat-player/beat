@@ -20,6 +20,8 @@ require(HOST)
 ---@field web_pick fun(folder: number, types: string?)
 ---@field web_picked fun(path: ffi.cdata*, size: number): number
 ---@field web_folder fun(path: string): number
+---@field web_later fun(path: string, on: number): number
+---@field web_loading fun(path: string): number
 ---@field web_fetch fun(method: string, url: string, headers: string, body: string?, size: number, timeout: number): number
 ---@field web_fetched fun(request: number, response: beat.WebResponse): number
 ---@field web_fetch_end fun(request: number)
@@ -72,6 +74,23 @@ end
 function browser.folder(folder)
 	local state = C.web_folder(folder)
 	return state == 1 and "here" or state == 2 and "asking" or "missing"
+end
+
+--- Reading a file that was picked holds the whole page still until its disk has answered, which a
+--- network drive takes most of a second for. Between `later(file, true)` and `later(file, false)`
+--- a read fails instead when its data is not there yet, and the browser fetches that data.
+---@param file string
+---@param on boolean
+---@return boolean missed # Whether a read since the last call failed that way
+function browser.later(file, on)
+	return C.web_later(file, on and 1 or 0) ~= 0
+end
+
+--- Whether data a read of the file missed is still on its way.
+---@param file string
+---@return boolean
+function browser.loading(file)
+	return C.web_loading(file) ~= 0
 end
 
 ---@class beat.BrowserTransfer
