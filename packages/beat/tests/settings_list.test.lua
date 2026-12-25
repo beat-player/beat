@@ -118,6 +118,8 @@ test.it("groups of different heights each keep the box they are drawn with", fun
 	---@type beat.components.SettingsGroupProps, beat.components.SettingsGroupProps
 	local short, tall = { width = width, rows = {}, title = "Short" }, { width = width, rows = {}, title = "Tall" }
 
+	local nothing = {}
+
 	--- Both groups in one frame, and the bytes that made. Their rows are the frame's own.
 	---@return number
 	local function draw()
@@ -126,6 +128,8 @@ test.it("groups of different heights each keep the box they are drawn with", fun
 		tall.rows[1] = { element = element.div(), height = 90 }
 		collectgarbage()
 		collectgarbage("stop")
+		-- A collection halves Lua's stack, and growing it again would count. This makes the room first.
+		local _ = select("#", unpack(nothing, 1, 200))
 		local before = collectgarbage("count")
 		settingsList.group(instance, short)
 		settingsList.group(instance, tall)
