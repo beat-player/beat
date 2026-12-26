@@ -84,6 +84,10 @@ local LOW_SECONDS = STAGING_SECONDS + DEVICE_BUFFER_MS / 1000
 -- wait. Each wake costs battery, so the slack a busy phone needs comes from AAudio's longer buffer
 -- rather than from waking more often.
 local WAIT_PLAYING = math.min(100, math.max(40, math.floor(DEVICE_BUFFER_MS / 2)))
+-- The longest sleep while a track plays, whatever the window or the battery profile asks for. treble's
+-- WASAPI backend has opened a buffer of 100 ms (`BUFFER_DURATION` in src/raw/wasapi.lua), and Windows
+-- wakes a thread up to 16 ms late.
+local WAIT_LONGEST = jit.os == "Windows" and 40 or math.huge
 -- Until the first frames are heard the app shows a track as loading, so the step that finds them is
 -- not left that long.
 local WAIT_UNHEARD = 40
@@ -856,8 +860,13 @@ end
 ---@param heard number # The frame the device is heard at, nought until something is
 ---@return number
 function AudioThread.playingWait(state, heard)
-	if state.background then return state.backgroundWake or WAIT_BACKGROUND end
-	return heard > 0 and WAIT_PLAYING or WAIT_UNHEARD
+	local wait
+	if state.background then
+		wait = state.backgroundWake or WAIT_BACKGROUND
+	else
+		wait = heard > 0 and WAIT_PLAYING or WAIT_UNHEARD
+	end
+	return math.min(wait, WAIT_LONGEST)
 end
 
 --- Sends the app what the spectrum's ring has got since the last time, where the app cannot read it.
