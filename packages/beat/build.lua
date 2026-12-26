@@ -12,23 +12,12 @@ local BASE_VERSION = "0.1.2"
 
 -- Either flag turns a build into a release. An empty value is not a flag, so a script that sets
 -- only one of them still names what it means.
-local beatRelease = os.getenv("BEAT_RELEASE")
-local ldeRelease = os.getenv("LDE_RELEASE")
+local beatRelease = build:env("BEAT_RELEASE")
+local ldeRelease = build:env("LDE_RELEASE")
 local release = (beatRelease ~= nil and beatRelease ~= "") or (ldeRelease ~= nil and ldeRelease ~= "")
 
-local hash
-if not release then
-	-- io.popen shells out through cmd.exe on Windows, so the redirect differs.
-	local null = jit.os == "Windows" ? "2>nul" : "2>/dev/null"
-	local handle = io.popen("git rev-parse --short=7 HEAD " .. null)
-	if handle then
-		local out = handle:read("*l")
-		handle:close()
-		if out and out:match("^%x+$") then
-			hash = out
-		end
-	end
-end
+local commit = not release and build:commit() or nil
+local hash = commit and commit:sub(1, 7)
 
 local version
 if release then
@@ -43,7 +32,7 @@ build:write("version.lua", string.format("return %q\n", version))
 
 -- BEAT_STORE names the store a build is for, which turns off what the store does not allow (see
 -- src/edition.lua). A name nobody handles would be a store build with nothing turned off.
-local store = os.getenv("BEAT_STORE")
+local store = build:env("BEAT_STORE")
 if store == "" then store = nil end
 if store ~= nil and store ~= "play" then
 	error("BEAT_STORE is '" .. store .. "': the only store build is 'play'")
@@ -51,7 +40,7 @@ end
 -- Play signs its copy with its own key, so it and the APK from GitHub are two apps to Android and have an
 -- id each: lde.json has GitHub's. An id is permanent once Play has it, so one is never guessed.
 local PLAY_PACKAGE = "dev.bycruz.beat"
-if store == "play" and os.getenv("LDE_ANDROID_PACKAGE") ~= PLAY_PACKAGE then
+if store == "play" and build:env("LDE_ANDROID_PACKAGE") ~= PLAY_PACKAGE then
 	error("a Google Play build needs LDE_ANDROID_PACKAGE=" .. PLAY_PACKAGE)
 end
 build:write("store.lua", store ~= nil and string.format("return %q\n", store) or "return false\n")
