@@ -14,3 +14,4 @@ lde.lock
 .flatpak-builder/
 /flatpak-build/
 *.flatpak
+.idea/
