@@ -112,7 +112,7 @@ end
 ---@param filters winit.FileFilter[]?
 ---@return beat.FolderPick
 local function pickInBrowser(kind, filters)
-	require("beat.app.services.system.browser").pick(kind, filters)
+	require("beat.app.services.system.browser").files().pick({ directory = kind == "folder", filters = filters })
 	return { file = "", platform = "Web", kind = kind }
 end
 
@@ -207,7 +207,12 @@ end
 function picker.poll(pick)
 	if pick == nil then return nil end
 	if pick.bridge ~= nil then return pollDocument(pick.bridge) end
-	if platform.web then return require("beat.app.services.system.browser").picked() end
+	if platform.web then
+		local paths = require("beat.app.services.system.browser").files().picked()
+		if paths == nil then return nil end
+		if paths[1] == nil then return nil, "cancelled" end
+		return paths[1]
+	end
 
 	if fs.isfile(pick.file) then
 		local value = fs.read(pick.file)

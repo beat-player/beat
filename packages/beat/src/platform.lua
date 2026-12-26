@@ -187,7 +187,7 @@ end
 ---@param root string?
 ---@return boolean
 function platform.canReadMusic(root)
-	if platform.web then return root == nil or require("beat.app.services.system.browser").folder(root) == "here" end
+	if platform.web then return root == nil or require("beat.app.services.system.browser").files().folder(root) == "here" end
 	if not platform.android then return true end
 	local android = AndroidApi.load()
 	if android == nil then return true end

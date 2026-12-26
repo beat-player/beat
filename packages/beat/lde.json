@@ -60,7 +60,8 @@
 		"android": ["androidapi"],
 		"ios": ["objcapi"],
 		"unix": ["curl-sys"],
-		"windows": ["curl-sys"]
+		"windows": ["curl-sys"],
+		"web": ["curl-sys"]
 	},
 	"devDependencies": {
 		"lde-test": {

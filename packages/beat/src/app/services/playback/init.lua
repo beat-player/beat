@@ -908,7 +908,7 @@ function Playback:step(now)
 		if platform.web and not platform.canReadMusic(root) then
 			-- Every track after it is out of reach, too. The click that wanted to play may ask for the folder.
 			self.player:stop()
-			if require("beat.app.services.system.browser").folder(assert(root)) == "missing" then
+			if require("beat.app.services.system.browser").files().folder(assert(root)) == "missing" then
 				self.emit({ type = "chooseFolder" })
 			end
 		else

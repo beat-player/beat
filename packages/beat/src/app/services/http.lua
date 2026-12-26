@@ -75,7 +75,7 @@ local USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 ---@field add fun(self: beat.HttpBatch, url: string, opts: table): number?
 ---@field pump fun(self: beat.HttpBatch)
 ---@field close fun(self: beat.HttpBatch)
----@field order { result: beat.HttpResult?, headers: table<string, string>? }[]?
+---@field order { result: beat.HttpResult?, headers: table<string, string>?, httpStatus: number? }[]?
 
 ---@param value unknown
 ---@return value is beat.CurlModule
@@ -686,6 +686,10 @@ function Http:step(_now)
 				if index ~= nil then
 					local state = batch.order and batch.order[index]
 					if state ~= nil and state.result ~= nil then
+						-- In a browser the status of a download is there with its result.
+						if isDownload(transfer) and transfer.httpStatus ~= nil and state.httpStatus ~= nil then
+							transfer.httpStatus.code = state.httpStatus
+						end
 						done[#done + 1] = { transfer = transfer, result = state.result, headers = state.headers }
 					end
 				end

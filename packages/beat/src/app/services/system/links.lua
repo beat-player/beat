@@ -108,7 +108,10 @@ end
 function links.open(url)
 	if type(url) ~= "string" or not url:match("^https?://") then return false end
 
-	if isWeb then return require("beat.app.services.system.browser").open(url) end
+	if isWeb then
+		require("beat.app.services.system.browser").files().open(url)
+		return true
+	end
 	if isAndroid then return openAndroid(url) end
 	if isIos then return openIos(url) end
 

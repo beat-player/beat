@@ -137,7 +137,7 @@ end
 --- library is still there, and what it is about to be played from is not.
 ---@param root string
 function Scan:askForFolder(root)
-	local asking = require("beat.app.services.system.browser").folder(root) == "asking"
+	local asking = require("beat.app.services.system.browser").files().folder(root) == "asking"
 	self.toasts:show(asking and "Click anywhere to let beat read your music folder again"
 		or "Choose your music folder again in Settings to play it", asking and "info" or "error")
 end

@@ -158,7 +158,7 @@ function Backup:exported(written, detail, count)
 	if platform.web then
 		local data = fs.read(detail)
 		if data == nil then return self:handed("error", "cannot read " .. detail) end
-		require("beat.app.services.system.browser").save("beat-backup-" .. os.date("%Y-%m-%d") .. ".zip", data)
+		require("beat.app.services.system.browser").files().save("beat-backup-" .. os.date("%Y-%m-%d") .. ".zip", data)
 		return self:handed("saved", "your downloads")
 	end
 	self.status = nil

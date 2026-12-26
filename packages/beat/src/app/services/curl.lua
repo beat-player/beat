@@ -11,8 +11,7 @@ local tried = false
 function curl.load()
 	if not tried then
 		tried = true
-		-- A page has the browser's network, which answers like curl-sys does.
-		local ok, loaded = pcall(require, jit.arch == "wasm32" and "beat.app.services.system.browser" or "curl-sys")
+		local ok, loaded = pcall(require, "curl-sys")
 		if ok then module = loaded end
 	end
 	return module
