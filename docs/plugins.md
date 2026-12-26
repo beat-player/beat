@@ -430,10 +430,9 @@ function Service:download(url, path)
 end
 ```
 
-The service pins TLS 1.3 and retries once with TLS 1.2 on a handshake failure; requests time out
-after 30 seconds and send a browser-like user agent. There is no rate limiter in the shared
-service and no custom timeout or user-agent option; a plugin that needs those owns its own
-`curl-sys` batch, as `src/app/services/lastfm/client.lua` does.
+Requests time out after 30 seconds and send a browser-like user agent, unless `headers` has another.
+There is no rate limiter in the shared service and no custom timeout; a plugin that needs those owns its
+own `fetch` batch, as `src/app/services/lastfm/client.lua` does.
 
 ## Blocking work and worker threads
 

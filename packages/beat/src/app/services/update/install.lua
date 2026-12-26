@@ -264,7 +264,7 @@ function install.apply(app, asset, callbacks)
 		onProgress = function(received, total)
 			local onProgress = callbacks.onProgress
 			if onProgress == nil then return end
-			-- libcurl has no total until the response headers arrive, and an unknown progress is
+			-- There is no total until the response headers arrive, and an unknown progress is
 			-- what the task list draws as indeterminate.
 			local fraction
 			if type(received) == "number" and type(total) == "number" and total > 0 then

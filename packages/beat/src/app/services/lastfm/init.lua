@@ -102,7 +102,7 @@ function Lastfm:step(_now)
 	return changed, self.client:isBusy() and 0.25 or false
 end
 
---- The libcurl handle goes when the app is set up again, so a test that makes many apps does not
+--- The connections go when the app is set up again, so a test that makes many apps does not
 --- keep one alive per app.
 function Lastfm:close()
 	self.client:close()

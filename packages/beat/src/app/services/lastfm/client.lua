@@ -1,13 +1,13 @@
 -- Last.fm's desktop authentication and playback services.
 --
--- The transport is libcurl's multi interface, pumped once a frame: no request blocks the window,
+-- The transport is a batch of `fetch`, pumped once a frame: no request blocks the window,
 -- and several calls can be in flight while the screen keeps drawing. The app's API account is
 -- compiled in; what the settings it is handed own is the per-listener session key, so a save from
 -- here is the same save the settings screen makes.
 local protocol = require("beat.app.services.lastfm.protocol")
 local credentials = require("beat.app.services.lastfm.credentials")
 
-local curl = require("beat.app.services.curl")
+local fetch = require("fetch")
 
 local API_ROOT = protocol.API_ROOT
 local AUTH_PAGE = protocol.AUTH_PAGE
@@ -20,15 +20,6 @@ local SCROBBLE_LIMIT = 512
 local RETRY_INTERVAL = 60
 local RATE_LIMIT_RETRY = 120
 
--- The transfers that finished are ordered by the place they were queued at, so a callback sees
--- them in the order they were asked for. The comparator is one function rather than one per pump.
----@param a { index: number }
----@param b { index: number }
----@return boolean
-local function byQueueIndex(a, b)
-	return a.index < b.index
-end
-
 ---@param value string?
 ---@return string
 local function trim(value)
@@ -39,49 +30,11 @@ end
 ---@field onToast fun(text: string, tone: string?)? # What the app says when auth or a scrobble fails
 ---@field onSave fun()? # Persist settings after a session key arrives or is cleared
 
---- One call waiting on the batch.
+--- One call waiting for its answer.
 ---@class beat.LastfmPending
 ---@field kind string
+---@field request fetch.Request
 ---@field onDone fun(value: beat.LastfmResponse?, err: string?, code: number?)
-
---- What a finished transfer's slot in `order` says about it.
----@class beat.LastfmResult
----@field ok boolean?
----@field status number?
----@field body string?
----@field err string?
-
---- One finished call: the batch slot, the call waiting on it, and its result.
----@class beat.LastfmDone
----@field index number
----@field item beat.LastfmPending
----@field result beat.LastfmResult
-
---- The multi handle a batch is, as far as this client asks.
----@class beat.LastfmBatch
----@field add fun(self: beat.LastfmBatch, url: string, opts: table): number?
----@field pump fun(self: beat.LastfmBatch)
----@field close fun(self: beat.LastfmBatch)
----@field order { result: beat.LastfmResult? }[]?
-
---- What curl-sys's module is: a batch made for it.
----@class beat.LastfmCurl
----@field batch fun(self: beat.LastfmCurl): unknown, string?
-
----@param value unknown
----@return value is beat.LastfmCurl
-local function isCurlModule(value)
-	return type(value) == "table" and type(value.batch) == "function"
-end
-
----@param value unknown
----@return value is beat.LastfmBatch
-local function isBatch(value)
-	return type(value) == "table"
-		and type(value.add) == "function"
-		and type(value.pump) == "function"
-		and type(value.close) == "function"
-end
 
 ---@class beat.LastfmClient
 ---@field settings beat.Settings
@@ -92,11 +45,10 @@ end
 ---@field apiRoot string
 ---@field authPage string
 ---@field openBrowser fun(url: string): boolean
----@field curl unknown # A stand-in for curl-sys in a test; nil loads it with the first request
----@field batch beat.LastfmBatch? # Open while a request is out
----@field unavailable boolean # Whether a batch could not be opened, so nothing can be sent
----@field pending table<number, beat.LastfmPending>
----@field pendingCount number
+---@field fetch { batch: fun(): fetch.Batch } # A test has its own
+---@field batch fetch.Batch? # Open while a request is out
+---@field unavailable boolean # Whether the last request could not be sent at all
+---@field pending beat.LastfmPending[] # In the order they were sent
 ---@field state "idle"|"token"|"waiting"|"connected"|"error"
 ---@field token string?
 ---@field authUrl string?
@@ -120,7 +72,7 @@ Client.__index = Client
 ---@field apiKey string?
 ---@field apiSecret string?
 ---@field openBrowser (fun(url: string): boolean)?
----@field curl table?
+---@field fetch { batch: fun(): fetch.Batch }?
 
 ---@param settings beat.Settings
 ---@param handlers beat.LastfmHandlers?
@@ -139,11 +91,10 @@ local function new(settings, handlers, opts)
 		-- What opens the authorization page comes from outside: the client is the network, not the
 		-- desktop. A caller that leaves it out simply cannot open one.
 		openBrowser = opts.openBrowser or |_| -> false,
-		curl = opts.curl,
+		fetch = opts.fetch or fetch,
 		batch = nil,
 		unavailable = false,
 		pending = {},
-		pendingCount = 0,
 		state = "idle",
 		token = nil,
 		authUrl = nil,
@@ -164,40 +115,6 @@ local function new(settings, handlers, opts)
 	end
 
 	return self
-end
-
---- Opens a batch for a request to go out on.
----@return boolean
-function Client:newBatch()
-	local module = self.curl or curl.load()
-	self.unavailable = true
-	if module == nil then
-		self.batch = nil
-		self.error = self.error or "curl-sys is not available"
-		return false
-	end
-
-	if not isCurlModule(module) then
-		self.batch = nil
-		self.error = "curl-sys is not a module"
-		return false
-	end
-
-	local batch, err = module.batch(module)
-	if not isBatch(batch) then
-		self.batch = nil
-		self.error = err or "curl-sys could not start"
-		return false
-	end
-
-	-- libcurl calls back into Lua -- each response body -- from inside `curl_multi_perform`, and
-	-- LuaJIT cannot take a callback from C that compiled code called: the process panics with
-	-- "bad callback". The pump is kept out of every trace, so the call into C always comes from the
-	-- interpreter however hot the frame that reaches it is.
-	jit.off(batch.pump)
-	self.batch = batch
-	self.unavailable = false
-	return true
 end
 
 ---@param text string
@@ -225,7 +142,7 @@ end
 ---@return boolean
 function Client:isBusy()
 	local flushing = not self.unavailable and self.state == "connected" and self.settings.lastfmEnabled ~= false and #self.scrobbles > 0
-	return self.pendingCount > 0 or self.scrobbling or flushing
+	return #self.pending > 0 or self.scrobbling or flushing
 end
 
 ---@return string
@@ -257,103 +174,73 @@ end
 ---@return boolean
 ---@return string?
 function Client:send(kind, params, onDone)
-	if self.batch == nil then self:newBatch() end
-	local batch = self.batch
-	if batch == nil then return false, self.error or "Last.fm network is unavailable" end
-
-	local ok, index = pcall(
-		batch.add,
-		batch,
-		self.apiRoot,
-		{
+	local ok, request = pcall(function()
+		local batch = self.batch or self.fetch.batch()
+		self.batch = batch
+		return batch:add(self.apiRoot, {
 			method = "POST",
 			body = protocol.encode(params),
 			timeout = REQUEST_TIMEOUT,
-			useragent = USER_AGENT,
-			headers = { ["Content-Type"] = "application/x-www-form-urlencoded" }
-		}
-	)
-	if not ok or type(index) ~= "number" then return false, tostring(index) end
+			headers = { ["Content-Type"] = "application/x-www-form-urlencoded", ["User-Agent"] = USER_AGENT }
+		})
+	end)
+	self.unavailable = not ok
+	if not ok then return false, tostring(request) end
 
-	self.pending[index] = { kind = kind, onDone = onDone }
-	self.pendingCount += 1
+	self.pending[#self.pending + 1] = { kind = kind, request = request, onDone = onDone }
 	return true
 end
 
----@param result beat.LastfmResult
+---@param request fetch.Request
 ---@return beat.LastfmResponse? value
 ---@return string? err
 ---@return number? code
-local function resultOf(result)
-	if result.ok ~= true then
-		local failure = result.err
-		if type(failure) ~= "string" then failure = "Last.fm network error" end
-		return nil, failure, nil
-	end
+local function resultOf(request)
+	local answer = request.response
+	if answer == nil then return nil, request.error or "Last.fm network error", nil end
 
-	local body = result.body
-	if type(body) ~= "string" then body = "" end
-	local value, err, code = protocol.response(body)
+	local value, err, code = protocol.response(answer.body)
 	---@cast value table?
 	---@cast err string?
 	---@cast code number?
 	if value ~= nil then return value, nil, nil end
 	if code ~= nil then return nil, err, code end
-	local status = tonumber(result.status) or 0
-	if status ~= 200 then return nil, "Last.fm returned HTTP " .. tostring(status), status end
+	if answer.status ~= 200 then return nil, "Last.fm returned HTTP " .. answer.status, answer.status end
 
 	return nil, err, nil
 end
 
----@param message string
-function Client:failPending(message)
-	local pending = self.pending
-	self.pending = {}
-	self.pendingCount = 0
-
+--- Drops what is out, without an answer.
+function Client:closeBatch()
 	if self.batch ~= nil then
 		self.batch:close()
 		self.batch = nil
 	end
-
-	for _, item in pairs(pending) do item.onDone(nil, message) end
+	self.pending = {}
 end
 
---- Pump the multi handle and run the callbacks of every transfer that finished.
+--- Lets the requests go on and runs the callbacks of every one that is done, in the order they were sent.
 ---@return boolean changed
 function Client:pump()
-	if self.pendingCount == 0 or self.batch == nil then return false end
+	if self.batch == nil then return false end
 
-	local batch = self.batch
-	local ok, running = pcall(batch.pump, batch)
+	local ok, err = pcall(self.batch.pump, self.batch)
 	if not ok then
-		self:failPending(tostring(running))
+		local pending = self.pending
+		self:closeBatch()
+		for _, item in ipairs(pending) do item.onDone(nil, tostring(err)) end
 		return true
 	end
 
-	---@type beat.LastfmDone[]
-	local done = {}
-	for index, item in pairs(self.pending) do
-		local state = batch.order?.[index]
-		local result = state?.result
-		if result ~= nil then done[#done + 1] = { index = index, item = item, result = result } end
+	---@type beat.LastfmPending[], beat.LastfmPending[]
+	local done, waiting = {}, {}
+	for _, item in ipairs(self.pending) do
+		if item.request.isDone then done[#done + 1] = item else waiting[#waiting + 1] = item end
 	end
+	self.pending = waiting
+	for _, item in ipairs(done) do item.onDone(resultOf(item.request)) end
 
-	table.sort(done, byQueueIndex)
-
-	for at = 1, #done do
-		local entry = done[at]
-		self.pending[entry.index] = nil
-		self.pendingCount -= 1
-		local value, err, code = resultOf(entry.result)
-		entry.item.onDone(value, err, code)
-	end
-
-	if self.pendingCount == 0 and self.batch == batch then
-		batch:close()
-		self.batch = nil
-	end
-
+	if #self.pending == 0 then self:closeBatch() end
 	return #done > 0
 end
 
@@ -371,10 +258,6 @@ end
 ---@return boolean
 function Client:connect()
 	if self.state == "token" or self.state == "waiting" then return false end
-	if self.batch == nil and not self:newBatch() then
-		self:failAuth(self.error or "curl-sys is not available")
-		return false
-	end
 
 	if self.apiKey == "" or self.apiSecret == "" then
 		self:failAuth("this build has no Last.fm app credentials")
@@ -656,26 +539,16 @@ function Client:disconnect()
 	self.settings.lastfmSessionKey = ""
 	self.settings.lastfmUsername = ""
 
-	if self.batch ~= nil then
-		self.batch:close()
-		self.batch = nil
-	end
-	self.pending = {}
-	self.pendingCount = 0
+	self:closeBatch()
 
 	self:persist()
 	self:notify("Disconnected from Last.fm")
 end
 
---- Release the curl multi handle. The app calls this when it is rebuilt, so a test that makes
---- many apps does not keep a libcurl handle per app alive.
+--- Closes the connections. The app calls this when it is rebuilt, so a test that makes many apps does not
+--- keep those of each.
 function Client:close()
-	if self.batch ~= nil then
-		self.batch:close()
-		self.batch = nil
-	end
-	self.pending = {}
-	self.pendingCount = 0
+	self:closeBatch()
 	self.authInFlight = false
 	self.scrobbling = false
 end

@@ -1,7 +1,7 @@
 -- Installing, removing and reloading outside plugins: the Plugins page's install field and Remove
 -- button reach a service that downloads a bundle with the shared http service, rebuilds the app
 -- (the same reload the restart button does), and reports what the bundle became. The download is
--- driven through the http service's curl stand-in, so no network is touched.
+-- driven through the http service's stand-in for `fetch`, so no network is touched.
 require("tests.support.sandbox")
 local test = require("lde-test")
 local fs = require("fs")
@@ -10,6 +10,7 @@ local path = require("path")
 local paths = require("beat.paths")
 local App = require("beat.app")
 local wonderland = require("wonderland")
+local fakeFetch = require("tests.support.fake_fetch")
 local elements = require("wonderland.element")
 local threading = require("threading")
 local image = require("image")
@@ -67,59 +68,6 @@ test.afterAll(function()
 	removeTree(configDirectory)
 end)
 
----@class PluginInstallTest.State
----@field url string
----@field opts { path: string? }
----@field httpStatus number
----@field result { ok: boolean?, status: number?, err: string? }?
-
----@class PluginInstallTest.Batch
----@field order PluginInstallTest.State[]
----@field content string
-local FakeBatch = {}
-FakeBatch.__index = FakeBatch
-
----@param self PluginInstallTest.Batch
----@param url string
----@param opts { path: string? }
----@return number
-function FakeBatch:add(url, opts)
-	local state = { url = url, opts = opts, httpStatus = 200 }
-	self.order[#self.order + 1] = state
-	if opts.path ~= nil then fs.write(opts.path, self.content) end
-	return #self.order
-end
-
----@param self PluginInstallTest.Batch
----@return number
-function FakeBatch:pump() return 0 end
-
----@param self PluginInstallTest.Batch
-function FakeBatch:close() end
-
----@class PluginInstallTest.Curl
----@field content string
----@field batches PluginInstallTest.Batch[]
----@field batch fun(self: PluginInstallTest.Curl): PluginInstallTest.Batch
-
----@param content string
----@return PluginInstallTest.Curl
-local function fakeCurl(content)
-	---@type PluginInstallTest.Curl
-	local curl = {
-		content = content,
-		batches = {},
-		---@param self PluginInstallTest.Curl
-		batch = function(self)
-			---@type PluginInstallTest.Batch
-			local batch = setmetatable({ order = {}, content = self.content }, FakeBatch)
-			self.batches[#self.batches + 1] = batch
-			return batch
-		end
-	}
-	return curl
-end
-
 ---@param text string
 ---@return boolean
 local function reported(text)
@@ -155,33 +103,33 @@ end
 
 test.it("rejects a URL whose file name is not a .lua file", function()
 	App:init({ scan = false })
-	local curl = fakeCurl(bundle("ignored"))
-	App.services.http.curl = curl
+	local fake = fakeFetch.new()
+	App.services.http.fetch = fake
 
 	App:act({ type = "pluginInstall", url = "https://example.test/plugin.zip" })
 	App:tick(1, WINDOW)
 
-	test.equal(#curl.batches, 0, "nothing was downloaded")
+	test.equal(#fake.requests, 0, "nothing was downloaded")
 	test.truthy(reported("must end in a .lua file"), "the refusal was shown as a toast")
 	test.falsy(fs.isdir(paths.file("plugins")), "nothing was written to the plugins folder")
 end)
 
 test.it("refuses to install over a built-in plugin's name", function()
 	App:init({ scan = false })
-	local curl = fakeCurl(bundle("core"))
-	App.services.http.curl = curl
+	local fake = fakeFetch.new()
+	App.services.http.fetch = fake
 
 	App:act({ type = "pluginInstall", url = "https://example.test/core.lua" })
 	App:tick(1, WINDOW)
 
-	test.equal(#curl.batches, 0, "the built-in was not replaced")
+	test.equal(#fake.requests, 0, "the built-in was not replaced")
 	test.truthy(reported("built-in plugin core"), "the clash was shown as a toast")
 end)
 
 test.it("downloads, installs and loads a bundle from a URL", function()
 	App:init({ scan = false })
-	local curl = fakeCurl(bundle("where"))
-	App.services.http.curl = curl
+	local fake, content = fakeFetch.new(), bundle("where")
+	App.services.http.fetch = fake
 	local target = path.join(paths.file("plugins"), "where.lua")
 
 	local url = "https://example.test/downloads/where.lua?raw=1"
@@ -189,19 +137,16 @@ test.it("downloads, installs and loads a bundle from a URL", function()
 	test.falsy(fs.isfile(target), "the plugin is not there before the download finishes")
 
 	App:tick(1, WINDOW)
-	local batch = assert(curl.batches[1])
-	local state = assert(batch.order[1])
+	local state = assert(fake.requests[1])
 	test.equal(state.url, url, "the whole URL, query included, was downloaded")
-	test.equal(state.opts.path, target .. ".part", "libcurl writes the part file")
-	test.truthy(fs.isfile(target .. ".part"), "the download is in progress")
+	test.equal(state.options.path, target)
 	test.falsy(fs.isfile(target), "the final name waits for the transfer to finish")
 
-	state.result = { ok = true, status = 200 }
+	fake.answer(state, { body = content })
 	App:tick(2, WINDOW)
 
 	test.truthy(fs.isfile(target), "the bundle was moved into the plugins folder")
 	test.equal(fs.read(target), bundle("where"))
-	test.falsy(fs.isfile(target .. ".part"))
 	local entry = entryAt(target)
 	test.truthy(entry ~= nil, "the app was rebuilt and reads the new bundle")
 	if entry == nil then return end
@@ -212,13 +157,13 @@ end)
 
 test.it("reports a bundle that fails to load after it is installed", function()
 	App:init({ scan = false })
-	local curl = fakeCurl('error("the bundle exploded")')
-	App.services.http.curl = curl
+	local fake, content = fakeFetch.new(), 'error("the bundle exploded")'
+	App.services.http.fetch = fake
 	local target = path.join(paths.file("plugins"), "broken.lua")
 
 	App:act({ type = "pluginInstall", url = "https://example.test/broken.lua" })
 	App:tick(1, WINDOW)
-	assert(assert(curl.batches[1]).order[1]).result = { ok = true, status = 200 }
+	fake.answer(assert(fake.requests[1]), { body = content })
 	App:tick(2, WINDOW)
 
 	local entry = entryAt(target)
@@ -288,11 +233,11 @@ end
 ---@param url string
 ---@param content string
 local function installFrom(url, content)
-	local curl = fakeCurl(content)
-	App.services.http.curl = curl
+	local fake = fakeFetch.new()
+	App.services.http.fetch = fake
 	App:act({ type = "pluginInstall", url = url })
 	App:tick(1, WINDOW)
-	assert(assert(curl.batches[1]).order[1]).result = { ok = true, status = 200 }
+	fake.answer(assert(fake.requests[1]), { body = content })
 	App:tick(2, WINDOW)
 	files.drain()
 end
@@ -499,8 +444,8 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.settings:save()
 	local target = path.join(paths.file("plugins"), "clicked.lua")
-	local curl = fakeCurl(bundle("clicked"))
-	App.services.http.curl = curl
+	local fake, content = fakeFetch.new(), bundle("clicked")
+	App.services.http.fetch = fake
 
 	local screen
 	screen = wonderland.headless.new(function(window, assets)
@@ -519,9 +464,9 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 
 	clickInstall(screen, "https://example.test/clicked.lua")
 	App:tick(1, screen.window)
-	local state = assert(assert(curl.batches[1]).order[1])
+	local state = assert(fake.requests[1])
 	test.equal(state.url, "https://example.test/clicked.lua", "the Install click started the download")
-	state.result = { ok = true, status = 200 }
+	fake.answer(state, { body = content })
 	App:tick(2, screen.window)
 	test.truthy(fs.isfile(target), "the clicked Install button installed the bundle")
 	test.equal(assert(entryAt(target)).state, "loaded")
@@ -555,8 +500,8 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 	App.assets = screen.assets
 	App:init({ scan = false })
 
-	local curl = fakeCurl(bundle("ticked"))
-	App.services.http.curl = curl
+	local fake, content = fakeFetch.new(), bundle("ticked")
+	App.services.http.fetch = fake
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.settings:save()
 
@@ -574,9 +519,9 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 	screen:draw()
 	App:act({ type = "pluginsInstall", custom = true })
 	uiTick(screen)
-	local state = assert(assert(curl.batches[1]).order[1])
+	local state = assert(fake.requests[1])
 	test.equal(state.url, "https://example.test/ticked.lua")
-	state.result = { ok = true, status = 200 }
+	fake.answer(state, { body = content })
 	uiTick(screen)
 
 	local target = path.join(paths.file("plugins"), "ticked.lua")
@@ -759,21 +704,21 @@ test.it("replaces a plugin's own modules when a newer bundle is installed over i
 	App.uiPlugin = nil
 	App:init({ scan = false })
 	local target = path.join(paths.file("plugins"), "reloadable.lua")
-	local first = fakeCurl(versionedBundle("reloadable", "1.0.0", 1))
-	App.services.http.curl = first
+	local first, firstContent = fakeFetch.new(), versionedBundle("reloadable", "1.0.0", 1)
+	App.services.http.fetch = first
 	App:act({ type = "pluginInstall", url = "https://example.test/reloadable.lua" })
 	App:tick(1, WINDOW)
-	assert(assert(first.batches[1]).order[1]).result = { ok = true, status = 200 }
+	first.answer(assert(first.requests[1]), { body = firstContent })
 	App:tick(2, WINDOW)
 	test.equal(assert(entryAt(target)).version, "1.0.0", "the first bundle loaded")
 	test.equal(_G.__beat_reload_value, 1, "the first bundle's module ran")
 	test.equal(reloadModule().value, 1, "and its module is loaded")
 
-	local second = fakeCurl(versionedBundle("reloadable", "2.0.0", 2))
-	App.services.http.curl = second
+	local second, secondContent = fakeFetch.new(), versionedBundle("reloadable", "2.0.0", 2)
+	App.services.http.fetch = second
 	App:act({ type = "pluginInstall", url = "https://example.test/reloadable.lua" })
 	App:tick(1, WINDOW)
-	assert(assert(second.batches[1]).order[1]).result = { ok = true, status = 200 }
+	second.answer(assert(second.requests[1]), { body = secondContent })
 	App:tick(2, WINDOW)
 
 	local entry = assert(entryAt(target))

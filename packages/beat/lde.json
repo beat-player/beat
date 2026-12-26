@@ -36,9 +36,8 @@
 		"image": {
 			"version": "^0.1.5"
 		},
-		"curl-sys": {
-			"version": "^0.1.8",
-			"optional": true
+		"fetch": {
+			"version": "^0.1.0"
 		},
 		"process": {
 			"version": "^0.1.2"
@@ -58,10 +57,7 @@
 	},
 	"features": {
 		"android": ["androidapi"],
-		"ios": ["objcapi"],
-		"unix": ["curl-sys"],
-		"windows": ["curl-sys"],
-		"web": ["curl-sys"]
+		"ios": ["objcapi"]
 	},
 	"devDependencies": {
 		"lde-test": {

@@ -1,421 +1,170 @@
--- The shared network service, against a stand-in for libcurl's multi handle: what it queues, how
--- many transfers it runs at once, and what a download leaves behind when it fails. One test runs
--- libcurl itself, on a local file, because what it checks is what C callbacks cost. Nothing here
--- touches the network.
+-- The shared network service, against a stand-in for `fetch`: what it queues, how many transfers it runs at
+-- once, and what its callers get to know. Nothing here touches the network.
 require("tests.support.sandbox")
 local test = require("lde-test")
-local fs = require("fs")
-local path = require("path")
+local fakeFetch = require("tests.support.fake_fetch")
 local Http = require("beat.app.services.http")
-local ffi = require("ffi")
 
----@class TestCurlConfig
----@field failStatus number?
-
----@class TestCurlOpts
----@field method string?
----@field headers table<string, string>?
----@field body string?
----@field timeout number?
----@field useragent string?
----@field path string?
----@field progress (fun(dlTotal: number, dlNow: number): nil)?
-
----@class TestCurlResult
----@field ok boolean
----@field status number?
----@field body string?
----@field err string?
-
----@class TestCurlState
----@field url string
----@field opts TestCurlOpts
----@field httpStatus number
----@field headers table<string, string>?
----@field result TestCurlResult?
-
----@class TestBatch
----@field order TestCurlState[]
----@field closed boolean
----@field writePart boolean
----@field pumpError string?
----@field config TestCurlConfig
-local TestBatch = {}
-TestBatch.__index = TestBatch
-
----@param self TestBatch
----@param url string
----@param opts TestCurlOpts
----@return number
-function TestBatch:add(url, opts)
-	---@type TestCurlState
-	local state = { url = url, opts = opts, httpStatus = self.config.failStatus or 200 }
-	self.order[#self.order + 1] = state
-	if self.writePart and opts.path ~= nil then fs.write(opts.path, "downloaded bytes") end
-	return #self.order
-end
-
----@param self TestBatch
----@return number
-function TestBatch:pump()
-	if self.pumpError ~= nil then error(self.pumpError) end
-	return 0
-end
-
----@param self TestBatch
-function TestBatch:close() self.closed = true end
-
----@class TestCurl
----@field config TestCurlConfig
----@field batch fun(): TestBatch
-
----@return TestCurl curl, TestBatch[] batches
-local function fakeCurl()
-	---@type TestBatch[]
-	local batches = {}
-	---@type TestCurlConfig
-	local config = {}
-	---@type TestCurl
-	local curl = {
-		config = config,
-		batch = function()
-			local batch = setmetatable({ order = {}, closed = false, writePart = true, config = config }, TestBatch)
-			batches[#batches + 1] = batch
-			return batch
-		end
-	}
-	return curl, batches
-end
-
-local function tempDir()
-	local dir = os.tmpname() .. "-beat-http"
-	os.remove(dir)
-	fs.mkdirAll(dir)
-	return dir
-end
-
-local function removeTree(dir)
-	local iterator = fs.readdir(dir)
-	if iterator ~= nil then
-		for entry in iterator do
-			local full = path.join(dir, entry.name)
-			if entry.type == "dir" then
-				removeTree(full)
-			else
-				fs.delete(full)
-			end
-		end
-	end
-	fs.rmdir(dir)
+local function setup()
+	local fake = fakeFetch.new()
+	return Http.new({ fetch = fake }), fake
 end
 
 test.it("answers a request on the tick, not when it is made", function()
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
+	local service, fake = setup()
 	---@type beat.HttpResponse[]
 	local responses = {}
 
 	service:request({ url = "https://example.test/search?q=album", onDone = function(response) responses[#responses + 1] = response end })
-	test.equal(#batches, 0, "nothing starts before the ticker runs")
-	test.equal(#responses, 0, "the callback waits for the ticker")
+	test.equal(#fake.batches, 0, "nothing starts before the ticker runs")
 
 	local changed, busy = service:step(0)
 	test.truthy(changed)
 	test.truthy(busy)
-	test.equal(#batches, 1)
-	test.equal(assert(assert(batches[1]).order[1]).url, "https://example.test/search?q=album")
-	test.equal(assert(assert(batches[1]).order[1]).opts.method, "GET")
-	local useragent = assert(assert(batches[1]).order[1]).opts.useragent
-	if useragent == nil then error("the request has no user agent") end
-	test.truthy(useragent:find("Mozilla", 1, true) ~= nil, "a browser-like user agent is sent")
+	local request = assert(fake.requests[1])
+	test.equal(request.url, "https://example.test/search?q=album")
+	test.equal(request.options.method, "GET")
+	test.truthy(assert(assert(request.options.headers)["User-Agent"]):find("Mozilla", 1, true) ~= nil, "a browser-like user agent is sent")
 
-	assert(assert(batches[1]).order[1]).result = { ok = true, status = 200, body = "results" }
+	fake.answer(request, { body = "results", headers = { ["retry-after"] = "17" } })
+	test.equal(#responses, 0, "the callback waits for the ticker")
 	service:step(0)
 
 	test.equal(#responses, 1)
 	test.equal(assert(responses[1]).status, 200)
 	test.equal(assert(responses[1]).body, "results")
+	test.equal(assert(assert(responses[1]).headers)["retry-after"], "17")
 	test.equal(assert(responses[1]).error, nil)
-	test.truthy(assert(batches[1]).closed, "the multi handle is released when the work is done")
-	service:close()
+
+	service:step(0)
+	test.truthy(assert(fake.batches[1]).isClosed, "the connections are closed when the work is done")
+	local _, isBusy = service:step(0)
+	test.equal(isBusy, false)
 end)
 
-test.it("hands a request its response headers in lower-case names", function()
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
-	---@type beat.HttpResponse?
-	local response
-
-	service:request({ url = "https://example.test/retry", onDone = function(value) response = value end })
+test.it("sends the user agent a request brings instead of its own", function()
+	local service, fake = setup()
+	service:request({ url = "https://example.test/", headers = { ["user-agent"] = "mine" }, onDone = function() end })
 	service:step(0)
-	local state = assert(assert(batches[1]).order[1])
-	state.headers = { ["Retry-After"] = "17", ["Content-Type"] = "application/json" }
-	state.result = { ok = true, status = 429, body = "slow down" }
-	service:step(0)
-
-	if response == nil then error("the request never called back") end
-	test.equal(response.status, 429)
-	test.equal(response.headers and response.headers["retry-after"], "17", "the header is found by its lower-case name")
-	test.equal(response.headers and response.headers["content-type"], "application/json")
+	test.deepEqual(assert(fake.requests[1]).options.headers, { ["User-Agent"] = "mine" })
 	service:close()
 end)
 
 test.it("hands a failed request its error and no status", function()
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
+	local service, fake = setup()
 	---@type beat.HttpResponse?
 	local response
-
 	service:request({ url = "https://example.test/", onDone = function(value) response = value end })
 	service:step(0)
-	assert(assert(batches[1]).order[1]).result = { ok = false, err = "connection refused" }
+	fake.fail(assert(fake.requests[1]), "connection refused")
 	service:step(0)
 
-	if response == nil then error("the failed request never called back") end
-	test.equal(response.status, 0)
-	test.equal(response.error, "connection refused")
+	test.equal(assert(response).status, 0)
+	test.equal(assert(response).error, "connection refused")
 	service:close()
 end)
 
-test.it("tries a transfer once more as TLS 1.2 when TLS 1.3 cannot connect", function()
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
-	---@type beat.HttpResponse[]
-	local responses = {}
+test.it("tells a download how much there is and that it is done", function()
+	local service, fake = setup()
+	local target = os.tmpname()
+	---@type number?, number?, boolean?
+	local received, total, isOk
+	service:download({ url = "https://example.test/track.mp3", path = target, onProgress = function(some, all) received, total = some, all end, onDone = function(ok) isOk = ok end })
+	service:step(0)
 
-	service:request({ url = "https://example.test/", onDone = function(value) responses[#responses + 1] = value end })
-	service:step(0)
-	assert(assert(batches[1]).order[1]).result = { ok = false, err = "SSL connect error" }
-	service:step(0)
-	test.equal(#responses, 0, "the handshake failure is not handed to the caller")
+	local request = assert(fake.requests[1])
+	test.equal(request.options.path, target)
+	assert(request.options.onProgress)(40, 100)
+	test.equal(received, 40)
+	test.equal(total, 100)
 
+	fake.answer(request, { body = "downloaded bytes" })
 	service:step(0)
-	local last = assert(batches[#batches])
-	local retry = assert(last.order[#assert(last).order])
-	test.equal(assert(retry).url, "https://example.test/", "the same request went out again")
-	assert(retry).result = { ok = false, err = "SSL connect error" }
-	service:step(0)
-	test.equal(#responses, 1, "a second failure is the caller's")
-	test.equal(assert(responses[1]).error, "SSL connect error")
-
-	service:request({ url = "https://example.test/other", onDone = function(value) responses[#responses + 1] = value end })
-	service:step(0)
-	local other = batches[#batches]
-	assert(assert(other).order[#assert(other).order]).result = { ok = false, err = "connection refused" }
-	service:step(0)
-	test.equal(#responses, 2, "a failure that is not a handshake is not retried")
+	test.equal(isOk, true)
 	service:close()
-end)
-
-test.it("writes a download to a part file and moves it into place", function()
-	local dir = tempDir()
-	local target = path.join(dir, "01 - Track.mp3")
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
-	---@type number?
-	local progressReceived
-	---@type number?
-	local progressTotal
-	---@type boolean?
-	local doneOk
-	---@type string?
-	local doneErr
-
-	service:download({ url = "https://example.test/track.mp3", path = target, onProgress = function(received, total) progressReceived, progressTotal = received, total end, onDone = function(ok, err) doneOk, doneErr = ok, err end })
-	service:step(0)
-
-	local state = assert(batches[1]).order[1]
-	test.equal(assert(state).opts.path, target .. ".part", "curl writes the part file")
-	test.truthy(fs.isfile(target .. ".part"))
-	test.falsy(fs.isfile(target), "the final name does not exist before the transfer finishes")
-
-	local progress = state.opts.progress
-	if progress == nil then error("the download has no progress callback") end
-	progress(100, 40)
-	test.equal(progressReceived, 40)
-	test.equal(progressTotal, 100)
-
-	assert(state).result = { ok = true }
-	service:step(0)
-
-	test.truthy(fs.isfile(target), "the finished file is where the caller asked for it")
-	test.falsy(fs.isfile(target .. ".part"), "the part file is gone")
-	test.equal(doneOk, true)
-	test.equal(doneErr, nil)
-	test.equal(fs.read(target), "downloaded bytes")
-
-	removeTree(dir)
-	service:close()
-end)
-
-test.it("leaves no part file when a download fails", function()
-	local dir = tempDir()
-	local target = path.join(dir, "01 - Track.mp3")
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
-	---@type boolean?
-	local doneOk
-	---@type string?
-	local doneErr
-
-	service:download({ url = "https://example.test/track.mp3", path = target, onDone = function(ok, err) doneOk, doneErr = ok, err end })
-	service:step(0)
-	test.truthy(fs.isfile(target .. ".part"))
-
-	assert(assert(batches[1]).order[1]).result = { ok = false, err = "the stream ended early" }
-	service:step(0)
-
-	test.falsy(fs.isfile(target))
-	test.falsy(fs.isfile(target .. ".part"), "a failed download leaves nothing behind")
-	test.equal(doneOk, false)
-	test.equal(doneErr, "the stream ended early")
-
-	removeTree(dir)
-	service:close()
+	os.remove(target)
 end)
 
 test.it("fails a download when the server answers with an HTTP error", function()
-	local dir = tempDir()
-	local target = path.join(dir, "01 - Track.mp3")
-	local curl, batches = fakeCurl()
-	curl.config.failStatus = 404
-	local service = Http.new({ curl = curl })
-	---@type boolean?
-	local doneOk
-	---@type string?
-	local doneErr
-
-	service:download({ url = "https://example.test/expired-stream.mp3", path = target, onDone = function(ok, err) doneOk, doneErr = ok, err end })
+	local service, fake = setup()
+	---@type boolean?, string?
+	local isOk, err
+	service:download({ url = "https://example.test/expired-stream.mp3", path = os.tmpname(), onDone = function(ok, why) isOk, err = ok, why end })
 	service:step(0)
-	test.truthy(fs.isfile(target .. ".part"), "the error body arrived in the part file")
-
-	-- libcurl with FAILONERROR says the transfer failed; the captured status says why.
-	assert(assert(batches[1]).order[1]).result = { ok = false, err = "HTTP response code said error" }
+	fake.answer(assert(fake.requests[1]), { status = 404 })
 	service:step(0)
-
-	test.falsy(fs.isfile(target))
-	test.falsy(fs.isfile(target .. ".part"), "an HTTP error leaves no file behind")
-	test.equal(doneOk, false)
-	test.equal(doneErr, "HTTP 404")
-
-	removeTree(dir)
+	test.equal(isOk, false)
+	test.equal(err, "HTTP 404")
 	service:close()
 end)
 
-test.it("cancels an active download and removes its part file", function()
-	local dir = tempDir()
-	local target = path.join(dir, "01 - Track.mp3")
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
-	local finished = false
-
-	local handle = service:download({ url = "https://example.test/track.mp3", path = target, onDone = function() finished = true end })
+test.it("cancels what waits and what runs, without a callback", function()
+	local service, fake = setup()
+	local calls = 0
+	---@type beat.HttpHandle[]
+	local handles = {}
+	for at = 1, 5 do
+		handles[at] = service:request({ url = "https://example.test/" .. at, onDone = function() calls = calls + 1 end })
+	end
 	service:step(0)
-	test.truthy(fs.isfile(target .. ".part"))
+	test.equal(#fake.requests, 4)
 
-	handle:cancel()
-	test.falsy(fs.isfile(target .. ".part"), "cancelling drops the partial file")
-	test.truthy(assert(batches[1]).closed, "the transfer is taken off libcurl")
+	assert(handles[1]):cancel()
+	assert(handles[5]):cancel()
+	test.equal(assert(fake.requests[1]).error, "cancelled")
 	service:step(0)
-	test.falsy(finished, "a cancelled transfer does not call back")
+	test.equal(#fake.requests, 4, "the one that waited never goes out")
+	test.equal(calls, 0)
 
-	removeTree(dir)
+	for at = 2, 4 do fake.answer(assert(fake.requests[at]), {}) end
+	service:step(0)
+	test.equal(calls, 3)
 	service:close()
 end)
 
 test.it("runs at most four transfers and takes the next when a slot frees", function()
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
+	local service, fake = setup()
 	local responses = 0
-
 	for at = 1, 6 do
 		service:request({ url = "https://example.test/" .. at, onDone = function() responses = responses + 1 end })
 	end
-
 	service:step(0)
-	test.equal(#assert(batches[1]).order, 4, "four transfers are in flight")
-	test.equal(#service.queue, 2, "the rest wait their turn")
+	test.equal(#fake.requests, 4, "four transfers are in flight")
 
-	for at = 1, 4 do assert(batches[1].order[at]).result = { ok = true, status = 200, body = "" } end
+	fake.answer(assert(fake.requests[2]), {})
 	service:step(0)
-	test.equal(responses, 4)
-	test.equal(#batches[1].order, 4, "no more than four transfers are on the handle")
-	test.equal(#service.queue, 2, "the two waiting transfers are still waiting")
-
+	test.equal(responses, 1)
 	service:step(0)
-	test.equal(#batches[1].order, 6, "the two waiting transfers started after the first four")
+	test.equal(#fake.requests, 5, "the next one has its slot")
 
-	for at = 5, 6 do assert(batches[1].order[at]).result = { ok = true, status = 200, body = "" } end
+	for at = 1, 6 do
+		if at ~= 2 and fake.requests[at] ~= nil then fake.answer(fake.requests[at], {}) end
+	end
+	service:step(0)
+	service:step(0)
+	fake.answer(assert(fake.requests[6]), {})
 	service:step(0)
 	test.equal(responses, 6)
 	service:close()
 end)
 
-test.it("reports a transport that raises and still cleans up a download", function()
-	local dir = tempDir()
-	local target = path.join(dir, "01 - Track.mp3")
-	local curl, batches = fakeCurl()
-	local service = Http.new({ curl = curl })
-	---@type boolean?
-	local doneOk
-	---@type string?
-	local doneErr
-
-	service:download({ url = "https://example.test/track.mp3", path = target, onDone = function(ok, err) doneOk, doneErr = ok, err end })
+test.it("reports a network that is not there, and tries again for the next request", function()
+	local service, fake = setup()
+	---@type beat.HttpResponse?
+	local response
+	service:request({ url = "https://example.test/", onDone = function(value) response = value end })
+	fake.pumpError = "libcurl broke"
 	service:step(0)
-	assert(batches[1]).pumpError = "libcurl broke"
+	test.truthy(assert(assert(response).error):find("libcurl broke", 1, true) ~= nil)
+	test.truthy(assert(fake.batches[1]).isClosed)
+
+	fake.pumpError = nil
+	service:request({ url = "https://example.test/", onDone = function(value) response = value end })
 	service:step(0)
-
-	test.falsy(fs.isfile(target .. ".part"))
-	test.equal(doneOk, false)
-	if doneErr == nil then error("the failed download reported no error") end
-	test.truthy(doneErr:find("libcurl broke", 1, true) ~= nil)
-	test.truthy(assert(batches[1]).closed)
-
-	removeTree(dir)
+	fake.answer(assert(fake.requests[2]), {})
+	service:step(0)
+	test.equal(assert(response).status, 200)
 	service:close()
-end)
-
-test.it("gives back the C callback each download watches its status with", function()
-	-- LuaJIT has room for only some hundreds of C callbacks and never takes one back on its own.
-	-- A run of downloads that kept each one used them all up: an HTTP download then fails because
-	-- its status cannot be watched, and nothing else in the process can make a callback.
-	--
-	-- The downloads go to port 0 on this machine, which nothing can listen on. They fail at once
-	-- on every system -- no connection is ever attempted that a firewall could leave hanging --
-	-- but each is still a libcurl transfer with its callbacks made and given back, which is what
-	-- is counted. A `file://` source would have kept this off the network too,
-	-- but curl-sys builds libcurl without the file protocol, so every such download failed as
-	-- "Unsupported protocol" before this test could say anything about callbacks.
-	local dir = tempDir()
-	local url = "http://127.0.0.1:0/source.bin"
-
-	local service = Http.new({})
-	local count, done = 2000, 0
-	---@type string[]
-	local callbackFailures = {}
-	for at = 1, count do
-		service:download({
-			url = url,
-			path = path.join(dir, at .. ".bin"),
-			onDone = function(ok, err)
-				done = done + 1
-				if not ok and err ~= nil and err:lower():find("callback", 1, true) then
-					callbackFailures[#callbackFailures + 1] = err
-				end
-			end
-		})
-	end
-	while done < count do service:step(0) end
-	service:close()
-
-	test.equal(#callbackFailures, 0, callbackFailures[1])
-	local made, callback = pcall(ffi.cast, "int (*)(int)", function(value) return value end)
-	test.truthy(made, "a callback can still be made after the downloads")
-	if made then
-		callback:free()
-	end
-	removeTree(dir)
 end)
 
 test.it("loads libcurl with the first request, not with the app", function()

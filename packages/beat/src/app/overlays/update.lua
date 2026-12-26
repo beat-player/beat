@@ -85,7 +85,7 @@ end
 
 --- What the dialog's bar shows for the service as it is: the fraction the transfer last
 --- reported, the bytes behind it when the server gave a length, and whether there is a length at
---- all. No length is what libcurl reports until the response headers arrive, and it is the bar's
+--- all. There is no length until the response headers arrive, and it is the bar's
 --- one reason to slide rather than fill.
 ---@class beat.UpdateBarState: beat.OverlayState
 ---@field fraction number?
