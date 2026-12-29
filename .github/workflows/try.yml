@@ -42,7 +42,21 @@ jobs:
 
       # A page runs the Lua that is tested here, and a failure leaves the last one up.
       - name: Test
-        run: lde test -C packages/beat
+        id: test
+        run: |
+          set -o pipefail
+          lde test -C packages/beat 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      # At the top of the page of a run, so that nobody has to search the log.
+      - name: Say what failed
+        if: failure() && steps.test.outcome == 'failure'
+        shell: bash
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/test.log" | grep -A8 '^ *✗' | head -c 3500 > "$RUNNER_TEMP/failed.txt" || true
+          [ -s "$RUNNER_TEMP/failed.txt" ] || tail -n 25 "$RUNNER_TEMP/test.log" > "$RUNNER_TEMP/failed.txt"
+          text=$(cat "$RUNNER_TEMP/failed.txt")
+          text=${text//'%'/'%25'}; text=${text//$'\r'/}; text=${text//$'\n'/'%0A'}
+          echo "::error title=Failed tests::$text"
 
       - name: Build
         run: lde compile -C packages/beat --target web --outfile web
