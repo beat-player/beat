@@ -31,7 +31,7 @@
 			"version": "^0.1.5"
 		},
 		"treble": {
-			"version": "^0.2.21"
+			"version": "^0.2.22"
 		},
 		"image": {
 			"version": "^0.1.5"
@@ -46,7 +46,7 @@
 			"version": "^0.1.2"
 		},
 		"winit": {
-			"version": "^0.1.32"
+			"version": "^0.1.33"
 		},
 		"threading": {
 			"version": "^0.3.5"
