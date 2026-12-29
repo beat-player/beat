@@ -1030,6 +1030,31 @@ test.it("loads a bundle from the plugins folder and keeps the host's copy of a b
 	test.equal(require("json").tampered, nil, "and the host's copy is still the one in use")
 end)
 
+test.it("keeps the host's copy of a module that a compiled program finds but does not list", function()
+	writePlugin("lazy.lua", [[
+package.preload["compiled.module"] = function() return { from = "plugin" } end
+return { name = "lazy", version = "1.0.0", setup = function() end }
+]])
+	local previous = getmetatable(package.preload)
+	setmetatable(package.preload, {
+		__index = function(_, name)
+			if name == "compiled.module" then return function() return { from = "host" } end end
+			return nil
+		end
+	})
+	-- Only known at run time, like the names of a bundle.
+	local name = "compiled.module"
+	local ok, found = pcall(function()
+		App:init({ scan = false })
+		return require(name)
+	end)
+	setmetatable(package.preload, previous)
+	package.loaded[name] = nil
+	if not ok then error(found) end
+	test.equal(assert(entry("lazy")).state, "loaded")
+	test.equal((found --[[@as { from: string }]]).from, "host")
+end)
+
 test.it("keeps the host's cpath ahead of entries a bundle adds", function()
 	local original = package.cpath
 	writePlugin("nativecpath.lua", [[

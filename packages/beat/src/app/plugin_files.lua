@@ -13,12 +13,11 @@
 --
 -- How the host's modules are known depends on how beat is running. Under `lde run` they are files
 -- on `package.path` and `package.cpath` (target/ holds beat and every dependency), so a name that
--- resolves there is the host's. In an `lde compile` binary they are not on disk at all: lde's sea
--- emitter puts every module of the bundle, beat's own and its dependencies', into
--- `package.preload` at startup (see `preloadSetup` in lde's packages/sea/src/emit.lua), so the
--- preload table as it stood when this module was first required is the host's module list. Both
--- tables are read for every name, which covers a source run that also has a few preloaded modules
--- and a compiled binary whose module happened to be loaded already.
+-- resolves there is the host's. In an `lde compile` binary they are not on disk at all:
+-- `package.preload` finds each of them when it is asked for its name, but does not list them, so
+-- going through the table is not enough. Both ways are tried for every name, which covers a source
+-- run that also has a few preloaded modules and a compiled binary whose module happened to be
+-- loaded already.
 local fs = require("fs")
 local json = require("json")
 local path = require("path")
@@ -88,7 +87,8 @@ local function hostProvides(name)
 	if answered ~= nil then return answered end
 	answered = false
 
-	if HOST_PRELOAD[name] or HOST_LOADED[name] then
+	-- The first bundle with this name asks before it adds its own, so what is found is the host's.
+	if HOST_PRELOAD[name] or HOST_LOADED[name] or package.preload[name] ~= nil then
 		answered = true
 	else
 		local modulePath = name:gsub("%.", "/")
@@ -215,14 +215,15 @@ local function bundleKey(name, stat)
 end
 
 --- Fills in what earlier launches found for this bundle before it runs, so its modules are not
---- looked for on disk again.
+--- looked for on disk again. That a compiled program does not have a module is not taken from
+--- there when it does: the answer may be of another build.
 ---@param key string
 local function preseed(key)
 	local kept = loadCache().bundles[key]
 	if kept == nil then return end
 	for name, provided in pairs(kept) do
 		if type(name) == "string" and type(provided) == "boolean" and hostProvided[name] == nil then
-			hostProvided[name] = provided
+			if provided or package.preload[name] == nil then hostProvided[name] = provided end
 		end
 	end
 end
