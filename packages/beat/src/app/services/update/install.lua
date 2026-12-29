@@ -60,7 +60,8 @@ end
 ---@return boolean
 function install._isBeat(executable)
 	if type(executable) ~= "string" then return false end
-	local name = path.basename(executable):lower()
+	-- Of any system: `path` only knows the separators of this one.
+	local name = (executable:match("[^/\\]+$") or ""):lower()
 	if name:sub(-4) == ".exe" then name = name:sub(1, -5) end
 	return name == "beat"
 end
