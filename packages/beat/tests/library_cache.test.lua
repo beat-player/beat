@@ -504,24 +504,36 @@ end)
 
 test.it("collects what a load left behind before the app goes quiet", function()
 	saveTracks(300)
-	local service = loadingService()
-	---@type table<string, unknown>
-	local dropped = setmetatable({}, { __mode = "v" })
-	service.finished:connect(function() dropped.garbage = { "made while the library was built" } end)
-
-	-- Stopped, so that nothing but the service itself can be what collects it.
-	collectgarbage("stop")
 	local now = require("wonderland.time").now
-	local busy
-	for _ = 1, 5000 do
-		local _, asked = service:step(now())
-		busy = asked
-		if not busy then break end
-		require("threading").sleep(1)
+	-- The collector may be anywhere in a round when the load ends, and what is made in the middle of one outlives it.
+	for already = 0, 1 do
+		local service = loadingService()
+		---@type table<string, unknown>
+		local dropped = setmetatable({}, { __mode = "v" })
+		service.finished:connect(function()
+			if already == 1 then
+				-- How long a round takes, and then almost to the end of one: all that is alive is marked by then.
+				collectgarbage()
+				local steps = 1
+				while not collectgarbage("step") do steps = steps + 1 end
+				for _ = 1, math.floor(steps * 0.9) do collectgarbage("step") end
+			end
+			dropped.garbage = { "made while the library was built" }
+		end)
+
+		-- Stopped, so that nothing but the service itself can be what collects it.
+		collectgarbage("stop")
+		local busy
+		for _ = 1, 5000 do
+			local _, asked = service:step(now())
+			busy = asked
+			if not busy then break end
+			require("threading").sleep(1)
+		end
+		collectgarbage("restart")
+		test.falsy(busy, "the load ends")
+		test.equal(#assert(service.current).tracks, 300)
+		test.equal(dropped.garbage, nil)
 	end
-	collectgarbage("restart")
-	test.falsy(busy, "the load ends")
-	test.equal(#assert(service.current).tracks, 300)
-	test.equal(dropped.garbage, nil)
 	fs.delete(LibraryCache.file())
 end)
