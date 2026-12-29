@@ -24,7 +24,9 @@ local Inspect = {}
 local COVER_SIZE = artwork.CACHE_SIZE
 local PROGRESS_EVERY = 32
 local PROGRESS_SECONDS = 0.25
-local BROWSER_FILES = 16 -- a shard has under way at once in a browser
+-- What a shard has under way at once in a browser. A network drive reads sixteen files at a time as fast
+-- as sixty-four, but then each takes seven times as long and nothing appears for many seconds.
+local BROWSER_FILES = 4
 -- After this many reads that came too early a file is read the way that waits: the browser keeps
 -- only so much, and a file that is gone never arrives.
 local EARLY_READS = 8
