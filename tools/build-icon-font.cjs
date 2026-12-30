@@ -61,6 +61,7 @@ const icons = [
 	["youtube", 0xE024, "youtube-logo-fill"],
 	["viewList", 0xE025, "material-view-list-rounded"],
 	["viewGrid", 0xE026, "material-grid-view-rounded"],
+	["microphone", 0xE027, "microphone-fill"],
 ];
 
 const font = new SVGIcons2SVGFontStream({

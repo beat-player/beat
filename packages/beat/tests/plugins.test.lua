@@ -1399,3 +1399,30 @@ test.it("fills in switches a settings file was written before", function()
 	test.equal(older.disabledPlugins[1], "debug")
 	test.equal(older.pluginDefaultsVersion, 2, "and the file is brought up to date when it is next written")
 end)
+
+test.it("sends the message of a plugin's key, but never takes one of the app's own", function()
+	local heard = {} ---@type string[]
+	local module = {
+		new = function() return {} end,
+		on = { ["keys:pressed"] = function(_, message) heard[#heard + 1] = message.name end }
+	}
+	---@type beat.PluginModule
+	local plugin = {
+		name = "keys",
+		version = "1.0.0",
+		---@param handle beat.PluginHandle
+		setup = function(handle)
+			handle.service("keys:service", module)
+			handle.key("v", { type = "keys:pressed", custom = true, name = "v" })
+			handle.key("ctrl+m", { type = "keys:pressed", custom = true, name = "ctrl+m" })
+			handle.key("/", { type = "keys:pressed", custom = true, name = "/" })
+		end
+	}
+	App:init({ scan = false, plugins = { plugin } })
+
+	App:event({ name = "keyPress", key = "v" })
+	App:event({ name = "keyPress", key = "m" })
+	App:event({ name = "keyPress", key = "m", modifiers = { ctrl = true } })
+	App:event({ name = "keyPress", key = "/" })
+	test.equal(table.concat(heard, " "), "v ctrl+m")
+end)

@@ -300,6 +300,10 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field definition beat.ThemeDefinition
 ---@field plugin beat.Plugin
 
+---@class beat.KeyEntry
+---@field message beat.AnyMessage
+---@field plugin beat.Plugin
+
 ---@class beat.PluginHandle
 ---@field file string? # The bundle file the plugin was loaded from, when it came from the plugins folder; nil for a built-in
 ---@field settings fun(definition: beat.PluginSettingsDefinition)
@@ -309,6 +313,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field action fun(action: beat.Action)
 ---@field nav fun(entry: beat.NavEntry)
 ---@field theme fun(definition: beat.ThemeDefinition) # What a theme file says, as a table
+---@field key fun(key: string, message: beat.AnyMessage) # A key while no text field has the keyboard: `v`, or `ctrl+m`
 ---@field on fun(kind: string, listener: beat.Listener)
 ---@field intercept fun(kind: string, interceptor: beat.Interceptor)
 ---@field wrap fun(name: string, fn: fun(original: unknown): unknown)
@@ -337,6 +342,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field settingsList beat.PluginSettings[] # In registration order, which is the card order
 ---@field settingsByName table<string, beat.PluginSettings>
 ---@field themesList beat.ThemeEntry[]
+---@field keys table<string, beat.KeyEntry> # By key, with `ctrl+` before one that is held with it
 ---@field listeners table<string, beat.ListenerEntry[]>
 ---@field interceptors table<string, beat.InterceptorEntry[]>
 ---@field reports { text: string, crashed: string? }[] # Problems found before the toasts service could be told
@@ -367,6 +373,7 @@ function Registry.new(app)
 		actionsList = {},
 		navList = {},
 		themesList = {},
+		keys = {},
 		settingsList = {},
 		settingsByName = {},
 		listeners = {},
@@ -730,6 +737,28 @@ function Registry:addTheme(definition, plugin)
 			end
 		end
 	end
+end
+
+---@param key string
+---@param message beat.AnyMessage
+---@param plugin beat.Plugin
+---@return fun() undo
+function Registry:addKey(key, message, plugin)
+	if type(key) ~= "string" or key == "" then error("a key needs a name", 0) end
+	if type(message) ~= "table" or type(message.type) ~= "string" then error("a key needs a message", 0) end
+	if self.keys[key] ~= nil then error("key " .. key .. " is registered twice", 0) end
+	self.keys[key] = { message = message, plugin = plugin }
+	return function() self.keys[key] = nil end
+end
+
+--- What a plugin made of a key. The app's own keys come first, so this is only asked for others.
+---@param key string
+---@param ctrl boolean
+---@return beat.AnyMessage?
+function Registry:keyMessage(key, ctrl)
+	local entry = self.keys[ctrl ? "ctrl+" .. key : key]
+	if entry == nil or entry.plugin.disabled then return nil end
+	return entry.message
 end
 
 --- The themes plugins came with, in the order they came.

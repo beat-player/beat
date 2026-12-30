@@ -56,7 +56,8 @@ local GLYPHS = {
 	listNumber = 0xE023,
 	youtube = 0xE024,
 	viewList = 0xE025,
-	viewGrid = 0xE026
+	viewGrid = 0xE026,
+	microphone = 0xE027
 }
 
 ---@type table<string, string>

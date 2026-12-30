@@ -78,8 +78,9 @@ local INPUT_MESSAGES = {
 
 --- The message a key, media key or tray menu item sends, made fresh: whoever handles it may keep it.
 ---@param event beat.AppEvent
+---@param registry beat.Registry # For the keys of plugins
 ---@return beat.AnyMessage?
-local function inputMessage(event)
+local function inputMessage(event, registry)
 	local input = INPUT_MESSAGES[event.name]
 	if input == nil then return nil end
 	local name = event[input.field]
@@ -87,6 +88,9 @@ local function inputMessage(event)
 	local modifiers = event.modifiers
 	if template == nil and modifiers ~= nil and modifiers.ctrl then
 		template = input.messages["ctrl+" .. tostring(name)]
+	end
+	if template == nil and event.name == "keyPress" and type(name) == "string" then
+		template = registry:keyMessage(name, modifiers ~= nil and modifiers.ctrl == true)
 	end
 	if template == nil then return nil end
 
@@ -990,7 +994,7 @@ function App:event(event, handler)
 	elseif name == "mediaLoop" then
 		self:act({ type = "repeat", mode = event.loop == "track" and "one" or event.loop == "all" and "all" or "off" })
 	else
-		local message = inputMessage(event)
+		local message = inputMessage(event, self.registry)
 		if message ~= nil then self:act(message) end
 		if name == "keyPress" then self:refresh() end
 	end

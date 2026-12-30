@@ -89,7 +89,7 @@ whose `needs` names something this version of beat does not have is switched off
 
 An outside plugin must namespace its own services, message types, pages, overlays and nav ids
 with `name .. ":"` — `handle.service("my-plugin:search", ...)`, `handle.page("my-plugin:search", ...)`,
-a message type `{ type = "my-plugin:done", custom = true }`. Actions, listeners, interceptors,
+a message type `{ type = "my-plugin:done", custom = true }`. Actions, keys, listeners, interceptors,
 settings, wraps and replaces are not namespaced.
 
 ### `handle.file`
@@ -238,6 +238,15 @@ handle.theme({
 
 It is listed with the others. It can't be edited in place, but anyone can copy it and change the copy. `name`
 is required and must not be one the plugin has already used.
+
+### `handle.key(key, message)`
+
+Sends a message when a key is pressed and no text field has the keyboard: `"v"`, or `"ctrl+m"` for one held
+with Ctrl. Beat's own keys cannot be taken, and neither can one that another plugin has.
+
+```lua
+handle.key("v", { type = "my-plugin:listen", custom = true })
+```
 
 ### Using the theme
 

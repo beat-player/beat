@@ -238,6 +238,9 @@ local function handleFor(registry, plugin, undo, file)
 	function handle.nav(entry) record(registry:addNav(entry, plugin)) end
 	---@param definition beat.ThemeDefinition
 	function handle.theme(definition) record(registry:addTheme(definition, plugin)) end
+	---@param key string
+	---@param message beat.AnyMessage
+	function handle.key(key, message) record(registry:addKey(key, message, plugin)) end
 	---@param kind string
 	---@param listener beat.Listener
 	function handle.on(kind, listener) record(registry:addListener(kind, listener, plugin)) end
