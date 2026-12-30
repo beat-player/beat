@@ -643,7 +643,7 @@ local function restartBanner(app, ctx, width)
 		:style(
 			sty()
 				:row():w(width):h(height):pad(padY, padX, padY, padX):gap(gap):align("center"):justify("space-between")
-				:radius(theme:radius("md")):bg(theme:color("warning", 0.12))
+				:radius(theme:radius("md", "cards")):bg(theme:color("warning", 0.12))
 		)
 		:children({
 			text("Restart beat to apply plugin changes"):style(

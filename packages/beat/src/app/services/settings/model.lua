@@ -25,6 +25,11 @@ local settings = {}
 ---@field uiScale number
 ---@field roundness string # "square", "soft" or "round"
 ---@field border number # How thick lines are
+---@field font string? # What text is set in; Quicksand if it is nil
+---@field fontSize number
+---@field picture string # The file of the picture behind the window, in the themes folder, or empty
+---@field pictureBlur number # In percent
+---@field density number # How much room there is in and between things
 ---@field glass number # How see-through the window is, in percent
 ---@field glassPage number # And how much of that the page is
 ---@field glassTint number # How soft the blur behind it is
@@ -77,6 +82,11 @@ local DEFAULTS = {
 	uiScale = 1,
 	roundness = "soft",
 	border = 2,
+	font = nil,
+	fontSize = 1,
+	density = 1,
+	picture = "",
+	pictureBlur = 0,
 	glass = 0,
 	glassPage = 60,
 	glassTint = 100,
@@ -267,6 +277,11 @@ function settings.load(dir)
 		uiScale = math.max(0.75, math.min(1.5, number(data.uiScale, DEFAULTS.uiScale))),
 		roundness = (data.roundness == "square" or data.roundness == "round") and data.roundness or DEFAULTS.roundness,
 		border = math.max(0, math.min(6, number(data.border, DEFAULTS.border))),
+		font = type(data.font) == "string" and data.font:match("%S") and data.font or nil,
+		fontSize = math.max(0.75, math.min(1.25, number(data.fontSize, DEFAULTS.fontSize))),
+		picture = type(data.picture) == "string" and not data.picture:find("..", 1, true) and data.picture or "",
+		pictureBlur = math.max(0, math.min(100, number(data.pictureBlur, 0))),
+		density = math.max(0.7, math.min(1.4, number(data.density, DEFAULTS.density))),
 		glass = math.max(0, math.min(100, number(data.glass, DEFAULTS.glass))),
 		glassPage = math.max(0, math.min(100, number(data.glassPage, DEFAULTS.glassPage))),
 		glassTint = math.max(0, math.min(100, number(data.glassTint, DEFAULTS.glassTint))),

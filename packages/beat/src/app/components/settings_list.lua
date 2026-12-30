@@ -122,12 +122,12 @@ function settingsList.group(app, props)
 	end
 	local separator = kept.separator
 	if separator == nil then
-		separator = sty():wrel(1.0):h(theme:stroke()):margin(0, theme:px(16), 0, theme:px(16)):bg(theme:color("border"))
+		separator = sty():wrel(1.0):h(theme:stroke("cards")):margin(0, theme:px(16), 0, theme:px(16)):bg(theme:color("border"))
 		kept.separator = separator
 	end
 	separator = assert(separator)
 	local rowCount = #props.rows
-	local boxHeight = rowsHeight(props.rows, theme:stroke())
+	local boxHeight = rowsHeight(props.rows, theme:stroke("cards"))
 
 	-- A page has several groups of different heights, so each height keeps its own.
 	local group = groups[boxHeight]
@@ -137,9 +137,9 @@ function settingsList.group(app, props)
 		-- padding too, instead of stopping at the text.
 		---@type beat.components.SettingsGroupStyles
 		group = {
-			box = sty()
-				:column():w(width):h(boxHeight):radius(theme:radius("md"))
-				:bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
+			box = theme:fill(sty()
+				:column():w(width):h(boxHeight):radius(theme:radius("md", "cards"))
+				, "surface"):border(theme:stroke("cards"), theme:color("border"))
 		}
 		groups[boxHeight] = group
 	end
@@ -196,7 +196,7 @@ local function buildRow(app, props, item)
 	local types = theme.types
 	-- The room a row has for its words and control: the card's inside, less the horizontal
 	-- padding the row itself carries, so a highlight on the row can cover that padding too.
-	local inner = props.width - theme:px(16) * 2 - theme:stroke() * 2
+	local inner = props.width - theme:px(16) * 2 - theme:stroke("cards") * 2
 	local labelSize = types.base
 	local descriptionSize = types.sm
 	local labelHeight = math.floor(labelSize * 1.15)
@@ -207,7 +207,7 @@ local function buildRow(app, props, item)
 	-- A narrow row stacks only a control that would crowd the words: a switch or a badge still fits
 	-- beside them, and stacking it would leave a line of nothing but a small mark.
 	local stacked = props.control ~= nil and settingsList.stacked(app, props.width) and controlWidth > inner * 0.35
-	local padY = theme:px(14)
+	local padY = theme:space(14)
 	local gap = theme:px(16)
 
 	-- The row's own boxes and text styles are a function of the shape built above and the room the
@@ -260,11 +260,11 @@ local function buildRow(app, props, item)
 			around = props.onClick ~= nil and sty():wrel(1.0):h(height):pad(lift) or nil,
 			row = props.onClick ~= nil
 					and (sty():wrel(1.0):h(height - lift * 2):pad(0, theme:px(16) - lift, 0, theme:px(16) - lift)
-						:align("center"):radius(theme:radius("sm")))
+						:align("center"):radius(theme:radius("sm", "rows")))
 				or nil,
 			hover = props.onClick ~= nil
 					and (sty():wrel(1.0):h(height - lift * 2):pad(0, theme:px(16) - lift, 0, theme:px(16) - lift)
-						:align("center"):radius(theme:radius("sm")):bg(theme:color("hover", 0.7)))
+						:align("center"):radius(theme:radius("sm", "rows")):bg(theme:color("hover", 0.7)))
 				or nil
 		}
 		byHeight[controlHeight] = s
@@ -387,7 +387,7 @@ end
 ---@param fill string
 ---@return wonderland.StyleBuilder
 local function segmentShape(theme, width, height, inset, fill)
-	return sty():w(width):h(height - inset * 2):radius(theme:radius("full")):align("center"):justify("center"):bg(fill)
+	return sty():w(width):h(height - inset * 2):radius(theme:radius("full", "controls")):align("center"):justify("center"):bg(fill)
 end
 
 --- One choice of several, as a pill split into options: the chosen one is filled in the accent.
@@ -402,7 +402,7 @@ function settingsList.segmented(app, props)
 	local height = props.height or theme:px(settingsList.SEGMENTED_HEIGHT)
 	-- What an option is in from the pill's edge: the border, and the room left inside it.
 	local pad = theme:px(2)
-	local inset = pad + theme:stroke()
+	local inset = pad + theme:stroke("controls")
 	-- What the pill is drawn from depends on its options and which of them is chosen, not on the
 	-- frame: the options table and a bit per choice key the record, and both are numbers or a
 	-- table an option list already is, so asking again makes nothing.
@@ -469,8 +469,8 @@ function settingsList.segmented(app, props)
 		end
 
 		local box = sty()
-			:row():w(total):h(height):pad(pad):radius(theme:radius("full")):align("center")
-			:bg(theme:color("bg")):border(theme:stroke(), theme:color("border"))
+			:row():w(total):h(height):pad(pad):radius(theme:radius("full", "controls")):align("center")
+			:bg(theme:color("bg")):border(theme:stroke("controls"), theme:color("border"))
 		kept = { widths = widths, total = total, cells = cells, box = box }
 		byChoice[mask] = kept
 	end
@@ -510,10 +510,10 @@ function settingsList.toggle(app, props)
 		local travel = width - knob - theme:px(6)
 		kept.width = width
 		kept.track = sty()
-			:w(width):h(height):radius(theme:radius("full")):pad(theme:px(3))
+			:w(width):h(height):radius(theme:radius("full", "controls")):pad(theme:px(3))
 			:bg(on and theme:color("accent") or theme:color("active"))
 		kept.knob = sty()
-			:size(knob, knob):radius(theme:radius("full")):offset(on and travel or 0, 0)
+			:size(knob, knob):radius(theme:radius("full", "controls")):offset(on and travel or 0, 0)
 			:bg(on and theme.accentInk or theme:color("muted"))
 	end
 	return div():style(assert(kept.track)):onClick(props.onClick):children(div():style(assert(kept.knob))), kept.width
@@ -533,8 +533,8 @@ function settingsList.badge(app, label)
 		local height = theme:px(20)
 		kept.width = width
 		kept.box = sty()
-			:w(width):h(height):radius(theme:radius("full")):align("center"):justify("center")
-			:border(theme:stroke(), theme:color("border"))
+			:w(width):h(height):radius(theme:radius("full", "controls")):align("center"):justify("center")
+			:border(theme:stroke("controls"), theme:color("border"))
 		kept.text = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("faint"))
 	end
 	return div():style(assert(kept.box)):children(text(label):style(assert(kept.text))), assert(kept.width)

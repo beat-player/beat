@@ -150,7 +150,7 @@ local function buildThemes()
 		theme,
 		choices,
 		chosen,
-		column - (padX + theme:stroke()) * 2,
+		column - (padX + theme:stroke("cards")) * 2,
 		PICTURE_WIDTH,
 		|id| -> { type = "theme", name = id }
 	)

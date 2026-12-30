@@ -126,10 +126,10 @@ local function pillParts(theme, closeWidth, pillHeight, newWidth)
 			closeBox = sty():size(closeWidth, pillHeight):align("center"):justify("center"),
 			newPill = sty()
 				:row():w(newWidth):h(pillHeight):gap(theme:px(6)):pad(0, theme:px(14), 0, theme:px(10)):align("center")
-				:radius(theme:radius("full")):bg(theme:color("accent", 0.06)):border(theme:stroke(), theme:color("accent", 0.45)),
+				:radius(theme:radius("full", "controls")):bg(theme:color("accent", 0.06)):border(theme:stroke("controls"), theme:color("accent", 0.45)),
 			newPillHover = sty()
 				:row():w(newWidth):h(pillHeight):gap(theme:px(6)):pad(0, theme:px(14), 0, theme:px(10)):align("center")
-				:radius(theme:radius("full")):bg(theme:color("accent", 0.14)):border(theme:stroke(), theme:color("accent", 0.45))
+				:radius(theme:radius("full", "controls")):bg(theme:color("accent", 0.14)):border(theme:stroke("controls"), theme:color("accent", 0.45))
 		}
 		byHeight[newWidth] = parts
 	end
@@ -504,7 +504,7 @@ function playlists.view(app, page, window)
 			)
 			-- The row break is manual because Wonderland has no wrap container, but each pill's
 			-- width comes from the same measured runs the text is drawn with.
-			local edges = pillPadLeft + pillPadRight + theme:stroke() * 2
+			local edges = pillPadLeft + pillPadRight + theme:stroke("controls") * 2
 			local estimatedWidth = edges + countWidth + nameWidth + closeWidth + gaps
 			estimatedWidth = math.min(content, math.max(theme:px(64), estimatedWidth))
 			nameWidth = math.max(theme:px(16), estimatedWidth - edges - countWidth - closeWidth - gaps)
@@ -525,14 +525,14 @@ function playlists.view(app, page, window)
 				nameStyle = nameBase:w(nameWidth):fg(theme:color("text")):ellipsis(),
 				pill = sty()
 					:row():w(estimatedWidth):h(pillHeight):gap(theme:px(6)):pad(0, pillPadRight, 0, pillPadLeft):align("center")
-					:radius(theme:radius("full")):bg(theme:color("elevated")):border(theme:stroke(), theme:color("border")),
+					:radius(theme:radius("full", "controls")):bg(theme:color("elevated")):border(theme:stroke("controls"), theme:color("border")),
 				hover = sty()
 					:row():w(estimatedWidth):h(pillHeight):gap(theme:px(6)):pad(0, pillPadRight, 0, pillPadLeft):align("center")
-					:radius(theme:radius("full")):bg(theme:color("hover")):border(theme:stroke(), theme:color("border")),
+					:radius(theme:radius("full", "controls")):bg(theme:color("hover")):border(theme:stroke("controls"), theme:color("border")),
 				closeBox = parts.closeBox,
 				editPill = sty()
 					:row():w(editWidth):h(pillHeight):gap(theme:px(4)):pad(0, theme:px(8), 0, theme:px(8)):align("center")
-					:radius(theme:radius("full")):bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
+					:radius(theme:radius("full", "controls")):bg(theme:color("elevated")):border(theme:stroke("controls"), theme:color("border"))
 			}
 			tagStyles[tag] = built
 			kept = built
@@ -605,7 +605,7 @@ function playlists.view(app, page, window)
 		newLabelStyles.width, newLabelStyles.label = newLabelWidth, labelText
 	end
 	local newIconSize = theme:px(mobile and 18 or 15)
-	local newWidth = pillPadLeft + newIconSize + theme:px(6) + newLabelWidth + theme:px(14) + theme:stroke() * 2
+	local newWidth = pillPadLeft + newIconSize + theme:px(6) + newLabelWidth + theme:px(14) + theme:stroke("controls") * 2
 	local parts = pillParts(theme, closeWidth, pillHeight, newWidth)
 	local newPill = div()
 		:style(assert(parts.newPill)):hover(assert(parts.newPillHover))

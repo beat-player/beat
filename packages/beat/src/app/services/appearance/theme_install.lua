@@ -11,11 +11,16 @@ local PICK_INTERVAL = 0.25
 
 -- A theme is a page of text. Anything this long is something else.
 local MOST_BYTES = 256 * 1024
+local MOST_PICTURE_BYTES = 40 * 1024 * 1024
+
+local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 
 ---@class beat.ThemeInstallHandlers
 ---@field themeInstall fun(self: beat.ThemeInstallService, message: beat.ThemeInstallMessage)
 ---@field themePick fun(self: beat.ThemeInstallService)
 ---@field themeImport fun(self: beat.ThemeInstallService, message: beat.ThemeImportMessage)
+---@field picturePick fun(self: beat.ThemeInstallService)
+---@field pictureImport fun(self: beat.ThemeInstallService, message: beat.PictureImportMessage)
 ---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
 
 ---@class beat.ThemeInstallService: beat.Service
@@ -26,6 +31,7 @@ local MOST_BYTES = 256 * 1024
 ---@field toasts beat.ToastsService
 ---@field window fun(): winit.Window?
 ---@field pick beat.FolderPick?
+---@field isPicture boolean? # Whether that is for one behind the window
 local ThemeInstall = {}
 ThemeInstall.__index = ThemeInstall
 ThemeInstall.needs = { "app", "appearance", "http", "toasts", "window" }
@@ -99,6 +105,42 @@ function ThemeInstall:importFile(file)
 	self:add(file, bytes)
 end
 
+--- Puts a picture behind the window. The themes folder gets a copy: the one that was chosen may be gone tomorrow.
+---@param file string
+function ThemeInstall:importPicture(file)
+	local bytes = fs.read(file)
+	local kind = bytes ~= nil and #bytes <= MOST_PICTURE_BYTES and require("image").isValid(bytes) and file:match("%.(%w+)$")
+	if bytes == nil or not kind then
+		self.toasts:show("That isn't a picture beat can show", "error")
+		return
+	end
+	local folder = path.join(files.folder(), "pictures")
+	fs.mkdirAll(folder)
+	local stem = (path.basename(file):gsub("%.%w+$", ""):gsub("[^%w%-_ ]", ""):match("^%s*(.-)%s*$") or "")
+	if stem == "" then stem = "picture" end
+	local name, number = stem .. "." .. kind:lower(), 1
+	while fs.exists(path.join(folder, name)) and fs.read(path.join(folder, name)) ~= bytes do
+		number += 1
+		name = stem .. "-" .. number .. "." .. kind:lower()
+	end
+	if not fs.write(path.join(folder, name), bytes) then
+		self.toasts:show("Couldn't write to the themes folder", "error")
+		return
+	end
+	self.app:act({ type = "themePicture", name = "pictures/" .. name })
+end
+
+--- Whether a file is one that can be behind the window, by its name.
+---@param file string
+---@return boolean
+function ThemeInstall.isPictureFile(file)
+	local kind = file:match("%.(%w+)$")
+	for _, known in ipairs(PICTURES) do
+		if kind ~= nil and kind:lower() == known then return true end
+	end
+	return false
+end
+
 --- Takes a theme out, to the trash: someone may have spent an evening on it.
 ---@param id string
 function ThemeInstall:remove(id)
@@ -125,7 +167,7 @@ function ThemeInstall:step()
 	if chosen == nil and status == nil then return false, PICK_INTERVAL end
 	self.pick = nil
 	if chosen ~= nil then
-		self:importFile(chosen)
+		if self.isPicture then self:importPicture(chosen) else self:importFile(chosen) end
 	elseif status == "no-picker" then
 		self.toasts:show("No file picker is available on this device", "error")
 	elseif status == "failed" then
@@ -147,6 +189,7 @@ ThemeInstall.on = {
 	---@param self beat.ThemeInstallService
 	themePick = function(self)
 		if self.pick ~= nil then return end
+		self.isPicture = false
 		self.pick = Picker.startFile(self.window(), {
 			title = "Choose a theme",
 			filters = { { name = "Themes", extensions = { "json" } } }
@@ -155,6 +198,15 @@ ThemeInstall.on = {
 	---@param self beat.ThemeInstallService
 	---@param message beat.ThemeImportMessage
 	themeImport = function(self, message) self:importFile(message.path) end,
+	---@param self beat.ThemeInstallService
+	picturePick = function(self)
+		if self.pick ~= nil then return end
+		self.isPicture = true
+		self.pick = Picker.startFile(self.window(), { title = "Choose a picture", filters = { { name = "Pictures", extensions = PICTURES } } })
+	end,
+	---@param self beat.ThemeInstallService
+	---@param message beat.PictureImportMessage
+	pictureImport = function(self, message) self:importPicture(message.path) end,
 	---@param self beat.ThemeInstallService
 	---@param message beat.ThemeRemoveMessage
 	themeRemove = function(self, message) self:remove(message.id) end

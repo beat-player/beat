@@ -112,7 +112,7 @@ local function buildUi(app, album)
 			{
 				album = album,
 				size = size,
-				radius = app.services.appearance.theme:radius("lg"),
+				radius = app.services.appearance.theme:radius("lg", "covers"),
 				glow = true,
 				sheen = true
 			}

@@ -207,7 +207,7 @@ local function barView(theme, width, height, fraction, indeterminate)
 			indeterminate = indeterminate,
 			track = theme:color("border"),
 			fill = theme:color("accent"),
-			style = sty():w(width):h(height):radius(theme:radius("full")),
+			style = sty():w(width):h(height):radius(theme:radius("full", "controls")),
 			draw = nil --[[@as fun(canvas: wonderland.Canvas)]]
 		}
 		record.draw = drawFor(record)

@@ -64,16 +64,16 @@ function volume.view(app, overlay, window)
 	local ctx = app:ui(window)
 	local muted = app.services.settings.values.isMuted
 	local padding = theme:px(10)
-	local side = padding - theme:stroke()
+	local side = padding - theme:stroke("menus")
 	local muteSize = theme:px(22)
 	local gap = theme:px(8)
 	local sliderWidth = opts.width - padding * 2 - muteSize - gap
 
 	local panel = div()
 		:style(
-			sty()
+			theme:fill(sty()
 				:w(opts.width):h(opts.height):row():align("center"):gap(gap):pad(0, side, 0, side)
-				:radius(theme:radius("md")):bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
+				:radius(theme:radius("md", "menus")), "menu"):border(theme:stroke("menus"), theme:color("border"))
 		):onClick({ type = "keep" })
 		:children(
 			{

@@ -145,7 +145,7 @@ local function logView(app, state, body)
 	if kept == nil then
 		kept = {
 			box = sty()
-				:column():w(body.inner):h(height):pad(pad):radius(theme:radius("sm")):bg(theme:color("bg"))
+				:column():w(body.inner):h(height):pad(pad):radius(theme:radius("sm", "fields")):bg(theme:color("bg"))
 				:bar(bar, theme:px(32), theme:color("faint")),
 			row = sty():row():w(inner):h(lineHeight):align("center"),
 			line = face:w(inner):h(lineHeight)

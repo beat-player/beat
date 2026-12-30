@@ -66,20 +66,23 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 		-- A step lighter than every panel a button sits on -- the page, a card's `surface`, a
 		-- dialog's `elevated` -- so a secondary button is a button wherever it is drawn.
 		colour = ctx:color("text")
-		background = ctx:color("button")
-		hover = ctx:color("buttonHover")
 		border = ctx:color("border")
 		hoverBorder = ctx:color("border")
 	end
 
 	local pad = ctx:px(16)
-	local stroke = ctx:stroke()
-	local radius = ctx:radius("sm")
+	local stroke = ctx:stroke("buttons")
+	local radius = ctx:radius("sm", "buttons")
 	local base = sty():h(height):pad(0, pad, 0, pad):row():align("center"):justify("center"):gap(gap):radius(radius)
 	local hoverStyle = sty():h(height):pad(0, pad, 0, pad):row():align("center"):justify("center"):gap(gap):radius(radius)
-	if background ~= nil then base:bg(background) end
+	if variant == "secondary" then
+		ctx:fill(base, "button")
+		ctx:fill(hoverStyle, "buttonHover")
+	elseif background ~= nil then
+		base:bg(background)
+	end
 	if border ~= nil then base:border(stroke, border) end
-	if hover ~= nil then hoverStyle:bg(hover) end
+	if hover ~= nil and variant ~= "secondary" then hoverStyle:bg(hover) end
 	if hoverBorder ~= nil then hoverStyle:border(stroke, hoverBorder) end
 	base:w(width)
 	hoverStyle:w(width)

@@ -274,7 +274,7 @@ function scanStatus.island(app, props)
 	local islandHeight = theme:px(112)
 	local pad = theme:px(14)
 	local barHeight = theme:px(4)
-	local radius = theme:radius("md")
+	local radius = theme:radius("md", "menus")
 	local margin = metrics.mobile(app, width) ? metrics.pad(app, width) : (theme:space(24))
 	local current = nil
 	local rawCurrent = progress.current
@@ -335,7 +335,7 @@ function scanStatus.summary(app, props)
 	local islandHeight = theme:px(112)
 	local pad = theme:px(14)
 	local barHeight = theme:px(4)
-	local radius = theme:radius("md")
+	local radius = theme:radius("md", "menus")
 	local margin = metrics.mobile(app, width) ? metrics.pad(app, width) : (theme:space(24))
 
 	local skipped = summary.skipped > 0

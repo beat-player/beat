@@ -28,7 +28,7 @@ local iconButton = {}
 ---@param size number
 ---@return beat.ui.IconButtonStyles
 local function iconButtonStyles(ctx, size)
-	local radius = ctx:radius("full")
+	local radius = ctx:radius("full", "buttons")
 	return {
 		base = sty():size(size, size):radius(radius):align("center"):justify("center"),
 		hover = sty():size(size, size):radius(radius):bg(ctx:color("hover")):align("center"):justify("center")

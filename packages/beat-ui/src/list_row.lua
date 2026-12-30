@@ -35,7 +35,7 @@ local listRow = {}
 ---@param justify string # The justification, or "-"
 ---@return beat.ui.ListRowStyles
 local function listRowStyles(ctx, height, padding, radiusName, active, width, gap, justify)
-	local radius = ctx:radius(radiusName)
+	local radius = ctx:radius(radiusName, "rows")
 	local base = sty():row():h(height):pad(0, padding, 0, padding):radius(radius):align("center")
 	local hover = sty():row():h(height):pad(0, padding, 0, padding):radius(radius):align("center")
 	if type(width) == "number" then

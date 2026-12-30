@@ -70,7 +70,7 @@ local function pickerStyles(theme, content)
 		-- leave the name nothing.
 		local countWidth = math.min(theme:px(80), math.max(theme:px(44), math.floor((inner - rowGap) * 0.35)))
 		styles = {
-			rowHeight = theme:px(44),
+			rowHeight = theme:space(44),
 			rowPadding = rowPadding,
 			rowGap = rowGap,
 			check = check,
@@ -88,7 +88,7 @@ local function pickerStyles(theme, content)
 				:w(math.max(theme:px(1), inner - rowGap - countWidth)):text(theme:type("base")):fg(theme:color("text"))
 				:ellipsis(),
 			count = theme:s():w(countWidth):text(theme:type("sm")):fg(theme:color("muted")):align("end"),
-			divider = sty():wrel(1.0):h(theme:stroke()):bg(theme:color("border")),
+			divider = sty():wrel(1.0):h(theme:stroke("dialogs")):bg(theme:color("border")),
 			dividerRow = sty():wrel(1.0):h(theme:px(13)):pad(theme:px(6), 0, theme:px(6), 0),
 			emptyIcon = sty()
 				:size(theme:px(56), theme:px(56)):radius(theme:radius("circle")):bg(theme:color("accent", 0.14)):row()

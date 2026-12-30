@@ -27,9 +27,9 @@ local checkbox = {}
 ---@param checked boolean
 ---@return beat.ui.CheckboxStyles
 local function checkboxStyles(ctx, size, target, checked)
-	local box = sty():size(size, size):radius(ctx:radius("sm")):align("center"):justify("center")
+	local box = sty():size(size, size):radius(ctx:radius("sm", "controls")):align("center"):justify("center")
 	if checked then
-		box:bg(ctx:color("accent")):border(ctx:stroke(), ctx:color("accent"))
+		box:bg(ctx:color("accent")):border(ctx:stroke("controls"), ctx:color("accent"))
 	else
 		box:border(ctx:px(1.5), ctx:color("muted"))
 	end

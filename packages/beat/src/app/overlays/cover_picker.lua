@@ -187,8 +187,8 @@ function coverPicker.view(app, overlay, window)
 	if asset ~= nil then
 		preview = div():style(
 			sty()
-				:size(previewSide, previewSide):radius(theme:radius("md")):image(asset.texture, asset.uv)
-				:border(theme:stroke(), theme:color("border"))
+				:size(previewSide, previewSide):radius(theme:radius("md", "covers")):image(asset.texture, asset.uv)
+				:border(theme:stroke("covers"), theme:color("border"))
 		)
 	else
 		local label = state.path == nil and "No image selected" or path.basename(state.path)
@@ -196,7 +196,7 @@ function coverPicker.view(app, overlay, window)
 			:style(
 				sty()
 					:size(previewSide, previewSide):column():gap(theme:px(8)):align("center"):justify("center")
-					:radius(theme:radius("md")):bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
+					:radius(theme:radius("md", "covers")):bg(theme:color("surface")):border(theme:stroke("covers"), theme:color("border"))
 			):children({
 				ui.icon(ctx, { name = "disc", size = theme:px(42), colour = theme:color("muted") }),
 				text(label):style(

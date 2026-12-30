@@ -145,7 +145,7 @@ end
 ---@return wonderland.StyleBuilder
 local function listRowStyle(theme, width, height, pad)
 	return sty()
-		:row():w(width):h(height):pad(0, pad, 0, pad):gap(theme:px(14)):align("center"):radius(theme:radius("sm"))
+		:row():w(width):h(height):pad(0, pad, 0, pad):gap(theme:px(14)):align("center"):radius(theme:radius("sm", "rows"))
 end
 
 ---@type beat.PageSurface
@@ -366,7 +366,7 @@ function libraryPage.view(app, page, window)
 	local header = memo("library.header", version, buildHeader)
 
 	local cardHeight = albumCard.height(app, cardWidth)
-	local rowHeight = list ? (theme:px(64)) : cardHeight + (theme:space(12))
+	local rowHeight = list ? (theme:space(64)) : cardHeight + (theme:space(12))
 	local totalRows = list and #albums or math.ceil(#albums / columns)
 	local contentHeight = headerHeight + theme:space(18) + totalRows * rowHeight
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
@@ -403,11 +403,11 @@ function libraryPage.view(app, page, window)
 		local s = styles.of(theme, mobile and "libraryRowsMobile" or "libraryRows", content) --[[@as beat.LibraryRowStyles]]
 		if s.row == nil then
 			-- As far from the cover to the end of the highlight as from the cover to its top.
-			local rowPad = (rowHeight - theme:px(48)) / 2
+			s.coverSize = math.min(theme:px(48), rowHeight - theme:px(8))
+			local rowPad = (rowHeight - s.coverSize) / 2
 			s.row = listRowStyle(theme, content, rowHeight, rowPad)
 			s.rowHover = listRowStyle(theme, content, rowHeight, rowPad):bg(theme:color("hover"))
-			s.coverSize = theme:px(48)
-			s.coverRadius = theme:radius("sm")
+			s.coverRadius = theme:radius("sm", "covers")
 			-- As tall as the cover and laid from its top, so the title starts level with the
 			-- picture's top edge rather than with the row's.
 			-- What is left beside the cover, the two columns after the names and the gaps between them.

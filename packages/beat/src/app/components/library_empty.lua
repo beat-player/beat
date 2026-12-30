@@ -179,8 +179,8 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 	return {
 		screen = sty():fill():column():align("center"):justify("center"),
 		card = sty()
-			:w(width):h(height):column():align("center"):justify("center"):pad(pad - ctx:stroke()):gap(gap)
-			:radius(ctx:radius("md")):bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border"))
+			:w(width):h(height):column():align("center"):justify("center"):pad(pad - ctx:stroke("cards")):gap(gap)
+			:radius(ctx:radius("md", "cards")):bg(ctx:color("elevated")):border(ctx:stroke("cards"), ctx:color("border"))
 			:shadow(0, ctx:px(12), ctx:px(30), "#00000099"),
 		iconBox = sty()
 			:size(iconSize, iconSize):radius(ctx:radius("circle")):bg(ctx:color("accent", 0.14)):row():align("center")
@@ -191,8 +191,8 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 		copy = ctx:s():h(copyHeight):text(copySize):fg(ctx:color("muted")),
 		chip = sty()
 			:w(chipWidth):h(ctx:px(32)):row():align("center"):justify("center"):gap(chipGap)
-			:pad(0, chipPad, 0, chipPad):radius(ctx:radius("sm")):bg(ctx:color("hover"))
-			:border(ctx:stroke(), ctx:color("border")),
+			:pad(0, chipPad, 0, chipPad):radius(ctx:radius("sm", "controls")):bg(ctx:color("hover"))
+			:border(ctx:stroke("controls"), ctx:color("border")),
 		chipIconSize = chipIcon,
 		chipIconColour = ctx:color("muted"),
 		chipText = ctx:s()

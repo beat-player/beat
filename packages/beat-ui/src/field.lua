@@ -29,9 +29,9 @@ local field = {}
 ---@param colour string # What the text is drawn in, which is the field's own state
 ---@return beat.ui.FieldStyles
 local function fieldStyles(ctx, width, height, colour)
-	local well = sty()
-		:h(height):row():align("center"):pad(0, ctx:px(12), 0, ctx:px(12)):radius(ctx:radius("sm")):bg(ctx:color("field"))
-		:border(ctx:stroke(), ctx:color("border")):text(ctx:type("base")):fg(ctx:color("text"))
+	local well = ctx:fill(sty()
+		:h(height):row():align("center"):pad(0, ctx:px(12), 0, ctx:px(12)):radius(ctx:radius("sm", "fields")), "field")
+		:border(ctx:stroke("fields"), ctx:color("border")):text(ctx:type("base")):fg(ctx:color("text"))
 	if type(width) == "number" then
 		well:w(width)
 	else

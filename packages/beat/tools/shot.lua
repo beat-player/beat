@@ -188,6 +188,7 @@ local screen = wonderland.headless.new(function(window, assets)
 	return require("beat.app.shell").view(App, window)
 end, { width = width, height = height })
 App.layoutPlugin = screen.plugins.layout
+App.renderPlugin = screen.plugins.render
 App.uiPlugin = screen.plugins.ui
 App.window = screen.window
 
@@ -196,6 +197,8 @@ local function settleCovers()
 	for _ = 1, 200 do
 		local _, busy = App.services.covers:step(wonderland.time.now())
 		App.services.albumAccent:step(wonderland.time.now())
+		local _, isLoading = App.services.backdrop:step(wonderland.time.now())
+		busy = busy or isLoading == 0.03
 		if not busy then break end
 	end
 end

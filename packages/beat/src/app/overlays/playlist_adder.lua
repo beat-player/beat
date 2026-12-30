@@ -73,7 +73,7 @@ local function adderStyles(theme, width)
 	end
 	local styles = byWidth[width]
 	if styles == nil then
-		local rowHeight = theme:px(54)
+		local rowHeight = theme:space(54)
 		local rowPadding = theme:px(8)
 		local rowGap = theme:px(10)
 		local coverSize = theme:px(40)
@@ -91,8 +91,8 @@ local function adderStyles(theme, width)
 			names = sty():column():w(textWidth):gap(theme:px(1)),
 			title = theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
 			subtitle = theme:s():w(textWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
-			fallbackCover = sty()
-				:size(coverSize, coverSize):radius(theme:radius("sm")):bg(theme:color("elevated")):row():align("center")
+			fallbackCover = theme:fill(sty()
+				:size(coverSize, coverSize):radius(theme:radius("sm", "covers")), "elevated"):row():align("center")
 				:justify("center"),
 			trailBase = sty()
 				:size(trailSize, trailSize):radius(radius):bg(theme:color("accent", 0.14)):row():align("center")
@@ -400,7 +400,7 @@ local function adderRow(app, ctx, styles, hasCover, album, title, subtitle, adde
 	local theme = app.services.appearance.theme
 	local art
 	if hasCover and album ~= nil then
-		art = cover.view(app, { album = album, size = styles.coverSize, radius = theme:radius("sm") })
+		art = cover.view(app, { album = album, size = styles.coverSize, radius = theme:radius("sm", "covers") })
 	else
 		art = div()
 			:style(styles.fallbackCover)
@@ -528,9 +528,9 @@ local function adderFrame(
 		return frame
 	end
 
-	local radius = theme:radius("lg")
+	local radius = theme:radius("lg", "dialogs")
 	-- The border is part of the room the padding leaves, not on top of it.
-	local edge = pad - theme:stroke()
+	local edge = pad - theme:stroke("dialogs")
 	frame = {
 		content = content,
 		listWidth = listWidth,
@@ -543,9 +543,9 @@ local function adderFrame(
 		windowHeight = window.height,
 		header = sty():row():wrel(1.0):h(headerHeight):gap(theme:px(8)):align("center"),
 		list = sty():column():w(content):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint")),
-		panel = sty()
+		panel = theme:fill(sty()
 			:w(width):h(total + under):column():pad(edge, edge, edge + under, edge):gap(gap):radius(radius)
-			:bg(theme:color("elevated")):border(theme:stroke(), theme:color("border"))
+			, "elevated"):border(theme:stroke("dialogs"), theme:color("border"))
 			:shadow(0, theme:px(14), theme:px(36), "#00000080"),
 		sheetBox = sty():w(width):h(total + inset),
 		overlay = sty()
@@ -639,7 +639,7 @@ function playlistAdder.view(app, overlay, window)
 	end
 
 	local total = pad * 2 + headerHeight + searchHeight + toggleHeight + sectionHeight + listHeight + gap * 4
-	local radius = theme:radius("lg")
+	local radius = theme:radius("lg", "dialogs")
 	local under = sheet and (inset + radius) or 0
 	local frame = adderFrame(
 		theme,

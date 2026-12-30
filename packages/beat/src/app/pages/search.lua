@@ -145,11 +145,11 @@ end
 ---@return beat.pages.SearchArtistStyles
 local function artistStyles(ctx, radius)
 	local theme = ctx.theme
-	local size = theme:px(44)
+	local size = math.min(theme:px(44), theme:space(56) - theme:px(6))
 	return {
-		row = wonderland.sty():row():h(theme:px(56)):gap(theme:px(12)):align("center"):radius(theme:radius("sm")),
+		row = wonderland.sty():row():h(theme:space(56)):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows")),
 		hover = wonderland.sty()
-			:row():h(theme:px(56)):gap(theme:px(12)):align("center"):radius(theme:radius("sm")):bg(theme:color("hover")),
+			:row():h(theme:space(56)):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows")):bg(theme:color("hover")),
 		art = wonderland.sty():size(size, size):radius(radius):bg(theme:color("elevated")),
 		name = theme:s():text(theme:type("base")):weight("semibold"):fg(theme:color("text"))
 	}
@@ -518,8 +518,8 @@ function searchPage.view(app, page, window)
 	local trackLimit = math.min(#tracks, 100)
 	-- The phone's rows are the collection table's taller two-line rows, so the page's own content
 	-- is that much taller too.
-	local trackRowHeight = theme:px(ctx.mobile and 64 or 48)
-	local artistRowHeight = theme:px(56)
+	local trackRowHeight = theme:space(ctx.mobile and 64 or 48)
+	local artistRowHeight = theme:space(56)
 	local albumRows = math.ceil(albumLimit / columns)
 	local rowGap = theme:space(16)
 	local sectionGap = theme:space(16)
@@ -664,7 +664,7 @@ function searchPage.view(app, page, window)
 				local top = artist.albums[1]
 				local art
 				if top ~= nil then
-					artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, theme:px(44), theme:artistRadius("sm")
+					artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, math.min(theme:px(44), artistRowHeight - theme:px(6)), theme:artistRadius("sm")
 					art = cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]])
 				else
 					art = div():style(artistBox.art)

@@ -29,6 +29,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("appearance", appearance)
 	handle.service("themeInstall", themeInstall)
 	handle.service("albumAccent", albumAccent)
+	handle.service("backdrop", require("beat.app.services.appearance.backdrop"))
 	handle.service("toasts", toasts)
 	handle.service("scroll", scroll)
 
@@ -38,6 +39,8 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.overlay("accent_picker", accentPicker)
 	handle.overlay("theme_delete", themeDelete)
 	handle.overlay("theme_rename", themeRename)
+	handle.overlay("theme_font", "beat.app.overlays.theme_font")
+	handle.overlay("theme_part", "beat.app.overlays.theme_part")
 	handle.overlay("menu", menu)
 	handle.overlay("mobile_menu", mobileMenu)
 	handle.overlay("confirm_leave", confirmLeave)

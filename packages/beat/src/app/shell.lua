@@ -10,6 +10,7 @@ local onboarding = require("beat.app.components.onboarding")
 local metrics = require("beat.app.components.helpers.metrics")
 local sidebar = require("beat.app.components.chrome.sidebar")
 local topbar = require("beat.app.components.chrome.topbar")
+local Backdrop = require("beat.app.services.appearance.backdrop")
 local playerBar = require("beat.app.components.chrome.player_bar")
 local mobileNav = require("beat.app.components.chrome.mobile_nav")
 local scanStatus = require("beat.app.components.chrome.scan_status")
@@ -221,7 +222,7 @@ local function sheet(app, overlay, window, ctx, t)
 	if screen == nil then return nil end
 	local width, height = window.width, window.height
 	local top = height - metrics.bottomHeight(app, width)
-	local bar = (app.services.playback:current()) ~= nil and ctx:px(ctx.mobile and 64 or metrics.PLAYER_BAR_HEIGHT) or 0
+	local bar = (app.services.playback:current()) ~= nil and (ctx.mobile and ctx:px(64) or metrics.playerBarHeight(ctx.theme)) or 0
 	local bottom = math.floor(top + bar + (height - top - bar) * t + 0.5)
 	local box = cache.of(ctx, sheetBoxStyle, "shellSheetBox", width, height) --[[@as wonderland.StyleBuilder]]
 	local page = div():style(box):blockPointer():children(screen)
@@ -277,14 +278,34 @@ local function fillStyle(ctx)
 	return sty():fill()
 end
 
+--- Whether something lies under the window's own ground.
+---@param ctx beat.ui.Context
+---@return boolean
+local function isOpen(ctx)
+	local theme = ctx.theme --[[@as beat.Theme]]
+	return theme.isOpen ~= nil and theme:isOpen()
+end
+
 ---@param ctx beat.ui.Context
 ---@return wonderland.StyleBuilder
 local function rootStyle(ctx)
 	local style = sty():fill():column():fg(ctx:color("text")):font(ctx.theme.fontFamily)
 	-- Where the window is glass each part of it paints its own ground: one under them all is one that none
 	-- of them can be seen through.
-	if (ctx.theme.glass or 0) == 0 then style:bg(ctx:color("bg")) end
+	if not isOpen(ctx) then ctx:fill(style, "bg") end
 	return style
+end
+
+--- The same with the picture of the theme behind all of it.
+---@param ctx beat.ui.Context
+---@param picture Texture
+---@param width number
+---@param height number
+---@param imageWidth number
+---@param imageHeight number
+---@return wonderland.StyleBuilder
+local function pictureStyle(ctx, picture, width, height, imageWidth, imageHeight)
+	return rootStyle(ctx):image(picture, Backdrop.part(imageWidth, imageHeight, width, height))
 end
 
 ---@param ctx beat.ui.Context
@@ -321,7 +342,7 @@ end
 ---@return wonderland.StyleBuilder
 local function mainStyle(ctx, pageHeight, rightWidth, topInset)
 	local style = sty():column():w(rightWidth):h(pageHeight)
-	if (ctx.theme.glass or 0) > 0 then style:bg(ctx:ground("bg")) end
+	if isOpen(ctx) then ctx:fill(style, "bg", true) end
 	if topInset > 0 then style:pad(topInset, 0, 0, 0) end
 	return style
 end
@@ -357,7 +378,10 @@ local toastProps = {}
 local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame)
 	-- The layers go straight into the root as they are made, rather than through a list the frame
 	-- would make and throw away.
-	local rootBox = cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
+	local backdrop = app.services.backdrop
+	local picture = isOpen(uiCtx) and app.services.appearance.theme.picture ~= nil and backdrop?.asset or nil
+	local rootBox = picture ~= nil and cache.of(uiCtx, pictureStyle, "shellPicture", picture.texture, width, height, picture.width, picture.height)
+		or cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
 	local root = div():style(rootBox):children(frame)
 	if mobile then
 		if bar > 0 then

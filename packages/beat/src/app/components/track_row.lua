@@ -189,7 +189,7 @@ end
 local function rowStyle(theme, width, rowHeight)
 	return sty():row():w(width):h(rowHeight):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(12)):align(
 		"center"
-	):radius(theme:radius("sm"))
+	):radius(theme:radius("sm", "rows"))
 end
 
 ---@param app beat.App
@@ -230,11 +230,11 @@ function trackRow.view(app, props)
 		local moreWidth = mobile and theme:px(44) or 0
 		-- Every width and height here is a length in the theme's units: a row is the same shape
 		-- at the listener's scale, and its columns add up to the width it is given.
-		local rowHeight = mobile and theme:px(64) or theme:px(48)
+		local rowHeight = mobile and theme:space(64) or theme:space(48)
 		local fixedWidth = albumColumn and theme:px(324) or theme:px(122)
 		if mobile then fixedWidth += moreWidth + theme:px(12) end
 		-- A cover is wider than the number it replaces, and the title gives up the difference.
-		local coverSize = theme:px(mobile and 44 or 36)
+		local coverSize = math.min(theme:px(mobile and 44 or 36), rowHeight - theme:px(6))
 		if showCover then fixedWidth += coverSize - theme:px(24) end
 		local infoWidth = math.max(
 			theme:px(100),
@@ -246,7 +246,7 @@ function trackRow.view(app, props)
 			coverSize = coverSize,
 			coverBox = sty():size(coverSize, coverSize),
 			coverShade = sty()
-				:size(coverSize, coverSize):offset(0, 0):radius(theme:radius("sm")):bg("#00000099")
+				:size(coverSize, coverSize):offset(0, 0):radius(theme:radius("sm", "covers")):bg("#00000099")
 				:align("center"):justify("center"),
 			info = sty():w(infoWidth):h(rowHeight):column():justify("center"):gap(mobile and theme:px(2) or theme:px(1)),
 			title = theme:s():w(infoWidth):text(theme:type("base")):weight(mobile and "semibold" or "medium")
@@ -272,7 +272,7 @@ function trackRow.view(app, props)
 	if album ~= nil then
 		-- The cover's props are written again rather than made: a row is built for every track of
 		-- every frame of a scroll, and this table is only read while the row is built.
-		coverProps.album, coverProps.size, coverProps.radius = album, s.coverSize, theme:radius("sm")
+		coverProps.album, coverProps.size, coverProps.radius = album, s.coverSize, theme:radius("sm", "covers")
 		marker = div():style(s.coverBox):children(cover.view(app, coverProps --[[@as beat.components.CoverProps]]))
 		-- The playing track keeps its cover, dimmed under the moving bars or the spinner.
 		if current then

@@ -76,7 +76,6 @@ local SEEK_GAP = 13
 local TRACK_LIFT = 8
 
 -- The desktop bar's sizes, in unscaled pixels unless said otherwise.
-local BAR_HEIGHT = metrics.PLAYER_BAR_HEIGHT
 -- Between the transport, the middle and the right side.
 local BAR_GAP = 32
 -- Between the transport's controls.
@@ -318,8 +317,8 @@ local function barStyles(theme, width)
 		volumeInset = volumeInset,
 		empty = empty,
 		controls = sty():row():w(controlsWidth):h("auto"):align("center"):gap(controlGap),
-		play = sty()
-			:size(theme:px(PLAY_SIZE), theme:px(PLAY_SIZE)):radius(theme:radius("circle")):bg(theme:color("accent")):align("center")
+		play = theme:fill(sty()
+			:size(theme:px(PLAY_SIZE), theme:px(PLAY_SIZE)):radius(theme:radius("circle", "play")), "play"):align("center")
 			:justify("center"),
 		-- The cover sits just above the bar's centre line, which the transport is on; the seek bar
 		-- hangs under it out of the flow, starting at the cover's left edge.
@@ -331,7 +330,7 @@ local function barStyles(theme, width)
 		artist = theme:s():w(infoWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		right = sty():row():w(rightWidth):h("auto"):gap(theme:px(RIGHT_GAP)):align("center"):justify("end"),
 		volumeSlot = sty():size(volumeSize, volumeSize),
-		bar = sty():row():wrel(1.0):h(theme:px(BAR_HEIGHT)):bg(theme:ground("bar")),
+		bar = theme:fill(sty():row():wrel(1.0):h(metrics.playerBarHeight(theme)), "bar", true),
 		row = sty()
 			:row():wrel(1.0):hrel(1.0):pad(0, margin, 0, margin):gap(gap):align("center"):justify("space-between")
 	}
@@ -355,9 +354,9 @@ local function volumePanel(theme, styles, step)
 	local full, height, inset = styles.volumePanelWidth, styles.volumePanelHeight, styles.volumeInset
 	local shown = math.floor(height + (full - height) * step / BAR_VOLUME_STEPS + 0.5)
 	panel = {
-		frame = sty()
-			:w(shown):h(height):offset(styles.volumeSize + inset - shown, -inset):z(VOLUME_PANEL_Z):radius(theme:radius("full"))
-			:bg(theme:color("menu")):border(theme:px(VOLUME_BORDER), theme:color("border")),
+		frame = theme:fill(sty()
+			:w(shown):h(height):offset(styles.volumeSize + inset - shown, -inset):z(VOLUME_PANEL_Z):radius(theme:radius("full", "controls"))
+			, "menu"):border(theme:px(VOLUME_BORDER), theme:color("border")),
 		content = sty()
 			:w(full):h(height):offset(shown - full, 0):row():align("center"):gap(theme:px(VOLUME_GAP))
 			:pad(0, inset, 0, theme:px(VOLUME_PAD))
@@ -468,8 +467,8 @@ local function buildControls()
 	local isPlaying, loading = desktopBuild.playing, desktopBuild.loading
 	local shuffleMode, repeatMode = desktopBuild.shuffleMode, desktopBuild.repeatMode
 	local playMark = loading
-			and spinner.view(app, theme:px(PLAY_GLYPH_SIZE), theme.accentInk)
-		or iconGlyph(ctx, isPlaying ? "pause" : "play", theme:px(PLAY_GLYPH_SIZE), theme.accentInk)
+			and spinner.view(app, theme:px(PLAY_GLYPH_SIZE), theme.playInk)
+		or iconGlyph(ctx, isPlaying ? "pause" : "play", theme:px(PLAY_GLYPH_SIZE), theme.playInk)
 	local shuffleSize = theme:px(CONTROL_SIZE)
 	local shuffleButton
 	local badge = SHUFFLE_BADGES[shuffleMode]
@@ -534,7 +533,7 @@ end
 local function buildTrackBlock()
 	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
 	local album, track = desktopBuild.album --[[@as beat.Album]], desktopBuild.track --[[@as beat.Track]]
-	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm")
+	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm", "covers")
 	local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
 	local open = album.id ~= 0 and albumCard.actions(album).open or nil
 	if open ~= nil then
@@ -764,7 +763,7 @@ function playerBar.artPlace(theme, width, mobile)
 	local controls = theme:px(CONTROL_SIZE) * 4 + theme:px(PLAY_SIZE) + theme:px(CONTROL_GAP) * 4
 	local right = theme:px(CHEVRON_SIZE) + theme:px(RIGHT_GAP) + theme:px(VOLUME_SIZE)
 	local spare = width - margin * 2 - controls - right - styles.progressWidth
-	return margin + controls + spare / 2, (theme:px(BAR_HEIGHT) - size) / 2, size
+	return margin + controls + spare / 2, (metrics.playerBarHeight(theme) - size) / 2, size
 end
 
 --- The phone bar's styles, kept for the same reason the desktop bar's are.
@@ -820,13 +819,13 @@ local function mobileStyles(theme, width)
 		empty = empty,
 		-- The bar's background is a box of its own so the meter, a layer behind the row, is not
 		-- inset by the row's padding: the same shape as the desktop bar.
-		bar = sty():row():wrel(1.0):h(theme:px(MOBILE_BAR_HEIGHT)):bg(theme:ground("bar")),
+		bar = theme:fill(sty():row():wrel(1.0):h(theme:px(MOBILE_BAR_HEIGHT)), "bar", true),
 		row = sty():row():wrel(1.0):hrel(1.0):pad(0, pad, 0, pad):gap(gap):align("center"),
 		info = sty():column():w(textWidth):hrel(1.0):justify("center"):gap(MOBILE_INFO_GAP),
 		title = theme:s():w(textWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
 		artist = theme:s():w(textWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
-		play = sty()
-			:size(playSize, playSize):radius(theme:radius("circle")):bg(theme:color("accent")):align("center"):justify("center"),
+		play = theme:fill(sty()
+			:size(playSize, playSize):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center"),
 		-- The transparent box the play control's circle is centred in, so the circle stays 40 and
 		-- the target under it is 48.
 		playHit = sty():size(playHit, playHit):align("center"):justify("center"),
@@ -889,8 +888,8 @@ local nextControlProps
 ---@param styles beat.components.chrome.PlayerBarMobileStyles
 local function playControl(app, ctx, theme, playing, loading, styles)
 	local mark = loading
-			and spinner.view(app, theme:px(MOBILE_PLAY_GLYPH_SIZE), theme.accentInk)
-		or iconGlyph(ctx, playing ? "pause" : "play", theme:px(MOBILE_PLAY_GLYPH_SIZE), theme.accentInk)
+			and spinner.view(app, theme:px(MOBILE_PLAY_GLYPH_SIZE), theme.playInk)
+		or iconGlyph(ctx, playing ? "pause" : "play", theme:px(MOBILE_PLAY_GLYPH_SIZE), theme.playInk)
 	return div():style(styles.playHit):onClick(TOGGLE_PLAY):children(
 		div():style(styles.play):children(mark)
 	)
@@ -909,7 +908,7 @@ local function mobileRow(app, ctx, theme, styles, track, album, playing, loading
 	local playback = app.services.playback
 	progressDraw.playback, progressDraw.track = playback, track
 	progressDraw.lineHeight, progressDraw.line, progressDraw.played = styles.lineHeight, styles.line, styles.played
-	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm")
+	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm", "covers")
 	local nextProps = nextControlProps
 	if nextProps == nil then
 		nextProps = {

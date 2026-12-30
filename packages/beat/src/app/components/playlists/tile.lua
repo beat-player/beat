@@ -77,7 +77,7 @@ local function tileStyles(app, width, mobile)
 	local gap = theme:px(2)
 	local blockHeight = padTop + nameHeight + gap + metaHeight
 	local height = width + blockHeight
-	local radius = theme:radius("md")
+	local radius = theme:radius("md", "covers")
 
 	return {
 		card = cardStyle(width, height),
@@ -85,7 +85,7 @@ local function tileStyles(app, width, mobile)
 		art = sty():size(width, width),
 		-- An empty square edged in the accent: the one tile that makes something rather than opens it.
 		artNew = sty()
-			:size(width, width):radius(radius):bg(theme:color("accent", 0.06)):border(theme:stroke(), theme:color("accent", 0.45))
+			:size(width, width):radius(radius):bg(theme:color("accent", 0.06)):border(theme:stroke("covers"), theme:color("accent", 0.45))
 			:align("center"):justify("center"),
 		block = sty():column():wrel(1.0):h(blockHeight):pad(padTop, 0, 0, 0):gap(gap),
 		name = theme:s():wrel(1.0):h(nameHeight):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis(),
@@ -178,7 +178,7 @@ end
 local function artView(app, props)
 	local theme = app.services.appearance.theme
 	local size = props.width
-	local radius = theme:radius("md")
+	local radius = theme:radius("md", "covers")
 	local single, cellSize = cellLayout.single, cellLayout.cellSize
 
 	if cellLayout.pictures == 0 then

@@ -8,6 +8,7 @@ local path = require("path")
 local paths = require("beat.paths")
 local theme = require("beat.app.services.appearance.theme")
 local tone = require("beat.app.services.appearance.tone")
+local gradient = require("beat.app.services.appearance.gradient")
 
 ---@class beat.ThemeFile
 ---@field id string # What the settings keep: "file:" and the file's name
@@ -16,9 +17,15 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field plugin string? # The plugin it came with, when it did not come from a file
 ---@field palette table<string, string> # Its colors, as they are now
 ---@field tones table<string, beat.Tone> # The ones that are said in terms of another
+---@field gradients table<string, beat.GradientStop[]> # And those that are more than one
 ---@field said table<string, string> # And how each was written
+---@field picture string? # The file of the one behind the window, in the folder of the themes
+---@field pictureBlur number? # In percent
 ---@field accent string? # A color, or a tone of the cover that is playing
 ---@field font string?
+---@field fontSize number?
+---@field density number?
+---@field parts table<string, beat.ThemePart?>
 ---@field corners number?
 ---@field border number?
 ---@field scale number?
@@ -34,6 +41,7 @@ local tone = require("beat.app.services.appearance.tone")
 local files = {}
 
 local CORNERS = { square = 0, soft = 1, round = 2 }
+local DENSITIES = { compact = 0.8, normal = 1, roomy = 1.2 }
 
 ---@return string
 function files.folder()
@@ -74,7 +82,7 @@ end
 ---@return beat.ThemeFile
 function files.from(id, name, data)
 	---@type beat.ThemeFile
-	local made = { id = id, name = name, file = "", palette = (theme.basePalette()), tones = {}, said = {} }
+	local made = { id = id, name = name, file = "", palette = (theme.basePalette()), tones = {}, gradients = {}, said = {}, parts = {} }
 
 	---@param text string
 	local function wrong(text)
@@ -93,8 +101,15 @@ function files.from(id, name, data)
 		for _, token in ipairs(tokens) do
 			local said = data.colors[token]
 			local value = tone.parse(said)
+			local stops = value == nil and gradient.parse(said) or nil
 			if token ~= "accent" and not theme.isToken(token) then
 				wrong('No color called "' .. token .. '"')
+			elseif stops ~= nil then
+				if theme.isFill(token) then
+					made.gradients[token], made.said[token] = stops, said --[[@as string]]
+				else
+					wrong('"' .. token .. '" can only be one color')
+				end
 			elseif value == nil then
 				wrong('"' .. token .. '" is not a color like #1b1e24 or album -80')
 			elseif token == "accent" then
@@ -130,6 +145,46 @@ function files.from(id, name, data)
 		made.scale = within(data.scale, 0.75, 1.5)
 		if made.scale == nil then wrong('"scale" should be a number') end
 	end
+	if data.fontSize ~= nil then
+		made.fontSize = within(data.fontSize, 0.75, 1.25)
+		if made.fontSize == nil then wrong('"fontSize" should be a number') end
+	end
+	if data.picture ~= nil then
+		-- Only one that lies with the themes: a theme from somewhere else has no business with other files.
+		local name = type(data.picture) == "string" and data.picture or ""
+		if name:match("^[^/\\:]+$") or name:match("^pictures/[^/\\:]+$") then
+			if not name:find("..", 1, true) then made.picture = name end
+		end
+		if made.picture == nil and name ~= "" then wrong('"picture" should be the name of a file in the themes folder') end
+	end
+	if data.pictureBlur ~= nil then
+		made.pictureBlur = within(data.pictureBlur, 0, 100)
+		if made.pictureBlur == nil then wrong('"pictureBlur" should be a number') end
+	end
+	if data.density ~= nil then
+		made.density = type(data.density) == "string" and DENSITIES[data.density] or within(data.density, 0.7, 1.4)
+		if made.density == nil then wrong('"density" should be compact, normal, roomy or a number') end
+	end
+	for _, part in ipairs(theme.parts()) do
+		local said = data[part.key]
+		if type(said) == "table" then
+			---@cast said table<string, unknown>
+			-- "theme" is what the page writes for a part that is to follow the theme again.
+			local corners, border = said.corners, said.border
+			local own = {} ---@type beat.ThemePart
+			if corners ~= nil and corners ~= "theme" then
+				own.corners = type(corners) == "string" and CORNERS[corners] or within(corners, 0, 4)
+				if own.corners == nil then wrong('The corners of "' .. part.key .. '" should be square, soft, round or a number') end
+			end
+			if border ~= nil and border ~= "theme" then
+				own.border = part.lines and within(border, 0, 6) or nil
+				if own.border == nil then wrong(part.lines and 'The border of "' .. part.key .. '" should be a number' or '"' .. part.key .. '" has no border') end
+			end
+			if next(own) ~= nil then made.parts[part.key] = own end
+		elseif said ~= nil then
+			wrong('"' .. part.key .. '" should be a list like { "corners": 0 }')
+		end
+	end
 	if data.sidebar ~= nil then
 		made.sidebar = within(data.sidebar, 200, 360)
 		if made.sidebar == nil then wrong('"sidebar" should be a number') end
@@ -150,7 +205,7 @@ end
 
 --- One value to change in a theme's file.
 ---@class beat.ThemeEdit
----@field within string? # "colors", or nothing for the file itself
+---@field within string? # "colors" or a part of the app, or nothing for the file itself
 ---@field key string
 ---@field value string|number|boolean
 
@@ -205,7 +260,7 @@ function files.edited(bytes, edit)
 
 	if inside == nil then
 		if edit.within == nil then return bytes end
-		return files.edited(files.withColors(bytes), edit)
+		return files.edited(files.withList(bytes, edit.within), edit)
 	end
 	local rest = bytes:sub(inside + 1)
 	local indent = rest:match("^%s*\n([ \t]*)") or (edit.within ~= nil and "\t\t" or "\t")
@@ -213,13 +268,14 @@ function files.edited(bytes, edit)
 	return bytes:sub(1, inside) .. "\n" .. indent .. '"' .. edit.key .. '": ' .. value .. comma .. rest
 end
 
---- A file that says nothing of colors, with an empty list of them to put one in.
+--- A file that says nothing of its colors, or of a part of the app, with an empty list to put it in.
 ---@param bytes string
+---@param name string
 ---@return string
-function files.withColors(bytes)
+function files.withList(bytes, name)
 	local first = bytes:find("{", 1, true) or #bytes
 	local comma = bytes:match("^%s*}", first + 1) and "" or ","
-	return bytes:sub(1, first) .. '\n\t"colors": {}' .. comma .. bytes:sub(first + 1)
+	return bytes:sub(1, first) .. '\n\t"' .. name .. '": {}' .. comma .. bytes:sub(first + 1)
 end
 
 --- Writes changes to a theme's file.
@@ -312,6 +368,11 @@ function files.create(from, accent, scale, said)
 		'	"glassPage": ' .. math.floor(from.glassPage * 100 + 0.5) .. ",",
 		'	"glassTint": ' .. math.floor(from.glassTint * 100 + 0.5) .. ",",
 		'	"scale": ' .. scale .. ",",
+		'	"font": ' .. json.encode(from.fontFamily) .. ",",
+		'	"fontSize": ' .. from.letters / from.scale .. ",",
+		'	"density": ' .. from.density .. ",",
+		'	"picture": ' .. json.encode(from.picture or "") .. ",",
+		'	"pictureBlur": ' .. math.floor(from.pictureBlur * 100 + 0.5) .. ",",
 		'	"sidebar": ' .. from.sidebar .. ",",
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",
 		'	"trackArtists": ' .. tostring(from.trackArtists) .. ",",
@@ -319,8 +380,18 @@ function files.create(from, accent, scale, said)
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'
 	}
+	-- Before the colors: what the parts of the one that is on have for themselves.
+	for _, part in ipairs(theme.parts()) do
+		local own = from.parts[part.key]
+		if own ~= nil then
+			local says = {}
+			if own.corners ~= nil then says[#says + 1] = '"corners": ' .. own.corners end
+			if own.border ~= nil then says[#says + 1] = '"border": ' .. own.border end
+			table.insert(lines, #lines - 1, '	"' .. part.key .. '": { ' .. table.concat(says, ", ") .. " },")
+		end
+	end
 	for at, token in ipairs(tokens) do
-		lines[#lines + 1] = '		"' .. token .. '": "' .. (said[token] or assert(from.colors[token])) .. '"' .. (at < #tokens and "," or "")
+		lines[#lines + 1] = '		"' .. token .. '": "' .. (said[token] or token == "play" and from.colors.play == from.colors.accent and "accent" or assert(from.colors[token])) .. '"' .. (at < #tokens and "," or "")
 	end
 	lines[#lines + 1] = "	}"
 	lines[#lines + 1] = "}"

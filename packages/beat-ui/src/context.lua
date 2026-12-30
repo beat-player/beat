@@ -24,10 +24,11 @@
 ---@field px fun(self: beat.ui.Theme, value: number): number
 ---@field space fun(self: beat.ui.Theme, value: number): number
 ---@field type fun(self: beat.ui.Theme, name: string): number
----@field radius fun(self: beat.ui.Theme, name: string): number
+---@field radius fun(self: beat.ui.Theme, name: string, part: string?): number
+---@field fill (fun(self: beat.ui.Theme, style: wonderland.StyleBuilder, token: string, isGround: boolean?): wonderland.StyleBuilder)? # Fills a box, with a gradient where the theme has one
 ---@field glass number? # How see-through the window is, from nought to one
 ---@field ground (fun(self: beat.ui.Theme, token: string): string)? # What a part of the window's own ground is painted
----@field stroke (fun(self: beat.ui.Theme): number)? # How thick a line is; two pixels where it says nothing
+---@field stroke (fun(self: beat.ui.Theme, part: string?): number)? # How thick a line is; two pixels where it says nothing
 ---@field s fun(self: beat.ui.Theme): wonderland.StyleBuilder
 ---@field pixels table<number, number>? # Scaled pixel sizes by their unscaled value, when the theme keeps them
 ---@field types table<string, number>? # Scaled type sizes by their name, when the theme keeps them
@@ -59,11 +60,12 @@
 ---@field accentInk string # Text that reads on the accent colour
 ---@field color fun(self: beat.ui.Context, token: string, alpha: number?): string
 ---@field ground fun(self: beat.ui.Context, token: string): string
+---@field fill fun(self: beat.ui.Context, style: wonderland.StyleBuilder, token: string, isGround: boolean?): wonderland.StyleBuilder
 ---@field px fun(self: beat.ui.Context, value: number): number
 ---@field space fun(self: beat.ui.Context, value: number): number
----@field stroke fun(self: beat.ui.Context): number
+---@field stroke fun(self: beat.ui.Context, part: string?): number
 ---@field type fun(self: beat.ui.Context, name: string): number
----@field radius fun(self: beat.ui.Context, name: string): number
+---@field radius fun(self: beat.ui.Context, name: string, part: string?): number
 ---@field s fun(self: beat.ui.Context): wonderland.StyleBuilder
 ---@field cache fun(self: beat.ui.Context): beat.ui.CacheSlot<unknown>
 ---@field styleCache beat.ui.CacheSlot<unknown>? # What `cache` hands out when the theme has no cache of its own
@@ -102,6 +104,17 @@ function Context:ground(token)
 	return ground ~= nil and ground(self.theme, token) or self.theme:color(token)
 end
 
+--- Fills a box with a color of the theme, which may be a gradient.
+---@param style wonderland.StyleBuilder
+---@param token string
+---@param isGround boolean? # A part of the window's own ground, which may be see-through
+---@return wonderland.StyleBuilder style
+function Context:fill(style, token, isGround)
+	local fill = self.theme.fill
+	if fill ~= nil then return fill(self.theme, style, token, isGround) end
+	return style:bg(isGround and self:ground(token) or self:color(token))
+end
+
 ---@param token string # A colour token, or a colour literal the theme passes through
 ---@param alpha number? # 0..1; omitted, the token's own alpha
 ---@return string
@@ -124,20 +137,15 @@ end
 ---@param value number # Unscaled spacing
 ---@return number
 function Context:space(value)
-	local theme = self.theme
-	local pixels = theme.pixels
-	if pixels ~= nil then
-		local scaled = pixels[value]
-		if scaled ~= nil then return scaled end
-	end
-	return theme:space(value)
+	return self.theme:space(value)
 end
 
 --- How thick a line drawn around or between things is: as heavy as the strokes of the text beside it.
+---@param part string? # What the line is a part of: "buttons", "controls", "fields", "cards", "menus" or "dialogs"
 ---@return number
-function Context:stroke()
+function Context:stroke(part)
 	local theme = self.theme
-	return theme.stroke ~= nil and theme:stroke() or self:px(2)
+	return theme.stroke ~= nil and theme:stroke(part) or self:px(2)
 end
 
 ---@param name string # A type name from the list above
@@ -153,9 +161,10 @@ function Context:type(name)
 end
 
 ---@param name string # A radius name from the list above
+---@param part string? # What the corner is a part of: one of those a line has, "play", "covers" or "rows"
 ---@return number
-function Context:radius(name)
-	return self.theme:radius(name)
+function Context:radius(name, part)
+	return self.theme:radius(name, part)
 end
 
 --- A text style builder in the theme's family: `ctx:s():text(ctx:type("sm")):fg(ctx:color("text"))`.

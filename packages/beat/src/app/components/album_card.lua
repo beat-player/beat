@@ -144,14 +144,14 @@ function albumCard.view(app, album, width, ctx, slot)
 		s.card = sty():w(width):h(height):column()
 		s.cardHover = sty():w(width):h(height):column():bright(1.08)
 		s.art = sty():size(width, width)
-		s.play = sty()
-			:size(button, button):radius(theme:radius("circle")):offset(inset, inset):bg(theme:color("accent"))
+		s.play = theme:fill(sty()
+			:size(button, button):radius(theme:radius("circle", "play")):offset(inset, inset), "play")
 			:align("center"):justify("center")
 		s.block = sty():column():pad(theme:px(11), 0, 0, 0):gap(theme:px(2))
 		s.title = theme:s():w(width):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
 		s.artist = theme:s():w(width):text(theme:type("sm")):weight("regular"):fg(theme:color("muted")):ellipsis()
 		s.iconSize = theme:px(18)
-		s.radius = theme:radius("md")
+		s.radius = theme:radius("md", "covers")
 	end
 
 	-- The cover's props are kept with the card and only the size is written again: a cover is
@@ -162,7 +162,7 @@ function albumCard.view(app, album, width, ctx, slot)
 		kept = {
 			album = album,
 			cover = { album = album, size = width, radius = s.radius, sheen = true },
-			icon = { name = playing ? "pause" : "play", size = s.iconSize, colour = theme.accentInk }
+			icon = { name = playing ? "pause" : "play", size = s.iconSize, colour = theme.playInk }
 		}
 		propsOf[album] = kept
 	end
@@ -173,7 +173,7 @@ function albumCard.view(app, album, width, ctx, slot)
 	-- are all that change, and a props table made for every card of every frame is a table the
 	-- frame collects.
 	local iconProps = kept.icon
-	iconProps.name, iconProps.size, iconProps.colour = playing ? "pause" : "play", s.iconSize, theme.accentInk
+	iconProps.name, iconProps.size, iconProps.colour = playing ? "pause" : "play", s.iconSize, theme.playInk
 
 	-- The cover is still asked for every frame, outside the memo, so the cover service knows the
 	-- card is on screen and its sweep keeps the texture the cached subtree draws. The asset is part

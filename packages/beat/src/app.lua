@@ -103,6 +103,7 @@ end
 --- The app's services by name, each one made before everything that needs it.
 ---@class beat.Services
 ---@field albumAccent beat.AlbumAccentService
+---@field backdrop beat.BackdropService
 ---@field appearance beat.AppearanceService
 ---@field backup beat.BackupService
 ---@field collections beat.CollectionsService
@@ -366,7 +367,8 @@ function App:setGlass(window)
 		self.darkTitle = theme.isDark
 		window:setDark(theme.isDark)
 	end
-	local wanted = theme.glass > 0
+	-- A theme with a picture shows that instead.
+	local wanted = theme.glass > 0 and theme.picture == nil
 	if self.glass == wanted or window.setGlass == nil then return end
 	self.glass = wanted
 	Theme.seesThrough = window:setGlass(wanted)

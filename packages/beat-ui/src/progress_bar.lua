@@ -32,7 +32,7 @@ end
 ---@param width number|string # The width, or "rel"
 ---@return wonderland.StyleBuilder
 local function trackStyle(ctx, height, width)
-	local style = sty():h(height):radius(ctx:radius("full"))
+	local style = sty():h(height):radius(ctx:radius("full", "controls"))
 	if type(width) == "number" then
 		style:w(width)
 	else

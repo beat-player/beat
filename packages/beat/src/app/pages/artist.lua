@@ -67,8 +67,8 @@ local function pageStyles(theme, content, heroSize, heroHeight, albumsHeight, co
 	kept.name = theme:s():text(theme:type("hero")):weight("bold"):fg(theme:color("text"))
 	kept.count = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 	kept.actionsRow = sty():row():h(theme:px(38)):gap(theme:px(10)):align("center")
-	kept.play = sty()
-		:size(theme:px(38), theme:px(38)):radius(theme:radius("circle")):bg(theme:color("accent")):align("center")
+	kept.play = theme:fill(sty()
+		:size(theme:px(38), theme:px(38)):radius(theme:radius("circle", "play")), "play"):align("center")
 		:justify("center")
 	kept.playLabel = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("text"))
 	kept.topBox = sty():column():wrel(1.0):h(topHeight):gap(2)
@@ -237,7 +237,7 @@ function artistPage.view(app, page, window)
 					:children(
 						div()
 							:style(s.play):onClick(action)
-							:children(ui.icon(ctx, { name = "play", size = theme:px(18), colour = theme.accentInk })),
+							:children(ui.icon(ctx, { name = "play", size = theme:px(18), colour = theme.playInk })),
 						text("Play all"):style(s.playLabel):onClick(action)
 					)
 			)

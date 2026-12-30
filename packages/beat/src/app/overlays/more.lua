@@ -71,12 +71,12 @@ local function nowPlayingEntry(app, ctx, icon, label, action, width, height)
 		:style(
 			sty()
 				:row():w(width):h(height):pad(0, theme:px(12), 0, theme:px(12)):gap(theme:px(ICON_GAP)):align("center")
-				:radius(theme:radius("sm"))
+				:radius(theme:radius("sm", "rows"))
 		)
 		:hover(
 			sty()
 				:row():w(width):h(height):pad(0, theme:px(12), 0, theme:px(12)):gap(theme:px(ICON_GAP)):align("center")
-				:radius(theme:radius("sm")):bg(theme:color("hover"))
+				:radius(theme:radius("sm", "rows")):bg(theme:color("hover"))
 		):onClick(action)
 		:children({
 			iconColumn(ctx, theme, icon),
@@ -155,7 +155,7 @@ function more.view(app, overlay, window)
 	-- Under its own button, unless that would carry it past the end of the row.
 	local width = math.min(theme:px(252), rowWidth)
 	x = math.max(0, math.min(x, rowWidth - width))
-	local rowHeight = theme:px(40)
+	local rowHeight = theme:space(40)
 	local padding = theme:px(8)
 	local gap = theme:px(2)
 	-- The rating leads, as a row of its own: it is the one thing here that is set rather than
@@ -195,9 +195,9 @@ function more.view(app, overlay, window)
 
 	local panel = div()
 		:style(
-			sty()
-				:w(width):h(height):column():pad(padding - theme:stroke()):gap(gap):radius(theme:radius("md")):bg(theme:color("menu"))
-				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099")
+			theme:fill(sty()
+				:w(width):h(height):column():pad(padding - theme:stroke("menus")):gap(gap):radius(theme:radius("md", "menus")), "menu")
+				:border(theme:stroke("menus"), theme:color("border")):shadow(0, theme:px(14), theme:px(36), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 
 	return nowPlaying.toolPanel(app, panel, x, width, height, room)

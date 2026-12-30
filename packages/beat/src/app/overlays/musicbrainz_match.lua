@@ -493,7 +493,7 @@ local function stylesFor(theme, width, window)
 	local diffValueWidth = math.max(theme:px(40), math.floor((content - diffKeyWidth - cellGap * 2) / 2))
 
 	local function rowStyle()
-		return sty():row():w(content):h(candidateH):pad(0, rowPad, 0, rowPad):gap(rowGap):align("center"):radius(theme:radius("md"))
+		return sty():row():w(content):h(candidateH):pad(0, rowPad, 0, rowPad):gap(rowGap):align("center"):radius(theme:radius("md", "rows"))
 	end
 	-- Numbers that line up on their right edge: the text box is as wide as its ink and sits at the
 	-- end of a fixed-width cell, since a text's own automatic width fills the cell from the left.
@@ -680,7 +680,7 @@ end
 local function pillStyle(theme, styles, width)
 	local style = styles.pill[width]
 	if style == nil then
-		style = sty():w(width):h(styles.metaH + theme:px(2)):row():align("center"):justify("center"):radius(theme:radius("full"))
+		style = sty():w(width):h(styles.metaH + theme:px(2)):row():align("center"):justify("center"):radius(theme:radius("full", "controls"))
 			:bg(theme:color("hover")):border(theme:px(1), theme:color("border"))
 		styles.pill[width] = style
 	end
@@ -992,7 +992,7 @@ local function releaseSummary(app, ctx, theme, styles, candidate, threshold, cov
 	local height = math.max(styles.detailCover, rightHeight)
 	local element = div()
 		:style(sty():row():w(styles.content):h(height):gap(theme:px(14)):align("start"))
-		:children({ coverBox(app, ctx, theme, coverPath, styles.detailCover, theme:radius("md")), right })
+		:children({ coverBox(app, ctx, theme, coverPath, styles.detailCover, theme:radius("md", "covers")), right })
 	return element, height
 end
 
@@ -1214,7 +1214,7 @@ function overlay.view(app, overlayInstance, window)
 					:hover(selected and styles.candidateRowSelected or styles.candidateRowHover)
 					:onClick(select)
 					:children({
-						coverBox(app, ctx, theme, candidate.coverPath, styles.candidateCover, theme:radius("sm")),
+						coverBox(app, ctx, theme, candidate.coverPath, styles.candidateCover, theme:radius("sm", "covers")),
 						column,
 						scoreColumn(app, styles, candidate, threshold)
 					})
@@ -1433,7 +1433,7 @@ function overlay.view(app, overlayInstance, window)
 	local function disabledButton(label, buttonWidth)
 		local style = styles.disabledButton[buttonWidth]
 		if style == nil then
-			style = sty():h(theme:px(32)):w(buttonWidth):row():align("center"):justify("center"):radius(theme:radius("sm"))
+			style = sty():h(theme:px(32)):w(buttonWidth):row():align("center"):justify("center"):radius(theme:radius("sm", "buttons"))
 				:bg(theme:color("hover")):border(theme:px(1), theme:color("border"))
 			styles.disabledButton[buttonWidth] = style
 		end
@@ -1469,7 +1469,7 @@ function overlay.view(app, overlayInstance, window)
 	local panel = div()
 		:style(
 			sty()
-				:w(width):h(panelHeight):column():pad(pad):gap(gap):radius(theme:radius("lg"))
+				:w(width):h(panelHeight):column():pad(pad):gap(gap):radius(theme:radius("lg", "dialogs"))
 				:bg(theme:color("elevated")):border(theme:px(1), theme:color("border"))
 				:shadow(0, theme:px(14), theme:px(36), "#00000099")
 		)

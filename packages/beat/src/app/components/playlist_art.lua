@@ -131,7 +131,7 @@ end
 ---@class beat.components.PlaylistArtProps
 ---@field tracks beat.Track[] # The playlist's tracks, in order
 ---@field size number # The square's width and height
----@field radius number? # Default theme:radius("sm")
+---@field radius number? # Default theme:radius("sm", "covers")
 ---@field name string # The playlist's name, reduced to its initials
 ---@field ui beat.ui.Context
 
@@ -238,7 +238,7 @@ end
 function PlaylistArt.view(app, props)
 	local tracks, size, name = props.tracks, props.size, props.name
 	local theme = app.services.appearance.theme
-	local artRadius = props.radius or theme:radius("sm")
+	local artRadius = props.radius or theme:radius("sm", "covers")
 	local picked = PlaylistArt.mosaicTracks(tracks)
 	local initials = PlaylistArt.initials(name)
 	local badgeSize = math.floor(size * (#initials > 1 and 0.46 or 0.5))

@@ -264,9 +264,11 @@ them. It is `app.services.appearance.theme`, or `appearance` in a service's `nee
 | | |
 |---|---|
 | `theme:color("surface")`, `theme:color("text", 0.5)` | A color by its [name](themes.md#colors), and how opaque |
+| `theme:fill(style, "surface")` | Fills a box with a color, or with its [gradient](themes.md#gradients) if the theme has one |
 | `theme.accentInk` | What to write on the accent |
 | `theme:px(12)`, `theme:type("sm")` | A size, and a text size, at the theme's scale |
-| `theme:radius("md")`, `theme:stroke()` | A corner, and a line's thickness |
+| `theme:space(48)` | How tall a row is, or the room between things, which follows the theme's spacing as well |
+| `theme:radius("md")`, `theme:stroke()` | A corner, and a line's thickness. Name the [part](themes.md#parts-with-a-style-of-their-own) it belongs to if it is one: `theme:radius("sm", "buttons")`, `theme:stroke("cards")` |
 | `theme:s()` | A text style in the theme's font |
 
 Read it each time you draw. It is another table whenever anything about the theme changes, which can be every

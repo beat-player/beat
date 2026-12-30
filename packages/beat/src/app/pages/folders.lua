@@ -209,8 +209,8 @@ local function folderStyles(ctx, width, sectionHeight, listHeight, rowHeight, he
 		pathRow = sty():row():w(width):h(ctx:px(34)):gap(ctx:px(8)):align("center"),
 		list = sty()
 			:column():w(width):h(listHeight)
-			:pad(ctx:px(6) - ctx:stroke(), ctx:px(16) - ctx:stroke()):radius(ctx:radius("md")):bg(ctx:color("surface"))
-			:border(ctx:stroke(), ctx:color("border")):bar(ctx:px(8), ctx:px(40), ctx:color("faint")),
+			:pad(ctx:px(6) - ctx:stroke("cards"), ctx:px(16) - ctx:stroke("cards")):radius(ctx:radius("md", "cards")):bg(ctx:color("surface"))
+			:border(ctx:stroke("cards"), ctx:color("border")):bar(ctx:px(8), ctx:px(40), ctx:color("faint")),
 		group = sty():row():w(groupWidth):h(rowHeight):gap(ctx:px(10)):align("center"),
 		name = ctx:s():w(nameWidth):text(ctx:type("base")):fg(ctx:color("text")):ellipsis(),
 		empty = sty():row():w(width - ctx:px(32)):h(listHeight - ctx:px(12)):align("center"):justify("center"),
@@ -240,7 +240,7 @@ function folders.view(app, page, window, width, height)
 	local mobile = metrics.mobile(app, window.width)
 	width = math.max(theme:px(200), math.min(width or metrics.contentWidth(app, window.width), theme:px(560)))
 
-	local rowHeight = theme:px(44)
+	local rowHeight = theme:space(44)
 	local sectionGap = theme:space(16)
 	local titleHeight = math.floor(theme:type("xl") * 1.35)
 	local copyHeight = math.floor(theme:type("sm") * 1.4)

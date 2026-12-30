@@ -198,8 +198,8 @@ local function shuffleButton(app, ctx, size, hit, mode)
 		set = {
 			content = sty():size(hit, hit),
 			glyph = sty():size(glyphSize, glyphSize):offset((hit - glyphSize) / 2, (hit - glyphSize) / 2),
-			badge = sty()
-				:size(badgeSize, badgeSize):radius(theme:radius("circle")):bg(theme:color("bg")):align("center")
+			badge = theme:fill(sty()
+				:size(badgeSize, badgeSize):radius(theme:radius("circle")), "bg"):align("center")
 				:justify("center"):offset(hit - badgeSize, hit - badgeSize),
 			badgeGlyph = math.max(8, math.floor(badgeSize * 0.72 + 0.5))
 		}
@@ -364,8 +364,8 @@ local function screenStyles(theme, mobile)
 			:offset(0, 0):z(110),
 		toolGroup = sty():row():w(toolGroupWidth):h(rowHeight):gap(toolGap):align("center"),
 		toolRow = sty():row():wrel(1.0):h(rowHeight):align("center"):justify("space-between"),
-		screen = sty()
-			:fill():offset(0, 0):z(100):column():bg(theme:color("bg")):fg(theme:color("text")):font(theme.fontFamily)
+		screen = theme:fill(sty()
+			:fill():offset(0, 0):z(100):column(), "bg"):fg(theme:color("text")):font(theme.fontFamily)
 	}
 	if mobile then cache.nowPlayingMobile = styles else cache.nowPlaying = styles end
 
@@ -570,7 +570,7 @@ local function stageRecord(
 		return record
 	end
 
-	local radius = theme:radius("circle")
+	local radius = theme:radius("circle", "play")
 	record = {
 		width = width,
 		stacked = stacked,
@@ -593,7 +593,7 @@ local function stageRecord(
 		playGroup = sty()
 			:row():w(skipHit * 2 + playSize + controlGap * 2):h(controlHeight)
 			:gap(controlGap):align("center"):justify("center"),
-		playCircle = sty():size(playSize, playSize):radius(radius):bg(theme:color("accent")):align("center")
+		playCircle = theme:fill(sty():size(playSize, playSize):radius(radius), "play"):align("center")
 			:justify("center"),
 		controls = sty():row():wrel(1.0):h(controlHeight):align("center"),
 		main = stacked
@@ -673,7 +673,7 @@ local function travellingCover(app, album, width, mobile, size, toX, toY, t)
 			fromX = fromX, fromY = fromY, fromSize = fromSize, toX = toX, toY = toY,
 			boxes = {},
 			images = setmetatable({}, { __mode = "k" }) --[[@as table<wonderland.Asset, wonderland.StyleBuilder>]],
-			empty = sty():fill():radius(theme:radius("lg")):bg(theme:color("elevated"))
+			empty = sty():fill():radius(theme:radius("lg", "covers")):bg(theme:color("elevated"))
 		}
 		bySize[mobile and 1 or 0] = travel
 	end
@@ -692,7 +692,7 @@ local function travellingCover(app, album, width, mobile, size, toX, toY, t)
 		---@type wonderland.StyleBuilder?
 		local kept = travel.images[asset]
 		if kept == nil then
-			kept = sty():fill():radius(theme:radius("lg")):image(asset.texture, asset.uv)
+			kept = sty():fill():radius(theme:radius("lg", "covers")):image(asset.texture, asset.uv)
 			travel.images[asset] = kept
 		end
 		image = kept
@@ -923,7 +923,7 @@ function nowPlaying.view(app, overlay, window)
 			topInset
 		)
 
-		coverProps.album, coverProps.size, coverProps.radius = album, coverSize, theme:radius("lg")
+		coverProps.album, coverProps.size, coverProps.radius = album, coverSize, theme:radius("lg", "covers")
 		local coverX, coverY = window.width - coverSize, 0
 		if stacked then
 			coverX = coverX / 2
@@ -1016,8 +1016,8 @@ function nowPlaying.view(app, overlay, window)
 		-- other boxes leave, so the transport says how wide it is.
 		local playing = app.services.playback.player:isPlaying()
 		local playMark = app.services.playback.player:isLoading()
-				and spinner.view(app, theme:px(24 * transport), theme.accentInk)
-			or glyph(ctx, playing ? "pause" : "play", theme:px(24 * transport), theme.accentInk)
+				and spinner.view(app, theme:px(24 * transport), theme.playInk)
+			or glyph(ctx, playing ? "pause" : "play", theme:px(24 * transport), theme.playInk)
 		local previousButton = tap(ctx, "previous", skipSize, skipHit, PREVIOUS)
 		local nextButton = tap(ctx, "next", skipSize, skipHit, NEXT)
 		nextButton:onContextMenu(SKIP_MENU)

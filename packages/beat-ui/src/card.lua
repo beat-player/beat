@@ -34,9 +34,9 @@ local card = {}
 ---@param hasAction boolean
 ---@return beat.ui.CardStyles
 local function cardStyles(ctx, padding, gap, radiusName, width, height, hasAction)
-	local panel = sty()
-		:column():pad(math.max(0, padding - ctx:stroke())):gap(gap):radius(ctx:radius(radiusName)):bg(ctx:color("surface"))
-		:border(ctx:stroke(), ctx:color("border"))
+	local panel = ctx:fill(sty()
+		:column():pad(math.max(0, padding - ctx:stroke("cards"))):gap(gap):radius(ctx:radius(radiusName, "cards")), "surface")
+		:border(ctx:stroke("cards"), ctx:color("border"))
 	if type(width) == "number" then
 		panel:w(width)
 	else

@@ -48,7 +48,7 @@ function coverView.view(app, overlay, window)
 		-- The picture as it is in the music, which the scan's cached square is a smaller copy of. That
 		-- one is what shows until it is read.
 		:children({
-			cover.view(app, { album = album, size = side, radius = theme:radius("lg"), glow = true, original = true })
+			cover.view(app, { album = album, size = side, radius = theme:radius("lg", "covers"), glow = true, original = true })
 				:onClick({ type = "dismiss" })
 		})
 end

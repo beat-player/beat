@@ -223,12 +223,12 @@ function searchAll.view(app, page, window)
 		rowHeight = cardHeight + gap
 		perRow = columns
 	elseif category == "artists" then
-		rowHeight = theme:px(64)
+		rowHeight = theme:space(64)
 		perRow = 1
 	else
 		-- A phone's track rows are the collection table's taller ones, and each one is its own
 		-- slice of the list, so the slice step is the row's height.
-		rowHeight = mobile and theme:px(64) or theme:px(54)
+		rowHeight = mobile and theme:space(64) or theme:space(54)
 		perRow = 1
 	end
 
@@ -322,10 +322,10 @@ function searchAll.view(app, page, window)
 			local artist = artists[at]
 			if artist ~= nil then
 				list[#list + 1] = div()
-					:style(sty():row():wrel(1.0):h(rowHeight):gap(theme:px(12)):align("center"):radius(theme:radius("sm")))
+					:style(sty():row():wrel(1.0):h(rowHeight):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows")))
 					:hover(
 						sty()
-							:row():wrel(1.0):h(rowHeight):gap(theme:px(12)):align("center"):radius(theme:radius("sm"))
+							:row():wrel(1.0):h(rowHeight):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows"))
 							:bg(theme:color("hover"))
 					):onClick({ type = "navigate", page = { kind = "artist", id = artist.id } })
 					:children(

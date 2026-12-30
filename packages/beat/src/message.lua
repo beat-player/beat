@@ -225,6 +225,29 @@
 ---@class beat.BorderMessage: beat.MessageFields
 ---@field const type "border"
 ---@field value number
+---@class beat.DensityMessage: beat.MessageFields
+---@field const type "density"
+---@field value number
+---@class beat.PictureBlurMessage: beat.MessageFields
+---@field const type "pictureBlur"
+---@field value number
+---@class beat.ThemePictureMessage: beat.MessageFields
+---@field const type "themePicture"
+---@field name string
+---@class beat.PicturePickMessage: beat.MessageFields
+---@field const type "picturePick"
+---@class beat.PictureImportMessage: beat.MessageFields
+---@field const type "pictureImport"
+---@field path string
+---@class beat.ThemeFontMessage: beat.MessageFields
+---@field const type "themeFont"
+---@field name string
+---@field size number? # How big its letters are, when it is not one that comes with beat
+---@class beat.ThemePartMessage: beat.MessageFields
+---@field const type "themePart"
+---@field part string
+---@field key "corners"|"border"
+---@field value number? # Nil for the theme's own
 ---@class beat.GlassMessage: beat.MessageFields
 ---@field const type "glass"
 ---@field value number
@@ -686,6 +709,13 @@
 --- | beat.RoundArtistsMessage
 --- | beat.TrackArtistsMessage
 --- | beat.BorderMessage
+--- | beat.DensityMessage
+--- | beat.PictureBlurMessage
+--- | beat.ThemePictureMessage
+--- | beat.PicturePickMessage
+--- | beat.PictureImportMessage
+--- | beat.ThemeFontMessage
+--- | beat.ThemePartMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage

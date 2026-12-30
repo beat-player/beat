@@ -435,7 +435,7 @@ function queuePanel.view(app, overlay, window)
 	-- The panel draws only its visible rows, so it asks the queue for the count and then for the
 	-- track at each visible place rather than for the whole rest of the queue every frame.
 	local count = queue ~= nil and queue:upcomingCount() or 0
-	local rowHeight = theme:px(48)
+	local rowHeight = theme:space(48)
 	local padding = theme:px(10)
 	local headerHeight = theme:px(28)
 	local gap = theme:px(4)
@@ -553,9 +553,9 @@ function queuePanel.view(app, overlay, window)
 
 	local panel = div()
 		:style(
-			sty()
-				:w(width):h(height):column():pad(padding - theme:stroke()):gap(gap):radius(theme:radius("md")):bg(theme:color("menu"))
-				:border(theme:stroke(), theme:color("border")):shadow(0, theme:px(12), theme:px(30), "#00000099")
+			theme:fill(sty()
+				:w(width):h(height):column():pad(padding - theme:stroke("menus")):gap(gap):radius(theme:radius("md", "menus")), "menu")
+				:border(theme:stroke("menus"), theme:color("border")):shadow(0, theme:px(12), theme:px(30), "#00000099")
 		):onClick({ type = "keep" }):children(rows)
 
 	return nowPlaying.toolPanel(app, panel, 0, width, height, room)

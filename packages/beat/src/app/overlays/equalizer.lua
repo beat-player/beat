@@ -156,15 +156,15 @@ local function chipStyles(theme, selected, width, height)
 	local record = byHeight[height] --[[@as beat.EqualizerChipStyles?]]
 	if record ~= nil then return record end
 
-	local radius = theme:radius("full")
+	local radius = theme:radius("full", "controls")
 	local border = selected and theme:color("accent", 0.7) or theme:color("border")
 	record = {
 		base = sty()
 			:row():w(width):h(height):gap(theme:px(4)):align("center"):justify("center"):radius(radius)
-			:bg(selected and theme:color("accent", 0.14) or theme:color("surface")):border(theme:stroke(), border),
+			:bg(selected and theme:color("accent", 0.14) or theme:color("surface")):border(theme:stroke("controls"), border),
 		hover = sty()
 			:row():w(width):h(height):gap(theme:px(4)):align("center"):justify("center"):radius(radius)
-			:bg(selected and theme:color("accent", 0.18) or theme:color("hover")):border(theme:stroke(), border),
+			:bg(selected and theme:color("accent", 0.18) or theme:color("hover")):border(theme:stroke("controls"), border),
 		label = theme:s()
 			:text(theme:type("sm")):weight("semibold"):fg(selected and theme:color("accent") or theme:color("text")):ellipsis(),
 		save = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("muted"))
@@ -327,7 +327,7 @@ local function stageStyles(theme, service, content, height, thumb)
 	}
 	stage.draw = stageDraw(stage)
 	record = {
-		box = sty():row():w(content):h(height):radius(theme:radius("md")):bg(theme:color("bg", 0.6)),
+		box = sty():row():w(content):h(height):radius(theme:radius("md", "fields")):bg(theme:color("bg", 0.6)),
 		column = sty():column():w(column):h(height):align("center"),
 		thumb = sty():size(thumb, thumb),
 		labelsHeight = labelsHeight,
@@ -436,7 +436,7 @@ local function importEntryStyles(theme, width, height)
 	local record = byHeight[height] --[[@as beat.EqualizerImportStyles?]]
 	if record ~= nil then return record end
 
-	local radius = theme:radius("sm")
+	local radius = theme:radius("sm", "fields")
 	record = {
 		base = sty()
 			:row():w(width):h(height):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(8)):align("center"):radius(radius)
@@ -491,7 +491,7 @@ local function profileChipStyles(theme, width, height)
 		closeSize = closeSize,
 		base = sty()
 			:row():w(width):h(height):pad(0, theme:px(4), 0, theme:px(10)):gap(theme:px(4)):align("center")
-			:radius(theme:radius("full")):bg(theme:color("accent", 0.1)):border(theme:stroke(), theme:color("accent", 0.5)),
+			:radius(theme:radius("full", "controls")):bg(theme:color("accent", 0.1)):border(theme:stroke("controls"), theme:color("accent", 0.5)),
 		label = theme:s():w(labelWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("accent")):ellipsis()
 	}
 	byHeight[height] = record
@@ -652,8 +652,8 @@ function equalizer.view(app, overlay, window)
 		local menuSlot = styleCache.of(theme, "equalizerMenu", content)
 		if menuSlot.menu == nil then
 			menuSlot.menu = sty()
-				:column():w(content):h(menuHeight):pad(menuPadding - theme:stroke()):gap(menuGap):radius(theme:radius("md"))
-				:bg(theme:color("surface")):border(theme:stroke(), theme:color("border"))
+				:column():w(content):h(menuHeight):pad(menuPadding - theme:stroke("menus")):gap(menuGap):radius(theme:radius("md", "menus"))
+				:bg(theme:color("surface")):border(theme:stroke("menus"), theme:color("border"))
 			menuSlot.box = sty():w(content):h(menuHeight)
 		end
 		local menu = div():style(menuSlot.menu --[[@as wonderland.StyleBuilder]]):onClick(KEEP):children(menuRows)

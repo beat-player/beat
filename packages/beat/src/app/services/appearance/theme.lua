@@ -7,6 +7,7 @@
 local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
 local tone = require("beat.app.services.appearance.tone")
+local gradient = require("beat.app.services.appearance.gradient")
 
 ---@class beat.ThemeModule
 ---@field new fun(name: string?, accent: string?, scale: number?, look: beat.ThemeLook?): beat.Theme
@@ -16,7 +17,13 @@ local tone = require("beat.app.services.appearance.tone")
 ---@field accentColour fun(name: string, paletteName: string): string
 ---@field accentInk fun(name: string, paletteName: string): string
 ---@field pickedColour fun(name: string): string
+---@field strip (fun(owner: beat.Theme, colours: beat.GradientColour[], alpha: number): wonderland.Asset?)? # Makes a gradient a picture
+---@field hasPicture boolean? # Whether the picture of the theme is there to be seen through its parts
+---@field missingFonts table<string, true?>
 local theme = {}
+
+-- Fonts that a theme asked for and this machine does not have.
+theme.missingFonts = {}
 
 local THEMES = {
 	night = {
@@ -79,7 +86,14 @@ local THEMES = {
 }
 
 -- Colors a theme need not say, and which of its others they are when it does not.
-local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg" }
+local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent" }
+
+-- What is filled with a color rather than written or drawn in it, and so can have a gradient.
+local FILLS = { bg = true, sidebar = true, bar = true, surface = true, elevated = true, menu = true, button = true, buttonHover = true, field = true, play = true }
+
+---@param token string
+---@return boolean
+function theme.isFill(token) return FILLS[token] == true end
 
 --- Whether a theme can have a color by this name.
 ---@param token string
@@ -165,12 +179,13 @@ end
 --- Works out the colors of a theme that says them in terms of others.
 ---@param file beat.ThemeFile
 local function paint(file)
-	if next(file.tones) == nil then return end
+	if next(file.tones) == nil and next(file.gradients) == nil then return end
 	local accent = file.accent ~= nil and theme.pickedColour(file.accent) or SHARED_ACCENT
 	-- A new table: what is drawn from a palette is kept by which one it is.
 	local palette = {}
 	for token, value in pairs(file.palette) do palette[token] = value end
 	for token, made in pairs(file.tones) do palette[token] = tone.colour(made, ALBUM, accent) end
+	for token, stops in pairs(file.gradients) do palette[token] = gradient.average(gradient.colours(stops, ALBUM, accent)) end
 	file.palette = palette
 end
 
@@ -329,11 +344,39 @@ local MIN_PIXEL_HEIGHT = 15
 
 local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999, circle = 999 }
 
+-- What can have a style of its own in a theme, and what of it. Everything else follows the theme's corners and lines.
+---@type { key: string, lines: boolean? }[]
+local PARTS = {
+	{ key = "buttons", lines = true },
+	{ key = "play" },
+	{ key = "controls", lines = true },
+	{ key = "fields", lines = true },
+	{ key = "covers" },
+	{ key = "rows" },
+	{ key = "cards", lines = true },
+	{ key = "menus", lines = true },
+	{ key = "dialogs", lines = true }
+}
+
+--- The parts a theme can say something of, in the order they are shown.
+---@return { key: string, lines: boolean? }[]
+function theme.parts() return PARTS end
+
 -- How much of a corner each roundness has. Square takes the pills and the round buttons with it.
 local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 
+--- What a theme says of one part. What it leaves out is the theme's own.
+---@class beat.ThemePart
+---@field corners number?
+---@field border number?
+
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
+---@field font string?
+---@field fontSize number? # How big letters are, for a font that is wider or taller than most
+---@field density number? # How much room there is in and between things
+---@field picture string? # The file of the picture behind the window, in the themes folder
+---@field pictureBlur number? # In percent
 ---@field roundness string?
 ---@field glass number? # How much of the desktop is seen through the window, in percent
 ---@field glassPage number? # And how much of that through the page
@@ -391,8 +434,16 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field scale number
 ---@field pixels table<number, number> # Each fixed size scaled, worked out when the theme was made
 ---@field types beat.Theme.Types # And each type height
+---@field letters number # What a type height is multiplied by
 ---@field corners number # What every corner is multiplied by
 ---@field border number # How thick a line is, before the scale
+---@field density number # How much room there is in and between things
+---@field spaces table<number, number> # Every size that follows it, worked out once
+---@field gradients table<string, beat.GradientColour[]> # What is filled with more than one color
+---@field picture string? # The file of the picture behind the window, in the themes folder
+---@field pictureBlur number # From nought to one
+---@field playInk string # What is written on a play button
+---@field parts table<string, beat.ThemePart?> # What a part has instead of the corners and lines of the rest
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
 ---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field glass number # How see-through the window is, from nought to one
@@ -405,11 +456,13 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
 ---@field space fun(self: beat.Theme, value: number): number
 ---@field px fun(self: beat.Theme, value: number): number
----@field stroke fun(self: beat.Theme): number
+---@field stroke fun(self: beat.Theme, part: string?): number
 ---@field type fun(self: beat.Theme, name: string): number
----@field radius fun(self: beat.Theme, name: string): number
+---@field radius fun(self: beat.Theme, name: string, part: string?): number
 ---@field artistRadius fun(self: beat.Theme, name: string): number
 ---@field ground fun(self: beat.Theme, token: string): string
+---@field isOpen fun(self: beat.Theme): boolean
+---@field fill fun(self: beat.Theme, style: wonderland.StyleBuilder, token: string, isGround: boolean?): wonderland.StyleBuilder
 ---@field s fun(self: beat.Theme): wonderland.StyleBuilder
 ---@field cache fun(self: beat.Theme): beat.ThemeCache
 local Theme = {}
@@ -436,11 +489,29 @@ function theme.new(name, accent, scale, look)
 	if file ~= nil then
 		for token, made in pairs(file.tones) do colours[token] = tone.colour(made, ALBUM, drawn.colour) end
 	end
-	for token, other in pairs(FOLLOWS) do
-		if colours[token] == nil then colours[token] = colours[other] end
-	end
 	colours.accent = drawn.colour
 	colours.accentInk = drawn.ink
+	local gradients = {} ---@type table<string, beat.GradientColour[]>
+	if file ~= nil then
+		for token, stops in pairs(file.gradients) do
+			local made = gradient.colours(stops, ALBUM, drawn.colour)
+			gradients[token], colours[token] = made, gradient.average(made)
+		end
+	end
+	for token, other in pairs(FOLLOWS) do
+		if colours[token] == nil then
+			colours[token] = colours[other]
+			if FILLS[token] then gradients[token] = gradients[other] end
+		end
+	end
+	-- What lies under the pointer keeps the look of what was there.
+	if gradients.button ~= nil and gradients.buttonHover == nil then gradients.buttonHover = gradient.lighter(gradients.button, 0.14) end
+	local playInk = drawn.ink
+	if colours.play ~= drawn.colour then
+		local r, g, b = parse(assert(colours.play))
+		playInk = luminance(r, g, b) > 0.3 and "#0a0c08" or "#f7f7fa"
+	end
+	local font = file?.font or look?.font or TEXT_FONT
 
 	-- The scaled pixel sizes and type heights of this theme, worked out once: a view asks for the
 	-- same numbers on every frame, and a size that is a table read is small enough to sit in the
@@ -448,15 +519,16 @@ function theme.new(name, accent, scale, look)
 	local ratio = scale or 1
 	local pixels = {}
 	for value = 0, MAX_CACHED_PX do pixels[value] = math.floor(value * ratio + 0.5) end
+	local letters = ratio * (file?.fontSize or look?.fontSize or 1)
 	local types = {
-		xs = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xs * ratio + 0.5)),
-		sm = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.sm * ratio + 0.5)),
-		base = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.base * ratio + 0.5)),
-		md = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.md * ratio + 0.5)),
-		lg = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.lg * ratio + 0.5)),
-		xl = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xl * ratio + 0.5)),
-		xxl = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xxl * ratio + 0.5)),
-		hero = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.hero * ratio + 0.5))
+		xs = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xs * letters + 0.5)),
+		sm = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.sm * letters + 0.5)),
+		base = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.base * letters + 0.5)),
+		md = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.md * letters + 0.5)),
+		lg = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.lg * letters + 0.5)),
+		xl = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xl * letters + 0.5)),
+		xxl = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.xxl * letters + 0.5)),
+		hero = math.max(MIN_PIXEL_HEIGHT, math.floor(TYPE.hero * letters + 0.5))
 	}
 
 	return setmetatable({
@@ -468,9 +540,16 @@ function theme.new(name, accent, scale, look)
 		mix = 1,
 		accentColour = drawn.colour,
 		accentInk = drawn.ink,
-		fontFamily = file ~= nil and file.font or TEXT_FONT,
+		fontFamily = theme.missingFonts[font] and TEXT_FONT or font,
+		gradients = gradients,
+		playInk = playInk,
+		picture = file?.picture or look?.picture,
+		pictureBlur = (file?.pictureBlur or look?.pictureBlur or 0) / 100,
 		corners = file?.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
 		border = file?.border or look?.border or 2,
+		density = file?.density or look?.density or 1,
+		spaces = {},
+		parts = file?.parts or {},
 		sidebar = file?.sidebar or look?.sidebarWidth or 264,
 		glass = (file?.glass or look?.glass or 0) / 100,
 		glassPage = (file?.glassPage or look?.glassPage or 60) / 100,
@@ -480,7 +559,8 @@ function theme.new(name, accent, scale, look)
 		trackArtists = trackArtists,
 		scale = ratio,
 		pixels = pixels,
-		types = types
+		types = types,
+		letters = letters
 	}, Theme)
 end
 
@@ -498,10 +578,9 @@ local PANE = {
 ---@param token string
 ---@return string
 function Theme:ground(token)
-	if self.glass == 0 or not theme.seesThrough then return self:color(token) end
-	-- A tenth of the color is there whatever is asked for: macOS does not blur behind what has next to none.
-	local through = math.min(0.9, self.glass * (token == "bg" and self.glassPage or 1))
-	if theme.hasPane or self.glassTint == 0 then return self:color(token, 1 - through) end
+	local through = self:through(token)
+	if through == 0 then return self:color(token) end
+	if self.picture ~= nil or theme.hasPane or self.glassTint == 0 then return self:color(token, 1 - through) end
 
 	local cache = self:cache()
 	local grounds = cache.grounds
@@ -521,6 +600,35 @@ function Theme:ground(token)
 		grounds[token] = ground
 	end
 	return ground
+end
+
+--- How much is seen through a part of the window's own ground, from nought to one.
+---@param token string
+---@return number
+function Theme:through(token)
+	-- The page over a picture is as see-through as it says; over the desktop, never more than what is around it.
+	if self.picture ~= nil and theme.hasPicture then return token == "bg" and self.glassPage or self.glass end
+	if self.picture ~= nil or self.glass == 0 or not theme.seesThrough then return 0 end
+	-- A tenth of the color is there whatever is asked for: macOS does not blur behind what has next to none.
+	return math.min(0.9, self.glass * (token == "bg" and self.glassPage or 1))
+end
+
+--- Whether something is seen through the window's own ground, so that each part of it has to paint its own.
+---@return boolean
+function Theme:isOpen() return self:through("bg") > 0 or self:through("sidebar") > 0 end
+
+--- Fills a box with a color of the theme, which may be more than one.
+---@param style wonderland.StyleBuilder
+---@param token string
+---@param isGround boolean? # A part of the window's own ground, which may be see-through
+---@return wonderland.StyleBuilder style
+function Theme:fill(style, token, isGround)
+	local colours, strip = self.gradients[token], theme.strip
+	if colours ~= nil and strip ~= nil then
+		local asset = strip(self, colours, isGround and 1 - self:through(token) or 1)
+		if asset ~= nil then return style:image(asset.texture, asset.uv) end
+	end
+	return style:bg(isGround and self:ground(token) or self:color(token))
 end
 
 ---@param token string
@@ -595,13 +703,14 @@ function Theme:color(token, alpha)
 	return mixed --[[@as string]]
 end
 
+--- The room in or between things, and how tall a row is: a size that follows how dense the theme is.
 ---@param value number
 ---@return number
 function Theme:space(value)
-	local scaled = self.pixels[value]
+	local scaled = self.spaces[value]
 	if scaled ~= nil then return scaled end
-	local made = math.floor(value * self.scale + 0.5)
-	self.pixels[value] = made
+	local made = math.floor(value * self.scale * self.density + 0.5)
+	self.spaces[value] = made
 	return made
 end
 
@@ -616,9 +725,11 @@ function Theme:px(value)
 end
 
 --- How thick a line drawn around or between things is: as heavy as the strokes of the text beside it.
+---@param part string? # What the line is a part of, which may have its own
 ---@return number
-function Theme:stroke()
-	return self:px(self.border)
+function Theme:stroke(part)
+	local own = part ~= nil and self.parts[part] or nil
+	return self:px(own?.border or self.border)
 end
 
 ---@param name string
@@ -626,14 +737,25 @@ end
 function Theme:type(name)
 	local scaled = self.types[name]
 	if scaled ~= nil then return scaled end
-	local made = math.max(MIN_PIXEL_HEIGHT, math.floor((TYPE[name] or TYPE.base) * self.scale + 0.5))
+	local made = math.max(MIN_PIXEL_HEIGHT, math.floor((TYPE[name] or TYPE.base) * self.letters + 0.5))
 	self.types[name] = made
 	return made
 end
 
 ---@param name string
+---@param part string? # What the corner is a part of, which may have its own
 ---@return number
-function Theme:radius(name)
+function Theme:radius(name, part)
+	local said = part ~= nil and self.parts[part] or nil
+	local own = said?.corners
+	if own ~= nil then
+		-- What is round otherwise is a box with corners where a theme asks for one.
+		if name == "circle" or name == "full" then
+			if own >= ROUNDNESS.round then return RADII.full end
+			return math.floor(RADII.md * self.scale * own + 0.5)
+		end
+		return math.floor((RADII[name] or RADII.md) * self.scale * own + 0.5)
+	end
 	-- What is a circle by what it is -- a play button, a badge, a color to pick -- stays one. A pill
 	-- is as round as it can be at any roundness that is round at all.
 	if name == "circle" then return RADII.circle end
@@ -645,7 +767,7 @@ end
 ---@param name string # The radius a cover there has
 ---@return number
 function Theme:artistRadius(name)
-	return self.roundArtists and RADII.full or self:radius(name)
+	return self.roundArtists and RADII.full or self:radius(name, "covers")
 end
 
 --- A builder with the family this theme draws in. Every text style starts here.

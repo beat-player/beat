@@ -45,16 +45,48 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `base` | `night`, `day` or `amoled`. Colors you leave out come from it. |
 | `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. |
 | `border` | How thick lines are, from 0 to 6. The default is 2. |
-| `glass` | How see-through the window is, from 0 to 100, with the desktop blurred behind it. It needs KDE Plasma, macOS or Windows 11; anywhere else the window is solid. |
-| `glassPage` | How see-through the main panel is, in percent of the rest. The default is 60; 100 is the same and 0 is solid. |
+| `glass` | How see-through the window is, from 0 to 100, with the desktop blurred behind it. With a `picture`, it is how much of that shows through the sidebar and the player bar, on every system. Without one, it needs KDE Plasma, macOS or Windows 11; anywhere else the window is solid. |
+| `glassPage` | How see-through the main panel is, in percent of the rest. The default is 60; 100 is the same and 0 is solid. With a `picture`, it is how much of that shows through the page, whatever `glass` is. |
 | `glassTint` | How soft the blur is. The default is 100; 0 is the blur alone, brighter and more vivid. Windows is always soft. |
 | `scale` | How big everything is, from 0.75 to 1.5. |
 | `sidebar` | How wide the sidebar is, from 200 to 360. |
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
 | `playButtons` | `false` for covers without a play button on them. |
-| `font` | A font installed on your machine. |
+| `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
+| `picture` | A picture behind the whole window: the name of a file in the themes folder, or `pictures/` and its name. |
+| `pictureBlur` | How blurred it is, from 0 to 100. |
+| `fontSize` | How big letters are, from 0.75 to 1.25, for a font that is wider or larger than others. The font picker sets it. |
+| `density` | How tall rows are and how much room there is between things: `compact`, `normal`, `roomy`, or a number from 0.7 to 1.4. |
 | `colors` | See below. |
+
+## Parts with a style of their own
+
+`corners` and `border` are for the whole app. A part can have others:
+
+```json
+{
+	"corners": "square",
+	"buttons": { "corners": "soft", "border": 0 },
+	"play": { "corners": "square" },
+	"covers": { "corners": 0.5 }
+}
+```
+
+| Part | What it is |
+|---|---|
+| `buttons` | Buttons, and what appears behind an icon under the pointer |
+| `play` | The round play buttons, which stay round otherwise |
+| `controls` | Switches, choices, tags and small labels |
+| `fields` | Text boxes and the search field |
+| `covers` | Covers, playlist pictures, and artists where they aren't round |
+| `rows` | Songs, links in the sidebar and entries of menus, under the pointer |
+| `cards` | The boxes on the settings pages |
+| `menus` | Menus, the queue and other small panels |
+| `dialogs` | Dialogs |
+
+`corners` takes what it takes for the whole theme. `border` is how thick the lines are; `play`, `covers` and `rows`
+have none.
 
 ## Saying a color
 
@@ -89,6 +121,24 @@ This is a whole theme that turns with every album:
 In beat, the color picker makes the same ones: choose **Cover** or **Accent** instead of **Any color**. It shows
 what the color comes to with the cover that's playing, and with a few others from your library.
 
+## Gradients
+
+What fills something can go from one color to another, from its top to its bottom. Write the colors with `>` between
+them, up to six, each in any of the ways above:
+
+```json
+{
+	"colors": {
+		"sidebar": "#3a4560 > #0a0e1a",
+		"play": "accent +40 > accent +10 50% > accent -15 50% > accent"
+	}
+}
+```
+
+They are evenly apart unless they say where they are, in percent. Two in one place make an edge, which is what looks
+like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`, `button`, `buttonHover`, `field` and
+`play`. In beat, choose **Gradient** or **Glossy** in the color picker.
+
 ## Colors
 
 | Name | Where it is |
@@ -102,6 +152,7 @@ what the color comes to with the cover that's playing, and with a few others fro
 | `menu` | Menus and dropdowns. `elevated` if you leave it out. |
 | `button`, `buttonHover` | Buttons that aren't in the accent. `hover` and `active` if you leave them out. |
 | `field` | Text boxes. `bg` if you leave it out. |
+| `play` | Play buttons. `accent` if you leave it out. |
 | `hover`, `active` | Something under the pointer, and pressed |
 | `text`, `muted`, `faint` | Text, from what matters most to least |
 | `border` | Lines |

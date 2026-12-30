@@ -7,9 +7,11 @@ local metrics = require("beat.app.components.helpers.metrics")
 local settingsList = require("beat.app.components.settings_list")
 local slider = require("beat.app.components.slider")
 local themePicture = require("beat.app.components.theme_picture")
+local themeParts = require("beat.app.components.theme_parts")
 local systemTheme = require("beat.app.services.appearance.system")
 local themeModule = require("beat.app.services.appearance.theme")
 local tone = require("beat.app.services.appearance.tone")
+local ThemeInstall = require("beat.app.services.appearance.theme_install")
 local platform = require("beat.platform")
 local pointerOff = require("beat.app.components.helpers.pointer_off")
 
@@ -51,6 +53,14 @@ local LINES = {
 	{ label = "Thick", value = 4, message = { type = "border", value = 4 } }
 }
 ---@type beat.pages.ThemesChoice[]
+local DENSITIES = {
+	{ label = "Compact", value = 0.8, message = { type = "density", value = 0.8 } },
+	{ label = "Normal", value = 1, message = { type = "density", value = 1 } },
+	{ label = "Roomy", value = 1.2, message = { type = "density", value = 1.2 } }
+}
+---@type beat.AnyMessage
+local CHOOSE_FONT = { type = "open", overlay = "theme_font" }
+---@type beat.pages.ThemesChoice[]
 local SCALES = {
 	{ label = "90%", value = 0.9, message = { type = "uiScale", value = 0.9 } },
 	{ label = "100%", value = 1, message = { type = "uiScale", value = 1 } }
@@ -83,6 +93,7 @@ local TOKENS = {
 	{ "menu", "Menus" },
 	{ "button", "Buttons" },
 	{ "buttonHover", "Buttons, hovered" },
+	{ "play", "Play buttons" },
 	{ "field", "Text boxes" },
 	{ "hover", "Hovered" },
 	{ "active", "Selected" },
@@ -104,7 +115,7 @@ local themes = {}
 ---@return beat.Route
 function themes.restore() return { kind = "themes" } end
 
-local THEME_DROP = { icon = "add", title = "Drop to add this theme", copy = "It's put in your themes folder" }
+local THEME_DROP = { icon = "add", title = "Drop a theme or a picture", copy = "A theme is added, and a picture goes behind the window" }
 
 ---@return beat.DropHint
 function themes.dropHint() return THEME_DROP end
@@ -120,8 +131,12 @@ function themes.drop(app, _page, paths)
 			app:act({ type = "themeImport", path = path })
 			return true
 		end
+		if fs.isfile(path) and ThemeInstall.isPictureFile(path) then
+			app:act({ type = "pictureImport", path = path })
+			return true
+		end
 	end
-	app:act({ type = "toast", text = "Drop a .json theme file to add it", tone = "error" })
+	app:act({ type = "toast", text = "Drop a .json theme file or a picture", tone = "error" })
 	return true
 end
 
@@ -257,7 +272,7 @@ local function nameView(kit, card, width)
 	end
 	local name = text(card.name):style(style())
 	if card.own then
-		name:hover(style():radius(theme:radius("sm")):bg(theme:color("hover")))
+		name:hover(style():radius(theme:radius("sm", "rows")):bg(theme:color("hover")))
 			:onClick({ type = "themesNaming", custom = true, id = card.id })
 	end
 	return name
@@ -472,6 +487,8 @@ for _, token in ipairs(TOKENS) do TOKEN_NAMES[assert(token[1])] = assert(token[2
 ---@param token string
 ---@return string
 local function madeOf(file, token)
+	local stops = file.gradients[token]
+	if stops ~= nil then return "Gradient, " .. #stops .. " colors" end
 	local made = file.tones[token]
 	if made ~= nil then return tone.describe(made) end
 	local colour = file.palette[token]
@@ -488,14 +505,14 @@ local function colorsItem(kit, file)
 	local columns = kit.stacked and 2 or 3
 	local padX, padY = theme:px(16), theme:px(14)
 	local cellHeight = theme:px(54)
-	local inner = kit.column - padX * 2 - theme:stroke() * 2
+	local inner = kit.column - padX * 2 - theme:stroke("cards") * 2
 	local cellWidth = math.floor(inner / columns)
 	local size, gap, side = theme:px(32), theme:px(12), theme:px(8)
 	local words = cellWidth - size - gap - side * 2
 	---@param fill string?
 	local function cell(fill)
 		local made = sty()
-			:row():w(cellWidth):h(cellHeight):pad(0, side, 0, side):gap(gap):align("center"):radius(theme:radius("sm"))
+			:row():w(cellWidth):h(cellHeight):pad(0, side, 0, side):gap(gap):align("center"):radius(theme:radius("sm", "rows"))
 		if fill ~= nil then made:bg(fill) end
 		return made
 	end
@@ -536,12 +553,16 @@ local MOST_GLASS = 80
 -- How far apart the marks on a slider are, in percent.
 local GLASS_STEP = 10
 
----@param type "glass" | "glassPage" | "glassTint"
+---@param type "glass" | "glassPage" | "glassTint" | "pictureBlur"
 ---@return fun(value: number): beat.Message
 local function glassTo(type)
 	return function(value) return { type = type, value = math.floor(value / GLASS_STEP + 0.5) * GLASS_STEP } end
 end
-local GLASS_CHANGED, PAGE_CHANGED, TINT_CHANGED = glassTo("glass"), glassTo("glassPage"), glassTo("glassTint")
+local GLASS_CHANGED, PAGE_CHANGED, TINT_CHANGED, BLUR_CHANGED = glassTo("glass"), glassTo("glassPage"), glassTo("glassTint"), glassTo("pictureBlur")
+---@type beat.AnyMessage
+local PICK_PICTURE = { type = "picturePick" }
+---@type beat.AnyMessage
+local NO_PICTURE = { type = "themePicture", name = "" }
 
 --- A row dragged from none to `most` percent, a mark at a time.
 ---@param kit beat.pages.ThemesKit
@@ -582,21 +603,37 @@ local function slideRow(kit, label, description, value, most, onchange)
 	})
 end
 
---- How much of the desktop the window lets through, and what of it.
+--- What is behind the window -- a picture, or the desktop where the system can show it -- and how much of it is seen.
 ---@param kit beat.pages.ThemesKit
 ---@return wonderland.Element
 ---@return number height
-local function transparency(kit)
-	local theme = kit.theme
+local function background(kit)
+	local app, theme = kit.app, kit.theme
+	local picture = theme.picture
+	local width, gap = theme:px(100), theme:px(8)
+	local buttons = { ui.button(kit.ctx, { label = picture ~= nil and "Change" or "Choose", onClick = PICK_PICTURE, height = theme:px(32), width = width }) }
+	if picture ~= nil then buttons[2] = ui.button(kit.ctx, { label = "Remove", onClick = NO_PICTURE, height = theme:px(32), width = width }) end
+	local total = #buttons * width + (#buttons - 1) * gap
 	local rows = {
-		slideRow(kit, "Window", "How much of your desktop shows through", theme.glass, MOST_GLASS, GLASS_CHANGED),
-		slideRow(kit, "Main panel", "Compared with the sidebar", theme.glassPage, 100, PAGE_CHANGED)
+		settingsList.row(app, {
+			label = "Picture",
+			description = picture ~= nil and picture:match("([^/]+)$") or "Behind the whole window",
+			width = kit.column,
+			control = div():style(sty():row():w(total):h(theme:px(32)):gap(gap)):children(buttons),
+			controlWidth = total
+		})
 	}
-	-- Windows has only the soft one to give.
-	if not themeModule.hasPane then
-		rows[3] = slideRow(kit, "Soften colors", "Lower is more vivid", theme.glassTint, 100, TINT_CHANGED)
+	if picture ~= nil then
+		rows[2] = slideRow(kit, "Sidebar and player bar", "How much of the picture shows through", theme.glass, 100, GLASS_CHANGED)
+		rows[3] = slideRow(kit, "Main panel", "How much of it shows through the page", theme.glassPage, 100, PAGE_CHANGED)
+		rows[4] = slideRow(kit, "Blur", "Makes text easier to read on it", theme.pictureBlur, 100, BLUR_CHANGED)
+	elseif app.window?.hasAlpha then
+		rows[2] = slideRow(kit, "Window", "How much of your desktop shows through", theme.glass, MOST_GLASS, GLASS_CHANGED)
+		rows[3] = slideRow(kit, "Main panel", "Compared with the sidebar", theme.glassPage, 100, PAGE_CHANGED)
+		-- Windows has only the soft one to give.
+		if not themeModule.hasPane then rows[4] = slideRow(kit, "Soften colors", "Lower is more vivid", theme.glassTint, 100, TINT_CHANGED) end
 	end
-	return settingsList.group(kit.app, { title = "Transparency", rows = rows, width = kit.column })
+	return settingsList.group(app, { title = "Background", rows = rows, width = kit.column })
 end
 
 --- Everything about the theme that is on.
@@ -615,6 +652,8 @@ local function customize(kit)
 	rows[#rows + 1] = accentRow(kit)
 	rows[#rows + 1] = chooseRow(kit, "Corners", CORNERS, theme.corners)
 	rows[#rows + 1] = chooseRow(kit, "Lines", LINES, theme.border)
+	rows[#rows + 1] = buttonRow(kit, "Font", "Choose", CHOOSE_FONT, theme.fontFamily)
+	rows[#rows + 1] = chooseRow(kit, "Spacing", DENSITIES, theme.density)
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
 	if not kit.ctx.mobile then rows[#rows + 1] = chooseRow(kit, "Sidebar", WIDTHS, theme.sidebar) end
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
@@ -623,9 +662,30 @@ local function customize(kit)
 	if file ~= nil then
 		rows[#rows + 1] = colorsItem(kit, file)
 	else
-		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in themes keep theirs. Copy this one to change them.")
+		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in themes keep theirs. Copy this one to change them, and the style of each part.")
 	end
 	return settingsList.group(app, { title = file ~= nil and "Customize " .. file.name or "Customize the built-in themes", rows = rows, width = kit.column })
+end
+
+--- What a part of the app has instead of the corners and lines of the theme.
+---@param kit beat.pages.ThemesKit
+---@return wonderland.Element
+---@return number height
+local function partsGroup(kit)
+	local theme = kit.theme
+	local rows = {}
+	for at, part in ipairs(themeParts.list) do
+		rows[at] = settingsList.row(kit.app, {
+			label = part.label,
+			description = themeParts.describe(theme.parts[part.key]),
+			width = kit.column,
+			onClick = { type = "open", overlay = "theme_part", part = part.key },
+			control = ui.icon(kit.ctx, { name = "chevronRight", size = theme:px(16), colour = theme:color("muted") }),
+			controlWidth = theme:px(16),
+			controlHeight = theme:px(16)
+		})
+	end
+	return settingsList.group(kit.app, { title = "Style of each part", rows = rows, width = kit.column })
 end
 
 ---@param minutes number
@@ -853,7 +913,7 @@ function themes.view(app, page, window)
 		ctx = ctx,
 		theme = theme,
 		column = column,
-		inner = column - theme:px(16) * 2 - theme:stroke() * 2,
+		inner = column - theme:px(16) * 2 - theme:stroke("cards") * 2,
 		stacked = settingsList.stacked(app, column),
 		over = page.state.over,
 		naming = ctx:focused(NAME_FIELD) and page.state.naming or nil,
@@ -887,9 +947,10 @@ function themes.view(app, page, window)
 	-- dragged must not move for it.
 	add(turning(kit))
 	add(customize(kit))
-	-- Only where the system can blur what is behind a window, and not for a plugin's theme, which is not changed.
+	-- Not for a plugin's theme, which is not changed.
 	local file = app.services.appearance.file
-	if app.window?.hasAlpha and file?.plugin == nil then add(transparency(kit)) end
+	if file?.plugin == nil then add(background(kit)) end
+	if file ~= nil and file.plugin == nil then add(partsGroup(kit)) end
 	add(adding(kit, page))
 
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))

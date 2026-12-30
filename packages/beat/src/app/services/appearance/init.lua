@@ -10,6 +10,7 @@ local wonderland = require("wonderland")
 local theme = require("beat.app.services.appearance.theme")
 local files = require("beat.app.services.appearance.files")
 local tone = require("beat.app.services.appearance.tone")
+local gradient = require("beat.app.services.appearance.gradient")
 local system = require("beat.app.services.appearance.system")
 local links = require("beat.app.services.system.links")
 local platform = require("beat.platform")
@@ -80,6 +81,11 @@ local function themeFor(values, list)
 	local made = theme.new(name, accent, math.min(file?.scale or values.uiScale, platform.maxScale) * platform.screen().density, {
 		roundness = values.roundness,
 		border = values.border,
+		font = values.font,
+		fontSize = values.fontSize,
+		density = values.density,
+		picture = values.picture ~= "" and values.picture or nil,
+		pictureBlur = values.pictureBlur,
 		glass = values.glass,
 		glassPage = values.glassPage,
 		glassTint = values.glassTint,
@@ -88,6 +94,8 @@ local function themeFor(values, list)
 		roundArtists = values.roundArtists,
 		trackArtists = values.trackArtists
 	})
+	-- A finger needs its room.
+	if platform.android or platform.ios then made.density = math.max(0.9, made.density) end
 	return made, file
 end
 
@@ -99,6 +107,11 @@ local function isFromAlbum(accent, file)
 	if not theme.isPreset(accent) and tone.parse(accent)?.base == "album" then return true end
 	for _, made in pairs(file?.tones or {}) do
 		if made.base == "album" then return true end
+	end
+	for _, stops in pairs(file?.gradients or {}) do
+		for _, stop in ipairs(stops) do
+			if stop.tone.base == "album" then return true end
+		end
 	end
 	return false
 end
@@ -117,6 +130,11 @@ end
 ---@field glassPage fun(self: beat.AppearanceService, message: beat.GlassPageMessage)
 ---@field glassTint fun(self: beat.AppearanceService, message: beat.GlassTintMessage)
 ---@field sidebarWidth fun(self: beat.AppearanceService, message: beat.SidebarWidthMessage)
+---@field themeFont fun(self: beat.AppearanceService, message: beat.ThemeFontMessage)
+---@field density fun(self: beat.AppearanceService, message: beat.DensityMessage)
+---@field pictureBlur fun(self: beat.AppearanceService, message: beat.PictureBlurMessage)
+---@field themePicture fun(self: beat.AppearanceService, message: beat.ThemePictureMessage)
+---@field themePart fun(self: beat.AppearanceService, message: beat.ThemePartMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
 ---@field themeAuto fun(self: beat.AppearanceService, message: beat.ThemeAutoMessage)
@@ -284,14 +302,14 @@ function Appearance:set(setting, key, value, quiet)
 		self.settings:changed()
 	else
 		self:edit(file, { within = key == "accent" and "colors" or nil, key = key, value = value })
-		file[key] = value
+		file[key] = value ~= "" and value or nil
 	end
 	if not quiet then self:screenChanged() end
 end
 
 --- Sets one of the percentages a slider drags. It says the same one many times over between two marks,
 --- and making the theme again is not free.
----@param key "glass" | "glassPage" | "glassTint"
+---@param key "glass" | "glassPage" | "glassTint" | "pictureBlur"
 ---@param percent number
 function Appearance:slide(key, percent)
 	local now = self.theme[key] --[[@as number]]
@@ -402,14 +420,60 @@ Appearance.on = {
 	---@param message beat.TrackArtistsMessage
 	trackArtists = function(self, message) self:set("trackArtists", "trackArtists", message.value) end,
 
+	---@param self beat.AppearanceService
+	---@param message beat.DensityMessage
+	density = function(self, message) self:set("density", "density", message.value) end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.PictureBlurMessage
+	pictureBlur = function(self, message) self:slide("pictureBlur", message.value) end,
+
+	--- The picture behind the window, which is in the folder of the themes already. An empty name is none.
+	---@param self beat.AppearanceService
+	---@param message beat.ThemePictureMessage
+	themePicture = function(self, message)
+		self:set("picture", "picture", message.name, true)
+		-- One that nothing shows through is not there.
+		if message.name ~= "" and self.theme.picture == nil then
+			self:set("glass", "glass", 35, true)
+			self:set("glassPage", "glassPage", 70, true)
+		end
+		self:screenChanged()
+	end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.ThemeFontMessage
+	themeFont = function(self, message)
+		self:set("fontSize", "fontSize", message.size or 1, true)
+		self:set("font", "font", message.name)
+	end,
+
+	--- One thing about one part of the app, in a theme a person made.
+	---@param self beat.AppearanceService
+	---@param message beat.ThemePartMessage
+	themePart = function(self, message)
+		local file = self.file
+		if file == nil or file.plugin ~= nil then return end
+		local own = file.parts[message.part] or {}
+		own[message.key] = message.value
+		file.parts[message.part] = next(own) ~= nil and own or nil
+		self:edit(file, { within = message.part, key = message.key, value = message.value or "theme" })
+		self:screenChanged()
+	end,
+
 	--- Only a theme a person made has colors to change.
 	---@param self beat.AppearanceService
 	---@param message beat.ThemeColorMessage
 	themeColor = function(self, message)
 		local file = self.file
-		local made = tone.parse(message.value)
-		if file == nil or file.plugin ~= nil or made == nil then return end
-		if tone.plain(made) then
+		local made, stops = tone.parse(message.value), theme.isFill(message.token) and gradient.parse(message.value) or nil
+		if file == nil or file.plugin ~= nil or made == nil and stops == nil then return end
+		file.gradients[message.token] = stops --[[@as beat.GradientStop[] ]]
+		if stops ~= nil then
+			file.tones[message.token], file.said[message.token] = nil, message.value
+		elseif made == nil then
+			return
+		elseif tone.plain(made) then
 			file.palette[message.token] = tone.colour(made, "", "")
 			file.tones[message.token], file.said[message.token] = nil, nil
 		else

@@ -11,6 +11,8 @@ local settingsList = require("beat.app.components.settings_list")
 local themePicture = require("beat.app.components.theme_picture")
 local cover = require("beat.app.components.cover")
 local tone = require("beat.app.services.appearance.tone")
+local gradient = require("beat.app.services.appearance.gradient")
+local themeModule = require("beat.app.services.appearance.theme")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -19,6 +21,9 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local WIDTH = 408
 local PREVIEW_HEIGHT = 112
 local SQUARE_HEIGHT = 150
+-- Of a color that may be a gradient, whose editor has to fit as well.
+local LOW_SQUARE_HEIGHT = 104
+local STOPS_HEIGHT = 34
 local HUE_HEIGHT = 22
 local SWATCH_SIZE = 30
 local SWATCH_GAP = 8
@@ -117,6 +122,8 @@ end
 ---@field h number # Hue, from nought to one
 ---@field s number # Saturation, from nought to one
 ---@field v number # Brightness, from nought to one
+---@field stops beat.GradientStop[]? # When it is a gradient: what is picked is one of these
+---@field chosen number # Which
 ---@field draft string
 ---@field code string # What is in the box, which is not a colour until the last digit of it is typed
 
@@ -146,6 +153,34 @@ local function samplesFor(app)
 	return found
 end
 
+---@param state beat.AccentPickerState
+---@return beat.Tone
+local function picked(state)
+	return {
+		base = state.source == "color" and state.draft or state.source,
+		shift = state.source == "color" and 0 or state.shift,
+		alpha = state.alpha ~= nil and state.alpha < 99.5 and state.alpha or nil
+	}
+end
+
+--- Picks one of the colors of a gradient to change it.
+---@param app beat.App
+---@param state beat.AccentPickerState
+---@param index number
+local function choose(app, state, index)
+	local stop = assert(state.stops)[index]
+	if stop == nil then return end
+	local made = stop.tone
+	state.chosen, state.alpha = index, made.alpha
+	state.source = (made.base == "album" or made.base == "accent") and made.base or "color"
+	state.shift = made.shift
+	local colour = tone.colour(made, app.services.appearance:pickedColour("album"), app.services.appearance.theme.accentColour):sub(1, 7)
+	local h, s, v = rgbToHsv(colour)
+	if s > 0 then state.h = h end
+	state.s, state.v, state.draft, state.code = s, v, colour, colour
+	if state.source == "color" then state.shift = 0 end
+end
+
 --- Opens on the accent the settings hold now, as it was picked rather than as this theme draws it.
 ---@param app beat.App
 function accentPicker.new(app, params)
@@ -158,8 +193,11 @@ function accentPicker.new(app, params)
 	if alpha == nil and #whole == 9 then alpha = (tonumber(whole:sub(8, 9), 16) or 255) / 2.55 end
 	local colour = whole:sub(1, 7)
 	local h, s, v = rgbToHsv(colour)
+	local stops = token ~= nil and gradient.parse(appearance.file?.said[token]) or nil
 	---@type beat.AccentPickerState
-	return {
+	local state = {
+		stops = nil,
+		chosen = 1,
 		h = h,
 		s = s,
 		v = v,
@@ -172,17 +210,54 @@ function accentPicker.new(app, params)
 		shift = made ~= nil and made.shift or token ~= nil and -60 or 0,
 		samples = samplesFor(app)
 	}
+	if stops ~= nil then
+		state.stops = stops
+		choose(app, state, 1)
+	end
+	return state
 end
 
 --- What is picked, as a theme says it.
 ---@param state beat.AccentPickerState
 ---@return string
 local function said(state)
-	return tone.write({
-		base = state.source == "color" and state.draft or state.source,
-		shift = state.source == "color" and 0 or state.shift,
-		alpha = state.alpha ~= nil and state.alpha < 99.5 and state.alpha or nil
-	})
+	if state.stops ~= nil then return gradient.write(state.stops) end
+	return tone.write(picked(state))
+end
+
+--- What was picked goes into the gradient it is a part of.
+---@param state beat.AccentPickerState
+local function keep(state)
+	local stop = state.stops ~= nil and state.stops[state.chosen] or nil
+	if stop ~= nil then stop.tone = picked(state) end
+end
+
+--- Makes one color several, or several one.
+---@param app beat.App
+---@param state beat.AccentPickerState
+---@param kind "solid"|"smooth"|"glossy"
+local function turn(app, state, kind)
+	if kind == "solid" then
+		state.stops = nil
+		return
+	end
+	-- Both are made around the color in the middle of what there is.
+	local base = picked(state)
+	if state.stops ~= nil then base = assert(state.stops[math.ceil(#state.stops / 2)]).tone end
+	state.stops = gradient.from(base, kind)
+	choose(app, state, 1)
+end
+
+---@param app beat.App
+---@param state beat.AccentPickerState
+local function addStop(app, state)
+	local stops = state.stops
+	if stops == nil or #stops >= gradient.MOST then return end
+	-- Between the one that is picked and the next.
+	local at = math.min(state.chosen, #stops - 1)
+	local before, after = assert(stops[at]), assert(stops[at + 1])
+	table.insert(stops, at + 1, { tone = { base = before.tone.base, shift = before.tone.shift, alpha = before.tone.alpha }, at = (before.at + after.at) / 2 })
+	choose(app, state, at + 1)
 end
 
 --- Moves the square and the bar to a colour. One with no hue leaves the bar where it was, so a grey
@@ -200,25 +275,58 @@ end
 ---@param message beat.AnyMessage
 function accentPicker.update(app, overlay, message)
 	local state = overlay.state
-	if message.type == "pickHsv" then
+	if message.type == "gradientKind" then
+		turn(app, state, message.kind)
+		app:refresh()
+	elseif message.type == "gradientStop" then
+		local stops = state.stops
+		if stops == nil then return true end
+		-- The nearest one is taken, and moved as far as those beside it.
+		local at = clamp01(message.at)
+		if message.grab then
+			local nearest = 1
+			for index, stop in ipairs(stops) do
+				if math.abs(stop.at - at) < math.abs(assert(stops[nearest]).at - at) - 0.001 then nearest = index end
+			end
+			if nearest ~= state.chosen then choose(app, state, nearest) end
+		end
+		local index = state.chosen
+		if index > 1 and index < #stops then assert(stops[index]).at = math.max(assert(stops[index - 1]).at, math.min(assert(stops[index + 1]).at, math.floor(at * 50 + 0.5) / 50)) end
+		app:refresh()
+	elseif message.type == "gradientAdd" then
+		addStop(app, state)
+		app:refresh()
+	elseif message.type == "gradientRemove" then
+		if state.stops ~= nil and #state.stops > 2 then
+			table.remove(state.stops, state.chosen)
+			assert(state.stops[1]).at, assert(state.stops[#state.stops]).at = 0, 1
+			choose(app, state, math.min(state.chosen, #state.stops))
+		end
+		app:refresh()
+	elseif message.type == "pickHsv" then
 		local h, s, v = message.h, message.s, message.v
 		if type(h) == "number" then state.h = clamp01(h) end
 		if type(s) == "number" then state.s = clamp01(s) end
 		if type(v) == "number" then state.v = clamp01(v) end
 		state.draft = hsvColour(state.h, state.s, state.v)
 		state.code = state.draft
+		keep(state)
 		app:refresh()
 	elseif message.type == "pickAccent" then
 		local value = message.value
 		if type(value) == "string" then
 			state.code = value
 			local colour = codeColour(value)
-			if colour ~= nil then moveTo(state, colour) end
+			if colour ~= nil then
+				moveTo(state, colour)
+				keep(state)
+			end
 			app:refresh()
 		end
 	elseif message.type == "pickTone" then
 		if message.source ~= nil then state.source = message.source end
 		if message.shift ~= nil then state.shift = message.shift end
+		keep(state)
 		app:refresh()
 	elseif message.type == "confirmAccent" then
 		if state.token ~= nil then
@@ -227,11 +335,11 @@ function accentPicker.update(app, overlay, message)
 			return true
 		end
 		-- A preset is kept by its name, which is what says it is the one chosen in the settings.
-		local picked = said(state)
+		local value = said(state)
 		for _, name in ipairs(app.services.appearance:accents()) do
-			if app.services.appearance:pickedColour(name) == picked then picked = name end
+			if app.services.appearance:pickedColour(name) == value then value = name end
 		end
-		app:act({ type = "accent", name = picked })
+		app:act({ type = "accent", name = value })
 		app:close(overlay)
 	else
 		return false
@@ -252,7 +360,9 @@ end
 ---@field scale number
 ---@field base string # What a tone is made from
 ---@field shift number
-local drawing = { h = 0, s = 0, v = 0, draft = "", accent = "", ink = "", track = "", scale = 1, base = "", shift = 0 } --[[@as beat.AccentPickerDraw]]
+---@field stops beat.GradientColour[]?
+---@field chosen number
+local drawing = { h = 0, s = 0, v = 0, draft = "", accent = "", ink = "", track = "", scale = 1, base = "", shift = 0, chosen = 1 } --[[@as beat.AccentPickerDraw]]
 
 ---@type wonderland.Color
 local shade = { r = 0, g = 0, b = 0, a = 1 }
@@ -344,6 +454,61 @@ local function drawShades(canvas)
 	drawHandle(canvas, at, height / 2, height + 4 * drawing.scale, tone.shifted(drawing.base, drawing.shift))
 end
 
+--- A gradient from left to right, which is from top to bottom where it is used, with its colors to be held.
+---@param canvas wonderland.Canvas
+local function drawStops(canvas)
+	local colours = drawing.stops
+	if colours == nil then return end
+	local width, height = canvas.width, canvas.height
+	local travel, size = width - height, height * 0.72
+	for x = 0, width - 1, 2 do
+		local inset = roundedInset(x + 1, width, height / 2)
+		local r, g, b = gradient.colourAt(colours, clamp01((x + 1 - height / 2) / travel))
+		shade.r, shade.g, shade.b, shade.a = r / 255, g / 255, b / 255, 1
+		canvas:rect(x, inset, 2, height - inset * 2, shade, 0)
+	end
+	-- Two in one place, as an edge is, are drawn beside each other.
+	for round = 1, 2 do
+		for index, colour in ipairs(colours) do
+			if (index == drawing.chosen) == (round == 2) then
+				local x = height / 2 + colour.at * travel
+				local before, after = colours[index - 1], colours[index + 1]
+				if before ~= nil and colour.at - before.at < 0.04 then x = x + size * 0.45 elseif after ~= nil and after.at - colour.at < 0.04 then x = x - size * 0.45 end
+				shade.r, shade.g, shade.b, shade.a = colour.r / 255, colour.g / 255, colour.b / 255, 1
+				drawHandle(canvas, x, height / 2, index == drawing.chosen and height + 2 * drawing.scale or size, shade)
+			end
+		end
+	end
+end
+
+--- The gradient on a box as it is used.
+---@param canvas wonderland.Canvas
+local function drawFilled(canvas)
+	local colours = drawing.stops
+	if colours == nil then return end
+	local width, height = canvas.width, canvas.height
+	for y = 0, height - 1 do
+		local inset = roundedInset(y + 0.5, height, 6 * drawing.scale)
+		local r, g, b = gradient.colourAt(colours, (y + 0.5) / height)
+		shade.r, shade.g, shade.b, shade.a = r / 255, g / 255, b / 255, 1
+		canvas:rect(inset, y, width - inset * 2, 1, shade, 0)
+	end
+end
+
+local stopsHeld = 0
+
+---@param x number
+---@param _y number
+---@param width number
+---@param height number
+local function dragStop(x, _y, width, height)
+	-- A press takes one, and what follows at once moves the same.
+	local now = wonderland.time.now()
+	local isNew = now - stopsHeld > 0.35
+	stopsHeld = now
+	return { type = "gradientStop", custom = true, at = clamp01((x - height / 2) / (width - height)), grab = isNew }
+end
+
 ---@param x number
 ---@param y number
 ---@param width number
@@ -386,6 +551,7 @@ end
 ---@field name wonderland.StyleBuilder
 ---@field aside wonderland.StyleBuilder # Beside the picture
 ---@field square wonderland.StyleBuilder
+---@field lowSquare wonderland.StyleBuilder
 ---@field hues wonderland.StyleBuilder
 ---@field codes wonderland.StyleBuilder
 ---@field swatches wonderland.StyleBuilder?
@@ -404,6 +570,7 @@ local function pickerStyles(theme, inner)
 		kept.name = theme:s():w(beside):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis()
 		kept.aside = theme:s():w(beside):text(theme:type("xs")):fg(theme:color("muted")):ellipsis()
 		kept.square = sty():w(inner):h(theme:px(SQUARE_HEIGHT))
+		kept.lowSquare = sty():w(inner):h(theme:px(LOW_SQUARE_HEIGHT))
 		kept.hues = sty():w(inner):h(theme:px(HUE_HEIGHT))
 		kept.codes = sty():row():w(inner):h(theme:px(FIELD_HEIGHT)):align("center"):justify("space-between")
 		kept.swatch, kept.pick = {}, {}
@@ -447,7 +614,8 @@ local function addColor(app, ctx, body, state, kept, inner)
 		swatches:children(swatch)
 	end
 
-	body:add(div():style(kept.square):canvas(drawSquare):onDrag(dragSquare), theme:px(SQUARE_HEIGHT))
+	local isLow = state.token ~= nil and themeModule.isFill(state.token)
+	body:add(div():style(isLow and kept.lowSquare or kept.square):canvas(drawSquare):onDrag(dragSquare), theme:px(isLow and LOW_SQUARE_HEIGHT or SQUARE_HEIGHT))
 	body:add(div():style(kept.hues):canvas(drawHues):onDrag(dragHue), theme:px(HUE_HEIGHT))
 	body:add(
 		div():style(kept.codes):children(
@@ -527,6 +695,39 @@ local function addTone(app, body, state, kept, inner)
 	)
 end
 
+--- Whether it is one color or several, and which of them is being picked.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param body beat.components.Dialog
+---@param state beat.AccentPickerState
+---@param inner number
+local function addStops(app, ctx, body, state, inner)
+	local theme = app.services.appearance.theme
+	local stops = state.stops
+	local KINDS = { { "solid", "One color" }, { "smooth", "Gradient" }, { "glossy", "Glossy" } }
+	-- Glossy is a gradient with an edge in it.
+	local kind = "solid"
+	if stops ~= nil then
+		kind = "smooth"
+		for index = 2, #stops do
+			if assert(stops[index]).at - assert(stops[index - 1]).at < 0.05 then kind = "glossy" end
+		end
+	end
+	local options = {}
+	for at, known in ipairs(KINDS) do
+		options[at] = { label = assert(known[2]), message = { type = "gradientKind", custom = true, kind = known[1] } --[[@as beat.Message]], selected = kind == known[1] }
+	end
+	body:add((settingsList.segmented(app, { options = options, width = inner })), theme:px(settingsList.SEGMENTED_HEIGHT))
+	if stops == nil then return end
+	local height, gap = theme:px(STOPS_HEIGHT), theme:px(4)
+	local bar = inner - (height + gap) * 2 - gap
+	body:add(div():style(sty():row():w(inner):h(height):gap(gap):align("center")):children(
+		div():style(sty():w(bar):h(theme:px(HUE_HEIGHT + 2))):canvas(drawStops):onDrag(dragStop),
+		ui.iconButton(ctx, { name = "add", size = height, onClick = { type = "gradientAdd", custom = true }, active = #stops < gradient.MOST }),
+		ui.iconButton(ctx, { name = "close", size = height, onClick = { type = "gradientRemove", custom = true }, active = #stops > 2 })
+	), height)
+end
+
 --- The app in small, wearing it, and beside that where it comes from and what it is.
 ---@param app beat.App
 ---@param ctx beat.ui.Context
@@ -546,7 +747,7 @@ local function preview(app, ctx, state, kept, inner)
 	local palette = {}
 	for token, value in pairs(theme.colors) do palette[token] = value end
 	if state.token ~= nil then
-		palette[state.token] = drawing.draft
+		palette[state.token] = drawing.stops ~= nil and gradient.average(drawing.stops):sub(1, 7) or drawing.draft
 	else
 		for token, made in pairs(appearance.file?.tones or {}) do
 			if made.base == "accent" then palette[token] = tone.colour(made, "#000000", drawing.accent) end
@@ -567,7 +768,7 @@ local function preview(app, ctx, state, kept, inner)
 		if state.source == "album" then
 			local library, track = app.services.library.current, app.services.playback:current()
 			local album = track ~= nil and library ~= nil and library:album(track.albumId) or nil
-			if album ~= nil then from = cover.view(app, { album = album, size = size, radius = theme:radius("sm") }) end
+			if album ~= nil then from = cover.view(app, { album = album, size = size, radius = theme:radius("sm", "covers") }) end
 			words = album ~= nil and "This cover" or "Nothing is playing"
 			note = "Follows the album"
 		else
@@ -581,6 +782,10 @@ local function preview(app, ctx, state, kept, inner)
 			ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
 			mark
 		)
+	end
+	if state.stops ~= nil then
+		top = div():style(sty():w(side):h(size)):canvas(drawFilled)
+		words, note = "Color " .. state.chosen .. " of " .. #state.stops, "From top to bottom"
 	end
 	return div():style(sty():row():w(inner):h(height):gap(gap):align("center")):children(
 		div():style(sty():size(width, height):radius(width * 0.05):border(math.max(1, theme:px(1)), theme:color("text", 0.18)))
@@ -615,9 +820,12 @@ function accentPicker.view(app, overlay, window)
 		drawing.draft = tone.shifted(drawing.base, state.shift)
 	end
 	drawing.accent, drawing.ink = appearance:accentColour(drawing.draft), appearance:accentInk(drawing.draft)
+	drawing.stops, drawing.chosen = state.stops ~= nil and gradient.colours(state.stops, appearance:pickedColour("album"), theme.accentColour) or nil, state.chosen
 	drawing.track, drawing.scale = theme:color("text", 0.12), theme.scale
 
 	body:add(preview(app, ctx, state, kept, inner), theme:px(PREVIEW_HEIGHT))
+	local isFill = state.token ~= nil and themeModule.isFill(state.token)
+	if isFill then addStops(app, ctx, body, state, inner) end
 	local sources = {}
 	for at = 1, state.token ~= nil and 3 or 2 do
 		local source = assert(SOURCES[at])
@@ -629,6 +837,17 @@ function accentPicker.view(app, overlay, window)
 		addColor(app, ctx, body, state, kept, inner)
 	else
 		addTone(app, body, state, kept, inner)
+	end
+	if isFill then
+		return body:view({
+			title = state.label or "",
+			z = 110,
+			dismiss = false,
+			actions = {
+				dialog.button(app, ctx, "Cancel", { type = "dismiss" }),
+				dialog.button(app, ctx, "Use color", { type = "confirmAccent" }, "primary")
+			}
+		})
 	end
 	-- The line is there whatever it says, so the panel does not jump while a colour is dragged.
 	local adjusted = drawing.accent ~= drawing.draft

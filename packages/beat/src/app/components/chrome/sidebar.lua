@@ -188,7 +188,7 @@ end
 ---@param labelWidth number
 ---@return beat.components.chrome.SidebarCreateStyles
 local function createStyles(ctx, rowHeight, artSize, alpha, pad, labelWidth)
-	local radius = ctx:radius("sm")
+	local radius = ctx:radius("sm", "rows")
 	local base = sty()
 		:row():wrel(1.0):h(rowHeight):gap(ctx:px(10)):align("center"):radius(radius):bg(ctx:color("accent", 0.13))
 	local hover = sty()
@@ -281,7 +281,7 @@ end
 ---@param side number
 ---@return wonderland.StyleBuilder
 local function railStyle(ctx, side)
-	return sty():w(side):hrel(1.0):column():pad(0, ctx:px(16), 0, ctx:px(16)):gap(ctx:px(4)):bg(ctx:ground("sidebar"))
+	return ctx:fill(sty():w(side):hrel(1.0):column():pad(0, ctx:px(16), 0, ctx:px(16)):gap(ctx:px(4)), "sidebar", true)
 end
 
 ---@param ctx beat.ui.Context
@@ -338,8 +338,8 @@ end
 ---@return wonderland.StyleBuilder
 local function tooltipBoxStyle(ctx, boxWidth)
 	return sty()
-		:w(boxWidth):h(ctx:px(30)):row():align("center"):pad(0, ctx:px(8), 0, ctx:px(8)):radius(ctx:radius("sm"))
-		:bg(ctx:color("elevated")):border(ctx:stroke(), ctx:color("border")):shadow(0, ctx:px(4), ctx:px(14), "#00000099")
+		:w(boxWidth):h(ctx:px(30)):row():align("center"):pad(0, ctx:px(8), 0, ctx:px(8)):radius(ctx:radius("sm", "menus"))
+		:bg(ctx:color("elevated")):border(ctx:stroke("menus"), ctx:color("border")):shadow(0, ctx:px(4), ctx:px(14), "#00000099")
 end
 
 ---@param ctx beat.ui.Context
@@ -739,7 +739,7 @@ local function buildSidebar()
 	local sectionTop = theme:px(52) + theme:px(1) + theme:px(16) + theme:px(1) + navHeight + theme:px(4) * 5
 	local sectionInset = headerHeight + sectionGap
 	local available = height - sectionTop - sectionInset
-	local baseRowHeight = theme:px(52)
+	local baseRowHeight = theme:space(52)
 	local rowHeight = math.min(
 		baseRowHeight,
 		math.max(theme:px(36), math.floor((available - (rowCount - 1) * rowGap) / rowCount))
@@ -924,7 +924,7 @@ function sidebar.view(app, props)
 	local navGap = theme:px(12)
 	local navPad = rowInset(side, railPad, navIcon, rowPad, open)
 	local navRoom = inner - navPad * 2
-	local navRowHeight = theme:px(42)
+	local navRowHeight = theme:space(42)
 	local navHeight = navRowHeight * #nav + math.max(0, #nav - 1) * theme:px(2) + theme:px(20)
 
 	local brandMark = theme:px(22)
@@ -944,7 +944,7 @@ function sidebar.view(app, props)
 	local sectionTop = theme:px(52) + theme:px(1) + theme:px(16) + theme:px(1) + navHeight + theme:px(4) * 5
 	local sectionInset = headerHeight + sectionGap
 	local available = height - sectionTop - sectionInset
-	local baseRowHeight = theme:px(52)
+	local baseRowHeight = theme:space(52)
 	local rowHeight = math.min(
 		baseRowHeight,
 		math.max(theme:px(36), math.floor((available - (rowCount - 1) * rowGap) / rowCount))

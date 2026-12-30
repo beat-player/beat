@@ -73,7 +73,7 @@ local function build(theme, width, height, mobile)
 	---@return wonderland.StyleBuilder
 	local function rowStyle()
 		return sty()
-			:row():w(width):h(height):pad(0, pad, 0, pad):gap(gap):align("center"):radius(theme:radius("sm"))
+			:row():w(width):h(height):pad(0, pad, 0, pad):gap(gap):align("center"):radius(theme:radius("sm", "rows"))
 	end
 
 	return {

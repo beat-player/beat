@@ -110,13 +110,13 @@ local function entry(app, ctx, width, icon, label, action)
 	local theme = app.services.appearance.theme
 	local row = sty()
 		:row():w(width):h(theme:px(44)):pad(0, theme:px(14), 0, theme:px(14)):gap(theme:px(ICON_GAP)):align("center")
-		:radius(theme:radius("sm"))
+		:radius(theme:radius("sm", "rows"))
 	return div()
 		:style(row)
 		:hover(
 			sty()
 				:row():w(width):h(theme:px(44)):pad(0, theme:px(14), 0, theme:px(14)):gap(theme:px(ICON_GAP)):align("center")
-				:radius(theme:radius("sm")):bg(theme:color("hover"))
+				:radius(theme:radius("sm", "rows")):bg(theme:color("hover"))
 		):onClick(action)
 		:children({
 			iconColumn(ctx, theme, icon),
@@ -162,9 +162,9 @@ function mobileMenu.view(app, _overlay, window)
 
 	local panel = div()
 		:style(
-			sty()
-				:w(width):h(height):column():pad(padding - theme:stroke()):gap(theme:px(2)):radius(theme:radius("md"))
-				:bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
+			theme:fill(sty()
+				:w(width):h(height):column():pad(padding - theme:stroke("menus")):gap(theme:px(2)):radius(theme:radius("md", "menus"))
+				, "menu"):border(theme:stroke("menus"), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(30), "#00000080")
 		):onClick({ type = "keep" })
 		:children(rows)

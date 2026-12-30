@@ -195,7 +195,7 @@ function playlistPage.view(app, page, window)
 				{
 					tracks = tracks,
 					size = size,
-					radius = app.services.appearance.theme:radius("lg"),
+					radius = app.services.appearance.theme:radius("lg", "covers"),
 					name = playlist.name,
 					ui = ctx
 				}

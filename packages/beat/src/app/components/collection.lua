@@ -204,8 +204,8 @@ local function buildCollectionActions()
 	local s = actionsBuild
 	local theme = s.theme
 	local playMark = s.loading
-			and spinner.view(s.app, theme:px(24), theme.accentInk)
-		or iconGlyph(s.ctx, s.playIcon, theme:px(24), theme.accentInk)
+			and spinner.view(s.app, theme:px(24), theme.playInk)
+		or iconGlyph(s.ctx, s.playIcon, theme:px(24), theme.playInk)
 	local shuffle = ui.iconButton(s.ctx, {
 		name = "shuffle",
 		size = theme:px(30),
@@ -296,7 +296,7 @@ function collection.view(app, props)
 		heroHeight = coverSize + (theme:space(mobile ? 70 : 90))
 	end
 	local hasTracks = #props.tracks > 0
-	local rowHeight = mobile and theme:px(64) or theme:px(48)
+	local rowHeight = mobile and theme:space(64) or theme:space(48)
 	local rowsHeight = hasTracks and #props.tracks * rowHeight or (props.empty ~= nil and theme:px(120) or 0)
 	-- The table's own parts, in the order the page stacks them: the gap above the table, its
 	-- header, its rows and the gap below. The slice's start offset and the page's height both use
@@ -329,9 +329,9 @@ function collection.view(app, props)
 		style.mobile, style.phoneHero, style.stacked, style.hasSubtitle = mobile, phoneHero, stacked, hasSubtitle
 		style.contentHeight, style.heroHeight = contentHeight, heroHeight
 		style.coverSize, style.infoHeight = coverSize, infoHeight
-		style.cover = sty():size(coverSize, coverSize):radius(theme:radius("lg"))
-		style.play = sty()
-			:size(theme:px(52), theme:px(52)):radius(theme:radius("circle")):bg(theme:color("accent")):align("center")
+		style.cover = sty():size(coverSize, coverSize):radius(theme:radius("lg", "covers"))
+		style.play = theme:fill(sty()
+			:size(theme:px(52), theme:px(52)):radius(theme:radius("circle", "play")), "play"):align("center")
 			:justify("center")
 		style.info = phoneHero
 				and (sty():column():h(infoHeight):justify("center"):align("center"):gap(theme:px(8)):w(content))

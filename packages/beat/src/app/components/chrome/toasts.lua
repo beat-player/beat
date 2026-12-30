@@ -106,7 +106,7 @@ function toasts.view(app, props)
 		end
 
 		local words = text(message):style(theme:s():w(lineWidth):h(textHeight):text(size):fg(theme:color("text", alpha)))
-		children[#children + 1] = div():style(sty():w(width):h(height):row():pad(theme:px(12), theme:px(14), theme:px(12), theme:px(14)):gap(theme:px(10)):align("center"):radius(theme:radius("sm")):bg(theme:color("elevated", alpha)):offset(x, y + lift):shadow(0, theme:px(8), theme:px(24), "#00000040")):onClick(toast.opens or dismiss):onMouseMove(holdHandler):children({
+		children[#children + 1] = div():style(sty():w(width):h(height):row():pad(theme:px(12), theme:px(14), theme:px(12), theme:px(14)):gap(theme:px(10)):align("center"):radius(theme:radius("sm", "menus")):bg(theme:color("elevated", alpha)):offset(x, y + lift):shadow(0, theme:px(8), theme:px(24), "#00000040")):onClick(toast.opens or dismiss):onMouseMove(holdHandler):children({
 			iconGlyph(ctx, toast.tone == "error" ? "close" : "check", theme:px(18), tone),
 			toast.opens == nil and words or div():style(sty():column():w(lineWidth):h(textHeight + hintHeight)):children({
 				words,

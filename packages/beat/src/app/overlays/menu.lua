@@ -219,7 +219,7 @@ local function menuStyles(theme, width, height)
 	local record = byHeight[height] --[[@as beat.MenuStyles?]]
 	if record ~= nil then return record end
 
-	local rowHeight = theme:px(34)
+	local rowHeight = theme:space(34)
 	local pad = theme:px(8)
 	local gap = theme:px(2)
 	local rowPad = theme:px(12)
@@ -241,14 +241,14 @@ local function menuStyles(theme, width, height)
 			:gap(theme:px(ICON_GAP)):align("center"),
 		ratingLabel = theme:s():w("auto"):text(theme:type("sm")):fg(theme:color("muted")),
 		dangerRow = sty()
-			:row():wrel(1.0):h(rowHeight):pad(0, rowPad, 0, rowPad):radius(theme:radius("sm"))
+			:row():wrel(1.0):h(rowHeight):pad(0, rowPad, 0, rowPad):radius(theme:radius("sm", "rows"))
 			:gap(theme:px(ICON_GAP)):align("center"),
 		dangerHover = sty()
-			:row():wrel(1.0):h(rowHeight):pad(0, rowPad, 0, rowPad):radius(theme:radius("sm"))
+			:row():wrel(1.0):h(rowHeight):pad(0, rowPad, 0, rowPad):radius(theme:radius("sm", "rows"))
 			:gap(theme:px(ICON_GAP)):align("center"):bg(theme:color("danger", 0.18)),
-		panel = sty()
-			:w(width):h(height):column():pad(pad - theme:stroke()):gap(gap):radius(theme:radius("md"))
-			:bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
+		panel = theme:fill(sty()
+			:w(width):h(height):column():pad(pad - theme:stroke("menus")):gap(gap):radius(theme:radius("md", "menus"))
+			, "menu"):border(theme:stroke("menus"), theme:color("border"))
 			:shadow(0, theme:px(12), theme:px(30), "#00000080"),
 		frame = sty():fill():offset(0, 0):z(120),
 		risen = sty():w(width):h(height):column():justify("end"),
@@ -342,7 +342,7 @@ local function fixedView(app, state, window, entries, messages, widthUnits, acti
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local width = theme:px(widthUnits)
-	local rowHeight = theme:px(34)
+	local rowHeight = theme:space(34)
 	local padding = theme:px(8)
 	local gap = theme:px(2)
 	local count = #entries
@@ -481,9 +481,9 @@ function menu.view(app, overlay, window)
 	local theme = app.services.appearance.theme
 	local uiCtx = app:ui(window)
 	local width = theme:px(WIDTH[state.menu] or 218)
-	local rowHeight = theme:px(34)
+	local rowHeight = theme:space(34)
 	local count = #entries + (rating ~= nil and 1 or 0)
-	local height = theme:px(8 * 2 + 34 * count + 2 * math.max(0, count - 1))
+	local height = theme:px(8) * 2 + rowHeight * count + theme:px(2) * math.max(0, count - 1)
 	local margin = theme:px(8)
 	local x = math.max(margin, math.min(state.x, window.width - width - margin))
 	local y = math.max(margin, math.min(state.y, window.height - height - margin))

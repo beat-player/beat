@@ -47,16 +47,16 @@ function sortMenu.view(app, overlay, window)
 	for _, option in ipairs(SORT_OPTIONS) do
 		local active = app.services.settings.values.sort == option.key
 		local rowStyle = sty()
-			:row():wrel(1.0):h(theme:px(32)):gap(theme:px(8)):align("center"):justify("space-between")
-			:pad(0, theme:px(10), 0, theme:px(10)):radius(theme:radius("sm"))
+			:row():wrel(1.0):h(theme:space(32)):gap(theme:px(8)):align("center"):justify("space-between")
+			:pad(0, theme:px(10), 0, theme:px(10)):radius(theme:radius("sm", "rows"))
 			:fg(active and theme.accentInk or theme:color("text"))
 		if active then rowStyle:bg(theme:color("accent")) end
 		rows[#rows + 1] = div()
 			:style(rowStyle)
 			:hover(
 				sty()
-					:row():wrel(1.0):h(theme:px(32)):gap(theme:px(8)):align("center"):justify("space-between")
-					:pad(0, theme:px(10), 0, theme:px(10)):radius(theme:radius("sm")):bg(theme:color("accent")):fg(theme.accentInk)
+					:row():wrel(1.0):h(theme:space(32)):gap(theme:px(8)):align("center"):justify("space-between")
+					:pad(0, theme:px(10), 0, theme:px(10)):radius(theme:radius("sm", "rows")):bg(theme:color("accent")):fg(theme.accentInk)
 			):onClick({ type = "sort", value = option.key })
 			:children(
 				{
@@ -68,9 +68,9 @@ function sortMenu.view(app, overlay, window)
 
 	local panel = div()
 		:style(
-			sty()
-				:w(panelWidth):column():h(theme:px(#SORT_OPTIONS * 34 + 10)):pad(theme:px(6) - theme:stroke()):gap(theme:px(2))
-				:radius(theme:radius("md")):bg(theme:color("menu")):border(theme:stroke(), theme:color("border"))
+			theme:fill(sty()
+				:w(panelWidth):column():h((theme:space(32) + theme:px(2)) * #SORT_OPTIONS + theme:px(10)):pad(theme:px(6) - theme:stroke("menus")):gap(theme:px(2))
+				:radius(theme:radius("md", "menus")), "menu"):border(theme:stroke("menus"), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(32), "#00000070")
 		):onClick({ type = "keep" }):children(rows)
 

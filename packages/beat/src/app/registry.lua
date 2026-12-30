@@ -119,6 +119,8 @@ local icon = require("beat-ui.icon")
 ---@field tag_picker beat.CollectionPickerState
 ---@field tasks beat.TasksPanelState
 ---@field theme_rename beat.ThemeRenameState
+---@field theme_font beat.ThemeFontState
+---@field theme_part beat.ThemePartState
 ---@field track_delete beat.TrackDeleteState
 ---@field update beat.UpdateOverlayState
 ---@field volume beat.VolumeState

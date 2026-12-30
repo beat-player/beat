@@ -23,14 +23,14 @@ local CREATE = { type = "createPlaylist" }
 local function matchControl(app, match, width, height)
 	local theme = app.services.appearance.theme
 	local pad = theme:px(3)
-	local inset = pad + theme:stroke()
+	local inset = pad + theme:stroke("controls")
 	local half = math.floor((width - inset * 2) / 2)
 	local function option(label, value)
 		local chosen = match == value
 		return div()
 			:style(
 				sty()
-					:w(half):h(height - inset * 2):radius(theme:radius("full")):align("center"):justify("center")
+					:w(half):h(height - inset * 2):radius(theme:radius("full", "controls")):align("center"):justify("center")
 					:bg(chosen ? (theme:color("hover")) : "#00000000")
 			)
 			:onClick({ type = "playlistDraftMatch", value = value })
@@ -42,8 +42,8 @@ local function matchControl(app, match, width, height)
 	return div()
 		:style(
 			sty()
-				:row():w(width):h(height):pad(pad):radius(theme:radius("full")):align("center")
-				:border(theme:stroke(), theme:color("border"))
+				:row():w(width):h(height):pad(pad):radius(theme:radius("full", "controls")):align("center")
+				:border(theme:stroke("controls"), theme:color("border"))
 		)
 		:children({ option("Has all tags", "all"), option("Has any tag", "any") })
 end
