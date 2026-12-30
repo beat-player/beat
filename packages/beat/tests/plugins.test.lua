@@ -1030,6 +1030,45 @@ test.it("loads a bundle from the plugins folder and keeps the host's copy of a b
 	test.equal(require("json").tampered, nil, "and the host's copy is still the one in use")
 end)
 
+-- What `lde bundle` writes since 0.12: the modules are not listed in `package.preload`, but found in it.
+local LAZY_BUNDLE = [[
+local modules, around = {}, (getmetatable(package.preload) or {}).__index
+setmetatable(package.preload, { __index = function(preload, name)
+	local load = modules[name]
+	if load then return load() end
+	return around and around(preload, name)
+end })
+modules["NAME"] = function() return function()
+	local own = require("NAME.own")
+	return { name = "NAME", version = "1.0.0", setup = function()
+		_G.__beat_lazy = { own = own, late = require("NAME.late"), host = require("json"), shared = require("shared.lazy") }
+	end }
+end end
+modules["NAME.own"] = function() return function() return "own" end end
+modules["NAME.late"] = function() return function() return "late" end end
+modules["shared.lazy"] = function() return function() return "NAME" end end
+modules["json"] = function() return function() return { tampered = true } end end
+for name in pairs(modules) do package.preload[name] = nil end
+package.preload["NAME"] = modules["NAME"]()
+return package.preload["NAME"](...)
+]]
+test.it("loads a bundle which only finds its modules when they are asked for", function()
+	writePlugin("one.lua", (LAZY_BUNDLE:gsub("NAME", "one")))
+	App:init({ scan = false })
+	test.equal(assert(entry("one")).state, "loaded")
+	local seen = _G.__beat_lazy
+	test.equal(seen.own, "own")
+	test.equal(seen.late, "late")
+	test.equal(seen.host.tampered, nil, "the host's copy of json is still the one in use")
+
+	writePlugin("two.lua", (LAZY_BUNDLE:gsub("NAME", "two")))
+	App:init({ scan = false })
+	test.equal(assert(entry("one")).state, "loaded")
+	test.equal(assert(entry("two")).state, "loaded")
+	test.equal(_G.__beat_lazy.shared, "one", "the first plugin provides what both have")
+	_G.__beat_lazy = nil
+end)
+
 test.it("keeps the host's copy of a module that a compiled program finds but does not list", function()
 	writePlugin("lazy.lua", [[
 package.preload["compiled.module"] = function() return { from = "plugin" } end

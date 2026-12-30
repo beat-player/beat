@@ -27,6 +27,9 @@ local Log = require("beat.log")
 
 local PluginFiles = {}
 
+-- While a bundle runs, `package` is a stand-in.
+local PRELOAD = package.preload
+
 --- Module names the plugin files in this process provided, by the file name that provided them.
 --- A clash names its provider, and releasing a file drops the modules it owns.
 ---@type table<string, string>
@@ -59,6 +62,50 @@ local HOST_LOADED = {}
 for name in pairs(package.preload) do HOST_PRELOAD[name] = true end
 for name in pairs(package.loaded) do HOST_LOADED[name] = true end
 
+-- A compiled program and a bundle of today's lde do not put their modules into `package.preload`. They give it a
+-- metatable which finds one when it is asked for. A bundle can only do that to its stand-in, which `require` does not
+-- know, so the real table asks the stand-ins as well, after the host.
+---@alias beat.ModuleLoader fun(...): unknown
+---@type (fun(name: string): beat.ModuleLoader?)[]
+local bundleLoaders = {}
+--- The metatables which ask the bundles as well, each with the `__index` that was there before.
+---@type table<table, { index: unknown }>
+local lookups = setmetatable({}, { __mode = "k" })
+
+--- The host's loader of a module, whether it is listed or only found.
+---@param name string
+---@return beat.ModuleLoader?
+local function hostLoader(name)
+	local own = rawget(PRELOAD, name)
+	if own ~= nil then return own end
+	local meta = getmetatable(PRELOAD) --[[@as table?]]
+	local index = nil ---@type unknown
+	if meta ~= nil then
+		local kept = lookups[meta]
+		if kept ~= nil then index = kept.index else index = meta.__index end
+	end
+	if type(index) == "function" then return index(PRELOAD, name) end
+	if type(index) == "table" then return index[name] end
+	return nil
+end
+
+local function useLookup()
+	local meta = getmetatable(PRELOAD) --[[@as table?]]
+	if meta ~= nil and lookups[meta] ~= nil then return end
+	local lookup = {
+		__index = function(_, name)
+			local loader = hostLoader(name)
+			for _, find in ipairs(bundleLoaders) do
+				if loader ~= nil then break end
+				loader = find(name)
+			end
+			return loader
+		end
+	}
+	lookups[lookup] = { index = meta ~= nil and meta.__index or nil }
+	setmetatable(PRELOAD, lookup)
+end
+
 --- Whether a module template (`target/?.lua`, `target/?/init.lua`, ...) finds this name on disk.
 ---@param template string
 ---@param modulePath string
@@ -88,7 +135,7 @@ local function hostProvides(name)
 	answered = false
 
 	-- The first bundle with this name asks before it adds its own, so what is found is the host's.
-	if HOST_PRELOAD[name] or HOST_LOADED[name] or package.preload[name] ~= nil then
+	if HOST_PRELOAD[name] or HOST_LOADED[name] or hostLoader(name) ~= nil then
 		answered = true
 	else
 		local modulePath = name:gsub("%.", "/")
@@ -223,7 +270,7 @@ local function preseed(key)
 	if kept == nil then return end
 	for name, provided in pairs(kept) do
 		if type(name) == "string" and type(provided) == "boolean" and hostProvided[name] == nil then
-			if provided or package.preload[name] == nil then hostProvided[name] = provided end
+			if provided or hostLoader(name) == nil then hostProvided[name] = provided end
 		end
 	end
 end
@@ -338,6 +385,7 @@ end
 ---@return string[] clashes # Modules another plugin already provided; the first plugin keeps them
 ---@return fun()? release # Undoes the preload entries this file added
 local function runIsolated(chunk, file, asked)
+	useLookup()
 	local real = package
 	local owner = path.basename(file)
 	local beforeCpath = real.cpath
@@ -346,8 +394,8 @@ local function runIsolated(chunk, file, asked)
 
 	local added = {}
 	local clashes = {}
-	local preload = setmetatable({}, {
-		__index = |_, name| -> real.preload[name],
+	local meta = {
+		__index = |_, name| -> hostLoader(name),
 		__newindex = function(_, name, loader)
 			if type(name) ~= "string" or added[name] ~= nil then return end
 			-- A bundle's copy of something the app already has is dropped, not reported: every
@@ -369,7 +417,21 @@ local function runIsolated(chunk, file, asked)
 			owners[name] = owner
 			real.preload[name] = loader
 		end
-	})
+	}
+	local preload = setmetatable({}, meta)
+
+	--- A module of a bundle which finds them when they are asked for.
+	---@param name string
+	---@return (fun(...): unknown)?
+	local function find(name)
+		local now = getmetatable(preload)
+		if now == meta then return nil end
+		local loader = rawget(preload, name) or now.__index(preload, name)
+		if loader == nil or hostProvides(name) then return nil end
+		meta.__newindex(preload, name, loader)
+		return added[name]
+	end
+	bundleLoaders[#bundleLoaders + 1] = find
 
 	-- Only `preload` is the stand-in; everything else, including the `cpath` write a bundle makes
 	-- while extracting its native libraries, reaches the real package.
@@ -389,6 +451,12 @@ local function runIsolated(chunk, file, asked)
 	local function undo()
 		if undone then return end
 		undone = true
+		for at, other in ipairs(bundleLoaders) do
+			if other == find then
+				table.remove(bundleLoaders, at)
+				break
+			end
+		end
 		release(added, owner)
 	end
 	if not ok then
