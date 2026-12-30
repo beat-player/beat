@@ -6,6 +6,7 @@
 -- module is never required from outside `services/appearance/`.
 local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
+local edge = require("beat-ui.edge")
 local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
 
@@ -86,13 +87,25 @@ local THEMES = {
 }
 
 -- Colors a theme need not say, and which of its others they are when it does not.
-local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent", current = "elevated" }
+local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent", buttonText = "text", current = "elevated" }
 
 -- Colors of what is not there unless a theme says one.
-local OPTIONAL = { topbar = true }
+local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, stripe = true, edgeLight = true, edgeDark = true }
+
+--- Those of them this theme has.
+---@param colours table<string, string>
+---@return string[]
+function theme.optional(colours)
+	local list = {} ---@type string[]
+	for token in pairs(OPTIONAL) do
+		if colours[token] ~= nil then list[#list + 1] = token end
+	end
+	table.sort(list)
+	return list
+end
 
 -- What is filled with a color rather than written or drawn in it, and so can have a gradient.
-local FILLS = { bg = true, sidebar = true, bar = true, surface = true, elevated = true, menu = true, button = true, buttonHover = true, field = true, play = true, current = true, hover = true, topbar = true }
+local FILLS = { bg = true, sidebar = true, bar = true, surface = true, elevated = true, menu = true, button = true, buttonHover = true, field = true, play = true, current = true, hover = true, topbar = true, display = true }
 
 ---@param token string
 ---@return boolean
@@ -357,21 +370,28 @@ local MIN_PIXEL_HEIGHT = 15
 local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999, circle = 999 }
 
 -- What can have a style of its own in a theme, and what of it. Everything else follows the theme's corners and lines.
----@type { key: string, lines: boolean? }[]
+---@class beat.ThemePartKind
+---@field key string
+---@field lines boolean?
+---@field edges boolean? # Whether it can stand out or be set in
+---@field frame boolean? # Whether it is the panels of the window, which have a frame between them and no corners
+
+---@type beat.ThemePartKind[]
 local PARTS = {
-	{ key = "buttons", lines = true },
-	{ key = "play" },
-	{ key = "controls", lines = true },
-	{ key = "fields", lines = true },
+	{ key = "buttons", lines = true, edges = true },
+	{ key = "play", edges = true },
+	{ key = "controls", lines = true, edges = true },
+	{ key = "fields", lines = true, edges = true },
 	{ key = "covers" },
-	{ key = "rows" },
-	{ key = "cards", lines = true },
-	{ key = "menus", lines = true },
-	{ key = "dialogs", lines = true }
+	{ key = "rows", edges = true },
+	{ key = "cards", lines = true, edges = true },
+	{ key = "menus", lines = true, edges = true },
+	{ key = "dialogs", lines = true, edges = true },
+	{ key = "panels", edges = true, frame = true }
 }
 
 --- The parts a theme can say something of, in the order they are shown.
----@return { key: string, lines: boolean? }[]
+---@return beat.ThemePartKind[]
 function theme.parts() return PARTS end
 
 -- How much of a corner each roundness has. Square takes the pills and the round buttons with it.
@@ -381,6 +401,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@class beat.ThemePart
 ---@field corners number?
 ---@field border number?
+---@field edge ("raised"|"sunken"|"flat")? # Lines of light and shadow around it, instead of its own
+---@field gap number? # How thick the frame around the page is, before the scale
 
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook
@@ -396,7 +418,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
----@field press ("ripple"|"glow"|"none")?
+---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 
@@ -458,7 +480,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field playInk string # What is written on a play button
 ---@field parts table<string, beat.ThemePart?> # What a part has instead of the corners and lines of the rest
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
----@field press "ripple"|"glow"|"none" # What a press looks like
+---@field press "ripple"|"glow"|"sink"|"none" # What a press looks like
 ---@field playerBar beat.PlayerBarLayout? # What is in the player bar, where it is not what beat puts there
 ---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field glass number # How see-through the window is, from nought to one
@@ -471,6 +493,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
 ---@field space fun(self: beat.Theme, value: number): number
 ---@field px fun(self: beat.Theme, value: number): number
+---@field edge fun(self: beat.Theme, part: string, instead: ("raised"|"sunken")?): beat.ui.Edge?
 ---@field stroke fun(self: beat.Theme, part: string?): number
 ---@field type fun(self: beat.Theme, name: string): number
 ---@field radius fun(self: beat.Theme, name: string, part: string?): number
@@ -746,7 +769,37 @@ end
 ---@return number
 function Theme:stroke(part)
 	local own = part ~= nil and self.parts[part] or nil
+	-- The light and the shadow are its lines.
+	if own?.edge == "raised" or own?.edge == "sunken" then return 0 end
 	return self:px(own?.border or self.border)
+end
+
+---@param colour string
+---@return wonderland.Color
+local function channels(colour)
+	local r, g, b, a = parse(colour)
+	return { r = r / 255, g = g / 255, b = b / 255, a = a / 255 }
+end
+
+--- The light and the dark side of a part that stands out or is set in, and nothing for one that is flat.
+---@param part string
+---@param instead ("raised"|"sunken")? # Whatever the part itself says
+---@return beat.ui.Edge?
+function Theme:edge(part, instead)
+	local own = instead or self.parts[part]?.edge
+	if own == nil or own == "flat" then return nil end
+	local cache = self:cache()
+	local edges = cache.edges
+	if edges == nil then
+		edges = {}
+		cache.edges = edges
+	end
+	local known = edges[own]
+	if known == nil then
+		known = edge.new(channels(self.colors.edgeLight or "#ffffff66"), channels(self.colors.edgeDark or "#000000a0"), own == "sunken", math.max(1, self:px(1)))
+		edges[own] = known
+	end
+	return known
 end
 
 ---@param name string

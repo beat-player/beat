@@ -16,6 +16,7 @@
 -- With reduced motion on, the circle is replaced by the control's own box lit for a moment and
 -- faded: the same press, without anything moving across the screen.
 local wonderland = require("wonderland")
+local edge = require("beat-ui.edge")
 local time = wonderland.time
 
 local ripple = {}
@@ -31,6 +32,9 @@ local FLAT_HOLD = 0.1
 local FLAT_FADE = 0.16
 -- Where the lit control is the look that was chosen it has to be seen on its own.
 local GLOW_ALPHA = 0.22
+-- One that is pushed in is darker, for as long as it is held and long enough to be seen for a quick one.
+local SINK_ALPHA = 0.28
+local SINK_LEAST, SINK_MOST = 0.09, 10
 
 -- How much of the foreground a press lays over what is under it. A finger hides its own mark, so it
 -- can be twice as strong as the one a mouse leaves.
@@ -46,8 +50,8 @@ local SLOT_COUNT = 6
 ---@type boolean
 ripple.reduced = false
 
---- What a press looks like: a circle that grows, the control lit for a moment, or nothing.
----@type "ripple"|"glow"|"none"
+--- What a press looks like: a circle that grows, the control lit for a moment or pushed in while it is held, or nothing.
+---@type "ripple"|"glow"|"sink"|"none"
 ripple.look = "ripple"
 
 ---@class beat.ui.RippleSlot
@@ -62,6 +66,7 @@ ripple.look = "ripple"
 ---@field endAt number
 ---@field radius number # How far the farthest corner is from the press, which is as big as it gets
 ---@field alpha number
+---@field sunk boolean # Pushed in
 ---@field flat boolean # Reduced motion: the box lit rather than a circle growing
 
 --- The key a control gives its press: a name of its own, or the place in the frame the element
@@ -72,6 +77,7 @@ ripple.look = "ripple"
 --- Each handler is made once with the record, not per frame, so attaching a press allocates nothing.
 ---@class beat.ui.RippleRecord
 ---@field key beat.ui.RippleKey # The control's key: a number of its own when the component gave none
+---@field edge beat.ui.Edge? # What the control has around it, which is drawn with the mark
 ---@field colour string? # What it was last told to draw in
 ---@field tint wonderland.Color # That colour, with alpha written per frame
 ---@field slot beat.ui.RippleSlot?
@@ -95,6 +101,7 @@ for at = 1, SLOT_COUNT do
 		endAt = 0,
 		radius = 0,
 		alpha = 0,
+		sunk = false,
 		flat = false
 	}
 end
@@ -205,7 +212,11 @@ end
 ---@param record beat.ui.RippleRecord
 ---@param canvas wonderland.Canvas
 local function draw(record, canvas)
-	local slot = record.slot
+	local slot, look = record.slot, record.edge
+	local isSunk = slot ~= nil and not slot.free and slot.sunk and time.now() < slot.endAt
+	if look ~= nil then
+		edge.box(canvas, look, canvas.boxX, canvas.boxY, canvas.boxWidth, canvas.boxHeight, canvas.boxRadius, look.isSunken ~= isSunk)
+	end
 	if slot == nil or slot.free then return end
 
 	local now = time.now()
@@ -228,6 +239,13 @@ local function draw(record, canvas)
 	channels.a = slot.alpha * fade
 
 	local boxX, boxY = canvas.boxX, canvas.boxY
+	if slot.sunk then
+		channels.r, channels.g, channels.b, channels.a = 0, 0, 0, slot.alpha
+		canvas:rect(boxX, boxY, boxWidth, boxHeight, channels, cornerRadius(canvas))
+		-- The next one may be drawn in its own color again.
+		record.colour = nil
+		return
+	end
 	if slot.flat then
 		canvas:rect(boxX, boxY, boxWidth, boxHeight, channels, cornerRadius(canvas))
 		return
@@ -371,12 +389,14 @@ function ripple.press(key, x, y, width, height, touch, at)
 
 	local now = at or time.now()
 	local isGlow = ripple.look == "glow"
+	local isSunk = ripple.look == "sink"
 	local flat = ripple.reduced or isGlow
 
 	slot.x, slot.y = x, y
 	slot.width, slot.height = width, height
 	slot.start = now
-	slot.alpha = isGlow and GLOW_ALPHA or touch and TOUCH_ALPHA or MOUSE_ALPHA
+	slot.sunk = isSunk
+	slot.alpha = isSunk and SINK_ALPHA or isGlow and GLOW_ALPHA or touch and TOUCH_ALPHA or MOUSE_ALPHA
 	slot.flat = flat
 
 	-- The farthest corner is what the circle has to reach to cover the whole control.
@@ -384,7 +404,9 @@ function ripple.press(key, x, y, width, height, touch, at)
 	local dy = y > height - y and y or height - y
 	slot.radius = math.sqrt(dx * dx + dy * dy) + 1
 
-	if flat then
+	if isSunk then
+		slot.fadeAt, slot.endAt = now + SINK_MOST, now + SINK_MOST
+	elseif flat then
 		slot.fadeAt = now + FLAT_HOLD
 		slot.endAt = slot.fadeAt + FLAT_FADE
 	else
@@ -406,7 +428,13 @@ function ripple.release(key, at)
 	if record == nil then return end
 
 	local slot = record.slot
-	if slot == nil or slot.free or slot.flat then return end
+	if slot == nil or slot.free then return end
+	if slot.sunk then
+		slot.endAt = math.max(at or time.now(), slot.start + SINK_LEAST)
+		slot.fadeAt = slot.endAt
+		return
+	end
+	if slot.flat then return end
 
 	local now = at or time.now()
 	if now > slot.fadeAt then
@@ -526,8 +554,9 @@ end
 ---@param element wonderland.Element
 ---@param key beat.ui.RippleKey? # A string for a control that keeps its identity across frames; default its place in the frame
 ---@param colour string # The mark's colour at full strength; the press's ink is this at a share of its alpha
+---@param look beat.ui.Edge? # What the control has around it
 ---@return wonderland.Element
-function ripple.attach(element, key, colour)
+function ripple.attach(element, key, colour, look)
 	if key == nil then key = element.index end
 
 	local record = records[key]
@@ -544,6 +573,7 @@ function ripple.attach(element, key, colour)
 	end
 
 	tint(record, colour)
+	record.edge = look
 	element:onPress(record.press)
 	element:onPressEnd(record.release)
 
@@ -552,7 +582,7 @@ function ripple.attach(element, key, colour)
 		free(slot)
 		slot = nil
 	end
-	if slot ~= nil and record.draw ~= nil then element:canvas(record.draw) end
+	if slot ~= nil and record.draw ~= nil then element:canvas(record.draw) else edge.attach(element, look) end
 
 	return element
 end

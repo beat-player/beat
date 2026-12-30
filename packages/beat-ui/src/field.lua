@@ -3,6 +3,7 @@
 -- outside it leaves them at the field's origin with the wrong line height.
 local wonderland = require("wonderland")
 local cache = require("beat-ui.cache")
+local edge = require("beat-ui.edge")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -56,6 +57,7 @@ function field.view(ctx, props)
 		oninput = props.oninput,
 		onsubmit = props.onsubmit
 	})
+	edge.attach(input, ctx:edge("fields"))
 	input:children(text(shown):style(styles.text))
 	return input
 end

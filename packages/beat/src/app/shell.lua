@@ -10,6 +10,7 @@ local onboarding = require("beat.app.components.onboarding")
 local metrics = require("beat.app.components.helpers.metrics")
 local sidebar = require("beat.app.components.chrome.sidebar")
 local topbar = require("beat.app.components.chrome.topbar")
+local edge = require("beat-ui.edge")
 local Backdrop = require("beat.app.services.appearance.backdrop")
 local playerBar = require("beat.app.components.chrome.player_bar")
 local mobileNav = require("beat.app.components.chrome.mobile_nav")
@@ -335,6 +336,37 @@ local function clipStyle(ctx, bodyHeight)
 	return sty():column():wrel(1.0):h(bodyHeight)
 end
 
+--- The page's own box, which leaves the frame its right side: what scrolls there has its bar along it.
+---@param ctx beat.ui.Context
+---@param bodyHeight number
+---@param gap number
+---@return wonderland.StyleBuilder
+local function framedStyle(ctx, bodyHeight, gap)
+	return clipStyle(ctx, bodyHeight):pad(0, gap, 0, 0)
+end
+
+--- The frame a skin puts around the page, drawn over the room at its sides: the page is as large as it would be
+--- without one.
+---@param ctx beat.ui.Context
+---@param gap number
+---@return { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }
+local function pageFrame(ctx, gap)
+	local theme = ctx.theme --[[@as beat.Theme]]
+	local colour = theme:color(theme.colors.frame ~= nil and "frame" or "sidebar")
+	local look = theme:edge("panels", "sunken")
+	return {
+		box = sty():fill():offset(0, 0),
+		draw = function(canvas)
+			local width, height = canvas.width, canvas.height
+			canvas:rect(0, 0, width, gap, colour)
+			canvas:rect(0, height - gap, width, gap, colour)
+			canvas:rect(0, gap, gap, height - gap * 2, colour)
+			canvas:rect(width - gap, gap, gap, height - gap * 2, colour)
+			if look ~= nil then edge.box(canvas, look, gap - look.width, gap - look.width, width - (gap - look.width) * 2, height - (gap - look.width) * 2, 0, true) end
+		end
+	}
+end
+
 ---@param ctx beat.ui.Context
 ---@param pageHeight number
 ---@param rightWidth number
@@ -537,8 +569,13 @@ function shell.view(app, window)
 	local mainBox = cache.of(uiCtx, mainStyle, "shellMain", pageHeight, rightWidth, topInset) --[[@as wonderland.StyleBuilder]]
 	local main = div():style(mainBox)
 	if not mobile then main:onMouseMove(send.leavePlaylist) end
-	local inner = cache.of(uiCtx, clipStyle, "shellBody", bodyHeight) --[[@as wonderland.StyleBuilder]]
+	local gap = mobile and 0 or theme:px(theme.parts.panels?.gap or 0)
+	local inner = cache.of(uiCtx, framedStyle, "shellBody", bodyHeight, gap) --[[@as wonderland.StyleBuilder]]
 	local body = div():style(inner):children(pageClip)
+	if gap > 0 then
+		local around = cache.of(uiCtx, pageFrame, "shellPageFrame", gap) --[[@as { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }]]
+		body:children(div():style(around.box):canvas(around.draw))
+	end
 	-- A phone has no top bar: the page begins under the status bar, and the back gesture is the
 	-- system's rather than a chevron's. A desktop keeps the bar with its search field and settings.
 	if mobile then

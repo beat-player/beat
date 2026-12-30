@@ -37,7 +37,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 ---@field playButtons boolean?
----@field press ("ripple"|"glow"|"none")?
+---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field playerBar beat.PlayerBarLayout?
 ---@field problem string? # The first thing wrong with it
 
@@ -180,6 +180,14 @@ function files.from(id, name, data)
 				own.border = part.lines and within(border, 0, 6) or nil
 				if own.border == nil then wrong(part.lines and 'The border of "' .. part.key .. '" should be a number' or '"' .. part.key .. '" has no border') end
 			end
+			local edge, gap = said.edge, said.gap
+			if edge ~= nil and edge ~= "theme" then
+				if part.edges and (edge == "raised" or edge == "sunken" or edge == "flat") then own.edge = edge else wrong('The edge of "' .. part.key .. '" should be raised, sunken or flat') end
+			end
+			if gap ~= nil then
+				own.gap = part.frame and within(gap, 0, 16) or nil
+				if own.gap == nil then wrong(part.frame and 'The gap of "panels" should be a number' or '"' .. part.key .. '" has no gap') end
+			end
 			if next(own) ~= nil then made.parts[part.key] = own end
 		elseif said ~= nil then
 			wrong('"' .. part.key .. '" should be a list like { "corners": 0 }')
@@ -200,10 +208,10 @@ function files.from(id, name, data)
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
-	if data.press == "ripple" or data.press == "glow" or data.press == "none" then
+	if data.press == "ripple" or data.press == "glow" or data.press == "sink" or data.press == "none" then
 		made.press = data.press
 	elseif data.press ~= nil then
-		wrong('"press" should be ripple, glow or none')
+		wrong('"press" should be ripple, glow, sink or none')
 	end
 	if data.playerBar ~= nil then made.playerBar = widgets.parse(data.playerBar, wrong) end
 	return made
@@ -364,7 +372,7 @@ function files.create(from, accent, scale, said)
 	end
 
 	local tokens = theme.tokens()
-	if from.colors.topbar ~= nil then tokens[#tokens + 1] = "topbar" end
+	for _, token in ipairs(theme.optional(from.colors)) do tokens[#tokens + 1] = token end
 	local lines = {
 		"{",
 		'	"name": "My skin' .. (number > 1 and " " .. number or "") .. '",',
@@ -396,6 +404,8 @@ function files.create(from, accent, scale, said)
 			local says = {}
 			if own.corners ~= nil then says[#says + 1] = '"corners": ' .. own.corners end
 			if own.border ~= nil then says[#says + 1] = '"border": ' .. own.border end
+			if own.edge ~= nil then says[#says + 1] = '"edge": "' .. own.edge .. '"' end
+			if own.gap ~= nil then says[#says + 1] = '"gap": ' .. own.gap end
 			table.insert(lines, #lines - 1, '	"' .. part.key .. '": { ' .. table.concat(says, ", ") .. " },")
 		end
 	end

@@ -34,6 +34,7 @@
 ---@field types table<string, number>? # Scaled type sizes by their name, when the theme keeps them
 ---@field mix number? # The crossfade step the theme is drawn at, when it is mixing
 ---@field cache (fun(self: beat.ui.Theme): beat.ui.CacheSlot<unknown>)? # A table of what is built from this theme; absent on a theme a test makes by hand
+---@field edge (fun(self: beat.ui.Theme, part: string, instead: ("raised"|"sunken")?): beat.ui.Edge?)? # The light and the dark side a part has
 
 --- What a context is made from. beat fills this in from the live app; a test may make one by hand.
 ---@class beat.ui.ContextValues
@@ -61,6 +62,7 @@
 ---@field color fun(self: beat.ui.Context, token: string, alpha: number?): string
 ---@field ground fun(self: beat.ui.Context, token: string): string
 ---@field fill fun(self: beat.ui.Context, style: wonderland.StyleBuilder, token: string, isGround: boolean?): wonderland.StyleBuilder
+---@field edge fun(self: beat.ui.Context, part: string): beat.ui.Edge?
 ---@field px fun(self: beat.ui.Context, value: number): number
 ---@field space fun(self: beat.ui.Context, value: number): number
 ---@field stroke fun(self: beat.ui.Context, part: string?): number
@@ -113,6 +115,14 @@ function Context:fill(style, token, isGround)
 	local fill = self.theme.fill
 	if fill ~= nil then return fill(self.theme, style, token, isGround) end
 	return style:bg(isGround and self:ground(token) or self:color(token))
+end
+
+--- The light and the dark side a part of the app has, where the theme gives it any.
+---@param part string
+---@return beat.ui.Edge?
+function Context:edge(part)
+	local made = self.theme.edge
+	return made ~= nil and made(self.theme, part) or nil
 end
 
 ---@param token string # A colour token, or a colour literal the theme passes through

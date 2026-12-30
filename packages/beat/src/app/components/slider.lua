@@ -8,6 +8,8 @@
 local wonderland = require("wonderland")
 local styles = require("beat.app.components.helpers.styles")
 
+local edge = require("beat-ui.edge")
+
 local div, sty = wonderland.div, wonderland.sty
 
 local slider = {}
@@ -54,6 +56,9 @@ local slider = {}
 ---@field trackHeight number
 ---@field thumbSize number
 ---@field radius number
+---@field groove beat.ui.Edge? # What the line is set in, and the nub stands out by, where the theme has edges
+---@field key beat.ui.Edge?
+---@field keyColour string
 ---@field draw fun(canvas: wonderland.Canvas)
 
 --- Where a value sits between the two ends of a slider, 0 at the left one and 1 at the right.
@@ -122,6 +127,17 @@ local function drawFor(state)
 		-- rounded rectangle and not a circle of triangles: the corner shader antialiases it the
 		-- way it did the box, while a small fan reads as a pixelated circle.
 		local thumbY = math.floor((canvas.height - thumbSize) / 2 + 0.5)
+		local groove, key = state.groove, state.key
+		if groove ~= nil then edge.box(canvas, groove, 0, y - 1, canvas.width, trackHeight + 2, 0, true) end
+		if key ~= nil and thumbSize > 0 then
+			-- The nub of a groove is a key: narrower than it is tall.
+			local wide = math.floor(thumbSize * 0.8 + 0.5)
+			local x, tall = math.floor(showed * travel + (thumbSize - wide) / 2 + 0.5), math.min(canvas.height, thumbSize + 4)
+			local top = math.floor((canvas.height - tall) / 2)
+			canvas:rect(x, top, wide, tall, state.keyColour, 0)
+			edge.box(canvas, key, x, top, wide, tall, 0, false)
+			return
+		end
 		canvas:rect(math.floor(showed * travel + 0.5), thumbY, thumbSize, thumbSize, state.thumbColour, thumbSize / 2)
 	end
 end
@@ -186,6 +202,7 @@ function slider.view(app, props)
 			trackHeight = trackHeight,
 			thumbSize = thumbSize,
 			radius = radius,
+			keyColour = "",
 			draw = noDraw
 		}
 		record.draw = drawFor(record)
@@ -198,6 +215,11 @@ function slider.view(app, props)
 	-- not by the track's thickness, so a slider that changes thickness keeps the draw it had but
 	-- must not keep the old line under the nub.
 	record.trackHeight, record.radius = trackHeight, radius
+	local hasEdges = theme:edge("controls") ~= nil
+	record.groove = hasEdges and theme:edge("controls", "sunken") or nil
+	record.key = hasEdges and theme:edge("controls", "raised") or nil
+	record.keyColour = hasEdges and theme:color("button") or ""
+	if hasEdges then record.radius = 0 end
 
 	local sliderElement = div():style(kept.track):slider({
 		value = props.value,

@@ -33,8 +33,8 @@ function themePart.view(app, overlay, window)
 	local body = dialog.new(app, window, 460, true)
 
 	---@param label string
-	---@param key "corners"|"border"
-	---@param choices { label: string, value: number? }[]
+	---@param key "corners"|"border"|"edge"
+	---@param choices { label: string, value: (number|string)? }[]
 	local function choose(label, key, choices)
 		local options = {} ---@type beat.components.SettingsOption[]
 		for at, choice in ipairs(choices) do
@@ -47,8 +47,9 @@ function themePart.view(app, overlay, window)
 			control
 		), line + theme:px(6) + height)
 	end
-	choose("Corners", "corners", parts.CORNERS)
+	if part.corners then choose("Corners", "corners", parts.CORNERS) end
 	if part.lines then choose("Lines", "border", parts.LINES) end
+	if part.edges then choose("Edges", "edge", parts.EDGES) end
 	return body:view({ title = part.label, actions = { dialog.button(app, ctx, "Done", CLOSE, "primary") } })
 end
 

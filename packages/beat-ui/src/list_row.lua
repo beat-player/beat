@@ -84,7 +84,7 @@ function listRow.view(ctx, props)
 		row:onClick(props.onClick)
 		-- A row that answers a press is a row that shows one: the mark of its own ink, inside the
 		-- rounded box it is drawn in.
-		ripple.attach(row, props.key, ctx:color("text"))
+		ripple.attach(row, props.key, ctx:color("text"), props.active and ctx:edge("rows") or nil)
 	end
 	local children = props.children
 	if children ~= nil then row:children(children) end

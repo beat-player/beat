@@ -65,7 +65,7 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 	else
 		-- A step lighter than every panel a button sits on -- the page, a card's `surface`, a
 		-- dialog's `elevated` -- so a secondary button is a button wherever it is drawn.
-		colour = ctx:color("text")
+		colour = ctx:color("buttonText")
 		border = ctx:color("border")
 		hoverBorder = ctx:color("border")
 	end
@@ -116,7 +116,7 @@ function button.view(ctx, props)
 	-- The press mark is the ink of what the button says, except on the filled action, where the
 	-- accent is the fill and its ink is the only thing a mark can be seen in.
 	local tint = (variant == "primary" or variant == "danger") and styles.colour or ctx:color("text")
-	ripple.attach(element, props.key, tint)
+	ripple.attach(element, props.key, tint, variant ~= "quiet" and ctx:edge("buttons") or nil)
 
 	if props.icon ~= nil then
 		element:children(icon.glyph(ctx, props.icon, ctx:px(16), styles.colour))

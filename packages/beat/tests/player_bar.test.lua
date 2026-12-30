@@ -164,7 +164,9 @@ test.it("does not take more widgets than there is any use for", function()
 end)
 
 test.it("writes a bar as it was read", function()
-	for _, layout in ipairs({ widgets.DEFAULT, assert(skin(MEDIA).playerBar) }) do
+	local keys = [[{ "left": [{ "widget": "row", "pad": 6, "width": 300, "fill": "display", "edge": "sunken", "items": ["cover", "text"] }],
+		"center": [{ "widget": "controls", "keys": true, "keyWidth": 40, "pictures": { "play": "pictures/play.png", "playPressed": "down.png" } }] }]]
+	for _, layout in ipairs({ widgets.DEFAULT, assert(skin(MEDIA).playerBar), assert(skin(keys).playerBar) }) do
 		local once = widgets.write(layout)
 		local again = skin(once)
 		test.equal(again.problem, nil)
@@ -192,6 +194,25 @@ test.it("keeps everything in the bar and off each other, however wide the window
 			test.truthy(hasControls, "the controls are there at " .. width)
 		end
 	end
+end)
+
+test.it("keeps what is in a display inside it", function()
+	local theme = themed('{ "left": [{ "widget": "row", "pad": 6, "width": 300, "fill": "display", "items": ["cover", { "widget": "text", "width": 900 }] }], "center": ["controls"] }')
+	for width = 760, 2000, 90 do
+		local list = places.of(theme, width).list
+		local display = assert(list[1])
+		test.equal(display.widget.widget, "row")
+		for at = 2, 3 do
+			local place = assert(list[at])
+			test.truthy(place.x >= display.x + 6 and place.x + place.width <= display.x + display.width - 6, "at " .. width)
+			test.truthy(place.y >= display.y + 6 and place.y + place.height <= display.y + display.height - 6)
+		end
+	end
+end)
+
+test.it("a button's picture is one of the skin's own", function()
+	test.truthy(skin('{ "left": [{ "widget": "controls", "pictures": { "play": "../secret.png" } }] }').problem ~= nil)
+	test.truthy(skin('{ "left": [{ "widget": "controls", "pictures": { "eject": "a.png" } }] }').problem ~= nil)
 end)
 
 test.it("puts the middle in the middle of the window", function()

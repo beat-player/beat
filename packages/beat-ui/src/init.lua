@@ -29,7 +29,8 @@ local ui = {}
 ---@field card fun(ctx: beat.ui.Context, props: beat.ui.CardProps): wonderland.Element
 ---@field listRow fun(ctx: beat.ui.Context, props: beat.ui.ListRowProps): wonderland.Element
 ---@field rating fun(ctx: beat.ui.Context, props: beat.ui.RatingProps): wonderland.Element
----@field ripple fun(element: wonderland.Element, key: beat.ui.RippleKey?, colour: string): wonderland.Element # Shows a press on a control of the plugin's own: see `beat-ui.ripple`
+---@field ripple fun(element: wonderland.Element, key: beat.ui.RippleKey?, colour: string, look: beat.ui.Edge?): wonderland.Element # Shows a press on a control of a component's own
+---@field edge fun(element: wonderland.Element, look: beat.ui.Edge?): wonderland.Element # Draws the sides of a box that stands out or is set in
 
 ui.version = "0.1.3"
 ui.Context = require("beat-ui.context")
@@ -45,5 +46,6 @@ ui.card = require("beat-ui.card").view
 ui.listRow = require("beat-ui.list_row").view
 ui.rating = require("beat-ui.rating").view
 ui.ripple = require("beat-ui.ripple").attach
+ui.edge = require("beat-ui.edge").attach
 
 return ui

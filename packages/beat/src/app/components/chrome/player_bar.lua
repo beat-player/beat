@@ -52,14 +52,18 @@ end
 
 -- What the bar's controls send, made once rather than once per frame: the bar is built on every
 -- frame it is on, and a message names the action rather than the frame.
+---@type beat.AnyMessage
 local TOGGLE_PLAY = { type = "togglePlay" }
+---@type beat.AnyMessage
 local PREVIOUS = { type = "previous" }
 ---@type beat.NextMessage
 local NEXT = { type = "next" }
+---@type beat.AnyMessage
 local SHUFFLE = { type = "shuffle" }
 local SHUFFLE_MENU = { type = "open", overlay = "menu", menu = "shuffle" }
 ---@type beat.OpenMessage
 local SKIP_MENU = { type = "open", overlay = "menu", menu = "skip" }
+---@type beat.AnyMessage
 local REPEAT = { type = "repeat" }
 local OPEN_NOW_PLAYING = { type = "open", overlay = "now_playing" }
 local TOGGLE_BAR_VOLUME = { type = "toggleBarVolume" }
@@ -238,7 +242,8 @@ end
 ---@param name string
 ---@return string
 local function colourOf(theme, name)
-	return name:sub(1, 1) == "#" and name or theme:color(name)
+	if name:sub(1, 1) == "#" then return name end
+	return theme:color(theme.colors[name] ~= nil and name or name == "displayText" and "accent" or "text")
 end
 
 --- How a text is written.
@@ -299,6 +304,10 @@ local function barStyles(theme, width)
 				box:justify(widget.align --[[@as "center"|"end"]])
 				styles.shortInks[at] = inkOf(theme, widget, nil)
 			end
+		end
+		if widget.widget == "row" or widget.widget == "stack" then
+			box:radius(theme:radius("sm", "fields"))
+			if widget.fill ~= nil then theme:fill(box, theme.colors[widget.fill] ~= nil and widget.fill or "field") end
 		end
 		styles.boxes[at] = box
 	end
@@ -430,11 +439,13 @@ local behindVersion
 ---@param ctx beat.ui.Context
 ---@param size number
 ---@param key string
+---@param isRaised boolean
+---@param width number?
 ---@return wonderland.Element
-local function shuffleControl(theme, ctx, size, key)
+local function shuffleControl(theme, ctx, size, key, isRaised, width)
 	local mode = desktopBuild.shuffleMode
 	local badge = SHUFFLE_BADGES[mode]
-	if badge == nil then return ui.iconButton(ctx, { name = "shuffle", size = size, onClick = SHUFFLE, active = mode ~= "off", key = key }) end
+	if badge == nil then return ui.iconButton(ctx, { name = "shuffle", size = size, onClick = SHUFFLE, active = mode ~= "off", key = key, raised = isRaised, width = width }) end
 	local mark = shuffleMarkStyles(theme, size, theme:color("bar"))
 	local glyph = math.max(SHUFFLE_GLYPH_MIN, math.floor(size * SHUFFLE_GLYPH_SCALE + 0.5))
 	return ui.iconButton(ctx, {
@@ -444,8 +455,47 @@ local function shuffleControl(theme, ctx, size, key)
 			div():style(mark.badge):children(iconGlyph(ctx, badge, mark.badgeGlyph, theme:color("accent")))
 		}),
 		onClick = SHUFFLE,
+		raised = isRaised,
+		width = width,
 		key = key
 	})
+end
+
+-- What each button sends.
+---@type table<string, beat.AnyMessage>
+local CLICKS = { shuffle = SHUFFLE, previous = PREVIOUS, play = TOGGLE_PLAY, next = NEXT, ["repeat"] = REPEAT }
+
+--- A button the skin drew itself, once its picture is there.
+---@param app beat.App
+---@param styles beat.components.chrome.PlayerBarStyles
+---@param widget beat.Widget
+---@param name string
+---@param width number
+---@param height number
+---@return wonderland.Element?
+local function drawnFace(app, styles, widget, name, width, height)
+	local drawn = widget.pictures
+	if drawn == nil then return nil end
+	local shown = name == "play" and desktopBuild.playing and drawn.pause ~= nil and "pause" or name
+	local file = drawn[shown]
+	local asset = file ~= nil and app.services.backdrop:picture(file) or nil
+	if asset == nil then return nil end
+	---@param of wonderland.Asset
+	---@return wonderland.StyleBuilder
+	local function face(of)
+		local key = ("face:%s:%d:%d"):format(tostring(of.texture), width, height)
+		local style = styles.pictures[key]
+		if style == nil then
+			style = sty():size(width, height):image(of.texture, of.uv)
+			styles.pictures[key] = style
+		end
+		return style
+	end
+	local made = div():style(face(asset))
+	local held = drawn[shown .. "Pressed"]
+	local pressed = held ~= nil and app.services.backdrop:picture(held) or nil
+	if pressed ~= nil then made:active(face(pressed)) end
+	return made
 end
 
 ---@param at number
@@ -455,28 +505,40 @@ local function controls(at)
 	local widget = assert(styles.places[at]).widget
 	local size = theme:px(widget.size --[[@as number?]] or 28)
 	local made = {} ---@type wonderland.Element[]
+	local keys = widget.keys == true
+	local keyWidth = widget.keyWidth ~= nil and theme:px(widget.keyWidth) or nil
 	for index, name in ipairs(widget.buttons or places.BUTTONS) do
 		local key = "playerBar." .. name .. at .. ":" .. index
+		local own = name == "play" and theme:px(widget.playSize or 38) or size
+		local face = drawnFace(app, styles, widget, name, keyWidth or own, own)
 		local button ---@type wonderland.Element
-		if name == "play" then
-			local play = theme:px(widget.playSize or 38)
-			local glyph = math.floor(play * PLAY_GLYPH_SCALE + 0.5)
+		if face ~= nil then
+			button = face:onClick(CLICKS[name])
+		elseif name == "play" and not keys then
+			local glyph = math.floor(own * PLAY_GLYPH_SCALE + 0.5)
 			local mark = desktopBuild.loading and spinner.view(app, glyph, theme.playInk)
 				or iconGlyph(ctx, desktopBuild.playing and "pause" or "play", glyph, theme.playInk)
-			local style = theme:fill(sty():size(play, play):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
+			local style = theme:fill(sty():size(own, own):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
 			button = div():style(style):onClick(TOGGLE_PLAY):children(mark)
+			local look = theme:edge("play")
+			if look ~= nil then ui.ripple(button, key, theme.playInk, look) end
 		elseif name == "shuffle" then
-			button = shuffleControl(theme, ctx, size, key)
-			button:onContextMenu(SHUFFLE_MENU)
-		elseif name == "previous" then
-			button = ui.iconButton(ctx, { name = "previous", size = size, onClick = PREVIOUS, key = key })
-		elseif name == "next" then
-			button = ui.iconButton(ctx, { name = "next", size = size, onClick = NEXT, key = key })
-			button:onContextMenu(SKIP_MENU)
+			button = shuffleControl(theme, ctx, size, key, keys, keyWidth)
 		else
-			local mode = desktopBuild.repeatMode
-			button = ui.iconButton(ctx, { name = mode == "one" and "repeatOne" or "repeat", size = size, onClick = REPEAT, active = mode ~= "off", key = key })
+			local isOn = name == "repeat" and desktopBuild.repeatMode ~= "off"
+			local icon = name == "play" and (desktopBuild.playing and "pause" or "play")
+				or name == "repeat" and desktopBuild.repeatMode == "one" and "repeatOne" or name
+			button = ui.iconButton(ctx, {
+				name = icon,
+				size = own,
+				width = keyWidth,
+				raised = keys,
+				onClick = CLICKS[name],
+				active = isOn or keys and name ~= "repeat",
+				key = key
+			})
 		end
+		if name == "shuffle" then button:onContextMenu(SHUFFLE_MENU) elseif name == "next" then button:onContextMenu(SKIP_MENU) end
 		made[index] = button
 	end
 	return div():style(assert(styles.boxes[at])):children(made)
@@ -577,6 +639,8 @@ local function buildWidgets()
 		elseif kind == "picture" then
 			local asset = app.services.backdrop:picture(assert(widget.file))
 			if asset ~= nil then made[#made + 1] = picture(styles, asset, place.x, place.y, place.width, place.height, false) end
+		elseif kind == "row" or kind == "stack" then
+			made[#made + 1] = ui.edge(div():style(assert(styles.boxes[at])), widget.edge ~= nil and theme:edge("panels", widget.edge --[[@as "raised"|"sunken"]]) or nil)
 		elseif kind == "visualizer" then
 			made[#made + 1] = div():style(assert(styles.boxes[at])):children(spectrumBackground.view(app))
 		end
@@ -607,6 +671,11 @@ end
 local function picturesReady(app, theme, styles)
 	local ready = 0
 	if theme.playerBar == nil then return ready end
+	for _, place in ipairs(styles.places) do
+		for _, file in pairs(place.widget.pictures or {}) do
+			if app.services.backdrop:picture(file) ~= nil then ready = ready + 1 end
+		end
+	end
 	for _, place in ipairs(styles.places) do
 		if place.widget.widget == "picture" and app.services.backdrop:picture(assert(place.widget.file)) ~= nil then ready = ready + 1 end
 	end
@@ -734,7 +803,7 @@ function playerBar.view(app, props)
 	desktopBuild.playing, desktopBuild.loading = isPlaying, loading
 	desktopBuild.shuffleMode, desktopBuild.repeatMode = shuffleMode, repeatMode
 
-	local bar = div():style(styles.bar):onMouseMove(hoverClearFor(app)):children(
+	local bar = ui.edge(div():style(styles.bar), theme:edge("panels")):onMouseMove(hoverClearFor(app)):children(
 		memo("playerBar.behind", behind, buildBehind),
 		memo("playerBar.widgets", version, buildWidgets)
 	)

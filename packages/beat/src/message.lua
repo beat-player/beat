@@ -246,8 +246,8 @@
 ---@class beat.ThemePartMessage: beat.MessageFields
 ---@field const type "themePart"
 ---@field part string
----@field key "corners"|"border"
----@field value number? # Nil for the theme's own
+---@field key "corners"|"border"|"edge"
+---@field value (number|string)? # Nil for the theme's own
 ---@class beat.GlassMessage: beat.MessageFields
 ---@field const type "glass"
 ---@field value number
@@ -284,7 +284,7 @@
 ---@field value boolean
 ---@class beat.PressLookMessage: beat.MessageFields
 ---@field const type "pressLook"
----@field value "ripple"|"glow"|"none"
+---@field value "ripple"|"glow"|"sink"|"none"
 ---@class beat.ThemeInstallMessage: beat.MessageFields
 ---@field const type "themeInstall"
 ---@field url string

@@ -26,6 +26,12 @@ local widgets = {}
 ---@field clocks boolean?
 ---@field slider string?
 ---@field file string?
+---@field pad number? # In a row or a stack, around what is in it
+---@field fill string? # And what it is filled with
+---@field edge string?
+---@field keys boolean? # Controls with a face of their own
+---@field keyWidth number?
+---@field pictures table<string, string>? # And the ones drawn by the skin, by the button
 
 ---@class beat.PlayerBarLayout
 ---@field height number?
@@ -128,9 +134,27 @@ local function buttons(value)
 	return list[1] ~= nil and list or nil
 end
 
+-- What a button can look like, besides the names of the buttons.
+local FACES = { shuffle = true, previous = true, play = true, pause = true, next = true, ["repeat"] = true }
+
+---@param value unknown
+local function pictures(value)
+	if type(value) ~= "table" then return nil end
+	local made = {} ---@type table<string, string>
+	for name, file in pairs(value --[[@as table<unknown, unknown>]]) do
+		if type(name) ~= "string" or not FACES[name] and not FACES[name:match("^(.-)Pressed$") or ""] or not theme.isPicture(file) then return nil end
+		made[name] = file --[[@as string]]
+	end
+	return next(made) ~= nil and made or nil
+end
+
+---@param value unknown
+local function fill(value) return type(value) == "string" and theme.isFill(value) and value or nil end
+
 ---@param value unknown
 local function file(value) return theme.isPicture(value) and value or nil end
 
+local EDGE = { raised = true, sunken = true }
 local SIDE = { start = true, center = true, ["end"] = true }
 
 -- What each widget can be told, besides where it is.
@@ -143,19 +167,19 @@ local RULES = {
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
 	progress = { width = width, thickness = { 1, 40 }, thumb = boolean, clocks = boolean, color = colour },
-	controls = { size = { 16, 80 }, playSize = { 16, 120 }, gap = { 0, 80 }, buttons = buttons },
+	controls = { size = { 16, 80 }, playSize = { 16, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 16, 200 }, pictures = pictures },
 	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, width = width },
 	open = { size = { 16, 80 } },
 	visualizer = { width = width, height = { 4, 300 } },
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
-	row = { gap = { 0, 200 }, height = { 1, 300 } },
-	stack = { gap = { 0, 200 }, height = { 1, 300 }, align = SIDE }
+	row = { gap = { 0, 200 }, width = width, height = { 1, 300 }, pad = { 0, 40 }, fill = fill, edge = EDGE },
+	stack = { gap = { 0, 200 }, width = width, height = { 1, 300 }, align = SIDE, pad = { 0, 40 }, fill = fill, edge = EDGE }
 }
 -- What is the same for all of them.
 local NUDGE = { -500, 500 }
 -- In what order they are written.
-local ORDER = { "show", "file", "buttons", "size", "playSize", "width", "height", "thickness", "gap", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
+local ORDER = { "show", "file", "buttons", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -265,6 +289,12 @@ local function written(widget, indent)
 		elseif value ~= nil then
 			parts[#parts + 1] = json.encode(key) .. ": " .. (type(value) == "string" and json.encode(value) or tostring(value))
 		end
+	end
+	if widget.pictures ~= nil then
+		local names = {} ---@type string[]
+		for name, file in pairs(widget.pictures) do names[#names + 1] = json.encode(name) .. ": " .. json.encode(file) end
+		table.sort(names)
+		parts[#parts + 1] = '"pictures": { ' .. table.concat(names, ", ") .. " }"
 	end
 	if widget.items ~= nil then parts[#parts + 1] = '"items": ' .. widgets.writeList(widget.items, indent) end
 	return "{ " .. table.concat(parts, ", ") .. " }"

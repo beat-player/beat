@@ -1,6 +1,7 @@
 -- The search pill: a magnifier, a field, and a clear mark once something is typed. The top bar
 -- draws one, and a phone's search page draws one where it has no top bar field to type into.
 local wonderland = require("wonderland")
+local ui = require("beat-ui")
 local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 
@@ -66,7 +67,9 @@ local function buildStyles(ctx, width, height, focused, hasEnd)
 	-- The magnifier, the clear mark and the gaps between them come out of the width the field's
 	-- own box gets: what is left is the text.
 	local areaWidth = width - side * 2 - iconSize - ctx:px(8) - (hasEnd and (clearSize + ctx:px(8)) or 0)
-	return {
+	-- One that is set into the bar is filled as the other text boxes are.
+	local isSet = ctx:edge("fields") ~= nil
+	local styles = {
 		area = sty():w(areaWidth):h(inner):row():align("center"),
 		input = sty()
 			:wrel(1.0):h(inner):row():align("center"):pad(ctx:px(10), 0, ctx:px(10), 0):text(textSize)
@@ -75,13 +78,15 @@ local function buildStyles(ctx, width, height, focused, hasEnd)
 		field = sty():row():wrel(1.0):h(inner):gap(ctx:px(8)):align("center"),
 		pill = sty()
 			:row():w(width):h(height):radius(ctx:radius("full", "fields"))
-			:bg(focused and ctx:color("hover") or ctx:color("elevated")):pad(0, side, 0, side):align("center"),
+			:pad(0, side, 0, side):align("center"),
 		ring = sty()
 			:w(width):h(height):radius(ctx:radius("full", "fields")):border(ctx:stroke("fields"), ctx:color("accent")):offset(-side, 0),
 		clearBox = sty():size(clearSize, clearSize):radius(ctx:radius("full", "fields")):align("center"):justify("center"),
 		clearDraw = clearDraw(ctx:color("muted"), math.max(1, ctx:px(large and 1.75 or 1.25)), ctx:px(large and 5 or 4)),
 		iconSize = iconSize
 	}
+	ctx:fill(styles.pill, isSet and "field" or focused and "hover" or "elevated")
+	return styles
 end
 
 ---@class beat.components.SearchFieldProps
@@ -142,6 +147,7 @@ function searchField.view(ctx, props)
 	end
 
 	local pill = div():style(styles.pill):children(field)
+	ui.edge(pill, ctx:edge("fields"))
 	if focused then pill:children(div():style(styles.ring)) end
 	return pill
 end

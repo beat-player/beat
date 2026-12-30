@@ -148,6 +148,7 @@ local buttonProps = {}
 ---@field timeBox wonderland.StyleBuilder
 ---@field time wonderland.StyleBuilder
 ---@field row wonderland.StyleBuilder
+---@field striped wonderland.StyleBuilder? # For every other one, where the theme has them
 ---@field rowHover wonderland.StyleBuilder
 ---@field starSize number
 ---@field starGap number
@@ -257,6 +258,7 @@ function trackRow.view(app, props)
 			timeBox = sty():w(theme:px(54)):h(rowHeight):column():align("start"):justify("center"),
 			time = theme:s():text(theme:type("sm")):fg(muted),
 			row = rowStyle(theme, width, rowHeight):bg(current ? (theme:color("accent", 0.07)) : (theme:color("surface", 0))),
+			striped = theme.colors.stripe ~= nil and not current and rowStyle(theme, width, rowHeight):bg(theme:color("stripe")) or nil,
 			rowHover = rowStyle(theme, width, rowHeight):bg(theme:color("hover")),
 			starSize = theme:px(14),
 			starGap = theme:px(2)
@@ -291,7 +293,7 @@ function trackRow.view(app, props)
 
 	-- The columns are added to the row one at a time rather than through a table: a row is built
 	-- for every track of every frame, and a list it is only a list of is a table the frame collects.
-	local row = div():style(s.row):hover(s.rowHover):onClick(onClick):onContextMenu(moreFor(track))
+	local row = div():style(index % 2 == 0 and s.striped or s.row):hover(s.rowHover):onClick(onClick):onContextMenu(moreFor(track))
 
 	local info = div():style(s.info):children(text(track.title):style(s.title))
 	if theme.trackArtists then info:children(text(track.artist):style(s.artist)) end

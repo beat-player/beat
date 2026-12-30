@@ -44,6 +44,7 @@ local LEAST = 60
 local PRESSES = {
 	{ label = "Ripple", value = "ripple", message = { type = "pressLook", value = "ripple" } },
 	{ label = "Glow", value = "glow", message = { type = "pressLook", value = "glow" } },
+	{ label = "Press in", value = "sink", message = { type = "pressLook", value = "sink" } },
 	{ label = "Nothing", value = "none", message = { type = "pressLook", value = "none" } }
 }
 
@@ -96,7 +97,14 @@ local TOKENS = {
 	{ "bg", "Page" },
 	{ "sidebar", "Sidebar" },
 	{ "topbar", "Top bar" },
+	{ "buttonText", "Button text" },
 	{ "current", "Current page" },
+	{ "frame", "Frame" },
+	{ "display", "Display" },
+	{ "displayText", "Display text" },
+	{ "stripe", "Every other row" },
+	{ "edgeLight", "Light edge" },
+	{ "edgeDark", "Dark edge" },
 	{ "bar", "Player bar" },
 	{ "surface", "Cards" },
 	{ "elevated", "Dialogs" },
@@ -503,7 +511,7 @@ local function madeOf(file, token)
 	if made ~= nil then return tone.describe(made) end
 	local colour = file.palette[token]
 	if colour ~= nil then return colour:sub(1, 7) end
-	if token == "topbar" then return "Same as page" end
+	if themeModule.follows(token) == nil then return token == "topbar" and "Same as page" or "Not used" end
 	return "Same as " .. (TOKEN_NAMES[themeModule.follows(token) or ""] or ""):lower()
 end
 

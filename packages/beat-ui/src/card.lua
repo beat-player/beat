@@ -3,6 +3,7 @@
 -- height is the caller's when it needs one, and otherwise the content plus the padding and gaps.
 local wonderland = require("wonderland")
 local cache = require("beat-ui.cache")
+local edge = require("beat-ui.edge")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -78,7 +79,7 @@ function card.view(ctx, props)
 	end
 	for _, child in ipairs(props.children or {}) do children[#children + 1] = child end
 
-	return div():style(styles.panel):children(children)
+	return edge.attach(div():style(styles.panel), ctx:edge("cards")):children(children)
 end
 
 return { view = card.view }

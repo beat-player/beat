@@ -145,7 +145,7 @@ function settingsList.group(app, props)
 	end
 	-- The rows are handed over one at a time: a group is built on every frame of a scroll, and a
 	-- table it is only a list of is a table the frame does not need.
-	local box = div():style(group.box)
+	local box = ui.edge(div():style(group.box), theme:edge("cards"))
 	addRows(box, props.rows, separator)
 	if props.title == nil then return box, boxHeight end
 

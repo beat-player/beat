@@ -53,7 +53,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
 | `playButtons` | `false` for covers without a play button on them. |
-| `press` | What a click looks like: `ripple`, `glow` or `none`. |
+| `press` | What a click looks like: `ripple`, `glow`, `sink`, which pushes a button in for as long as it is held, or `none`. |
 | `playerBar` | What is in the player bar and where. See below. |
 | `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
 | `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
@@ -86,6 +86,12 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `cards` | The boxes on the settings pages |
 | `menus` | Menus, the queue and other small panels |
 | `dialogs` | Dialogs |
+| `panels` | The sidebar, the top bar, the page and the player bar. They have an `edge` and a `gap`, and nothing else. |
+
+`edge` gives a part a light and a dark side, as old apps had: `raised` stands out, `sunken` is set in. It is drawn
+instead of the part's lines, and `covers` can't have one. With raised `panels` the page is set into the window, and `gap`
+is how thick the frame around it is, from 0 to 16. Sliders become grooves with a key on them when `controls` has an edge.
+For buttons that look like keys use it with `"press": "sink"`.
 
 `corners` takes what it takes for the whole skin. `border` is how thick the lines are; `play`, `covers` and `rows`
 have none.
@@ -132,17 +138,25 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `cover` | `size` |
 | `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
 | `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
-| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `next` and `repeat` in the order you want; `size`, `playSize`, `gap` |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `next` and `repeat` in the order you want; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
 | `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
 | `visualizer` | `width`, `height` |
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
 | `spacer` | `width` |
-| `row`, `stack` | `items`, side by side or on top of each other; `gap`, `height`. A stack also has `align`. |
+| `row`, `stack` | `items`, side by side or on top of each other; `gap`, `width`, `height`. A stack also has `align`. With a `fill`, an `edge` and some room around it (`pad`) it is a display: `"fill": "display", "edge": "sunken", "pad": 6`. |
 
 `show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}` and
 `{duration}` in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
+
+You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `next` and
+`repeat`, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
+(`playSize` for play), and a button without a picture keeps beat's icon.
+
+```json
+{ "widget": "controls", "size": 36, "playSize": 36, "keyWidth": 46, "pictures": { "play": "pictures/play.png", "playPressed": "pictures/play-down.png" } }
+```
 
 When the window is too narrow, texts and the progress bar get shorter first. Then widgets are left out, the least
 important ones first, and never the controls.
@@ -197,7 +211,7 @@ them, up to six, each in any of the ways above:
 
 They are evenly apart unless they say where they are, in percent. Two in one place make an edge, which is what looks
 like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`, `button`, `buttonHover`, `field`,
-`play`, `current`, `hover` and `topbar`. In beat, choose **Gradient** or **Glossy** in the color picker.
+`play`, `current`, `hover`, `topbar` and `display`. In beat, choose **Gradient** or **Glossy** in the color picker.
 
 ## Colors
 
@@ -214,6 +228,11 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 | `field` | Text boxes. `bg` if you leave it out. |
 | `current` | The page you are on, in the sidebar. `elevated` if you leave it out. |
 | `topbar` | Behind the search field. There is nothing there if you leave it out. |
+| `buttonText` | What is written on buttons. `text` if you leave it out. |
+| `display`, `displayText` | A display in the player bar, and what is written on it. `field` and `accent` if you leave them out. |
+| `stripe` | Every other row of a list. There are no stripes if you leave it out. |
+| `frame` | The frame around the page. `sidebar` if you leave it out. |
+| `edgeLight`, `edgeDark` | The two sides of an `edge` |
 | `play` | Play buttons. `accent` if you leave it out. |
 | `hover`, `active` | Something under the pointer, and pressed |
 | `text`, `muted`, `faint` | Text, from what matters most to least |

@@ -208,7 +208,7 @@ function Dialog:view(props)
 			:shadow(0, theme:px(16), theme:px(42), "#00000080")
 		kept.panels[height + under] = panelStyle
 	end
-	local panel = div():style(panelStyle):onClick(KEEP):children(header)
+	local panel = ui.edge(div():style(panelStyle), theme:edge("dialogs")):onClick(KEEP):children(header)
 	panel:children(self.parts)
 	if props.actions ~= nil then panel:children(div():style(kept.actions):children(props.actions)) end
 	if sheet then

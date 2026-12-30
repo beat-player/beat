@@ -38,6 +38,7 @@ local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "t
 ---@field height number
 ---@field items beat.BarBox[]?
 ---@field gap number
+---@field pad number
 ---@field tall number # What is in it, where that is more than its height
 
 ---@param widget beat.Widget
@@ -76,7 +77,7 @@ local function group(theme, width, list, hidden, gap, isStack)
 			end
 		end
 	end
-	return { widget = { widget = isStack and "stack" or "row" }, want = want, least = least, height = height, tall = height, grows = grows, items = items, gap = gap }
+	return { widget = { widget = isStack and "stack" or "row" }, want = want, least = least, height = height, tall = height, grows = grows, items = items, gap = gap, pad = 0 }
 end
 
 ---@param theme beat.Theme
@@ -89,6 +90,10 @@ function places.measure(theme, width, widget, hidden)
 	if kind == "row" or kind == "stack" then
 		local box = group(theme, width, widget.items or {}, hidden, theme:px(widget.gap or ROW_GAP), kind == "stack")
 		box.widget = widget
+		local own, pad = said(widget, width, theme), theme:px(widget.pad or 0)
+		box.pad = pad
+		box.want, box.least, box.height = box.want + pad * 2, box.least + pad * 2, box.height + pad * 2
+		if own ~= nil then box.want, box.least, box.grows = own, math.min(own, box.least), false end
 		if widget.height ~= nil then box.height = theme:px(widget.height) end
 		return box
 	end
@@ -111,7 +116,8 @@ function places.measure(theme, width, widget, hidden)
 		local play = theme:px(widget.playSize or PLAY)
 		size = size or theme:px(BUTTON)
 		for at, name in ipairs(buttons) do
-			want = want + (at > 1 and theme:px(widget.gap or GAP) or 0) + (name == "play" and play or size)
+			local own = widget.keyWidth ~= nil and theme:px(widget.keyWidth) or name == "play" and play or size
+			want = want + (at > 1 and theme:px(widget.gap or GAP) or 0) + own
 			height = math.max(height, name == "play" and play or size)
 		end
 	elseif kind == "volume" then
@@ -133,7 +139,7 @@ function places.measure(theme, width, widget, hidden)
 	elseif kind == "spacer" then
 		want, least = own or theme:px(SPACER), 0
 	end
-	return { widget = widget, want = want, least = least or want, grows = grows, height = height, tall = height, gap = 0 }
+	return { widget = widget, want = want, least = least or want, grows = grows, height = height, tall = height, gap = 0, pad = 0 }
 end
 
 ---@type string[]
@@ -175,9 +181,16 @@ local function put(theme, list, box, x, y, width)
 	if widget.y ~= nil then y = y + theme:px(widget.y) end
 	if items == nil then
 		if widget.widget ~= "spacer" then list[#list + 1] = { widget = widget, x = x, y = y, width = width, height = box.height } end
-	elseif widget.widget == "stack" then
+		return
+	end
+	-- One with a face of its own is drawn under what is in it.
+	if (widget.fill ~= nil or widget.edge ~= nil) and items[1] ~= nil then list[#list + 1] = { widget = widget, x = x, y = y, width = width, height = box.height } end
+	local pad = box.pad
+	local inside = box.height - pad * 2
+	x, y, width = x + pad, y + pad, width - pad * 2
+	if widget.widget == "stack" then
 		-- One that is taller than it says hangs over its lower end.
-		if box.tall < box.height then y = y + math.floor((box.height - box.tall) / 2) end
+		if box.tall < inside then y = y + math.floor((inside - box.tall) / 2) end
 		for _, item in ipairs(items) do
 			local own = item.grows and width or math.min(width, item.want)
 			local spare = width - own
@@ -188,7 +201,7 @@ local function put(theme, list, box, x, y, width)
 		local widths = shared(items, width - box.gap * (#items - 1))
 		for at, item in ipairs(items) do
 			local own = assert(widths[at])
-			put(theme, list, item, x, y + math.floor((box.height - item.height) / 2), own)
+			put(theme, list, item, x, y + math.floor((inside - item.height) / 2), own)
 			x = x + own + box.gap
 		end
 	end

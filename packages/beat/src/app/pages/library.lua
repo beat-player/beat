@@ -14,6 +14,7 @@ local memo = wonderland.memo
 
 ---@class beat.LibraryRowStyles
 ---@field row wonderland.StyleBuilder
+---@field striped wonderland.StyleBuilder # For every other one
 ---@field rowHover wonderland.StyleBuilder
 ---@field coverSize number
 ---@field coverRadius number
@@ -406,6 +407,7 @@ function libraryPage.view(app, page, window)
 			s.coverSize = math.min(theme:px(48), rowHeight - theme:px(8))
 			local rowPad = (rowHeight - s.coverSize) / 2
 			s.row = listRowStyle(theme, content, rowHeight, rowPad)
+			s.striped = theme.colors.stripe ~= nil and listRowStyle(theme, content, rowHeight, rowPad):bg(theme:color("stripe")) or s.row
 			s.rowHover = listRowStyle(theme, content, rowHeight, rowPad):bg(theme:color("hover"))
 			s.coverRadius = theme:radius("sm", "covers")
 			-- As tall as the cover and laid from its top, so the title starts level with the
@@ -433,7 +435,7 @@ function libraryPage.view(app, page, window)
 					coverProps.album, coverProps.size, coverProps.radius = album, s.coverSize, s.coverRadius
 				end
 				local row = div()
-					:style(s.row)
+					:style(at % 2 == 0 and s.striped or s.row)
 					:hover(s.rowHover):onClick(actions.open)
 					:onContextMenu(actions.menu)
 					:children(

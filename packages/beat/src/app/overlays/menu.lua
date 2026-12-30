@@ -378,7 +378,7 @@ local function fixedView(app, state, window, entries, messages, widthUnits, acti
 		)
 	end
 
-	local panel = div():style(styles.panel):onClick({ type = "keep" }):children(rows)
+	local panel = ui.edge(div():style(styles.panel), app.services.appearance.theme:edge("menus")):onClick({ type = "keep" }):children(rows)
 
 	return framed(app, state, styles, panel, width, height, x, y)
 end
@@ -522,7 +522,7 @@ function menu.view(app, overlay, window)
 		end
 	end
 
-	local panel = div():style(styles.panel):onClick({ type = "keep" }):children(rows)
+	local panel = ui.edge(div():style(styles.panel), app.services.appearance.theme:edge("menus")):onClick({ type = "keep" }):children(rows)
 
 	return framed(app, state, styles, panel, width, height, x, y)
 end

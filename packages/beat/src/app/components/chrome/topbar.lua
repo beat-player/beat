@@ -369,7 +369,9 @@ function topbar.view(app, props)
 
 	local top = cache.of(ctx, barStyle, "topbar", metrics.topbarHeight(app, width), metrics.pad(app, width), metrics.topbarInset(app, width)) --[[@as wonderland.StyleBuilder]]
 
-	return div():style(top):children(left, right)
+	local bar = div():style(top)
+	if app.services.appearance.theme.colors.topbar ~= nil then ui.edge(bar, ctx:edge("panels")) end
+	return bar:children(left, right)
 end
 
 return topbar

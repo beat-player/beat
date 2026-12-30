@@ -195,11 +195,18 @@ local function createStyles(ctx, rowHeight, artSize, alpha, pad, labelWidth)
 		:row():wrel(1.0):h(rowHeight):gap(ctx:px(10)):align("center"):radius(radius):bg(ctx:color("accent", 0.22))
 	base:pad(0, pad, 0, pad)
 	hover:pad(0, pad, 0, pad)
+	-- Where buttons are keys this is one.
+	local isKey = ctx:edge("buttons") ~= nil
+	if isKey then
+		-- A gradient is tinted by the color under it, which is to be none.
+		ctx:fill(base:bg("#ffffff"), "button")
+		ctx:fill(hover:bg("#ffffff"), "buttonHover")
+	end
 	return {
 		base = base,
 		hover = hover,
-		iconBox = sty():size(artSize, artSize):radius(radius):bg(ctx:color("accent", 0.18)):align("center"):justify("center"),
-		label = ctx:s():w(labelWidth):text(ctx:type("sm")):weight("semibold"):fg(ctx:color("accent", alpha)):ellipsis()
+		iconBox = sty():size(artSize, artSize):radius(radius):bg(isKey and "#00000000" or ctx:color("accent", 0.18)):align("center"):justify("center"),
+		label = ctx:s():w(labelWidth):text(ctx:type("sm")):weight("semibold"):fg(ctx:color(isKey and "buttonText" or "accent", alpha)):ellipsis()
 	}
 end
 
@@ -834,13 +841,14 @@ local function buildSidebar()
 	local createChildren = {
 		div()
 			:style(createSet.iconBox)
-			:children(iconGlyph(ctx, "add", theme:px(18), theme:color("accent")))
+			:children(iconGlyph(ctx, "add", theme:px(18), theme:color(theme:edge("buttons") ~= nil and "buttonText" or "accent")))
 	}
 	if createAlpha > 0 then createChildren[#createChildren + 1] = text("New playlist"):style(createSet.label) end
 	local create = ui.ripple(
 		div():style(createSet.base):hover(createSet.hover):onClick(NEW_PLAYLIST):children(createChildren),
 		"sidebar.create",
-		theme:color("text")
+		theme:color("text"),
+		theme:edge("buttons")
 	)
 	rows[#rows + 1] = create
 
@@ -865,8 +873,7 @@ local function buildSidebar()
 	if headerAlpha > 0 then header:children({ text("Playlists"):style(headers.text) }) end
 	local listBox = cache.of(ctx, listBoxStyle, "sidebarList", listHeight, rowGap) --[[@as wonderland.StyleBuilder]]
 
-	return div()
-		:style(rail)
+	return ui.edge(div():style(rail), ctx:edge("panels"))
 		:resize(
 			{ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }
 		):onMouseMove(handlerState.hover)
