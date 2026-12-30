@@ -78,8 +78,11 @@ end
 ---@param inset number # The status bar's height, which the controls sit below
 ---@return wonderland.StyleBuilder
 local function barStyle(ctx, topbarHeight, pad, inset)
-	return sty()
+	local style = sty()
 		:row():wrel(1.0):h(topbarHeight):pad(inset, pad, 0, pad):gap(ctx:px(10)):align("center"):justify("space-between")
+	-- It is a part of the page unless the theme gives it a color of its own.
+	if (ctx.theme --[[@as beat.Theme]]).colors?.topbar ~= nil then ctx:fill(style, "topbar", true) end
+	return style
 end
 
 --- The task list's button: an icon with how many tasks there are, and the progress of the one

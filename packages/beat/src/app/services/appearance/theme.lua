@@ -86,10 +86,13 @@ local THEMES = {
 }
 
 -- Colors a theme need not say, and which of its others they are when it does not.
-local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent" }
+local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent", current = "elevated" }
+
+-- Colors of what is not there unless a theme says one.
+local OPTIONAL = { topbar = true }
 
 -- What is filled with a color rather than written or drawn in it, and so can have a gradient.
-local FILLS = { bg = true, sidebar = true, bar = true, surface = true, elevated = true, menu = true, button = true, buttonHover = true, field = true, play = true }
+local FILLS = { bg = true, sidebar = true, bar = true, surface = true, elevated = true, menu = true, button = true, buttonHover = true, field = true, play = true, current = true, hover = true, topbar = true }
 
 ---@param token string
 ---@return boolean
@@ -99,7 +102,7 @@ function theme.isFill(token) return FILLS[token] == true end
 ---@param token string
 ---@return boolean
 function theme.isToken(token)
-	return THEMES.night[token] ~= nil or FOLLOWS[token] ~= nil
+	return THEMES.night[token] ~= nil or FOLLOWS[token] ~= nil or OPTIONAL[token] == true
 end
 
 --- The color another one is when a theme does not say it.

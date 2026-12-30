@@ -63,12 +63,12 @@ end
 function ThemeInstall:add(from, bytes)
 	local name = files.nameFor(from)
 	if name == nil or #bytes > MOST_BYTES then
-		self.toasts:show("That isn't a theme file", "error")
+		self.toasts:show("That isn't a skin file", "error")
 		return
 	end
 	local made, problem = files.add(name, bytes)
 	if made == nil then
-		self.toasts:show(problem or "Couldn't add that theme", "error")
+		self.toasts:show(problem or "Couldn't add that skin", "error")
 		return
 	end
 	self.appearance:readFiles()
@@ -80,14 +80,14 @@ end
 function ThemeInstall:install(url)
 	local address = rawAddress(url:match("^%s*(.-)%s*$") or "")
 	if not address:match("^https?://[^/]+/.") then
-		self.toasts:show("Paste a link to a .json theme file", "error")
+		self.toasts:show("Paste a link to a .json skin file", "error")
 		return
 	end
 	self.http:request({
 		url = address,
 		onDone = function(response)
 			if response.status ~= 200 or response.body == nil then
-				self.toasts:show("Couldn't download that theme", "error")
+				self.toasts:show("Couldn't download that skin", "error")
 				return
 			end
 			self:add(address, response.body)
@@ -124,7 +124,7 @@ function ThemeInstall:importPicture(file)
 		name = stem .. "-" .. number .. "." .. kind:lower()
 	end
 	if not fs.write(path.join(folder, name), bytes) then
-		self.toasts:show("Couldn't write to the themes folder", "error")
+		self.toasts:show("Couldn't write to the skins folder", "error")
 		return
 	end
 	self.app:act({ type = "themePicture", name = "pictures/" .. name })
@@ -191,8 +191,8 @@ ThemeInstall.on = {
 		if self.pick ~= nil then return end
 		self.isPicture = false
 		self.pick = Picker.startFile(self.window(), {
-			title = "Choose a theme",
-			filters = { { name = "Themes", extensions = { "json" } } }
+			title = "Choose a skin",
+			filters = { { name = "Skins", extensions = { "json" } } }
 		})
 	end,
 	---@param self beat.ThemeInstallService

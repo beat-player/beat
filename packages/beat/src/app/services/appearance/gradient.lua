@@ -1,11 +1,24 @@
--- A color that goes from one to another, from the top of what it fills to its bottom. A theme writes it as the colors
+-- A color that goes from one to another, from the top of what it fills to its bottom, or across it. A theme writes it as the colors
 -- on the way, each one that `tone.lua` can read, with where it is reached if they are not evenly apart:
 --
 --   "#4a5568 > #1b1e24"
 --   "accent +35 > accent +10 50% > accent -15 50% > accent"     a hard edge in the middle, as glass has
+--   "across #3a4560 > #0a0e1a"     from the left to the right
 local tone = require("beat.app.services.appearance.tone")
 
 local gradient = {}
+
+-- Which ones go from left to right rather than from top to bottom.
+---@type table<beat.GradientStop[] | beat.GradientColour[], true?>
+local across = setmetatable({}, { __mode = "k" })
+
+---@param list beat.GradientStop[] | beat.GradientColour[]
+---@return boolean
+function gradient.isAcross(list) return across[list] == true end
+
+---@param list beat.GradientStop[] | beat.GradientColour[]
+---@param isAcross boolean
+function gradient.setAcross(list, isAcross) across[list] = isAcross or nil end
 
 --- More than this is a picture.
 gradient.MOST = 6
@@ -26,6 +39,8 @@ gradient.MOST = 6
 function gradient.parse(text)
 	if type(text) ~= "string" or not text:find(">", 1, true) then return nil end
 	local stops, places = {}, {} ---@type beat.GradientStop[], table<number, number>
+	local rest = text:match("^%s*across%s+(.*)$")
+	if rest ~= nil then text = rest end
 	for part in (text .. ">"):gmatch("([^>]*)>") do
 		local place = tonumber(part:match("(%d+%.?%d*)%%"))
 		local made = tone.parse((part:gsub("%d+%.?%d*%%", "")))
@@ -48,6 +63,7 @@ function gradient.parse(text)
 			last = index
 		end
 	end
+	gradient.setAcross(stops, rest ~= nil)
 	return stops
 end
 
@@ -59,7 +75,7 @@ function gradient.write(stops)
 		local isEven = math.abs(stop.at - (index - 1) / (#stops - 1)) < 0.005
 		parts[index] = tone.write(stop.tone) .. (isEven and "" or (" %d%%"):format(math.floor(stop.at * 100 + 0.5)))
 	end
-	return table.concat(parts, " > ")
+	return (gradient.isAcross(stops) and "across " or "") .. table.concat(parts, " > ")
 end
 
 ---@param stops beat.GradientStop[]
@@ -75,6 +91,7 @@ function gradient.colours(stops, album, accent)
 		local function channel(from, other) return tonumber(colour:sub(from, from + 1), 16) or other end
 		list[index] = { r = channel(2, 0), g = channel(4, 0), b = channel(6, 0), a = channel(8, 255), at = stop.at }
 	end
+	gradient.setAcross(list, gradient.isAcross(stops))
 	return list
 end
 
@@ -120,6 +137,7 @@ function gradient.lighter(colours, share)
 	for index, colour in ipairs(colours) do
 		list[index] = { r = colour.r + (255 - colour.r) * share, g = colour.g + (255 - colour.g) * share, b = colour.b + (255 - colour.b) * share, a = colour.a, at = colour.at }
 	end
+	gradient.setAcross(list, gradient.isAcross(colours))
 	return list
 end
 

@@ -14,9 +14,9 @@ local LABELS = {
 }
 
 ---@type { label: string, value: number? }[]
-parts.CORNERS = { { label = "Theme" }, { label = "Square", value = 0 }, { label = "Soft", value = 1 }, { label = "Round", value = 2 } }
+parts.CORNERS = { { label = "Skin" }, { label = "Square", value = 0 }, { label = "Soft", value = 1 }, { label = "Round", value = 2 } }
 ---@type { label: string, value: number? }[]
-parts.LINES = { { label = "Theme" }, { label = "None", value = 0 }, { label = "Thin", value = 1 }, { label = "Normal", value = 2 }, { label = "Thick", value = 4 } }
+parts.LINES = { { label = "Skin" }, { label = "None", value = 0 }, { label = "Thin", value = 1 }, { label = "Normal", value = 2 }, { label = "Thick", value = 4 } }
 
 ---@type beat.components.ThemePartNamed[]
 parts.list = {}
@@ -45,7 +45,7 @@ end
 ---@param own beat.ThemePart?
 ---@return string
 function parts.describe(own)
-	if own == nil then return "Like the rest of the theme" end
+	if own == nil then return "Like the rest of the skin" end
 	local words = {} ---@type string[]
 	if own.corners ~= nil then words[1] = word(parts.CORNERS, own.corners) .. " corners" end
 	if own.border ~= nil then words[#words + 1] = own.border == 0 and "no lines" or word(parts.LINES, own.border):lower() .. " lines" end

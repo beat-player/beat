@@ -307,9 +307,9 @@ end
 ---@return string? problem
 function files.add(name, bytes)
 	local made = files.parse(name, bytes)
-	if made.problem == "Not valid JSON" then return nil, "That isn't a theme file" end
+	if made.problem == "Not valid JSON" then return nil, "That isn't a skin file" end
 	fs.mkdirAll(files.folder())
-	if not fs.write(path.join(files.folder(), name), bytes) then return nil, "Couldn't write to the themes folder" end
+	if not fs.write(path.join(files.folder(), name), bytes) then return nil, "Couldn't write to the skins folder" end
 	return made
 end
 
@@ -358,9 +358,10 @@ function files.create(from, accent, scale, said)
 	end
 
 	local tokens = theme.tokens()
+	if from.colors.topbar ~= nil then tokens[#tokens + 1] = "topbar" end
 	local lines = {
 		"{",
-		'	"name": "My theme' .. (number > 1 and " " .. number or "") .. '",',
+		'	"name": "My skin' .. (number > 1 and " " .. number or "") .. '",',
 		'	"base": "' .. (from.isDark and "night" or "day") .. '",',
 		'	"corners": ' .. from.corners .. ",",
 		'	"border": ' .. from.border .. ",",

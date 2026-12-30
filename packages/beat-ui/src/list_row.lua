@@ -53,8 +53,8 @@ local function listRowStyles(ctx, height, padding, radiusName, active, width, ga
 		base:justify(justify --[[@as "start"|"center"|"end"|"space-between"|"space-around"]] )
 		hover:justify(justify --[[@as "start"|"center"|"end"|"space-between"|"space-around"]] )
 	end
-	if active then base:bg(ctx:color("elevated")) end
-	hover:bg(ctx:color("hover"))
+	if active then ctx:fill(base, "current") end
+	ctx:fill(hover, "hover")
 	return { base = base, hover = hover }
 end
 

@@ -186,7 +186,7 @@ end
 function accentPicker.new(app, params)
 	local appearance = app.services.appearance
 	local token = type(params.token) == "string" and params.token or nil
-	local whole = token ~= nil and appearance.theme.colors[token] or appearance:pickedColour(appearance:accentChoice())
+	local whole = token ~= nil and (appearance.theme.colors[token] or appearance.theme.colors.bg) or appearance:pickedColour(appearance:accentChoice())
 	local said = token == nil and appearance:accentChoice() or token ~= nil and appearance.file?.said[token] or nil
 	local made = tone.parse(said)
 	local alpha = made ~= nil and made.alpha or nil
@@ -244,7 +244,9 @@ local function turn(app, state, kind)
 	-- Both are made around the color in the middle of what there is.
 	local base = picked(state)
 	if state.stops ~= nil then base = assert(state.stops[math.ceil(#state.stops / 2)]).tone end
+	local isAcross = state.stops ~= nil and gradient.isAcross(state.stops)
 	state.stops = gradient.from(base, kind)
+	gradient.setAcross(state.stops, isAcross)
 	choose(app, state, 1)
 end
 
@@ -292,6 +294,9 @@ function accentPicker.update(app, overlay, message)
 		end
 		local index = state.chosen
 		if index > 1 and index < #stops then assert(stops[index]).at = math.max(assert(stops[index - 1]).at, math.min(assert(stops[index + 1]).at, math.floor(at * 50 + 0.5) / 50)) end
+		app:refresh()
+	elseif message.type == "gradientTurn" then
+		if state.stops ~= nil then gradient.setAcross(state.stops, not gradient.isAcross(state.stops)) end
 		app:refresh()
 	elseif message.type == "gradientAdd" then
 		addStop(app, state)
@@ -487,11 +492,13 @@ local function drawFilled(canvas)
 	local colours = drawing.stops
 	if colours == nil then return end
 	local width, height = canvas.width, canvas.height
-	for y = 0, height - 1 do
-		local inset = roundedInset(y + 0.5, height, 6 * drawing.scale)
-		local r, g, b = gradient.colourAt(colours, (y + 0.5) / height)
+	local isAcross = gradient.isAcross(colours)
+	local length = isAcross and width or height
+	for at = 0, length - 1 do
+		local inset = roundedInset(at + 0.5, length, 6 * drawing.scale)
+		local r, g, b = gradient.colourAt(colours, (at + 0.5) / length)
 		shade.r, shade.g, shade.b, shade.a = r / 255, g / 255, b / 255, 1
-		canvas:rect(inset, y, width - inset * 2, 1, shade, 0)
+		if isAcross then canvas:rect(at, inset, 1, height - inset * 2, shade, 0) else canvas:rect(inset, at, width - inset * 2, 1, shade, 0) end
 	end
 end
 
@@ -762,6 +769,7 @@ local function preview(app, ctx, state, kept, inner)
 
 	local size = theme:px(44)
 	local mark = div():style(sty():size(size, size):radius(theme:radius("circle")):bg(drawing.draft):border(theme:px(2), theme:color("text", 0.2)))
+	local turnButton ---@type wonderland.Element?
 	local top, words, note = mark, drawing.draft, "Always this color"
 	if state.source ~= "color" then
 		local from ---@type wonderland.Element?
@@ -785,7 +793,8 @@ local function preview(app, ctx, state, kept, inner)
 	end
 	if state.stops ~= nil then
 		top = div():style(sty():w(side):h(size)):canvas(drawFilled)
-		words, note = "Color " .. state.chosen .. " of " .. #state.stops, "From top to bottom"
+		words = "Color " .. state.chosen .. " of " .. #state.stops
+		turnButton = ui.button(ctx, { label = gradient.isAcross(state.stops) and "Left to right" or "Top to bottom", onClick = { type = "gradientTurn", custom = true }, height = theme:px(28), width = math.min(side, theme:px(130)) })
 	end
 	return div():style(sty():row():w(inner):h(height):gap(gap):align("center")):children(
 		div():style(sty():size(width, height):radius(width * 0.05):border(math.max(1, theme:px(1)), theme:color("text", 0.18)))
@@ -794,7 +803,7 @@ local function preview(app, ctx, state, kept, inner)
 			top,
 			div():style(sty():h(theme:px(4))),
 			text(words):style(kept.name),
-			text(note):style(kept.aside)
+			turnButton or text(note):style(kept.aside)
 		)
 	)
 end
@@ -851,7 +860,7 @@ function accentPicker.view(app, overlay, window)
 	end
 	-- The line is there whatever it says, so the panel does not jump while a colour is dragged.
 	local adjusted = drawing.accent ~= drawing.draft
-	local note = state.token ~= nil and "Changes this theme only" or adjusted and "Adjusted on this theme so it stays visible" or "Shown as this theme draws it"
+	local note = state.token ~= nil and "Changes this skin only" or adjusted and "Adjusted on this skin so it stays visible" or "Shown as this skin draws it"
 	body:add(text(note):style(kept.note), theme:type("sm"))
 
 	return body:view({

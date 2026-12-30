@@ -71,12 +71,12 @@ function themeRename.view(app, overlay, window)
 	body:field({
 		name = FIELD,
 		value = overlay.state.draft,
-		placeholder = "Theme name",
+		placeholder = "Skin name",
 		oninput = typed,
 		onsubmit = submit
 	})
 	return body:view({
-		title = "Rename theme",
+		title = "Rename skin",
 		dismiss = CANCEL,
 		actions = {
 			dialog.button(app, ctx, "Cancel", CANCEL),

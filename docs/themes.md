@@ -1,6 +1,6 @@
-# Themes
+# Skins
 
-A theme is a JSON file in the `themes` folder of beat's config directory:
+A skin, which was called a theme before, is a JSON file in the `themes` folder of beat's config directory:
 
 | | |
 |---|---|
@@ -8,18 +8,18 @@ A theme is a JSON file in the `themes` folder of beat's config directory:
 | macOS | `~/Library/Application Support/beat/themes` |
 | Windows | `%APPDATA%\beat\themes` |
 
-You don't have to write one by hand. **Settings → Customize** changes the theme you are using: its accent,
-corners, lines, scale, sidebar and the rest. For a theme of your own that is written to its file as you go,
-colors included. The themes beat comes with share one look, and keep their colors: **New theme** makes a
+You don't have to write one by hand. **Settings → Customize** changes the skin you are using: its accent,
+corners, lines, scale, sidebar and the rest. For a skin of your own that is written to its file as you go,
+colors included. The skins beat comes with share one look, and keep their colors: **New skin** makes a
 copy that you can change.
 
 To add one someone else made, paste a link to its `.json` file on that page (a GitHub link to the file
 works), choose a file, or drop one on the page. beat puts it in the folder above and switches to it.
 
 beat reads the folder again every second, so a change you make in an editor shows as soon as you save. If
-something in the file is wrong, the page says what, and the rest of the theme is still used.
+something in the file is wrong, the page says what, and the rest of the skin is still used.
 
-**Two themes**, on that page, switches between any two by itself: at the times you drag the day to, or when
+**Two skins**, on that page, switches between any two by itself: at the times you drag the day to, or when
 your system goes light or dark.
 
 ```json
@@ -37,7 +37,7 @@ your system goes light or dark.
 }
 ```
 
-Everything is optional. What a theme leaves out is what the built-in ones are set to.
+Everything is optional. What a skin leaves out is what the built-in ones are set to.
 
 | Key | |
 |---|---|
@@ -54,7 +54,7 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
 | `playButtons` | `false` for covers without a play button on them. |
 | `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
-| `picture` | A picture behind the whole window: the name of a file in the themes folder, or `pictures/` and its name. |
+| `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
 | `fontSize` | How big letters are, from 0.75 to 1.25, for a font that is wider or larger than others. The font picker sets it. |
 | `density` | How tall rows are and how much room there is between things: `compact`, `normal`, `roomy`, or a number from 0.7 to 1.4. |
@@ -85,7 +85,7 @@ Everything is optional. What a theme leaves out is what the built-in ones are se
 | `menus` | Menus, the queue and other small panels |
 | `dialogs` | Dialogs |
 
-`corners` takes what it takes for the whole theme. `border` is how thick the lines are; `play`, `covers` and `rows`
+`corners` takes what it takes for the whole skin. `border` is how thick the lines are; `play`, `covers` and `rows`
 have none.
 
 ## Saying a color
@@ -99,7 +99,7 @@ A color is `#rgb`, `#rrggbb` or `#rrggbbaa`, or it starts from another one and s
 | `"accent +20"` | The accent, 20% of the way to white |
 | `"#1b1e24 +10 @50"` | Lighter by 10%, and half see-through |
 
-This is a whole theme that turns with every album:
+This is a whole skin that turns with every album:
 
 ```json
 {
@@ -123,21 +123,22 @@ what the color comes to with the cover that's playing, and with a few others fro
 
 ## Gradients
 
-What fills something can go from one color to another, from its top to its bottom. Write the colors with `>` between
+What fills something can go from one color to another, from its top to its bottom, or from left to right with `across`
+in front, which suits the sidebar. Write the colors with `>` between
 them, up to six, each in any of the ways above:
 
 ```json
 {
 	"colors": {
-		"sidebar": "#3a4560 > #0a0e1a",
+		"sidebar": "across #3a4560 > #0a0e1a",
 		"play": "accent +40 > accent +10 50% > accent -15 50% > accent"
 	}
 }
 ```
 
 They are evenly apart unless they say where they are, in percent. Two in one place make an edge, which is what looks
-like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`, `button`, `buttonHover`, `field` and
-`play`. In beat, choose **Gradient** or **Glossy** in the color picker.
+like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`, `button`, `buttonHover`, `field`,
+`play`, `current`, `hover` and `topbar`. In beat, choose **Gradient** or **Glossy** in the color picker.
 
 ## Colors
 
@@ -152,6 +153,8 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 | `menu` | Menus and dropdowns. `elevated` if you leave it out. |
 | `button`, `buttonHover` | Buttons that aren't in the accent. `hover` and `active` if you leave them out. |
 | `field` | Text boxes. `bg` if you leave it out. |
+| `current` | The page you are on, in the sidebar. `elevated` if you leave it out. |
+| `topbar` | Behind the search field. There is nothing there if you leave it out. |
 | `play` | Play buttons. `accent` if you leave it out. |
 | `hover`, `active` | Something under the pointer, and pressed |
 | `text`, `muted`, `faint` | Text, from what matters most to least |

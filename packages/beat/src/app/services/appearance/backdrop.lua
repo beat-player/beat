@@ -11,7 +11,7 @@ local quicksand = require("beat-ui.font")
 
 -- How large the picture is kept at most, on its longer side. In a browser, making it smaller takes far longer.
 local MOST = platform.web and 1280 or 2048
-local STRIP_WIDTH, STRIP_HEIGHT = 2, 256
+local STRIP_LENGTH, STRIP_THICKNESS = 256, 2
 -- How long what no theme asks for any more is kept: a frame that shows it may still be on its way.
 local KEEP_SECONDS = 1
 
@@ -47,20 +47,21 @@ end
 function Backdrop:strip(owner, colours, alpha)
 	local assets = self.app.assets
 	if assets == nil then return nil end
-	local parts = { ("%.2f"):format(alpha) }
+	local isAcross = gradient.isAcross(colours)
+	local parts = { ("%.2f%s"):format(alpha, isAcross and "a" or "") }
 	for index, colour in ipairs(colours) do parts[index + 1] = ("%d,%d,%d,%d,%.3f"):format(colour.r, colour.g, colour.b, colour.a, colour.at) end
 	local key = table.concat(parts, "|")
 	local known = self.strips[key]
 	if known == nil then
-		local pixels = ffi.new("uint8_t[?]", STRIP_WIDTH * STRIP_HEIGHT * 4)
-		for y = 0, STRIP_HEIGHT - 1 do
-			local r, g, b, a = gradient.colourAt(colours, (y + 0.5) / STRIP_HEIGHT)
-			for x = 0, STRIP_WIDTH - 1 do
-				local at = (y * STRIP_WIDTH + x) * 4
+		local pixels = ffi.new("uint8_t[?]", STRIP_LENGTH * STRIP_THICKNESS * 4)
+		for along = 0, STRIP_LENGTH - 1 do
+			local r, g, b, a = gradient.colourAt(colours, (along + 0.5) / STRIP_LENGTH)
+			for beside = 0, STRIP_THICKNESS - 1 do
+				local at = (isAcross and beside * STRIP_LENGTH + along or along * STRIP_THICKNESS + beside) * 4
 				pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3] = r + 0.5, g + 0.5, b + 0.5, a * alpha + 0.5
 			end
 		end
-		local picture = { width = STRIP_WIDTH, height = STRIP_HEIGHT, channels = 4, pixels = pixels } --[[@as unknown]]
+		local picture = { width = isAcross and STRIP_LENGTH or STRIP_THICKNESS, height = isAcross and STRIP_THICKNESS or STRIP_LENGTH, channels = 4, pixels = pixels } --[[@as unknown]]
 		known = { asset = assets:upload(picture --[[@as image.Image]]), owner = owner }
 		self.strips[key] = known
 	end

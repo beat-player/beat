@@ -87,6 +87,8 @@ end
 local TOKENS = {
 	{ "bg", "Page" },
 	{ "sidebar", "Sidebar" },
+	{ "topbar", "Top bar" },
+	{ "current", "Current page" },
 	{ "bar", "Player bar" },
 	{ "surface", "Cards" },
 	{ "elevated", "Dialogs" },
@@ -115,7 +117,7 @@ local themes = {}
 ---@return beat.Route
 function themes.restore() return { kind = "themes" } end
 
-local THEME_DROP = { icon = "add", title = "Drop a theme or a picture", copy = "A theme is added, and a picture goes behind the window" }
+local THEME_DROP = { icon = "add", title = "Drop a skin or a picture", copy = "A skin is added, and a picture goes behind the window" }
 
 ---@return beat.DropHint
 function themes.dropHint() return THEME_DROP end
@@ -136,7 +138,7 @@ function themes.drop(app, _page, paths)
 			return true
 		end
 	end
-	app:act({ type = "toast", text = "Drop a .json theme file or a picture", tone = "error" })
+	app:act({ type = "toast", text = "Drop a .json skin file or a picture", tone = "error" })
 	return true
 end
 
@@ -334,7 +336,7 @@ local function newCard(kit, width)
 			ui.icon(kit.ctx, { name = "add", size = theme:px(30), colour = theme:color("muted") })
 		),
 		div():style(sty():row():w(width):h(rowHeight):align("center")):children(
-			text("New theme"):style(
+			text("New skin"):style(
 				theme:s():w(width):pad(0, 0, 0, theme:px(4)):text(theme:type("base")):weight("semibold")
 					:fg(theme:color("text")):ellipsis()
 			)
@@ -493,6 +495,7 @@ local function madeOf(file, token)
 	if made ~= nil then return tone.describe(made) end
 	local colour = file.palette[token]
 	if colour ~= nil then return colour:sub(1, 7) end
+	if token == "topbar" then return "Same as page" end
 	return "Same as " .. (TOKEN_NAMES[themeModule.follows(token) or ""] or ""):lower()
 end
 
@@ -530,7 +533,7 @@ local function colorsItem(kit, file)
 				:onClick({ type = "open", overlay = "accent_picker", token = name, label = label })
 				:children(
 					div():style(
-						sty():size(size, size):radius(theme:radius("circle")):bg(theme:color(name))
+						sty():size(size, size):radius(theme:radius("circle")):bg(theme:color(theme.colors[name] ~= nil and name or "bg"))
 							:border(math.max(1, theme:px(1)), theme:color("text", 0.25))
 					),
 					div():style(sty():column():w(words):h(nameHeight + madeHeight)):children(
@@ -662,9 +665,9 @@ local function customize(kit)
 	if file ~= nil then
 		rows[#rows + 1] = colorsItem(kit, file)
 	else
-		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in themes keep theirs. Copy this one to change them, and the style of each part.")
+		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in skins keep theirs. Copy this one to change them, and the style of each part.")
 	end
-	return settingsList.group(app, { title = file ~= nil and "Customize " .. file.name or "Customize the built-in themes", rows = rows, width = kit.column })
+	return settingsList.group(app, { title = file ~= nil and "Customize " .. file.name or "Customize the built-in skins", rows = rows, width = kit.column })
 end
 
 --- What a part of the app has instead of the corners and lines of the theme.
@@ -861,7 +864,7 @@ local function turning(kit)
 			|id| -> { type = "themeAuto", dark = id }
 		)
 	end
-	return settingsList.group(kit.app, { title = "Two themes", rows = rows, width = kit.column })
+	return settingsList.group(kit.app, { title = "Two skins", rows = rows, width = kit.column })
 end
 
 ---@param kit beat.pages.ThemesKit
@@ -894,7 +897,7 @@ local function adding(kit, page)
 		buttonRow(kit, "From a file", "Choose file", PICK, platform.themeFiles and "Or drop it anywhere on this page" or nil)
 	}
 	-- A phone keeps its files where nothing else can open them.
-	if platform.themeFiles then rows[#rows + 1] = buttonRow(kit, "Themes folder", "Open folder", OPEN_FOLDER) end
+	if platform.themeFiles then rows[#rows + 1] = buttonRow(kit, "Skins folder", "Open folder", OPEN_FOLDER) end
 	return settingsList.group(kit.app, { title = "Add someone else's", rows = rows, width = kit.column })
 end
 
@@ -922,7 +925,7 @@ function themes.view(app, page, window)
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	local gap = theme:px(28)
 
-	local title = text("Themes"):style(
+	local title = text("Skins"):style(
 		theme:s():h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))
 	)
 	local children = {}

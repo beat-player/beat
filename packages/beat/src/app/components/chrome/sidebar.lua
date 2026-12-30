@@ -681,7 +681,8 @@ local function buildSidebar()
 			iconProps = { name = item.icon, size = navIcon, colour = theme:color(token) }
 			item.iconProps = iconProps
 		end
-		iconProps.size, iconProps.colour = navIcon, active ? (theme:color("accent")) : (theme:color(token))
+		-- On a gradient the accent may be one of its own colors, so the icon is as the label is.
+		iconProps.size, iconProps.colour = navIcon, active and theme.gradients?.current == nil ? (theme:color("accent")) : (theme:color(token))
 
 		local rowChildren = item.rowChildren
 		if rowChildren == nil then
