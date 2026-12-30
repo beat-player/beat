@@ -68,6 +68,30 @@ for name, codepoint in pairs(GLYPHS) do UTF8_GLYPHS[name] = utf8.char(codepoint)
 -- executable: an lde-compiled binary bundles the module and starts with nothing unpacked.
 local ICON_FONT = wonderland.embedFont("beat-ui.icons", require("beat-ui.icon_font"))
 
+--- A glyph that came from outside the face above: a plugin's mark, drawn from a face of its own.
+---@class beat.ui.AddedIcon
+---@field font string # The embedded face's name
+---@field glyph string # The glyph, as UTF-8
+
+---@type table<string, beat.ui.AddedIcon>
+local added = {}
+
+--- Makes `name` draw a glyph from another face, so a plugin can carry its own mark rather than
+--- beat's face carrying it. The face is a TrueType file's bytes, as `wonderland.embedFont` takes it.
+---@param name string
+---@param face string
+---@param codepoint integer
+---@return fun() remove
+function icon.add(name, face, codepoint)
+	if GLYPHS[name] ~= nil or added[name] ~= nil then error("icon " .. name .. " is added twice", 0) end
+	---@type beat.ui.AddedIcon
+	local entry = { font = wonderland.embedFont("beat-ui.icons." .. name, face), glyph = utf8.char(codepoint) }
+	added[name] = entry
+	return function()
+		if added[name] == entry then added[name] = nil end
+	end
+end
+
 ---@class beat.ui.IconStyles
 ---@field box wonderland.StyleBuilder
 ---@field glyph wonderland.StyleBuilder
@@ -75,35 +99,42 @@ local ICON_FONT = wonderland.embedFont("beat-ui.icons", require("beat-ui.icon_fo
 --- One glyph of one size in one colour: the same box and the same text style every frame, so a row
 --- of icons asks for two or three pairs of builders, not one pair per frame.
 ---@param _ctx beat.ui.Context
+---@param font string
 ---@param size number
 ---@param colour string
 ---@return beat.ui.IconStyles
-local function iconStyles(_ctx, size, colour)
+local function iconStyles(_ctx, font, size, colour)
 	return {
 		box = sty():size(size, size):row():align("center"):justify("center"),
-		glyph = sty():font(ICON_FONT):text(size):fg(colour)
+		glyph = sty():font(font):text(size):fg(colour)
 	}
 end
 
--- One glyph's styles at one size and colour. An icon is drawn many times a frame and asks for
--- the same few boxes and text styles, so they are kept here rather than walked out of the context
--- cache: the sizes and colours are a handful and the builders never change.
----@type table<number, table<string, beat.ui.IconStyles>>
+-- One glyph's styles in one face at one size and colour. An icon is drawn many times a frame and
+-- asks for the same few boxes and text styles, so they are kept here rather than walked out of the
+-- context cache: the faces, sizes and colours are a handful and the builders never change.
+---@type table<string, table<number, table<string, beat.ui.IconStyles>>>
 local styleCache = {}
 
 ---@param ctx beat.ui.Context
+---@param font string
 ---@param size number
 ---@param colour string
 ---@return beat.ui.IconStyles
-local function stylesFor(ctx, size, colour)
-	local byColour = styleCache[size]
+local function stylesFor(ctx, font, size, colour)
+	local bySize = styleCache[font]
+	if bySize == nil then
+		bySize = {}
+		styleCache[font] = bySize
+	end
+	local byColour = bySize[size]
 	if byColour == nil then
 		byColour = {}
-		styleCache[size] = byColour
+		bySize[size] = byColour
 	end
 	local styles = byColour[colour]
 	if styles == nil then
-		styles = iconStyles(ctx, size, colour)
+		styles = iconStyles(ctx, font, size, colour)
 		byColour[colour] = styles
 	end
 	return styles
@@ -120,13 +151,21 @@ local function glyphElement(glyph, style)
 end
 
 ---@param ctx beat.ui.Context
----@param name string # A glyph name from the face
+---@param name string # A glyph name from the face, or one added with `icon.add`
 ---@param size number # The square the glyph is drawn in
 ---@param colour string # The glyph's foreground
 ---@return wonderland.Element
 function icon.glyph(ctx, name, size, colour)
-	local styles = stylesFor(ctx, size, colour)
-	local glyph = UTF8_GLYPHS[name] or UTF8_GLYPHS.github or ""
+	local glyph, font = UTF8_GLYPHS[name], ICON_FONT
+	if glyph == nil then
+		local entry = added[name]
+		if entry ~= nil then
+			glyph, font = entry.glyph, entry.font
+		else
+			glyph = UTF8_GLYPHS.github or ""
+		end
+	end
+	local styles = stylesFor(ctx, font, size, colour)
 	return div():style(styles.box):children(glyphElement(glyph, styles.glyph))
 end
 
@@ -137,4 +176,4 @@ function icon.view(ctx, props)
 	return icon.glyph(ctx, props.name, props.size, props.colour)
 end
 
-return { view = icon.view, glyph = icon.glyph }
+return { view = icon.view, glyph = icon.glyph, add = icon.add }
