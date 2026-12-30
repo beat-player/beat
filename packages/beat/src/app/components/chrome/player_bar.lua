@@ -219,6 +219,13 @@ local sliderProps
 ---@field shortInks table<number, wonderland.StyleBuilder> # The same for one that fits and is not at the left
 ---@field panels table<string, { frame: wonderland.StyleBuilder, content: wonderland.StyleBuilder }> # The volume slider sliding out
 ---@field pictures table<string, wonderland.StyleBuilder>
+---@field keys string[] # What each place is kept by from one frame to the next
+---@field words table<number, string[]> # What a text says, in pieces: every other one is a field of the track
+---@field clocks table<number, true?> # The texts that are another one every second
+---@field live number[] # The places that follow the track while it plays, which are drawn over the rest
+---@field play table<number, wonderland.StyleBuilder>
+---@field buttonKeys table<number, string[]>
+---@field progress table<number, beat.components.ProgressProps>
 ---@field coverSize number # The largest one's, which the cover is asked for at
 ---@field hasMeter boolean # Whether the visualizer is anywhere in it
 ---@field empty wonderland.StyleBuilder
@@ -259,6 +266,24 @@ local function inkOf(theme, widget, room)
 	return made
 end
 
+--- What a text says in pieces, words and the names of fields by turns, and whether one of those moves with the clock.
+---@param template string
+---@return string[]
+---@return true?
+local function split(template)
+	local pieces, isClock, from = {}, nil, 1 ---@type string[], true?, number
+	while true do
+		local first, last, field = template:find("{(.-)}", from)
+		if first == nil or last == nil then break end
+		pieces[#pieces + 1] = template:sub(from, first - 1)
+		pieces[#pieces + 1] = field --[[@as string]]
+		if field == "position" or field == "duration" then isClock = true end
+		from = last + 1
+	end
+	pieces[#pieces + 1] = template:sub(from)
+	return pieces, isClock
+end
+
 ---@param theme beat.Theme
 ---@param width number
 ---@return beat.components.chrome.PlayerBarStyles
@@ -278,6 +303,13 @@ local function barStyles(theme, width)
 		shortInks = {},
 		panels = {},
 		pictures = {},
+		keys = {},
+		words = {},
+		clocks = {},
+		live = {},
+		play = {},
+		buttonKeys = {},
+		progress = {},
 		coverSize = 0,
 		hasMeter = false,
 		empty = empty,
@@ -291,14 +323,21 @@ local function barStyles(theme, width)
 		local widget = place.widget
 		if widget.widget == "visualizer" then styles.hasMeter = true end
 		local box = sty():w(place.width):h(place.height):offset(place.x, place.y):row():align("center")
+		styles.keys[at] = "playerBar.place" .. at
 		if widget.widget == "controls" then
 			box:gap(theme:px(widget.gap or 10)):justify("center")
+			local own = theme:px(widget.playSize or 38)
+			styles.play[at] = theme:fill(sty():size(own, own):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
+			local keys = {} ---@type string[]
+			for index, name in ipairs(widget.buttons or places.BUTTONS) do keys[index] = "playerBar." .. name .. at .. ":" .. index end
+			styles.buttonKeys[at] = keys
 		elseif widget.widget == "volume" then
 			box:gap(theme:px(VOLUME_GAP))
 		elseif widget.widget == "cover" then
 			styles.coverSize = math.max(styles.coverSize, place.width)
 		elseif widget.widget == "text" then
 			styles.inks[at] = inkOf(theme, widget, place.width)
+			styles.words[at], styles.clocks[at] = split(widgets.template(widget))
 			-- Text begins at the left of its box, so one that is to be elsewhere has a box as wide as it is.
 			if widget.align == "center" or widget.align == "end" then
 				box:justify(widget.align --[[@as "center"|"end"]])
@@ -309,6 +348,7 @@ local function barStyles(theme, width)
 			box:radius(theme:radius("sm", "fields"))
 			if widget.fill ~= nil then theme:fill(box, theme.colors[widget.fill] ~= nil and widget.fill or "field") end
 		end
+		if widget.widget == "progress" or styles.clocks[at] then styles.live[#styles.live + 1] = at end
 		styles.boxes[at] = box
 	end
 	cache.playerBarEmpty = empty
@@ -429,10 +469,20 @@ end
 ---@field repeatMode string
 local desktopBuild = {} --[[@as beat.components.chrome.PlayerBarDesktopBuild]]
 
+-- What the pieces of the bar were last built for. Each of them is kept by itself, so a press on one of the controls
+-- builds those again and nothing else: the bar is under the pointer when it changes, where a late frame is felt.
 ---@type table?
-local widgetsVersion
+local baseVersion
 ---@type table?
-local behindVersion
+local controlsVersion
+---@type table?
+local trackVersion
+---@type table?
+local volumeVersion
+---@type table?
+local openVersion
+---@type table?
+local meterVersion
 
 --- The shuffle button, which says which kind of shuffle is on.
 ---@param theme beat.Theme
@@ -465,6 +515,21 @@ end
 ---@type table<string, beat.AnyMessage>
 local CLICKS = { shuffle = SHUFFLE, previous = PREVIOUS, play = TOGGLE_PLAY, next = NEXT, ["repeat"] = REPEAT }
 
+---@param styles beat.components.chrome.PlayerBarStyles
+---@param asset wonderland.Asset
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function faceStyle(styles, asset, width, height)
+	local key = ("face:%s:%d:%d"):format(tostring(asset.texture), width, height)
+	local style = styles.pictures[key]
+	if style == nil then
+		style = sty():size(width, height):image(asset.texture, asset.uv)
+		styles.pictures[key] = style
+	end
+	return style
+end
+
 --- A button the skin drew itself, once its picture is there.
 ---@param app beat.App
 ---@param styles beat.components.chrome.PlayerBarStyles
@@ -480,21 +545,10 @@ local function drawnFace(app, styles, widget, name, width, height)
 	local file = drawn[shown]
 	local asset = file ~= nil and app.services.backdrop:picture(file) or nil
 	if asset == nil then return nil end
-	---@param of wonderland.Asset
-	---@return wonderland.StyleBuilder
-	local function face(of)
-		local key = ("face:%s:%d:%d"):format(tostring(of.texture), width, height)
-		local style = styles.pictures[key]
-		if style == nil then
-			style = sty():size(width, height):image(of.texture, of.uv)
-			styles.pictures[key] = style
-		end
-		return style
-	end
-	local made = div():style(face(asset))
+	local made = div():style(faceStyle(styles, asset, width, height))
 	local held = drawn[shown .. "Pressed"]
 	local pressed = held ~= nil and app.services.backdrop:picture(held) or nil
-	if pressed ~= nil then made:active(face(pressed)) end
+	if pressed ~= nil then made:active(faceStyle(styles, pressed, width, height)) end
 	return made
 end
 
@@ -508,7 +562,7 @@ local function controls(at)
 	local keys = widget.keys == true
 	local keyWidth = widget.keyWidth ~= nil and theme:px(widget.keyWidth) or nil
 	for index, name in ipairs(widget.buttons or places.BUTTONS) do
-		local key = "playerBar." .. name .. at .. ":" .. index
+		local key = assert(assert(styles.buttonKeys[at])[index])
 		local own = name == "play" and theme:px(widget.playSize or 38) or size
 		local face = drawnFace(app, styles, widget, name, keyWidth or own, own)
 		local button ---@type wonderland.Element
@@ -518,8 +572,7 @@ local function controls(at)
 			local glyph = math.floor(own * PLAY_GLYPH_SCALE + 0.5)
 			local mark = desktopBuild.loading and spinner.view(app, glyph, theme.playInk)
 				or iconGlyph(ctx, desktopBuild.playing and "pause" or "play", glyph, theme.playInk)
-			local style = theme:fill(sty():size(own, own):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
-			button = div():style(style):onClick(TOGGLE_PLAY):children(mark)
+			button = div():style(assert(styles.play[at])):onClick(TOGGLE_PLAY):children(mark)
 			local look = theme:edge("play")
 			if look ~= nil then ui.ripple(button, key, theme.playInk, look) end
 		elseif name == "shuffle" then
@@ -569,35 +622,37 @@ local function picture(styles, asset, x, y, width, height, isFilled)
 	return div():style(style)
 end
 
---- What a text says of the track that is playing.
----@param template string
+--- What a field of a text is for the track that is playing.
+---@param field string
 ---@param app beat.App
 ---@param track beat.Track
 ---@return string
-local function filled(template, app, track)
-	return (template:gsub("{(.-)}", function(field)
-		if field == "title" then return track.title end
-		if field == "artist" then return track.artist end
-		if field == "album" then return track.album end
-		local playback = app.services.playback
-		local player = playback.player
-		local isUnknown = player:isLoading() and not player:hasHeard()
-		if field == "position" then return format.clock(isUnknown and 0 or player:position()) end
-		return format.clock(isUnknown and 0 or track.duration > 0 and track.duration or player:duration())
-	end))
+local function fieldOf(field, app, track)
+	if field == "title" then return track.title end
+	if field == "artist" then return track.artist end
+	if field == "album" then return track.album end
+	local player = app.services.playback.player
+	local isUnknown = player:isLoading() and not player:hasHeard()
+	if field == "position" then return format.clock(isUnknown and 0 or player:position()) end
+	return format.clock(isUnknown and 0 or track.duration > 0 and track.duration or player:duration())
 end
 
---- Whether a text has to be written again every second.
----@param template string
----@return boolean
-local function isClock(template) return template:find("{position}", 1, true) ~= nil or template:find("{duration}", 1, true) ~= nil end
+---@param pieces string[]
+---@param app beat.App
+---@param track beat.Track
+---@return string
+local function filled(pieces, app, track)
+	local said = pieces[1] or ""
+	for at = 2, #pieces, 2 do said = said .. fieldOf(assert(pieces[at]), app, track) .. (pieces[at + 1] or "") end
+	return said
+end
 
 ---@param at number
 ---@return wonderland.Element
 local function words(at)
 	local app, styles, track, album = desktopBuild.app, desktopBuild.styles, desktopBuild.track, desktopBuild.album
 	local place = assert(styles.places[at])
-	local said, ink = filled(widgets.template(place.widget), app, track), assert(styles.inks[at])
+	local said, ink = filled(assert(styles.words[at]), app, track), assert(styles.inks[at])
 	local short = styles.shortInks[at]
 	if short ~= nil then
 		local size = desktopBuild.theme:type(type(place.widget.size) == "string" and place.widget.size --[[@as string]] or "base")
@@ -608,44 +663,55 @@ local function words(at)
 	return made
 end
 
---- Everything in the bar that stays as it is while a track plays.
+--- One thing in the bar that stays as it is while a track plays.
+---@param at number
 ---@return wonderland.Element
-local function buildWidgets()
+local function buildPlace(at)
 	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
-	local album = desktopBuild.album
-	local made = {} ---@type wonderland.Element[]
-	for at, place in ipairs(styles.places) do
-		local widget = place.widget
-		local kind = widget.widget
-		if kind == "controls" then
-			made[#made + 1] = controls(at)
-		elseif kind == "cover" then
-			coverProps.album, coverProps.size, coverProps.radius = album, place.width, theme:radius("sm", "covers")
-			local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
-			if album.id ~= 0 then
-				art:onClick(albumCard.actions(album).open)
-				-- The album's own menu message, kept with the album: a right-click opens it at the pointer.
-				art:onContextMenu(albumCard.actions(album).menu)
-			end
-			made[#made + 1] = div():style(assert(styles.boxes[at])):children(art)
-		elseif kind == "text" then
-			if not isClock(widgets.template(widget)) then made[#made + 1] = words(at) end
-		elseif kind == "open" then
-			made[#made + 1] = div():style(assert(styles.boxes[at])):children(
-				ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = "playerBar.nowPlaying" .. at })
-			)
-		elseif kind == "volume" then
-			made[#made + 1] = volumeControl(app, ctx, theme, styles, at)
-		elseif kind == "picture" then
-			local asset = app.services.backdrop:picture(assert(widget.file))
-			if asset ~= nil then made[#made + 1] = picture(styles, asset, place.x, place.y, place.width, place.height, false) end
-		elseif kind == "row" or kind == "stack" then
-			made[#made + 1] = ui.edge(div():style(assert(styles.boxes[at])), widget.edge ~= nil and theme:edge("panels", widget.edge --[[@as "raised"|"sunken"]]) or nil)
-		elseif kind == "visualizer" then
-			made[#made + 1] = div():style(assert(styles.boxes[at])):children(spectrumBackground.view(app))
-		end
+	local place = assert(styles.places[at])
+	local widget = place.widget
+	local kind = widget.widget
+	if kind == "controls" then return controls(at) end
+	if kind == "text" then return words(at) end
+	if kind == "volume" then return volumeControl(app, ctx, theme, styles, at) end
+	if kind == "picture" then
+		local asset = app.services.backdrop:picture(assert(widget.file))
+		if asset ~= nil then return picture(styles, asset, place.x, place.y, place.width, place.height, false) end
+		return div():style(assert(styles.boxes[at]))
 	end
-	return div():style(styles.layer):children(made)
+	local box = div():style(assert(styles.boxes[at]))
+	if kind == "cover" then
+		local album = desktopBuild.album
+		coverProps.album, coverProps.size, coverProps.radius = album, place.width, theme:radius("sm", "covers")
+		local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
+		if album.id ~= 0 then
+			art:onClick(albumCard.actions(album).open)
+			-- The album's own menu message, kept with the album: a right-click opens it at the pointer.
+			art:onContextMenu(albumCard.actions(album).menu)
+		end
+		return box:children(art)
+	elseif kind == "open" then
+		return box:children(ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = "playerBar.nowPlaying" .. at }))
+	elseif kind == "visualizer" then
+		return box:children(spectrumBackground.view(app))
+	end
+	-- A row or a stack with a face of its own, under what is in it.
+	return ui.edge(box, widget.edge ~= nil and theme:edge("panels", widget.edge --[[@as "raised"|"sunken"]]) or nil)
+end
+
+-- The same for each place, made once: a function made in the view is one the compiler gives up on.
+---@type (fun(): wonderland.Element)[]
+local builders = {}
+
+---@param at number
+---@return fun(): wonderland.Element
+local function builderFor(at)
+	local made = builders[at]
+	if made == nil then
+		made = function() return buildPlace(at) end
+		builders[at] = made
+	end
+	return made
 end
 
 ---@return wonderland.Element
@@ -710,92 +776,91 @@ function playerBar.view(app, props)
 	local volumeStep = math.floor(math.max(0, math.min(1, out)) * BAR_VOLUME_STEPS + 0.5)
 	local spectrum = playback.spectrum
 	local visualiser = spectrumBackground.enabled(app)
-	local mix = theme.mix
 	local pictures = picturesReady(app, theme, styles)
 
 	-- The cover is still asked for every frame, outside the memo, so its texture stays marked on
 	-- screen for the cover sweep; the asset is part of the version.
 	local coverAsset = styles.coverSize > 0 and app.services.covers:request(album, styles.coverSize) or nil
 
+	-- The styles are others for another theme, a step of a crossfade or another width.
+	local base = baseVersion
+	if base == nil or base.app ~= app or base.styles ~= styles or base.assets ~= app.assets or base.pictures ~= pictures then
+		base = { app = app, styles = styles, assets = app.assets, pictures = pictures }
+		baseVersion = base
+	end
+
 	local rippleGeneration = ripple.generation
-	local version = widgetsVersion
+	local controlsDraw = controlsVersion
 	if
-		version == nil
-		or version.rippleGeneration ~= rippleGeneration
-		or version.app ~= app
-		or version.theme ~= theme
-		or version.mix ~= mix
-		or version.assets ~= app.assets
-		or version.width ~= width
-		or version.playing ~= isPlaying
-		or version.loading ~= loading
-		or version.shuffleMode ~= shuffleMode
-		or version.repeatMode ~= repeatMode
-		or version.trackId ~= track.id
-		or version.title ~= track.title
-		or version.artist ~= track.artist
-		or version.albumId ~= track.albumId
-		or version.albumIdValue ~= album.id
-		or version.albumTitle ~= album.title
-		or version.coverAsset ~= coverAsset
-		or version.muted ~= isMuted
-		or version.volume ~= volume
-		or version.volumeStep ~= volumeStep
-		or version.spectrum ~= spectrum
-		or version.visualiser ~= visualiser
-		or version.pictures ~= pictures
+		controlsDraw == nil
+		or controlsDraw.base ~= base
+		or controlsDraw.rippleGeneration ~= rippleGeneration
+		or controlsDraw.playing ~= isPlaying
+		or controlsDraw.loading ~= loading
+		or controlsDraw.shuffleMode ~= shuffleMode
+		or controlsDraw.repeatMode ~= repeatMode
 	then
-		version = {
+		controlsDraw = {
+			base = base,
 			rippleGeneration = rippleGeneration,
-			app = app,
-			theme = theme,
-			mix = mix,
-			assets = app.assets,
-			width = width,
 			playing = isPlaying,
 			loading = loading,
 			shuffleMode = shuffleMode,
-			repeatMode = repeatMode,
+			repeatMode = repeatMode
+		}
+		controlsVersion = controlsDraw
+	end
+
+	local trackDraw = trackVersion
+	if
+		trackDraw == nil
+		or trackDraw.base ~= base
+		or trackDraw.trackId ~= track.id
+		or trackDraw.title ~= track.title
+		or trackDraw.artist ~= track.artist
+		or trackDraw.album ~= track.album
+		or trackDraw.albumId ~= track.albumId
+		or trackDraw.albumIdValue ~= album.id
+		or trackDraw.albumTitle ~= album.title
+		or trackDraw.coverAsset ~= coverAsset
+	then
+		trackDraw = {
+			base = base,
 			trackId = track.id,
 			title = track.title,
 			artist = track.artist,
+			album = track.album,
 			albumId = track.albumId,
 			albumIdValue = album.id,
 			albumTitle = album.title,
-			coverAsset = coverAsset,
-			muted = isMuted,
-			volume = volume,
-			volumeStep = volumeStep,
-			spectrum = spectrum,
-			visualiser = visualiser,
-			pictures = pictures
+			coverAsset = coverAsset
 		}
-		widgetsVersion = version
+		trackVersion = trackDraw
 	end
 
-	local behind = behindVersion
+	local volumeDraw = volumeVersion
 	if
-		behind == nil
-		or behind.app ~= app
-		or behind.theme ~= theme
-		or behind.mix ~= mix
-		or behind.assets ~= app.assets
-		or behind.width ~= width
-		or behind.spectrum ~= spectrum
-		or behind.visualiser ~= visualiser
-		or behind.pictures ~= pictures
+		volumeDraw == nil
+		or volumeDraw.base ~= base
+		or volumeDraw.rippleGeneration ~= rippleGeneration
+		or volumeDraw.muted ~= isMuted
+		or volumeDraw.volume ~= volume
+		or volumeDraw.volumeStep ~= volumeStep
 	then
-		behind = {
-			app = app,
-			theme = theme,
-			mix = mix,
-			assets = app.assets,
-			width = width,
-			spectrum = spectrum,
-			visualiser = visualiser,
-			pictures = pictures
-		}
-		behindVersion = behind
+		volumeDraw = { base = base, rippleGeneration = rippleGeneration, muted = isMuted, volume = volume, volumeStep = volumeStep }
+		volumeVersion = volumeDraw
+	end
+
+	local openDraw = openVersion
+	if openDraw == nil or openDraw.base ~= base or openDraw.rippleGeneration ~= rippleGeneration then
+		openDraw = { base = base, rippleGeneration = rippleGeneration }
+		openVersion = openDraw
+	end
+
+	local meterDraw = meterVersion
+	if meterDraw == nil or meterDraw.base ~= base or meterDraw.spectrum ~= spectrum or meterDraw.visualiser ~= visualiser then
+		meterDraw = { base = base, spectrum = spectrum, visualiser = visualiser }
+		meterVersion = meterDraw
 	end
 
 	desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles = app, ctx, theme, styles
@@ -803,26 +868,44 @@ function playerBar.view(app, props)
 	desktopBuild.playing, desktopBuild.loading = isPlaying, loading
 	desktopBuild.shuffleMode, desktopBuild.repeatMode = shuffleMode, repeatMode
 
-	local bar = ui.edge(div():style(styles.bar), theme:edge("panels")):onMouseMove(hoverClearFor(app)):children(
-		memo("playerBar.behind", behind, buildBehind),
-		memo("playerBar.widgets", version, buildWidgets)
-	)
-	-- What follows the track while it plays is over the rest, and made again every frame.
+	local bar = ui.edge(div():style(styles.bar), theme:edge("panels")):onMouseMove(hoverClearFor(app))
+	bar:children(memo("playerBar.behind", meterDraw, buildBehind))
 	for at, place in ipairs(styles.places) do
-		local widget = place.widget
-		if widget.widget == "progress" then
-			bar:children(div():style(assert(styles.boxes[at])):children(progress.view(app, {
-				track = track,
-				player = player,
-				width = place.width,
-				bare = not widget.clocks,
-				colour = widget.color ~= nil and colourOf(theme, widget.color) or nil,
-				thickness = widget.thickness ~= nil and theme:px(widget.thickness) or nil,
-				hasThumb = widget.thumb
-			})))
-		elseif widget.widget == "text" and isClock(widgets.template(widget)) then
+		local kind = place.widget.widget
+		if kind ~= "progress" and not styles.clocks[at] then
+			local version = kind == "controls" and controlsDraw
+				or (kind == "text" or kind == "cover") and trackDraw
+				or kind == "volume" and volumeDraw
+				or kind == "open" and openDraw
+				or kind == "visualizer" and meterDraw
+				or base
+			bar:children(memo(assert(styles.keys[at]), version, builderFor(at)))
+		end
+	end
+	-- What follows the track while it plays is over the rest, and made again every frame.
+	for _, at in ipairs(styles.live) do
+		if styles.clocks[at] then
 			playback:markClock()
 			bar:children(words(at))
+		else
+			local current = styles.progress[at]
+			if current == nil then
+				local place = assert(styles.places[at])
+				local widget = place.widget
+				current = {
+					track = track,
+					player = player,
+					width = place.width,
+					bare = not widget.clocks,
+					colour = widget.color ~= nil and colourOf(theme, widget.color) or nil,
+					thickness = widget.thickness ~= nil and theme:px(widget.thickness) or nil,
+					hasThumb = widget.thumb
+				}
+				styles.progress[at] = current
+			else
+				current.track, current.player = track, player
+			end
+			bar:children(div():style(assert(styles.boxes[at])):children(progress.view(app, current)))
 		end
 	end
 	-- The memo may have restored the strip without running its builder; the mark still has to say
