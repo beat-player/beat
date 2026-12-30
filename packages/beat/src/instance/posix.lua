@@ -37,6 +37,7 @@ local AF_UNIX = 1
 local SOCK_DGRAM = 2
 
 local ADDRESS = isMac and "beat_instance_mac_address" or "beat_instance_linux_address"
+local PATH_SIZE = isMac and 104 or 108
 
 ---@param code number?
 local function describe(code)
@@ -45,14 +46,17 @@ local function describe(code)
 end
 
 --- Where the lock and the socket live: the session's runtime directory where there is one, which
---- is private to the user and emptied at logout, else the temporary directory.
+--- is private to the user and emptied at logout, else the temporary directory. The system only takes
+--- a short path for a socket, so a long one of those is not used.
 ---@param key string
 ---@return string lock
 ---@return string socket
 local function places(key)
 	local directory = os.getenv("XDG_RUNTIME_DIR") or os.getenv("TMPDIR") or "/tmp"
 	directory = directory:gsub("/+$", "")
-	return directory .. "/beat-" .. key .. ".lock", directory .. "/beat-" .. key .. ".sock"
+	local lock, socket = "/beat-" .. key .. ".lock", "/beat-" .. key .. ".sock"
+	if #directory + #socket >= PATH_SIZE then directory = "/tmp" end
+	return directory .. lock, directory .. socket
 end
 
 ---@param socketPath string
