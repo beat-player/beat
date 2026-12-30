@@ -15,3 +15,7 @@ node tools/build-icon-font.cjs
 
 The `GLYPHS` table in `../src/icon.lua` maps an icon's name in the app to its codepoint, and must
 match the table in `tools/build-icon-font.cjs`.
+
+A plugin's own mark does not belong in this face: the plugin carries a face of its own and
+registers the glyph with `beat.icon("plugin:name", { face = bytes, codepoint = 0xE000 })`, after
+which `plugin:name` is an icon name like any other.

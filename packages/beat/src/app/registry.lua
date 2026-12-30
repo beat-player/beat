@@ -11,6 +11,7 @@ local path = require("path")
 local Log = require("beat.log")
 local ServiceCollection = require("beat.app.service_collection")
 local pluginGuard = require("beat.app.plugin_guard")
+local icon = require("beat-ui.icon")
 
 --- What a page keeps while it is showing and while it waits in the history. Each page module
 --- declares its own state class, and `new` returns it.
@@ -149,7 +150,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@class beat.NavEntry
 ---@field id string # The plugin's name and the entry's own: `bandcamp:search`
 ---@field title string
----@field icon string # A glyph name from beat-ui's icon component
+---@field icon string # A glyph name from beat-ui's icon component, or one the plugin registered with `icon`
 ---@field page beat.PageKey
 ---@field order number?
 
@@ -294,6 +295,12 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field playButtons boolean?
 ---@field font string?
 
+--- A plugin's own icon: one glyph of a TrueType face the plugin carries, drawn in the theme's
+--- colour like beat's own icons.
+---@class beat.IconDefinition
+---@field face string # The face's bytes
+---@field codepoint integer # The glyph's codepoint in that face
+
 ---@class beat.ThemeEntry
 ---@field id string
 ---@field name string
@@ -308,6 +315,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field overlay fun(name: string, surface: beat.OverlaySurface|string)
 ---@field action fun(action: beat.Action)
 ---@field nav fun(entry: beat.NavEntry)
+---@field icon fun(name: string, definition: beat.IconDefinition) # A glyph of the plugin's own face, drawn wherever an icon name is taken
 ---@field theme fun(definition: beat.ThemeDefinition) # What a theme file says, as a table
 ---@field on fun(kind: string, listener: beat.Listener)
 ---@field intercept fun(kind: string, interceptor: beat.Interceptor)
@@ -730,6 +738,19 @@ function Registry:addTheme(definition, plugin)
 			end
 		end
 	end
+end
+
+---@param name string
+---@param definition beat.IconDefinition
+---@param plugin beat.Plugin
+---@return fun() undo
+function Registry:addIcon(name, definition, plugin)
+	if type(name) ~= "string" then error("an icon needs a name", 0) end
+	if type(definition) ~= "table" then error("an icon must be a table", 0) end
+	if type(definition.face) ~= "string" then error("an icon needs a face", 0) end
+	if type(definition.codepoint) ~= "number" then error("an icon needs a codepoint", 0) end
+	namespace(plugin, "icon", name)
+	return icon.add(name, definition.face, definition.codepoint)
 end
 
 --- The themes plugins came with, in the order they came.
