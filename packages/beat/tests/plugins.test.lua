@@ -1439,6 +1439,16 @@ test.it("fills in switches a settings file was written before", function()
 	test.equal(older.pluginDefaultsVersion, 2, "and the file is brought up to date when it is next written")
 end)
 
+test.it("shows a plugin's button in the search field, and only one", function()
+	local message = { type = "one:talk", custom = true }
+	local one = beat.plugin({ name = "one", version = "1.0.0", setup = |handle| -> handle.searchButton({ icon = "microphone", message = message }) })
+	local two = beat.plugin({ name = "two", version = "1.0.0", setup = |handle| -> handle.searchButton({ icon = "search", message = message }) })
+	App:init({ scan = false, plugins = { one, two } })
+	test.equal(assert(App.registry:searchButton()).icon, "microphone")
+	App:init({ scan = false })
+	test.equal(App.registry:searchButton(), nil)
+end)
+
 test.it("sends the message of a plugin's key, but never takes one of the app's own", function()
 	local heard = {} ---@type string[]
 	local module = {

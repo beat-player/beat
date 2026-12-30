@@ -248,6 +248,14 @@ with Ctrl. Beat's own keys cannot be taken, and neither can one that another plu
 handle.key("v", { type = "my-plugin:listen", custom = true })
 ```
 
+### `handle.searchButton(button)`
+
+Puts a button into the search field, for as long as nothing is typed in it. There is only room for one.
+
+```lua
+handle.searchButton({ icon = "microphone", message = { type = "my-plugin:listen", custom = true } })
+```
+
 ### Using the theme
 
 Draw with the theme that is on rather than with colors of your own, and your plugin looks right in all of

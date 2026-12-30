@@ -241,6 +241,9 @@ local function handleFor(registry, plugin, undo, file)
 	---@param key string
 	---@param message beat.AnyMessage
 	function handle.key(key, message) record(registry:addKey(key, message, plugin)) end
+
+	---@param button beat.SearchButton
+	function handle.searchButton(button) record(registry:addSearchButton(button, plugin)) end
 	---@param kind string
 	---@param listener beat.Listener
 	function handle.on(kind, listener) record(registry:addListener(kind, listener, plugin)) end

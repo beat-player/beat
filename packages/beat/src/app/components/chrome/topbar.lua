@@ -202,8 +202,10 @@ local fieldProps = { name = "search", value = "", width = 0, placeholder = "" }
 ---@param value string
 ---@param width number
 ---@param placeholder string
+---@param button beat.SearchButton?
 ---@return beat.components.SearchFieldProps
-local function searchFieldOf(value, width, placeholder)
+local function searchFieldOf(value, width, placeholder, button)
+	fieldProps.button = button
 	fieldProps.value, fieldProps.width, fieldProps.placeholder = value, width, placeholder
 	return fieldProps
 end
@@ -354,7 +356,7 @@ function topbar.view(app, props)
 	local left = div():style(leftBox):children(
 		backButton,
 		forwardButton,
-		searchField.view(ctx, searchFieldOf(search, searchWidth, placeholder))
+		searchField.view(ctx, searchFieldOf(search, searchWidth, placeholder, app.registry:searchButton()))
 	)
 
 	local rightBox = cache.of(ctx, rightStyle, "topbarRight", rightWidth, pillHeight) --[[@as wonderland.StyleBuilder]]

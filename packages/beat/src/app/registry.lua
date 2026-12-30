@@ -312,6 +312,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field overlay fun(name: string, surface: beat.OverlaySurface|string)
 ---@field action fun(action: beat.Action)
 ---@field nav fun(entry: beat.NavEntry)
+---@field searchButton fun(button: beat.SearchButton) # In the search field while it is empty. There is room for one
 ---@field theme fun(definition: beat.ThemeDefinition) # What a theme file says, as a table
 ---@field key fun(key: string, message: beat.AnyMessage) # A key while no text field has the keyboard: `v`, or `ctrl+m`
 ---@field on fun(kind: string, listener: beat.Listener)
@@ -343,6 +344,7 @@ local pluginGuard = require("beat.app.plugin_guard")
 ---@field settingsByName table<string, beat.PluginSettings>
 ---@field themesList beat.ThemeEntry[]
 ---@field keys table<string, beat.KeyEntry> # By key, with `ctrl+` before one that is held with it
+---@field private searchEntry { icon: string, message: beat.AnyMessage, plugin: beat.Plugin }?
 ---@field listeners table<string, beat.ListenerEntry[]>
 ---@field interceptors table<string, beat.InterceptorEntry[]>
 ---@field reports { text: string, crashed: string? }[] # Problems found before the toasts service could be told
@@ -759,6 +761,28 @@ function Registry:keyMessage(key, ctrl)
 	local entry = self.keys[ctrl ? "ctrl+" .. key : key]
 	if entry == nil or entry.plugin.disabled then return nil end
 	return entry.message
+end
+
+---@class beat.SearchButton
+---@field icon string
+---@field message beat.AnyMessage
+
+---@param button beat.SearchButton
+---@param plugin beat.Plugin
+---@return fun() undo
+function Registry:addSearchButton(button, plugin)
+	if type(button) ~= "table" or type(button.icon) ~= "string" then error("a search button needs an icon", 0) end
+	if type(button.message) ~= "table" or type(button.message.type) ~= "string" then error("a search button needs a message", 0) end
+	if self.searchEntry ~= nil then error("there is a search button already", 0) end
+	self.searchEntry = { icon = button.icon, message = button.message, plugin = plugin }
+	return function() self.searchEntry = nil end
+end
+
+--- The button in the search field, if a plugin has one.
+---@return beat.SearchButton?
+function Registry:searchButton()
+	local entry = self.searchEntry
+	return entry ~= nil and not entry.plugin.disabled and entry or nil
 end
 
 --- The themes plugins came with, in the order they came.

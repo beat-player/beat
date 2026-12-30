@@ -54,9 +54,9 @@ end
 ---@param width number
 ---@param height number
 ---@param focused boolean
----@param hasClear boolean
+---@param hasEnd boolean # Whether there is something behind the text
 ---@return beat.components.SearchFieldStyles
-local function buildStyles(ctx, width, height, focused, hasClear)
+local function buildStyles(ctx, width, height, focused, hasEnd)
 	local large = height >= ctx:px(44)
 	local textSize = large and ctx:type("base") or ctx:type("sm")
 	local inner = height - ctx:px(large and 8 or 2)
@@ -65,7 +65,7 @@ local function buildStyles(ctx, width, height, focused, hasClear)
 	local clearSize = ctx:px(large and 28 or 20)
 	-- The magnifier, the clear mark and the gaps between them come out of the width the field's
 	-- own box gets: what is left is the text.
-	local areaWidth = width - side * 2 - iconSize - ctx:px(8) - (hasClear and (clearSize + ctx:px(8)) or 0)
+	local areaWidth = width - side * 2 - iconSize - ctx:px(8) - (hasEnd and (clearSize + ctx:px(8)) or 0)
 	return {
 		area = sty():w(areaWidth):h(inner):row():align("center"),
 		input = sty()
@@ -90,6 +90,7 @@ end
 ---@field width number
 ---@field placeholder string
 ---@field height number? # The pill's height; default px(48) on a phone, px(34) otherwise
+---@field button beat.SearchButton? # A plugin's, where the clear mark is once something is typed
 ---@field clearMessage beat.Message? # What the clear mark sends; default a search that empties the query
 
 -- What the input is told, written again for each field: wonderland reads it and keeps nothing.
@@ -107,7 +108,7 @@ function searchField.view(ctx, props)
 	local query = props.value
 	local hasClear = query ~= ""
 	local height = props.height or ctx:px(ctx.mobile and 48 or 34)
-	local styles = cache.of(ctx, buildStyles, "searchField", props.width, height, focused, hasClear) --[[@as beat.components.SearchFieldStyles]]
+	local styles = cache.of(ctx, buildStyles, "searchField", props.width, height, focused, hasClear or props.button ~= nil) --[[@as beat.components.SearchFieldStyles]]
 	local shown = hasClear and query or (focused and " " or props.placeholder)
 	local colour = hasClear ? (ctx:color("text")) : focused and (ctx:color("text")) or (ctx:color("faint"))
 
@@ -133,6 +134,10 @@ function searchField.view(ctx, props)
 	if hasClear then
 		field:children(div():style(styles.clearBox):onClick(props.clearMessage or CLEAR):canvas(
 			styles.clearDraw
+		))
+	elseif props.button ~= nil then
+		field:children(div():style(styles.clearBox):onClick(props.button.message):children(
+			iconGlyph(ctx, props.button.icon, styles.iconSize, ctx:color("muted"))
 		))
 	end
 

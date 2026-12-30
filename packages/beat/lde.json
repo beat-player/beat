@@ -87,6 +87,7 @@
 			"android.permission.READ_EXTERNAL_STORAGE",
 			"android.permission.FOREGROUND_SERVICE",
 			"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+			"android.permission.RECORD_AUDIO",
 			"android.permission.VIBRATE"
 		],
 		"dex": "src/assets/media.dex",

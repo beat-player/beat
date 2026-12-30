@@ -182,6 +182,20 @@ local function audioPermission()
 	return assert(android.activity()).sdkVersion >= 33 and AUDIO_PERMISSION_33 or AUDIO_PERMISSION_OLD
 end
 
+--- Whether the user allowed the app something. Always true where nobody asks.
+---@param name string
+---@return boolean
+local function isAllowed(name)
+	local android = AndroidApi.load()
+	if android == nil then return true end
+	local jni = android.jni
+	local activity = assert(android.activity()).clazz
+	local granted = jni.frame(
+		|| -> jni.call(activity, "android/content/Context", "checkSelfPermission", "(Ljava/lang/String;)I", "int", jni.string(name))
+	)
+	return granted == PERMISSION_GRANTED
+end
+
 --- Whether the app may read the music folder. Always true on a desktop and on iOS. In a browser a folder
 --- of an earlier visit has to be given again, by a click at least.
 ---@param root string?
@@ -189,22 +203,14 @@ end
 function platform.canReadMusic(root)
 	if platform.web then return root == nil or require("beat.app.services.system.browser").files().folder(root) == "here" end
 	if not platform.android then return true end
-	local android = AndroidApi.load()
-	if android == nil then return true end
-	local jni = android.jni
-	local activity = assert(android.activity()).clazz
-	local granted = jni.frame(
-		|| -> jni.call(
-			activity,
-			"android/content/Context",
-			"checkSelfPermission",
-			"(Ljava/lang/String;)I",
-			"int",
-			jni.string(audioPermission())
-		)
-	)
-	return granted == PERMISSION_GRANTED
+	return isAllowed(audioPermission())
 end
+
+local RECORD_PERMISSION = "android.permission.RECORD_AUDIO"
+
+--- Whether a plugin may use the microphone. Other systems than Android ask by themselves once it does.
+---@return boolean
+function platform.canRecord() return not platform.android or isAllowed(RECORD_PERMISSION) end
 
 -- AudioManager.STREAM_MUSIC: what music is played on, rather than the ringtone the hardware keys
 -- change by default when nothing is playing.
@@ -259,10 +265,9 @@ function platform.followUserRotation()
 	end
 end
 
---- Shows the system's prompt for reading audio files. The answer is not reported back to a
---- NativeActivity; `canReadMusic` says what it was once the app is resumed.
-function platform.requestMusicAccess()
-	if not platform.android then return end
+--- Shows the system's prompt for something. The answer is not reported back to a NativeActivity.
+---@param permission string
+local function request(permission)
 	local android = AndroidApi.load()
 	if android == nil then return end
 	local jni = android.jni
@@ -272,12 +277,22 @@ function platform.requestMusicAccess()
 		local functions = env.functions
 		local newArray = ffi.cast("void*(*)(void*, int32_t, void*, void*)", functions[NEW_OBJECT_ARRAY])
 		local setElement = ffi.cast("void(*)(void*, void*, int32_t, void*)", functions[SET_OBJECT_ARRAY_ELEMENT])
-		local name = jni.string(audioPermission())
+		local name = jni.string(permission)
 		local names = newArray(env, 1, jni.class("java/lang/String"), nil)
 		setElement(env, names, 0, name)
 		jni.call(activity, "android/app/Activity", "requestPermissions", "([Ljava/lang/String;I)V", "void", names, 1)
 	end)
-	if err ~= nil then require("beat.log").write("warn", "could not ask for music access: " .. tostring(err)) end
+	if err ~= nil then require("beat.log").write("warn", "could not ask for " .. permission .. ": " .. tostring(err)) end
+end
+
+--- Asks to read audio files; `canReadMusic` says what the answer was once the app is resumed.
+function platform.requestMusicAccess()
+	if platform.android then request(audioPermission()) end
+end
+
+--- Asks for the microphone, and `canRecord` has the answer.
+function platform.requestRecording()
+	if platform.android then request(RECORD_PERMISSION) end
 end
 
 return platform

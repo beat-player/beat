@@ -345,6 +345,7 @@ local fieldProps = {
 function searchPage.header(app, page, window)
 	local height = pinnedHeight(app, window)
 	if height == 0 then return nil, 0 end
+	fieldProps.button = app.registry:searchButton()
 	fieldProps.value, fieldProps.width, fieldProps.height = app.services.search.query, metrics.contentWidth(app, window.width), height
 	return searchField.view(app:ui(window), fieldProps), height
 end
