@@ -11,15 +11,24 @@ local quicksand = require("beat-ui.font")
 
 -- How large the picture is kept at most, on its longer side. In a browser, making it smaller takes far longer.
 local MOST = platform.web and 1280 or 2048
+-- And one that is a part of the player bar.
+local SMALL_MOST = 512
 local STRIP_LENGTH, STRIP_THICKNESS = 256, 2
 -- How long what no theme asks for any more is kept: a frame that shows it may still be on its way.
 local KEEP_SECONDS = 1
+
+--- One a skin draws somewhere else than behind the window.
+---@class beat.SkinPicture
+---@field asset wonderland.Asset? # Nil while it is read, and where it can't be
+---@field handle threading.Handle?
+---@field owner beat.Theme
 
 ---@class beat.BackdropService: beat.Service
 ---@field app beat.App
 ---@field key string? # Which picture it is, and how blurred
 ---@field asset wonderland.Asset?
 ---@field loading { key: string, handle: threading.Handle }?
+---@field pictures table<string, beat.SkinPicture> # The ones that are part of the player bar, by their names
 ---@field strips table<string, { asset: wonderland.Asset, owner: beat.Theme }>
 ---@field theme beat.Theme? # The last one that was seen
 ---@field changedAt number
@@ -30,7 +39,7 @@ Backdrop.needs = { "app" }
 ---@param deps { app: beat.App }
 ---@return beat.BackdropService
 function Backdrop.new(deps)
-	local self = setmetatable({ app = deps.app, strips = {}, changedAt = 0 }, Backdrop)
+	local self = setmetatable({ app = deps.app, pictures = {}, strips = {}, changedAt = 0 }, Backdrop)
 	---@param owner beat.Theme
 	---@param colours beat.GradientColour[]
 	---@param alpha number
@@ -74,10 +83,11 @@ end
 ---@param path string
 ---@param most number
 ---@param blur number # From 0 to 1
+---@param isClear boolean # Keep what can be seen through
 ---@return number? width
 ---@return number? height
 ---@return string? address
-local function decode(path, most, blur)
+local function decode(path, most, blur, isClear)
 	local ffi = require("ffi")
 	local pixels = require("beat.music.cover_pixels")
 	local ok, source = pcall(require("image").load, path, { channels = 4 })
@@ -100,16 +110,19 @@ local function decode(path, most, blur)
 		for x = 0, width - 1 do
 			local left = math.floor(x * source.width / width)
 			local right = math.max(left + 1, math.floor((x + 1) * source.width / width))
-			local r, g, b = 0, 0, 0
+			local r, g, b, seen = 0, 0, 0, 0
 			for row = top, bottom - 1 do
 				local at = (row * source.width + left) * 4
 				for _ = left, right - 1 do
-					r, g, b = r + from[at], g + from[at + 1], b + from[at + 2]
+					-- What can't be seen has a color too, which is not to show at the edges.
+					local share = isClear and from[at + 3] / 255 or 1
+					r, g, b, seen = r + from[at] * share, g + from[at + 1] * share, b + from[at + 2] * share, seen + share
 					at = at + 4
 				end
 			end
 			local count, at = (bottom - top) * (right - left), (y * width + x) * 4
-			into[at], into[at + 1], into[at + 2], into[at + 3] = r / count + 0.5, g / count + 0.5, b / count + 0.5, 255
+			local of = math.max(seen, 1e-6)
+			into[at], into[at + 1], into[at + 2], into[at + 3] = r / of + 0.5, g / of + 0.5, b / of + 0.5, seen / count * 255 + 0.5
 		end
 	end
 	source:close()
@@ -151,6 +164,56 @@ function Backdrop.part(imageWidth, imageHeight, width, height)
 	return { u0 = 0, v0 = side, u1 = 1, v1 = 1 - side }
 end
 
+--- A picture that is part of the skin, which is there a moment after it was first asked for.
+---@param name string # Its file, in the folder of the themes
+---@return wonderland.Asset?
+function Backdrop:picture(name)
+	local current = self.app.services.appearance.theme
+	local known = self.pictures[name]
+	if known == nil then
+		known = { owner = current, handle = threading.spawn(decode, paths.file("themes") .. "/" .. name, SMALL_MOST, 0, true) }
+		self.pictures[name] = known
+	end
+	known.owner = current
+	return known.asset
+end
+
+--- Takes what the threads have read, and gives back what no skin asks for any more.
+---@param now number
+---@return boolean changed
+---@return boolean busy # Still reading one
+---@return boolean stale # Has one to give back later
+function Backdrop:stepPictures(now)
+	local isChanged, isBusy, isStale = false, false, false
+	local current, assets = self.app.services.appearance.theme, self.app.assets
+	for name, known in pairs(self.pictures) do
+		local handle = known.handle
+		if handle ~= nil then
+			if handle:done() then
+				known.handle, isChanged = nil, true
+				local ok, width, height, address = pcall(handle.join, handle)
+				if ok and type(width) == "number" and type(height) == "number" and type(address) == "string" then
+					local picture = { width = width, height = height, channels = 4, pixels = coverPixels.pointer(address) } --[[@as unknown]]
+					known.asset = assets ~= nil and assets:upload(picture --[[@as image.Image]]) or nil
+					coverPixels.free(address)
+				else
+					require("beat.log").write("warn", "a picture of the skin could not be read: " .. name)
+				end
+			else
+				isBusy = true
+			end
+		elseif known.owner ~= current then
+			if now - self.changedAt > KEEP_SECONDS then
+				if known.asset ~= nil and assets ~= nil then assets:release(known.asset) end
+				self.pictures[name] = nil
+			else
+				isStale = true
+			end
+		end
+	end
+	return isChanged, isBusy, isStale
+end
+
 function Backdrop:release()
 	local asset, assets = self.asset, self.app.assets
 	if asset ~= nil and assets ~= nil then assets:release(asset) end
@@ -182,7 +245,7 @@ function Backdrop:step(now)
 		end
 	end
 
-	local isStale = false
+	local isPictured, isReading, isStale = self:stepPictures(now)
 	for key, strip in pairs(self.strips) do
 		if strip.owner ~= current then
 			if now - self.changedAt > KEEP_SECONDS then
@@ -197,7 +260,7 @@ function Backdrop:step(now)
 	local wanted = current.picture ~= nil and current.picture .. "\0" .. current.pictureBlur or nil
 	local loading = self.loading
 	if loading ~= nil then
-		if not loading.handle:done() then return false, 0.03 end
+		if not loading.handle:done() then return isPictured, 0.03 end
 		self.loading = nil
 		local ok, width, height, address = pcall(loading.handle.join, loading.handle)
 		if ok and type(width) == "number" and type(height) == "number" and type(address) == "string" then
@@ -218,7 +281,7 @@ function Backdrop:step(now)
 			self.key = nil
 			self:release()
 		else
-			self.loading = { key = wanted, handle = threading.spawn(decode, paths.file("themes") .. "/" .. assert(current.picture), MOST, current.pictureBlur) }
+			self.loading = { key = wanted, handle = threading.spawn(decode, paths.file("themes") .. "/" .. assert(current.picture), MOST, current.pictureBlur, false) }
 		end
 	end
 	local hasPicture = self.asset ~= nil and wanted ~= nil
@@ -227,7 +290,7 @@ function Backdrop:step(now)
 		theme.hasPicture = hasPicture
 		appearance:screenChanged()
 	end
-	return isChanged, self.loading ~= nil and 0.03 or isStale and KEEP_SECONDS or false
+	return isChanged or isPictured, (self.loading ~= nil or isReading) and 0.03 or isStale and KEEP_SECONDS or false
 end
 
 function Backdrop:close()
@@ -237,6 +300,14 @@ function Backdrop:close()
 		local ok, _, _, address = pcall(loading.handle.join, loading.handle)
 		if ok and type(address) == "string" then coverPixels.free(address) end
 	end
+	for _, known in pairs(self.pictures) do
+		if known.handle ~= nil then
+			local ok, _, _, address = pcall(known.handle.join, known.handle)
+			if ok and type(address) == "string" then coverPixels.free(address) end
+		end
+		if known.asset ~= nil and self.app.assets ~= nil then self.app.assets:release(known.asset) end
+	end
+	self.pictures = {}
 	self:release()
 	theme.strip, theme.hasPicture = nil, false
 end

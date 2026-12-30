@@ -91,6 +91,7 @@ local function themeFor(values, list)
 		glassTint = values.glassTint,
 		sidebarWidth = values.sidebarWidth,
 		coverPlay = values.coverPlay,
+		press = values.press,
 		roundArtists = values.roundArtists,
 		trackArtists = values.trackArtists
 	})
@@ -123,6 +124,7 @@ end
 ---@field uiScale fun(self: beat.AppearanceService, message: beat.UiScaleMessage)
 ---@field roundness fun(self: beat.AppearanceService, message: beat.RoundnessMessage)
 ---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
+---@field pressLook fun(self: beat.AppearanceService, message: beat.PressLookMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
 ---@field trackArtists fun(self: beat.AppearanceService, message: beat.TrackArtistsMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
@@ -411,6 +413,10 @@ Appearance.on = {
 	---@param self beat.AppearanceService
 	---@param message beat.CoverPlayMessage
 	coverPlay = function(self, message) self:set("coverPlay", "playButtons", message.value) end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.PressLookMessage
+	pressLook = function(self, message) self:set("press", "press", message.value) end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.RoundArtistsMessage

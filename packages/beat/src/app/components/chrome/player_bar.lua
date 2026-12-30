@@ -10,6 +10,11 @@ local progress = require("beat.app.components.progress")
 local spectrumBackground = require("beat.app.components.spectrum_background")
 local slider = require("beat.app.components.slider")
 local metrics = require("beat.app.components.helpers.metrics")
+local places = require("beat.app.components.chrome.bar_places")
+local widgets = require("beat.app.services.appearance.widgets")
+local Backdrop = require("beat.app.services.appearance.backdrop")
+local format = require("beat.app.components.helpers.format")
+local measure = require("beat.app.components.helpers.measure")
 local tapButton = require("beat.app.components.tap_button")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -67,34 +72,8 @@ local BAR_VOLUME_KEY = "playerBarVolume"
 -- dozen kept on the theme is what the sidebar's rail does for the same reason.
 local BAR_VOLUME_STEPS = 12
 
--- The room on the left and right of the desktop bar, between the window's edges and the
--- transport and volume, in unscaled pixels.
-local BAR_PADDING_X = 24
--- The space between the bottom of the cover and the seek bar under it, and how far the two of them
--- are lifted off the bar's centre line to make it, in unscaled pixels.
-local SEEK_GAP = 13
-local TRACK_LIFT = 8
-
--- The desktop bar's sizes, in unscaled pixels unless said otherwise.
--- Between the transport, the middle and the right side.
-local BAR_GAP = 32
--- Between the transport's controls.
-local CONTROL_GAP = 10
-local CONTROL_SIZE = 28
-local PLAY_SIZE = 38
-local PLAY_GLYPH_SIZE = 20
--- The share of the window's width the middle takes, and the least it is squeezed to.
-local PROGRESS_SHARE = 0.8
-local PROGRESS_MIN_WIDTH = 120
-local ART_SIZE = 40
-local ART_GAP = 10
-local INFO_MIN_WIDTH = 60
--- In scaled pixels: the cap is applied to the width as laid out.
-local INFO_MAX_WIDTH = 210
-local INFO_GAP = 2
-local RIGHT_GAP = 8
-local CHEVRON_SIZE = 30
-local VOLUME_SIZE = 30
+-- The desktop bar's sizes that no widget says, in unscaled pixels.
+local PLAY_GLYPH_SCALE = 0.53
 local VOLUME_INSET = 3
 local VOLUME_PANEL_WIDTH = 190
 local VOLUME_PAD = 12
@@ -222,37 +201,25 @@ end
 -- views read them and keep nothing, so one record each is enough.
 ---@type beat.components.CoverProps
 local coverProps = { album = fallbackAlbum, size = 0 }
----@type beat.components.ProgressProps?
-local progressProps
 ---@type beat.components.SliderProps?
 local sliderProps
 
---- The styles the desktop bar is built from, which depend on the theme and on the window's width
---- and on nothing else: they are kept on the theme for the width they were built for rather than
---- made again every frame the bar is in, which is every frame.
+--- What the desktop bar is built from, which depends on the theme and on the window's width and on nothing else: it is
+--- kept on the theme for the width it was made for rather than made again every frame the bar is in, which is every
+--- frame.
 ---@class beat.components.chrome.PlayerBarStyles
 ---@field width number
----@field progressWidth number
----@field artSize number
----@field volumeSize number # The volume icon's hit area, and the slot it sits in on the right edge
----@field volumeSliderWidth number
----@field volumePanels { frame: wonderland.StyleBuilder, content: wonderland.StyleBuilder }[] # By step, built as the slider first reaches it
----@field volumePanelWidth number
----@field volumePanelHeight number
----@field volumeInset number
+---@field places beat.BarPlace[]
+---@field boxes wonderland.StyleBuilder[] # Where each of those is
+---@field inks table<number, wonderland.StyleBuilder> # And how the texts among them are written
+---@field shortInks table<number, wonderland.StyleBuilder> # The same for one that fits and is not at the left
+---@field panels table<string, { frame: wonderland.StyleBuilder, content: wonderland.StyleBuilder }> # The volume slider sliding out
+---@field pictures table<string, wonderland.StyleBuilder>
+---@field coverSize number # The largest one's, which the cover is asked for at
+---@field hasMeter boolean # Whether the visualizer is anywhere in it
 ---@field empty wonderland.StyleBuilder
----@field controls wonderland.StyleBuilder
----@field play wonderland.StyleBuilder
----@field center wonderland.StyleBuilder
----@field track wonderland.StyleBuilder
----@field seek wonderland.StyleBuilder
----@field info wonderland.StyleBuilder
----@field title wonderland.StyleBuilder
----@field artist wonderland.StyleBuilder
----@field right wonderland.StyleBuilder
----@field volumeSlot wonderland.StyleBuilder
 ---@field bar wonderland.StyleBuilder
----@field row wonderland.StyleBuilder
+---@field layer wonderland.StyleBuilder # As large as the bar
 
 ---@param value unknown
 ---@return value is beat.components.chrome.PlayerBarStyles
@@ -266,6 +233,27 @@ local function isStyleBuilder(value)
 	return type(value) == "table"
 end
 
+--- A color a widget names: one of the theme's, or its own.
+---@param theme beat.Theme
+---@param name string
+---@return string
+local function colourOf(theme, name)
+	return name:sub(1, 1) == "#" and name or theme:color(name)
+end
+
+--- How a text is written.
+---@param theme beat.Theme
+---@param widget beat.Widget
+---@param room number? # Where it is cut off
+---@return wonderland.StyleBuilder
+local function inkOf(theme, widget, room)
+	local size = type(widget.size) == "string" and widget.size --[[@as string]] or "base"
+	local made = theme:s():text(theme:type(size)):fg(colourOf(theme, widget.color or "text"))
+	if room ~= nil then made:w(room):ellipsis() end
+	if widget.weight ~= nil then made:weight(widget.weight --[[@as "regular"|"medium"|"semibold"|"bold"]]) end
+	return made
+end
+
 ---@param theme beat.Theme
 ---@param width number
 ---@return beat.components.chrome.PlayerBarStyles
@@ -274,145 +262,130 @@ local function barStyles(theme, width)
 	local styles = cache.playerBar
 	if isPlayerBarStyles(styles) and styles.width == width then return styles end
 
-	-- The transport on the left, the track and its playhead in the middle across most of the bar,
-	-- and the chevron and volume on the right. Each side is as wide as what is in it, and the row
-	-- spreads what room is left evenly on both sides of the middle, so the middle is centred between
-	-- the transport and the chevron rather than on the window with the empty room on one side.
-	local margin = theme:px(BAR_PADDING_X)
-	local gap = theme:px(BAR_GAP)
-	local controlGap = theme:px(CONTROL_GAP)
-	local controlsWidth = theme:px(CONTROL_SIZE) * 4 + theme:px(PLAY_SIZE) + controlGap * 4
-	local rightWidth = theme:px(CHEVRON_SIZE) + theme:px(RIGHT_GAP) + theme:px(VOLUME_SIZE)
-	local inner = width - margin * 2
-	local progressWidth = math.max(
-		theme:px(PROGRESS_MIN_WIDTH),
-		math.min(math.floor(width * PROGRESS_SHARE), inner - controlsWidth - rightWidth - gap * 2)
-	)
-
-	local artSize = theme:px(ART_SIZE)
-	local artGap = theme:px(ART_GAP)
-	local infoWidth = math.max(theme:px(INFO_MIN_WIDTH), math.min(INFO_MAX_WIDTH, progressWidth - artSize - artGap))
-
-	-- The volume slider slides out of the icon to the left, over the chevron and the end of the
-	-- seek bar beside it: a pill a little taller than the icon, whose right end stays around the
-	-- icon as it grows.
-	local volumeSize = theme:px(VOLUME_SIZE)
-	local volumeInset = theme:px(VOLUME_INSET)
-	local volumePanelHeight = volumeSize + volumeInset * 2
-	local volumePanelWidth = theme:px(VOLUME_PANEL_WIDTH)
-	local volumePad = theme:px(VOLUME_PAD)
-	local volumeGap = theme:px(VOLUME_GAP)
+	local placed = places.of(theme, width)
 	local empty = cache.playerBarEmpty
 	if not isStyleBuilder(empty) then empty = sty():h(0) end
-
 	styles = {
 		width = width,
-		progressWidth = progressWidth,
-		artSize = artSize,
-		volumeSize = volumeSize,
-		volumeSliderWidth = volumePanelWidth - volumePad - volumeGap - volumeSize - volumeInset,
-		volumePanels = {},
-		volumePanelWidth = volumePanelWidth,
-		volumePanelHeight = volumePanelHeight,
-		volumeInset = volumeInset,
+		places = placed.list,
+		boxes = {},
+		inks = {},
+		shortInks = {},
+		panels = {},
+		pictures = {},
+		coverSize = 0,
+		hasMeter = false,
 		empty = empty,
-		controls = sty():row():w(controlsWidth):h("auto"):align("center"):gap(controlGap),
-		play = theme:fill(sty()
-			:size(theme:px(PLAY_SIZE), theme:px(PLAY_SIZE)):radius(theme:radius("circle", "play")), "play"):align("center")
-			:justify("center"),
-		-- The cover sits just above the bar's centre line, which the transport is on; the seek bar
-		-- hangs under it out of the flow, starting at the cover's left edge.
-		center = sty():column():w(progressWidth):h(artSize + theme:px(TRACK_LIFT) * 2):align("start"):justify("start"),
-		track = sty():row():w("auto"):h("auto"):gap(artGap):align("center"),
-		seek = sty():w(progressWidth):h("auto"):offset(0, artSize + theme:px(SEEK_GAP)),
-		info = sty():w(infoWidth):h("auto"):column():justify("center"):gap(INFO_GAP),
-		title = theme:s():w(infoWidth):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis(),
-		artist = theme:s():w(infoWidth):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
-		right = sty():row():w(rightWidth):h("auto"):gap(theme:px(RIGHT_GAP)):align("center"):justify("end"),
-		volumeSlot = sty():size(volumeSize, volumeSize),
-		bar = theme:fill(sty():row():wrel(1.0):h(metrics.playerBarHeight(theme)), "bar", true),
-		row = sty()
-			:row():wrel(1.0):hrel(1.0):pad(0, margin, 0, margin):gap(gap):align("center"):justify("space-between")
+		bar = theme:fill(sty():row():wrel(1.0):h(placed.height), "bar", true),
+		layer = sty():w(width):h(placed.height):offset(0, 0)
 	}
-	cache.playerBarEmpty = styles.empty
+	for _, widget in ipairs((theme.playerBar or widgets.DEFAULT).behind or {}) do
+		if widget.widget == "visualizer" then styles.hasMeter = true end
+	end
+	for at, place in ipairs(placed.list) do
+		local widget = place.widget
+		if widget.widget == "visualizer" then styles.hasMeter = true end
+		local box = sty():w(place.width):h(place.height):offset(place.x, place.y):row():align("center")
+		if widget.widget == "controls" then
+			box:gap(theme:px(widget.gap or 10)):justify("center")
+		elseif widget.widget == "volume" then
+			box:gap(theme:px(VOLUME_GAP))
+		elseif widget.widget == "cover" then
+			styles.coverSize = math.max(styles.coverSize, place.width)
+		elseif widget.widget == "text" then
+			styles.inks[at] = inkOf(theme, widget, place.width)
+			-- Text begins at the left of its box, so one that is to be elsewhere has a box as wide as it is.
+			if widget.align == "center" or widget.align == "end" then
+				box:justify(widget.align --[[@as "center"|"end"]])
+				styles.shortInks[at] = inkOf(theme, widget, nil)
+			end
+		end
+		styles.boxes[at] = box
+	end
+	cache.playerBarEmpty = empty
 	cache.playerBar = styles
-
 	return styles
 end
 
---- The pill the volume slider sits in at one step of sliding out: a window as wide as how far it
---- has come, held against the icon's right edge, with the full-width content sliding through it
---- so the icon stays put and the slider is uncovered from the right.
+--- The pill the volume slider sits in at one step of sliding out: a window as wide as how far it has come, held
+--- against the icon, with the full-width content sliding through it so the icon stays put and the slider is uncovered
+--- from there. It comes out to the left, or to the right where there is no room for that.
 ---@param theme beat.Theme
 ---@param styles beat.components.chrome.PlayerBarStyles
+---@param place beat.BarPlace
 ---@param step number
 ---@return { frame: wonderland.StyleBuilder, content: wonderland.StyleBuilder }
-local function volumePanel(theme, styles, step)
-	local panel = styles.volumePanels[step]
+local function volumePanel(theme, styles, place, step)
+	local key = place.x .. ":" .. place.y .. ":" .. step
+	local panel = styles.panels[key]
 	if panel ~= nil then return panel end
 
-	local full, height, inset = styles.volumePanelWidth, styles.volumePanelHeight, styles.volumeInset
+	local size, inset, pad = place.height, theme:px(VOLUME_INSET), theme:px(VOLUME_PAD)
+	local full, height = theme:px(VOLUME_PANEL_WIDTH), size + inset * 2
+	local isRight = place.x + size + inset < full
 	local shown = math.floor(height + (full - height) * step / BAR_VOLUME_STEPS + 0.5)
 	panel = {
 		frame = theme:fill(sty()
-			:w(shown):h(height):offset(styles.volumeSize + inset - shown, -inset):z(VOLUME_PANEL_Z):radius(theme:radius("full", "controls"))
+			:w(shown):h(height):offset(isRight and -inset or size + inset - shown, -inset):z(VOLUME_PANEL_Z):radius(theme:radius("full", "controls"))
 			, "menu"):border(theme:px(VOLUME_BORDER), theme:color("border")),
 		content = sty()
-			:w(full):h(height):offset(shown - full, 0):row():align("center"):gap(theme:px(VOLUME_GAP))
-			:pad(0, inset, 0, theme:px(VOLUME_PAD))
+			:w(full):h(height):offset(isRight and 0 or shown - full, 0):row():align("center"):gap(theme:px(VOLUME_GAP))
+			:pad(0, isRight and pad or inset, 0, isRight and inset or pad)
 	}
-	styles.volumePanels[step] = panel
+	styles.panels[key] = panel
 	return panel
 end
 
---- The bar's volume: an icon on the far right that slides a slider out to its left, over the
---- controls beside it, when it is pressed, and folds it back when it is pressed again. A
---- right-click mutes, which the icon did before it opened the slider.
+---@param app beat.App
+---@param theme beat.Theme
+---@param width number
+---@return wonderland.Element
+local function volumeSlider(app, theme, width)
+	local values = app.services.settings.values
+	local current = sliderProps
+	if current == nil then
+		current = { width = 0, value = 0, min = 0, max = 1, onchange = volumeChanged, trackColour = "", fillColour = "" }
+		sliderProps = current
+	end
+	-- Every volume control shows the one setting, as `beat.components.volume` names it.
+	current.width, current.value, current.instance = width, values.isMuted and 0 or values.volume, app.services.settings
+	current.trackColour, current.fillColour = theme:color("text", 0.12), theme:color("muted")
+	current.thumbColour, current.thumbSize = theme:color("text"), theme:px(VOLUME_THUMB_SIZE)
+	return slider.view(app, current)
+end
+
+--- The bar's volume: an icon that slides a slider out over what is beside it when it is pressed, and folds it back
+--- when it is pressed again. A right-click mutes, which the icon did before it opened the slider. Where the slider is
+--- always there, a press mutes.
 ---@param app beat.App
 ---@param ctx beat.ui.Context
 ---@param theme beat.Theme
 ---@param styles beat.components.chrome.PlayerBarStyles
+---@param at number # Which of the bar's places it is
 ---@return wonderland.Element
-local function volumeControl(app, ctx, theme, styles)
-	local values = app.services.settings.values
+local function volumeControl(app, ctx, theme, styles, at)
+	local place = assert(styles.places[at])
+	local isOpen = place.widget.slider == "open"
 	local icon = ui.iconButton(ctx, {
-		name = values.isMuted ? "mute" : "volume",
-		size = styles.volumeSize,
-		onClick = TOGGLE_BAR_VOLUME,
-		key = "playerBar.volume"
+		name = app.services.settings.values.isMuted and "mute" or "volume",
+		size = place.height,
+		onClick = isOpen and MUTE or TOGGLE_BAR_VOLUME,
+		key = "playerBar.volume" .. at
 	})
 	icon:onContextMenu(MUTE)
+	local box = div():style(assert(styles.boxes[at]))
+	if isOpen then return box:children(icon, volumeSlider(app, theme, place.width - place.height - theme:px(VOLUME_GAP))) end
 
 	local out = app.services.motion.clock:get(BAR_VOLUME_KEY, 0)
 	local step = math.floor(math.max(0, math.min(1, out)) * BAR_VOLUME_STEPS + 0.5)
-	if step == 0 then return div():style(styles.volumeSlot):children(icon) end
-
-	local panel = volumePanel(theme, styles, step)
-	local value = values.isMuted ? 0 : values.volume
-	local current = sliderProps
-	if current == nil then
-		current = {
-			width = styles.volumeSliderWidth,
-			value = value,
-			min = 0,
-			max = 1,
-			onchange = volumeChanged,
-			-- Every volume control shows the one setting, as `beat.components.volume` names it.
-			instance = app.services.settings,
-			trackColour = theme:color("text", 0.12),
-			fillColour = theme:color("muted"),
-			thumbColour = theme:color("text"),
-			thumbSize = theme:px(VOLUME_THUMB_SIZE)
-		}
-		sliderProps = current
-	else
-		current.width, current.value, current.instance = styles.volumeSliderWidth, value, app.services.settings
-		current.trackColour, current.fillColour = theme:color("text", 0.12), theme:color("muted")
-		current.thumbColour, current.thumbSize = theme:color("text"), theme:px(VOLUME_THUMB_SIZE)
-	end
-	return div():style(styles.volumeSlot):children(
+	if step == 0 then return box:children(icon) end
+	local panel = volumePanel(theme, styles, place, step)
+	local width = theme:px(VOLUME_PANEL_WIDTH) - theme:px(VOLUME_PAD) - theme:px(VOLUME_GAP) - place.height - theme:px(VOLUME_INSET)
+	local opened = volumeSlider(app, theme, width)
+	local isRight = place.x + place.height + theme:px(VOLUME_INSET) < theme:px(VOLUME_PANEL_WIDTH)
+	return box:children(
 		div():style(panel.frame):clip():children(
-			div():style(panel.content):children(slider.view(app, current), icon)
+			div():style(panel.content):children(isRight and icon or opened, isRight and opened or icon)
 		)
 	)
 end
@@ -439,135 +412,208 @@ end
 ---@field ctx beat.ui.Context
 ---@field theme beat.Theme
 ---@field styles beat.components.chrome.PlayerBarStyles
----@field width number
----@field track beat.Track?
----@field album beat.Album?
----@field player beat.Player
+---@field track beat.Track
+---@field album beat.Album
 ---@field playing boolean
 ---@field loading boolean
 ---@field shuffleMode string
 ---@field repeatMode string
----@field muted boolean
----@field volume number
----@field volumeStep number
 local desktopBuild = {} --[[@as beat.components.chrome.PlayerBarDesktopBuild]]
 
 ---@type table?
-local controlsVersion
+local widgetsVersion
 ---@type table?
-local trackVersion
----@type table?
-local rightVersion
----@type table?
-local spectrumVersion
+local behindVersion
 
+--- The shuffle button, which says which kind of shuffle is on.
+---@param theme beat.Theme
+---@param ctx beat.ui.Context
+---@param size number
+---@param key string
 ---@return wonderland.Element
-local function buildControls()
-	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
-	local isPlaying, loading = desktopBuild.playing, desktopBuild.loading
-	local shuffleMode, repeatMode = desktopBuild.shuffleMode, desktopBuild.repeatMode
-	local playMark = loading
-			and spinner.view(app, theme:px(PLAY_GLYPH_SIZE), theme.playInk)
-		or iconGlyph(ctx, isPlaying ? "pause" : "play", theme:px(PLAY_GLYPH_SIZE), theme.playInk)
-	local shuffleSize = theme:px(CONTROL_SIZE)
-	local shuffleButton
-	local badge = SHUFFLE_BADGES[shuffleMode]
-	if badge ~= nil then
-		local mark = shuffleMarkStyles(theme, shuffleSize, theme:color("bar"))
-		shuffleButton = ui.iconButton(ctx, {
-			size = shuffleSize,
-			content = div():style(mark.content):children({
-				div():style(mark.glyph):children(
-					iconGlyph(
-						ctx,
-						"shuffle",
-						math.max(SHUFFLE_GLYPH_MIN, math.floor(shuffleSize * SHUFFLE_GLYPH_SCALE + 0.5)),
-						theme:color("text")
-					)
-				),
-				div():style(mark.badge):children(iconGlyph(ctx, badge, mark.badgeGlyph, theme:color("accent")))
-			}),
-			onClick = SHUFFLE,
-			key = "playerBar.shuffle"
-		})
-	else
-		shuffleButton = ui.iconButton(ctx, {
-			name = "shuffle",
-			size = shuffleSize,
-			onClick = SHUFFLE,
-			active = shuffleMode ~= "off",
-			key = "playerBar.shuffle"
-		})
-	end
-	shuffleButton:onContextMenu(SHUFFLE_MENU)
-
-	local nextButton = ui.iconButton(ctx, {
-		name = "next",
-		size = theme:px(CONTROL_SIZE),
-		onClick = NEXT,
-		key = "playerBar.next"
-	})
-	nextButton:onContextMenu(SKIP_MENU)
-
-	return div():style(styles.controls):children({
-		shuffleButton,
-		ui.iconButton(ctx, {
-			name = "previous",
-			size = theme:px(CONTROL_SIZE),
-			onClick = PREVIOUS,
-			key = "playerBar.previous"
+local function shuffleControl(theme, ctx, size, key)
+	local mode = desktopBuild.shuffleMode
+	local badge = SHUFFLE_BADGES[mode]
+	if badge == nil then return ui.iconButton(ctx, { name = "shuffle", size = size, onClick = SHUFFLE, active = mode ~= "off", key = key }) end
+	local mark = shuffleMarkStyles(theme, size, theme:color("bar"))
+	local glyph = math.max(SHUFFLE_GLYPH_MIN, math.floor(size * SHUFFLE_GLYPH_SCALE + 0.5))
+	return ui.iconButton(ctx, {
+		size = size,
+		content = div():style(mark.content):children({
+			div():style(mark.glyph):children(iconGlyph(ctx, "shuffle", glyph, theme:color("text"))),
+			div():style(mark.badge):children(iconGlyph(ctx, badge, mark.badgeGlyph, theme:color("accent")))
 		}),
-		div():style(styles.play):onClick(TOGGLE_PLAY):children(playMark),
-		nextButton,
-		ui.iconButton(ctx, {
-			name = repeatMode == "one" ? "repeatOne" : "repeat",
-			size = theme:px(CONTROL_SIZE),
-			onClick = REPEAT,
-			active = repeatMode ~= "off",
-			key = "playerBar.repeat"
-		})
+		onClick = SHUFFLE,
+		key = key
 	})
 end
 
+---@param at number
 ---@return wonderland.Element
-local function buildTrackBlock()
+local function controls(at)
 	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
-	local album, track = desktopBuild.album --[[@as beat.Album]], desktopBuild.track --[[@as beat.Track]]
-	coverProps.album, coverProps.size, coverProps.radius = album, styles.artSize, theme:radius("sm", "covers")
-	local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
-	local open = album.id ~= 0 and albumCard.actions(album).open or nil
-	if open ~= nil then
-		art:onClick(open)
-		-- The album's own menu message, kept with the album: a right-click opens it at the pointer,
-		-- and the bar's view makes no closure for it on any frame.
-		art:onContextMenu(albumCard.actions(album).menu)
+	local widget = assert(styles.places[at]).widget
+	local size = theme:px(widget.size --[[@as number?]] or 28)
+	local made = {} ---@type wonderland.Element[]
+	for index, name in ipairs(widget.buttons or places.BUTTONS) do
+		local key = "playerBar." .. name .. at .. ":" .. index
+		local button ---@type wonderland.Element
+		if name == "play" then
+			local play = theme:px(widget.playSize or 38)
+			local glyph = math.floor(play * PLAY_GLYPH_SCALE + 0.5)
+			local mark = desktopBuild.loading and spinner.view(app, glyph, theme.playInk)
+				or iconGlyph(ctx, desktopBuild.playing and "pause" or "play", glyph, theme.playInk)
+			local style = theme:fill(sty():size(play, play):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
+			button = div():style(style):onClick(TOGGLE_PLAY):children(mark)
+		elseif name == "shuffle" then
+			button = shuffleControl(theme, ctx, size, key)
+			button:onContextMenu(SHUFFLE_MENU)
+		elseif name == "previous" then
+			button = ui.iconButton(ctx, { name = "previous", size = size, onClick = PREVIOUS, key = key })
+		elseif name == "next" then
+			button = ui.iconButton(ctx, { name = "next", size = size, onClick = NEXT, key = key })
+			button:onContextMenu(SKIP_MENU)
+		else
+			local mode = desktopBuild.repeatMode
+			button = ui.iconButton(ctx, { name = mode == "one" and "repeatOne" or "repeat", size = size, onClick = REPEAT, active = mode ~= "off", key = key })
+		end
+		made[index] = button
 	end
-	return div():style(styles.track):children({
-		art,
-		div():style(styles.info):onClick(open):children({
-			text(track.title):style(styles.title),
-			text(track.artist):style(styles.artist)
-		})
-	})
+	return div():style(assert(styles.boxes[at])):children(made)
 end
 
+--- A picture a skin brought, whole and in the middle of its place, or over all of it.
+---@param styles beat.components.chrome.PlayerBarStyles
+---@param asset wonderland.Asset
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param isFilled boolean
 ---@return wonderland.Element
-local function buildRightBlock()
+local function picture(styles, asset, x, y, width, height, isFilled)
+	local key = ("%s:%d:%d:%d:%d"):format(tostring(asset.texture), x, y, width, height)
+	local style = styles.pictures[key]
+	if style == nil then
+		if isFilled then
+			style = sty():w(width):h(height):offset(x, y):image(asset.texture, Backdrop.part(asset.width, asset.height, width, height))
+		else
+			local share = math.min(width / asset.width, height / asset.height)
+			local wide, tall = math.floor(asset.width * share + 0.5), math.floor(asset.height * share + 0.5)
+			style = sty():w(wide):h(tall):offset(x + math.floor((width - wide) / 2), y + math.floor((height - tall) / 2)):image(asset.texture, asset.uv)
+		end
+		styles.pictures[key] = style
+	end
+	return div():style(style)
+end
+
+--- What a text says of the track that is playing.
+---@param template string
+---@param app beat.App
+---@param track beat.Track
+---@return string
+local function filled(template, app, track)
+	return (template:gsub("{(.-)}", function(field)
+		if field == "title" then return track.title end
+		if field == "artist" then return track.artist end
+		if field == "album" then return track.album end
+		local playback = app.services.playback
+		local player = playback.player
+		local isUnknown = player:isLoading() and not player:hasHeard()
+		if field == "position" then return format.clock(isUnknown and 0 or player:position()) end
+		return format.clock(isUnknown and 0 or track.duration > 0 and track.duration or player:duration())
+	end))
+end
+
+--- Whether a text has to be written again every second.
+---@param template string
+---@return boolean
+local function isClock(template) return template:find("{position}", 1, true) ~= nil or template:find("{duration}", 1, true) ~= nil end
+
+---@param at number
+---@return wonderland.Element
+local function words(at)
+	local app, styles, track, album = desktopBuild.app, desktopBuild.styles, desktopBuild.track, desktopBuild.album
+	local place = assert(styles.places[at])
+	local said, ink = filled(widgets.template(place.widget), app, track), assert(styles.inks[at])
+	local short = styles.shortInks[at]
+	if short ~= nil then
+		local size = desktopBuild.theme:type(type(place.widget.size) == "string" and place.widget.size --[[@as string]] or "base")
+		if (measure.width(app, said, short) or measure.estimate(said, size, 0.52)) < place.width then ink = short end
+	end
+	local made = div():style(assert(styles.boxes[at])):children(text(said):style(ink))
+	if album.id ~= 0 then made:onClick(albumCard.actions(album).open) end
+	return made
+end
+
+--- Everything in the bar that stays as it is while a track plays.
+---@return wonderland.Element
+local function buildWidgets()
 	local app, ctx, theme, styles = desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles
-	return div():style(styles.right):children({
-		ui.iconButton(ctx, {
-			name = "chevronUp",
-			size = theme:px(CHEVRON_SIZE),
-			onClick = OPEN_NOW_PLAYING,
-			key = "playerBar.nowPlaying"
-		}),
-		volumeControl(app, ctx, theme, styles)
-	})
+	local album = desktopBuild.album
+	local made = {} ---@type wonderland.Element[]
+	for at, place in ipairs(styles.places) do
+		local widget = place.widget
+		local kind = widget.widget
+		if kind == "controls" then
+			made[#made + 1] = controls(at)
+		elseif kind == "cover" then
+			coverProps.album, coverProps.size, coverProps.radius = album, place.width, theme:radius("sm", "covers")
+			local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
+			if album.id ~= 0 then
+				art:onClick(albumCard.actions(album).open)
+				-- The album's own menu message, kept with the album: a right-click opens it at the pointer.
+				art:onContextMenu(albumCard.actions(album).menu)
+			end
+			made[#made + 1] = div():style(assert(styles.boxes[at])):children(art)
+		elseif kind == "text" then
+			if not isClock(widgets.template(widget)) then made[#made + 1] = words(at) end
+		elseif kind == "open" then
+			made[#made + 1] = div():style(assert(styles.boxes[at])):children(
+				ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = "playerBar.nowPlaying" .. at })
+			)
+		elseif kind == "volume" then
+			made[#made + 1] = volumeControl(app, ctx, theme, styles, at)
+		elseif kind == "picture" then
+			local asset = app.services.backdrop:picture(assert(widget.file))
+			if asset ~= nil then made[#made + 1] = picture(styles, asset, place.x, place.y, place.width, place.height, false) end
+		elseif kind == "visualizer" then
+			made[#made + 1] = div():style(assert(styles.boxes[at])):children(spectrumBackground.view(app))
+		end
+	end
+	return div():style(styles.layer):children(made)
 end
 
 ---@return wonderland.Element
-local function buildSpectrum()
-	return spectrumBackground.view(desktopBuild.app)
+local function buildBehind()
+	local app, theme, styles = desktopBuild.app, desktopBuild.theme, desktopBuild.styles
+	local made = {} ---@type wonderland.Element[]
+	for _, widget in ipairs((theme.playerBar or widgets.DEFAULT).behind or {}) do
+		if widget.widget == "visualizer" then
+			made[#made + 1] = spectrumBackground.view(app)
+		elseif widget.widget == "picture" then
+			local asset = app.services.backdrop:picture(assert(widget.file))
+			if asset ~= nil then made[#made + 1] = picture(styles, asset, 0, 0, styles.width, metrics.playerBarHeight(theme), true) end
+		end
+	end
+	return div():style(styles.layer):children(made)
+end
+
+--- The pictures of the bar that have been read, which is what says it has to be built again when one arrives.
+---@param app beat.App
+---@param theme beat.Theme
+---@param styles beat.components.chrome.PlayerBarStyles
+---@return number
+local function picturesReady(app, theme, styles)
+	local ready = 0
+	if theme.playerBar == nil then return ready end
+	for _, place in ipairs(styles.places) do
+		if place.widget.widget == "picture" and app.services.backdrop:picture(assert(place.widget.file)) ~= nil then ready = ready + 1 end
+	end
+	for _, widget in ipairs(theme.playerBar.behind or {}) do
+		if widget.widget == "picture" and app.services.backdrop:picture(assert(widget.file)) ~= nil then ready = ready + 1 end
+	end
+	return ready
 end
 
 ---@param app beat.App
@@ -594,28 +640,43 @@ function playerBar.view(app, props)
 	local out = app.services.motion.clock:get(BAR_VOLUME_KEY, 0)
 	local volumeStep = math.floor(math.max(0, math.min(1, out)) * BAR_VOLUME_STEPS + 0.5)
 	local spectrum = playback.spectrum
+	local visualiser = spectrumBackground.enabled(app)
 	local mix = theme.mix
+	local pictures = picturesReady(app, theme, styles)
 
-	-- The track block's cover is still asked for every frame, outside the memo, so its texture
-	-- stays marked on screen for the cover sweep; the asset is part of the version.
-	local coverAsset = app.services.covers:request(album, styles.artSize)
+	-- The cover is still asked for every frame, outside the memo, so its texture stays marked on
+	-- screen for the cover sweep; the asset is part of the version.
+	local coverAsset = styles.coverSize > 0 and app.services.covers:request(album, styles.coverSize) or nil
 
 	local rippleGeneration = ripple.generation
-	local controls = controlsVersion
+	local version = widgetsVersion
 	if
-		controls == nil
-		or controls.rippleGeneration ~= rippleGeneration
-		or controls.app ~= app
-		or controls.theme ~= theme
-		or controls.mix ~= mix
-		or controls.assets ~= app.assets
-		or controls.width ~= width
-		or controls.playing ~= isPlaying
-		or controls.loading ~= loading
-		or controls.shuffleMode ~= shuffleMode
-		or controls.repeatMode ~= repeatMode
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.width ~= width
+		or version.playing ~= isPlaying
+		or version.loading ~= loading
+		or version.shuffleMode ~= shuffleMode
+		or version.repeatMode ~= repeatMode
+		or version.trackId ~= track.id
+		or version.title ~= track.title
+		or version.artist ~= track.artist
+		or version.albumId ~= track.albumId
+		or version.albumIdValue ~= album.id
+		or version.albumTitle ~= album.title
+		or version.coverAsset ~= coverAsset
+		or version.muted ~= isMuted
+		or version.volume ~= volume
+		or version.volumeStep ~= volumeStep
+		or version.spectrum ~= spectrum
+		or version.visualiser ~= visualiser
+		or version.pictures ~= pictures
 	then
-		controls = {
+		version = {
 			rippleGeneration = rippleGeneration,
 			app = app,
 			theme = theme,
@@ -625,125 +686,80 @@ function playerBar.view(app, props)
 			playing = isPlaying,
 			loading = loading,
 			shuffleMode = shuffleMode,
-			repeatMode = repeatMode
-		}
-		controlsVersion = controls
-	end
-
-	local trackDraw = trackVersion
-	if
-		trackDraw == nil
-		or trackDraw.app ~= app
-		or trackDraw.theme ~= theme
-		or trackDraw.mix ~= mix
-		or trackDraw.assets ~= app.assets
-		or trackDraw.width ~= width
-		or trackDraw.trackId ~= track.id
-		or trackDraw.title ~= track.title
-		or trackDraw.artist ~= track.artist
-		or trackDraw.albumId ~= track.albumId
-		or trackDraw.albumIdValue ~= album.id
-		or trackDraw.albumTitle ~= album.title
-		or trackDraw.coverAsset ~= coverAsset
-	then
-		trackDraw = {
-			app = app,
-			theme = theme,
-			mix = mix,
-			assets = app.assets,
-			width = width,
+			repeatMode = repeatMode,
 			trackId = track.id,
 			title = track.title,
 			artist = track.artist,
 			albumId = track.albumId,
 			albumIdValue = album.id,
 			albumTitle = album.title,
-			coverAsset = coverAsset
+			coverAsset = coverAsset,
+			muted = isMuted,
+			volume = volume,
+			volumeStep = volumeStep,
+			spectrum = spectrum,
+			visualiser = visualiser,
+			pictures = pictures
 		}
-		trackVersion = trackDraw
+		widgetsVersion = version
 	end
 
-	local settingsRevision = app.services.settings.revision
-	local right = rightVersion
+	local behind = behindVersion
 	if
-		right == nil
-		or right.rippleGeneration ~= rippleGeneration
-		or right.app ~= app
-		or right.theme ~= theme
-		or right.mix ~= mix
-		or right.assets ~= app.assets
-		or right.width ~= width
-		or right.muted ~= isMuted
-		or right.volume ~= volume
-		or right.volumeStep ~= volumeStep
-		or right.settingsRevision ~= settingsRevision
+		behind == nil
+		or behind.app ~= app
+		or behind.theme ~= theme
+		or behind.mix ~= mix
+		or behind.assets ~= app.assets
+		or behind.width ~= width
+		or behind.spectrum ~= spectrum
+		or behind.visualiser ~= visualiser
+		or behind.pictures ~= pictures
 	then
-		right = {
-			rippleGeneration = rippleGeneration,
+		behind = {
 			app = app,
 			theme = theme,
 			mix = mix,
 			assets = app.assets,
 			width = width,
-			muted = isMuted,
-			volume = volume,
-			volumeStep = volumeStep,
-			settingsRevision = settingsRevision
-		}
-		rightVersion = right
-	end
-
-	local visualiser = spectrumBackground.enabled(app)
-	local spectrumDraw = spectrumVersion
-	if
-		spectrumDraw == nil
-		or spectrumDraw.app ~= app
-		or spectrumDraw.theme ~= theme
-		or spectrumDraw.mix ~= mix
-		or spectrumDraw.spectrum ~= spectrum
-		or spectrumDraw.visualiser ~= visualiser
-	then
-		spectrumDraw = {
-			app = app,
-			theme = theme,
-			mix = mix,
 			spectrum = spectrum,
-			visualiser = visualiser
+			visualiser = visualiser,
+			pictures = pictures
 		}
-		spectrumVersion = spectrumDraw
+		behindVersion = behind
 	end
 
 	desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles = app, ctx, theme, styles
-	desktopBuild.width, desktopBuild.track, desktopBuild.album = width, track, album
-	desktopBuild.player, desktopBuild.playing, desktopBuild.loading = player, isPlaying, loading
+	desktopBuild.track, desktopBuild.album = track, album
+	desktopBuild.playing, desktopBuild.loading = isPlaying, loading
 	desktopBuild.shuffleMode, desktopBuild.repeatMode = shuffleMode, repeatMode
-	desktopBuild.muted, desktopBuild.volume, desktopBuild.volumeStep = isMuted, volume, volumeStep
 
-	local controlsElement = memo("playerBar.controls", controls, buildControls)
-	local trackElement = memo("playerBar.track", trackDraw, buildTrackBlock)
-	local rightElement = memo("playerBar.right", right, buildRightBlock)
-	local spectrumElement = memo("playerBar.spectrum", spectrumDraw, buildSpectrum)
+	local bar = div():style(styles.bar):onMouseMove(hoverClearFor(app)):children(
+		memo("playerBar.behind", behind, buildBehind),
+		memo("playerBar.widgets", version, buildWidgets)
+	)
+	-- What follows the track while it plays is over the rest, and made again every frame.
+	for at, place in ipairs(styles.places) do
+		local widget = place.widget
+		if widget.widget == "progress" then
+			bar:children(div():style(assert(styles.boxes[at])):children(progress.view(app, {
+				track = track,
+				player = player,
+				width = place.width,
+				bare = not widget.clocks,
+				colour = widget.color ~= nil and colourOf(theme, widget.color) or nil,
+				thickness = widget.thickness ~= nil and theme:px(widget.thickness) or nil,
+				hasThumb = widget.thumb
+			})))
+		elseif widget.widget == "text" and isClock(widgets.template(widget)) then
+			playback:markClock()
+			bar:children(words(at))
+		end
+	end
 	-- The memo may have restored the strip without running its builder; the mark still has to say
 	-- the frame draws the meter.
-	spectrumBackground.claim(app)
-
-	local currentProgress = progressProps
-	if currentProgress == nil then
-		-- The clocks are left to the now-playing screen: the bar has the seek bar alone, end to end.
-		currentProgress = { track = track, player = player, width = styles.progressWidth, bare = true }
-		progressProps = currentProgress
-	else
-		currentProgress.track, currentProgress.player, currentProgress.width = track, player, styles.progressWidth
-	end
-	local center = div():style(styles.center):children({
-		trackElement,
-		div():style(styles.seek):children(progress.view(app, currentProgress))
-	})
-
-	return div():style(styles.bar):onMouseMove(hoverClearFor(app)):children(
-		spectrumElement,
-		div():style(styles.row):children(controlsElement, center, rightElement)
-	)
+	if styles.hasMeter then spectrumBackground.claim(app) end
+	return bar
 end
 
 --- Where the cover is in the bar, from the bar's own corner: where the full player's grows out of.
@@ -758,12 +774,12 @@ function playerBar.artPlace(theme, width, mobile)
 		local size = theme:px(MOBILE_ART_SIZE)
 		return theme:space(MOBILE_PAD), (theme:px(MOBILE_BAR_HEIGHT) - size) / 2, size
 	end
-	local styles = barStyles(theme, width)
-	local margin, size = theme:px(BAR_PADDING_X), styles.artSize
-	local controls = theme:px(CONTROL_SIZE) * 4 + theme:px(PLAY_SIZE) + theme:px(CONTROL_GAP) * 4
-	local right = theme:px(CHEVRON_SIZE) + theme:px(RIGHT_GAP) + theme:px(VOLUME_SIZE)
-	local spare = width - margin * 2 - controls - right - styles.progressWidth
-	return margin + controls + spare / 2, (metrics.playerBarHeight(theme) - size) / 2, size
+	for _, place in ipairs(barStyles(theme, width).places) do
+		if place.widget.widget == "cover" then return place.x, place.y, place.width end
+	end
+	-- A bar without one: out of its middle.
+	local size = theme:px(40)
+	return (width - size) / 2, (metrics.playerBarHeight(theme) - size) / 2, size
 end
 
 --- The phone bar's styles, kept for the same reason the desktop bar's are.

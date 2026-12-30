@@ -29,6 +29,8 @@ local FADE = 0.18
 -- The reduced-motion highlight: it holds for a moment and then fades out.
 local FLAT_HOLD = 0.1
 local FLAT_FADE = 0.16
+-- Where the lit control is the look that was chosen it has to be seen on its own.
+local GLOW_ALPHA = 0.22
 
 -- How much of the foreground a press lays over what is under it. A finger hides its own mark, so it
 -- can be twice as strong as the one a mouse leaves.
@@ -43,6 +45,10 @@ local SLOT_COUNT = 6
 --- setting; a screen with no service -- a test, a preview -- shows the full ripple.
 ---@type boolean
 ripple.reduced = false
+
+--- What a press looks like: a circle that grows, the control lit for a moment, or nothing.
+---@type "ripple"|"glow"|"none"
+ripple.look = "ripple"
 
 ---@class beat.ui.RippleSlot
 ---@field free boolean
@@ -358,20 +364,19 @@ end
 ---@return beat.ui.RippleSlot?
 function ripple.press(key, x, y, width, height, touch, at)
 	local record = records[key]
-	if record == nil then
-		return nil
-	end
+	if record == nil or ripple.look == "none" then return nil end
 
 	local slot = takeSlot(record)
 	if slot == nil then return nil end
 
 	local now = at or time.now()
-	local flat = ripple.reduced
+	local isGlow = ripple.look == "glow"
+	local flat = ripple.reduced or isGlow
 
 	slot.x, slot.y = x, y
 	slot.width, slot.height = width, height
 	slot.start = now
-	slot.alpha = touch and TOUCH_ALPHA or MOUSE_ALPHA
+	slot.alpha = isGlow and GLOW_ALPHA or touch and TOUCH_ALPHA or MOUSE_ALPHA
 	slot.flat = flat
 
 	-- The farthest corner is what the circle has to reach to cover the whole control.
@@ -472,7 +477,7 @@ function ripple.reset()
 	activeCount = 0
 	records = {}
 	placeReach = PLACE_BATCH
-	ripple.reduced = false
+	ripple.reduced, ripple.look = false, "ripple"
 	ripple.generation = ripple.generation + 1
 end
 

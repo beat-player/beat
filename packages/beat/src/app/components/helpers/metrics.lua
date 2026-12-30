@@ -12,7 +12,10 @@ local metrics = {}
 --- How tall the desktop's player bar is: the bar is drawn at it and a page ends above it.
 ---@param theme beat.Theme | beat.ui.Theme
 ---@return number
-function metrics.playerBarHeight(theme) return math.max(theme:px(74), theme:space(96)) end
+function metrics.playerBarHeight(theme)
+	local own = (theme --[[@as beat.Theme]]).playerBar?.height
+	return own ~= nil and theme:px(own) or math.max(theme:px(74), theme:space(96))
+end
 
 --- A length in the theme's own units: what a window `px` wide is at the listener's scale and the
 --- screen's density. Breakpoints are written in these, so a phone at 2.6 pixels a point is a

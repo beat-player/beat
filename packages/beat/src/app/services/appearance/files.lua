@@ -9,6 +9,7 @@ local paths = require("beat.paths")
 local theme = require("beat.app.services.appearance.theme")
 local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
+local widgets = require("beat.app.services.appearance.widgets")
 
 ---@class beat.ThemeFile
 ---@field id string # What the settings keep: "file:" and the file's name
@@ -36,6 +37,8 @@ local gradient = require("beat.app.services.appearance.gradient")
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 ---@field playButtons boolean?
+---@field press ("ripple"|"glow"|"none")?
+---@field playerBar beat.PlayerBarLayout?
 ---@field problem string? # The first thing wrong with it
 
 local files = {}
@@ -150,11 +153,8 @@ function files.from(id, name, data)
 		if made.fontSize == nil then wrong('"fontSize" should be a number') end
 	end
 	if data.picture ~= nil then
-		-- Only one that lies with the themes: a theme from somewhere else has no business with other files.
 		local name = type(data.picture) == "string" and data.picture or ""
-		if name:match("^[^/\\:]+$") or name:match("^pictures/[^/\\:]+$") then
-			if not name:find("..", 1, true) then made.picture = name end
-		end
+		if theme.isPicture(name) then made.picture = name end
 		if made.picture == nil and name ~= "" then wrong('"picture" should be the name of a file in the themes folder') end
 	end
 	if data.pictureBlur ~= nil then
@@ -200,6 +200,12 @@ function files.from(id, name, data)
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
+	if data.press == "ripple" or data.press == "glow" or data.press == "none" then
+		made.press = data.press
+	elseif data.press ~= nil then
+		wrong('"press" should be ripple, glow or none')
+	end
+	if data.playerBar ~= nil then made.playerBar = widgets.parse(data.playerBar, wrong) end
 	return made
 end
 
@@ -378,9 +384,11 @@ function files.create(from, accent, scale, said)
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",
 		'	"trackArtists": ' .. tostring(from.trackArtists) .. ",",
 		'	"playButtons": ' .. tostring(from.coverPlay) .. ",",
+		'	"press": "' .. from.press .. '",',
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'
 	}
+	if from.playerBar ~= nil then table.insert(lines, #lines - 1, '	"playerBar": ' .. widgets.write(from.playerBar) .. ",") end
 	-- Before the colors: what the parts of the one that is on have for themselves.
 	for _, part in ipairs(theme.parts()) do
 		local own = from.parts[part.key]

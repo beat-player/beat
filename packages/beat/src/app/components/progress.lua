@@ -45,6 +45,7 @@ end
 --- the slider asks the player where it is.
 ---@class beat.components.ProgressStyles
 ---@field width number
+---@field height number
 ---@field mobile boolean
 ---@field bare boolean
 ---@field player beat.Player
@@ -64,6 +65,9 @@ end
 ---@field player beat.Player # The player whose position the bar follows
 ---@field width number # Room for both clocks and the slider together
 ---@field mobile boolean? # Set in body type for a phone, where the clocks are read from a distance
+---@field colour string? # Of what has been played; default the text's
+---@field thickness number? # Of a bare one's line, already scaled
+---@field hasThumb boolean? # False for a bare one without the nub
 ---@field bare boolean? # Just a thin slider across the whole width, without the clocks
 
 ---@param app beat.App
@@ -93,7 +97,7 @@ function progress.view(app, props)
 		duration = track.duration > 0 and track.duration or player:duration()
 		position = player:position()
 	end
-	local height = bare and theme:px(12) or progress.height(theme, mobile)
+	local height = bare and math.max(theme:px(12), props.thickness or 0) or progress.height(theme, mobile)
 	-- Room for `12:34` at body size, and the same on the desktop for its caption.
 	local clockWidth = mobile and theme:px(48) or theme:px(34)
 	local gap = theme:px(8)
@@ -110,10 +114,11 @@ function progress.view(app, props)
 	-- width, so it builds its own, which is what it did every frame before.
 	local cache = theme:cache()
 	local styles = cache.progress
-	if not isProgressStyles(styles) or styles.width ~= width or styles.mobile ~= mobile or styles.bare ~= bare
+	if not isProgressStyles(styles) or styles.width ~= width or styles.height ~= height or styles.mobile ~= mobile or styles.bare ~= bare
 		or styles.player ~= player then
 		styles = {
 			width = width,
+			height = height,
 			mobile = mobile,
 			bare = bare,
 			player = player,
@@ -145,11 +150,11 @@ function progress.view(app, props)
 		-- player is what says a slider is this one rather than another of the same size.
 		instance = player,
 		trackColour = theme:color("text", 0.12),
-		fillColour = theme:color("text"),
-		thumbColour = theme:color("text"),
+		fillColour = props.colour or theme:color("text"),
+		thumbColour = props.colour or theme:color("text"),
 		height = bare and height or nil,
-		trackHeight = bare and theme:px(3) or nil,
-		thumbSize = bare and theme:px(10) or nil
+		trackHeight = bare and (props.thickness or theme:px(3)) or nil,
+		thumbSize = bare and (props.hasThumb == false and 0 or theme:px(10)) or nil
 	})
 	if bare then return div():style(styles.row):children(seek) end
 

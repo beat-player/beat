@@ -53,6 +53,8 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
 | `playButtons` | `false` for covers without a play button on them. |
+| `press` | What a click looks like: `ripple`, `glow` or `none`. |
+| `playerBar` | What is in the player bar and where. See below. |
 | `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
 | `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
@@ -87,6 +89,63 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 
 `corners` takes what it takes for the whole skin. `border` is how thick the lines are; `play`, `covers` and `rows`
 have none.
+
+## The player bar
+
+`playerBar` says what is in the bar at the bottom, as lists of widgets. It replaces the whole bar: what you don't
+list isn't there. Leave it out to keep beat's own. Phones have their own bar, which this doesn't change.
+
+```json
+{
+	"playerBar": {
+		"height": 84,
+		"top": [{ "widget": "progress", "thickness": 5, "thumb": false }],
+		"left": [
+			{ "widget": "cover", "size": 48 },
+			{
+				"widget": "stack",
+				"items": [
+					{ "widget": "text", "show": "title", "weight": "semibold" },
+					{ "widget": "text", "show": "{artist} · {position}", "size": "sm", "color": "muted" }
+				]
+			}
+		],
+		"center": ["controls", { "widget": "volume", "slider": "open" }],
+		"right": ["open"]
+	}
+}
+```
+
+A widget with nothing to say about it can be just its name, as `"open"` is here.
+
+| Where | |
+|---|---|
+| `left`, `center`, `right` | Side by side. The middle is the middle of the window. |
+| `top`, `bottom` | Along the edges, across the whole window |
+| `behind` | Under everything else, as large as the bar: `visualizer` or `picture` |
+
+The bar itself can have a `height` (40 to 240), a `padding` at both ends, a `gap` between widgets, and how far `apart` the
+three groups stay at least. `"between": true` centers the middle group between the other two rather than in the window.
+
+| Widget | What it can be told |
+|---|---|
+| `cover` | `size` |
+| `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
+| `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `next` and `repeat` in the order you want; `size`, `playSize`, `gap` |
+| `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `size`, `width` |
+| `open` | The arrow that opens the full player. `size` |
+| `visualizer` | `width`, `height` |
+| `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
+| `spacer` | `width` |
+| `row`, `stack` | `items`, side by side or on top of each other; `gap`, `height`. A stack also has `align`. |
+
+`show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}` and
+`{duration}` in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
+`#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
+
+When the window is too narrow, texts and the progress bar get shorter first. Then widgets are left out, the least
+important ones first, and never the controls.
 
 ## Saying a color
 

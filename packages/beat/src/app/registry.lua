@@ -295,6 +295,8 @@ local icon = require("beat-ui.icon")
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 ---@field playButtons boolean?
+---@field press "ripple"|"glow"|"none"?
+---@field playerBar table<string, unknown>?
 ---@field font string?
 
 --- A plugin's own icon: one glyph of a TrueType face the plugin carries, drawn in the theme's

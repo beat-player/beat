@@ -34,6 +34,7 @@ local settings = {}
 ---@field glassPage number # And how much of that the page is
 ---@field glassTint number # How soft the blur behind it is
 ---@field coverPlay boolean # A play button on every cover
+---@field press "ripple"|"glow"|"none" # What a press looks like
 ---@field autoBy string # What an automatic theme follows: "time" or "system"
 ---@field autoLight string # The theme it is by day, or while the system is light
 ---@field autoDark string # And by night
@@ -91,6 +92,7 @@ local DEFAULTS = {
 	glassPage = 60,
 	glassTint = 100,
 	coverPlay = true,
+	press = "ripple",
 	autoBy = "time",
 	autoLight = "day",
 	autoDark = "night",
@@ -286,6 +288,7 @@ function settings.load(dir)
 		glassPage = math.max(0, math.min(100, number(data.glassPage, DEFAULTS.glassPage))),
 		glassTint = math.max(0, math.min(100, number(data.glassTint, DEFAULTS.glassTint))),
 		coverPlay = data.coverPlay ~= false,
+		press = (data.press == "glow" or data.press == "none") and data.press or DEFAULTS.press,
 		autoBy = data.autoBy == "system" and "system" or DEFAULTS.autoBy,
 		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,
 		autoDark = type(data.autoDark) == "string" and data.autoDark or DEFAULTS.autoDark,

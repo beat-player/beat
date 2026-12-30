@@ -33,7 +33,7 @@ local function settingsValues(reduceMotion)
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true, trackArtists = false, coverPlay = true, border = 2, fontSize = 1, density = 1, glass = 0, glassPage = 60, glassTint = 100, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
+		roundArtists = true, trackArtists = false, coverPlay = true, press = "ripple", border = 2, fontSize = 1, density = 1, glass = 0, glassPage = 60, glassTint = 100, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
 		reduceMotion = reduceMotion,
 		minimizeToTray = false,
 		checkUpdates = false,
@@ -157,4 +157,17 @@ test.it("opening a panel clears the marks drawn under it", function()
 	subject:step(clock + 0.05)
 
 	test.equal(ripple.slot(row.index), nil, "the mark of a control under a panel is not the panel's")
+end)
+
+test.it("a press looks as the skin says", function()
+	control("look")
+	ripple.look = "none"
+	test.equal(ripple.press("look", 5, 5, 40, 40, false), nil, "nothing is drawn for one that is to look like nothing")
+	ripple.look = "glow"
+	local lit = assert(ripple.press("look", 5, 5, 40, 40, false))
+	test.equal(lit.flat, true, "the control is lit and no circle grows")
+	local strong = lit.alpha
+	ripple.reset()
+	control("look")
+	test.truthy(assert(ripple.press("look", 5, 5, 40, 40, false)).alpha < strong)
 end)

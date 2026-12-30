@@ -57,6 +57,7 @@ end
 ---@return boolean? repaint
 function Ripple:step(now)
 	ripple.reduced = self.settings.values.reduceMotion == true
+	ripple.look = self.app.services?.appearance?.theme.press or "ripple"
 	clearLeftBehind(self)
 
 	local active, ended = ripple.advance(now)

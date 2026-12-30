@@ -39,6 +39,14 @@ local LEAST = 60
 
 ---@alias beat.pages.ThemesChoice { label: string, message: beat.AnyMessage, value: string|number }
 
+-- What a press on anything looks like.
+---@type beat.pages.ThemesChoice[]
+local PRESSES = {
+	{ label = "Ripple", value = "ripple", message = { type = "pressLook", value = "ripple" } },
+	{ label = "Glow", value = "glow", message = { type = "pressLook", value = "glow" } },
+	{ label = "Nothing", value = "none", message = { type = "pressLook", value = "none" } }
+}
+
 ---@type beat.pages.ThemesChoice[]
 local CORNERS = {
 	{ label = "Square", value = 0, message = { type = "roundness", value = "square" } },
@@ -662,6 +670,7 @@ local function customize(kit)
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
 	rows[#rows + 1] = switchRow(kit, "Artist under each track", theme.trackArtists, { type = "trackArtists", value = not theme.trackArtists })
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
+	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)
 	if file ~= nil then
 		rows[#rows + 1] = colorsItem(kit, file)
 	else

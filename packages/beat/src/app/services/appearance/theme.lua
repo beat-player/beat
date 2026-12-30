@@ -105,6 +105,15 @@ function theme.isToken(token)
 	return THEMES.night[token] ~= nil or FOLLOWS[token] ~= nil or OPTIONAL[token] == true
 end
 
+--- Whether this names a picture a theme may use: one that lies with the themes, since one from somewhere else has no
+--- business with other files.
+---@param value unknown
+---@return boolean
+function theme.isPicture(value)
+	if type(value) ~= "string" or value:find("..", 1, true) then return false end
+	return value:match("^[^/\\:]+$") ~= nil or value:match("^pictures/[^/\\:]+$") ~= nil
+end
+
 --- The color another one is when a theme does not say it.
 ---@param token string
 ---@return string?
@@ -387,6 +396,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field border number?
 ---@field sidebarWidth number?
 ---@field coverPlay boolean?
+---@field press ("ripple"|"glow"|"none")?
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 
@@ -448,6 +458,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field playInk string # What is written on a play button
 ---@field parts table<string, beat.ThemePart?> # What a part has instead of the corners and lines of the rest
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
+---@field press "ripple"|"glow"|"none" # What a press looks like
+---@field playerBar beat.PlayerBarLayout? # What is in the player bar, where it is not what beat puts there
 ---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field glass number # How see-through the window is, from nought to one
 ---@field glassPage number # And how much of that the page is, which is darker for being read
@@ -558,6 +570,8 @@ function theme.new(name, accent, scale, look)
 		glassPage = (file?.glassPage or look?.glassPage or 60) / 100,
 		glassTint = (file?.glassTint or look?.glassTint or 100) / 100,
 		coverPlay = coverPlay,
+		press = file?.press or look?.press or "ripple",
+		playerBar = file?.playerBar,
 		roundArtists = roundArtists,
 		trackArtists = trackArtists,
 		scale = ratio,

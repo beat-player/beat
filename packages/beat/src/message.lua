@@ -282,6 +282,9 @@
 ---@class beat.CoverPlayMessage: beat.MessageFields
 ---@field const type "coverPlay"
 ---@field value boolean
+---@class beat.PressLookMessage: beat.MessageFields
+---@field const type "pressLook"
+---@field value "ripple"|"glow"|"none"
 ---@class beat.ThemeInstallMessage: beat.MessageFields
 ---@field const type "themeInstall"
 ---@field url string
@@ -725,6 +728,7 @@
 --- | beat.ThemeNameMessage
 --- | beat.ThemeAutoMessage
 --- | beat.CoverPlayMessage
+--- | beat.PressLookMessage
 --- | beat.ThemeInstallMessage
 --- | beat.ThemePickMessage
 --- | beat.ThemeImportMessage
