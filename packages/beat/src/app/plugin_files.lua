@@ -11,6 +11,12 @@
 -- modules reach the real `package.preload`, and only when no plugin has already put a module
 -- there. The real table comes back when the file is done, however it ends.
 --
+-- A bundle may also find its modules lazily, through a metatable it sets on the `preload` it was
+-- given -- which replaces the stand-in's own and so never writes them through. The real
+-- `package.preload` asks each such file on a miss, in load order, so the first plugin to provide a
+-- name still keeps it and the host's modules are never taken; a module found that way is owned
+-- and released like one the file wrote.
+--
 -- How the host's modules are known depends on how beat is running. Under `lde run` they are files
 -- on `package.path` and `package.cpath` (target/ holds beat and every dependency), so a name that
 -- resolves there is the host's. In an `lde compile` binary they are not on disk at all:
@@ -59,6 +65,9 @@ local HOST_LOADED = {}
 for name in pairs(package.preload) do HOST_PRELOAD[name] = true end
 for name in pairs(package.loaded) do HOST_LOADED[name] = true end
 
+-- The real `package.preload`: while a plugin file runs, the global `package` is its stand-in.
+local PRELOAD = package.preload
+
 --- Whether a module template (`target/?.lua`, `target/?/init.lua`, ...) finds this name on disk.
 ---@param template string
 ---@param modulePath string
@@ -88,7 +97,7 @@ local function hostProvides(name)
 	answered = false
 
 	-- The first bundle with this name asks before it adds its own, so what is found is the host's.
-	if HOST_PRELOAD[name] or HOST_LOADED[name] or package.preload[name] ~= nil then
+	if HOST_PRELOAD[name] or HOST_LOADED[name] or PRELOAD[name] ~= nil then
 		answered = true
 	else
 		local modulePath = name:gsub("%.", "/")
@@ -275,6 +284,77 @@ local function release(added, owner)
 	end
 end
 
+--- A plugin file's stand-in `preload`, which the real one asks on a miss once the file set its own
+--- metatable on it or wrote to it past the stand-in's.
+---@class beat.PluginPreload
+---@field owner string # The file name
+---@field preload table # The stand-in the file was given
+---@field meta table # The stand-in's own metatable
+---@field added table<string, fun(...): unknown> # The modules the file provided, by name
+
+---@type beat.PluginPreload[]
+local lazySources = {}
+
+--- Names being looked up through the plugin files: a bundle's lookup falls back to the stand-in's,
+--- which asks the real preload again.
+---@type table<string, boolean>
+local resolving = {}
+
+---@param index unknown # A metatable's `__index`
+---@param self table
+---@param name string
+---@return unknown
+local function lookUp(index, self, name)
+	if type(index) == "function" then return index(self, name) end
+	if type(index) == "table" then return index[name] end
+	return nil
+end
+
+--- The loader the first plugin file that has this module gives, recorded as that file's own.
+---@param name string
+---@return (fun(...): unknown)?
+local function fromPluginFiles(name)
+	if hostProvides(name) then return nil end
+	for _, source in ipairs(lazySources) do
+		local loader = rawget(source.preload, name)
+		local meta = getmetatable(source.preload)
+		if loader == nil and meta ~= nil and meta ~= source.meta then
+			loader = lookUp(meta.__index, source.preload, name)
+		end
+		if loader ~= nil then
+			source.added[name] = loader
+			owners[name] = source.owner
+			rawset(PRELOAD, name, loader)
+			return loader
+		end
+	end
+	return nil
+end
+
+local hooked = false
+
+--- Makes the real `package.preload` ask the plugin files for a module neither it nor the lookup
+--- it already had (a compiled program's) finds.
+local function hookPreload()
+	if hooked then return end
+	hooked = true
+	local meta = getmetatable(PRELOAD)
+	if meta == nil then
+		meta = {}
+		setmetatable(PRELOAD, meta)
+	end
+	local host = meta.__index
+	meta.__index = function(self, name)
+		local found = lookUp(host, self, name)
+		if found ~= nil or type(name) ~= "string" or resolving[name] or #lazySources == 0 then return found end
+		resolving[name] = true
+		local ok, loader = pcall(fromPluginFiles, name)
+		resolving[name] = nil
+		if not ok then error(loader, 0) end
+		return loader
+	end
+end
+
 --- Moves the cpath templates a bundle added behind the host's own, so a C module beat already
 --- provides still resolves from beat first. A generated bundle prepends its `.lde-native`
 --- directory; the plugin's own libraries are found only when the host has no earlier match.
@@ -346,7 +426,7 @@ local function runIsolated(chunk, file, asked)
 
 	local added = {}
 	local clashes = {}
-	local preload = setmetatable({}, {
+	local meta = {
 		__index = |_, name| -> real.preload[name],
 		__newindex = function(_, name, loader)
 			if type(name) ~= "string" or added[name] ~= nil then return end
@@ -369,7 +449,12 @@ local function runIsolated(chunk, file, asked)
 			owners[name] = owner
 			real.preload[name] = loader
 		end
-	})
+	}
+	local preload = setmetatable({}, meta)
+	hookPreload()
+	---@type beat.PluginPreload
+	local source = { owner = owner, preload = preload, meta = meta, added = added }
+	lazySources[#lazySources + 1] = source
 
 	-- Only `preload` is the stand-in; everything else, including the `cpath` write a bundle makes
 	-- while extracting its native libraries, reaches the real package.
@@ -389,6 +474,9 @@ local function runIsolated(chunk, file, asked)
 	local function undo()
 		if undone then return end
 		undone = true
+		for at = #lazySources, 1, -1 do
+			if lazySources[at] == source then table.remove(lazySources, at) end
+		end
 		release(added, owner)
 	end
 	if not ok then

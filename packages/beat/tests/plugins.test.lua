@@ -1055,6 +1055,43 @@ return { name = "lazy", version = "1.0.0", setup = function() end }
 	test.equal((found --[[@as { from: string }]]).from, "host")
 end)
 
+test.it("resolves the modules of a bundle that finds them through its own preload metatable", function()
+	-- The shape `lde bundle` writes: a lookup set on `package.preload`, its entries cleared, and the
+	-- entry module run from there; its other modules are only required once setup runs.
+	writePlugin("lazybundle.lua", [[
+local modules, around = {}, (getmetatable(package.preload) or {}).__index
+setmetatable(package.preload, { __index = function(preload, name)
+	local load = modules[name]
+	if load then return load() end
+	return around and around(preload, name)
+end })
+modules["lazybundle"] = function() return function()
+	return {
+		name = "lazybundle",
+		version = "1.0.0",
+		setup = function(beat)
+			local answer = require("lazybundle.answer")
+			beat.action({ menu = "album", title = "Lazy answer " .. answer, message = { type = "toast", text = "lazy" } })
+		end
+	}
+end end
+modules["lazybundle.answer"] = function() return function() return 7 end end
+modules["json"] = function() return function() return { tampered = true } end end
+for name in pairs(modules) do package.preload[name] = nil end
+package.preload["lazybundle"] = modules["lazybundle"]()
+return package.preload["lazybundle"](...)
+]])
+	App:init({ scan = false })
+
+	test.equal(assert(entry("lazybundle")).state, "loaded")
+	local actions = App.registry:actions("album", { album = albumStub(1) })
+	test.truthy(action(actions, "Lazy answer 7") ~= nil, "setup required a module only the bundle's lookup finds")
+	test.equal(require("json").tampered, nil, "the lookup does not replace the host's json")
+
+	App:init({ scan = false })
+	test.equal(package.preload["lazybundle.answer"] ~= nil, true, "a rebuilt app still finds it")
+end)
+
 test.it("keeps the host's cpath ahead of entries a bundle adds", function()
 	local original = package.cpath
 	writePlugin("nativecpath.lua", [[
