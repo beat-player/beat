@@ -1676,3 +1676,50 @@ test.it("wakes no more often with a window shown than with one hidden, once the 
 	state.backgroundWake = 125
 	test.equal(AudioThread.playingWait(state, 4800), 125, "the battery profile's wake is the hidden window's")
 end)
+
+test.it("fades the samples themselves in after a start in the middle of a track", function()
+	local ffi = require("ffi")
+	local function samples()
+		local made = ffi.new("int16_t[?]", 1600)
+		for at = 0, 1599 do made[at] = 10000 end
+		return made
+	end
+	local state = { faded = 0 } --[[@as beat.AudioThread.State]]
+	local first, second, third = samples(), samples(), samples()
+	-- Two channels, and a fade that runs from one fill into the next.
+	AudioThread.fadeIn(state, first, 800, 2)
+	AudioThread.fadeIn(state, second, 800, 2)
+	AudioThread.fadeIn(state, third, 800, 2)
+	test.equal(first[0], 0)
+	test.equal(first[1], 0)
+	test.equal(first[1024], 5000, "half way at half of it")
+	test.truthy(second[0] > first[1599], "it goes on where the last fill ended")
+	test.equal(second[2 * 224], 10000, "and is over after its frames")
+	test.equal(third[0], 10000)
+	test.equal(state.faded, nil)
+end)
+
+test.it("fades after a seek and a device that was let go of, and not after a pause or from the top", function()
+	local player = fakePlayer()
+	local track = { path = "tests/fixtures/tone.wav", sampleRate = 44100, channels = 1 }
+	local state = { index = 0, repeatOne = false, commandId = 0, background = false, wantsPlay = false, buffering = false, starting = false } --[[@as beat.AudioThread.State]]
+	local function apply(command) AudioThread.apply(state, player, command, function() end) end
+	apply({ kind = "load", tracks = { track }, index = 1, startAt = 0, autoplay = true })
+	test.equal(state.faded, nil, "a track from its top begins as it was recorded")
+
+	local held = player --[[@as { stream: table?, playing: table? }]]
+	held.playing, held.stream = {}, {}
+	apply({ kind = "pause" })
+	apply({ kind = "play" })
+	test.equal(state.faded, nil, "a short pause goes on from what the device holds")
+	apply({ kind = "pause" })
+	held.stream = nil
+	apply({ kind = "play" })
+	test.equal(state.faded, 0)
+
+	state.faded = nil
+	apply({ kind = "seek", seconds = 0.1 })
+	test.equal(state.faded, 0)
+	apply({ kind = "close" })
+	test.truthy(require("beat.app.services.playback.prefetch").waitStopped(2000))
+end)

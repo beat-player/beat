@@ -92,6 +92,12 @@ local WAIT_UNHEARD = 40
 local WAIT_BACKGROUND = WAIT_PLAYING
 -- A device that stopped advancing may start again at any moment, so a stalled player is polled.
 local WAIT_STALLED = 250
+-- A start in the middle of a track jumps from silence to wherever the wave is, which is a click: these
+-- frames of it, some twenty milliseconds, are brought up from nothing. It is done to the samples, because
+-- a volume is only heard after what is staged already, and then for a whole fill at once. A track from its
+-- top begins as it was recorded, and one that was only paused goes on from what the device still holds.
+local FADE_FRAMES = 1024
+
 -- Nothing is playing: one last timed wait, so the device is not held for an hour after a pause, and
 -- then the loop blocks on the command channel until the app asks for something.
 local SUSPEND_SECONDS = 5
@@ -160,6 +166,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field starting boolean # The next start of the current track needs the full start buffer
 ---@field bufferHeard number? # The heard frame when the device was paused to buffer
 ---@field bufferPosition number? # The track position when the device was paused to buffer
+---@field faded number? # How many frames of a fade-in have been staged, while there is one
 ---@field startPosition number? # A load or seek's place, before treble has adopted the track
 ---@field bufferWaitAt number? # When continuous buffering last saw new decoded frames
 ---@field bufferAvailable number? # The ring's frame count at that moment
@@ -226,6 +233,22 @@ local function frameAt(source, seconds)
 	local rate = source.sampleRate
 	if rate == nil or rate <= 0 then return nil end
 	return math.floor(seconds * rate)
+end
+
+--- Brings up the first samples after a start in the middle of a track.
+---@param state beat.AudioThread.State
+---@param samples ffi.cdata*
+---@param frames number
+---@param channels number
+function AudioThread.fadeIn(state, samples, frames, channels)
+	local from = state.faded
+	if from == nil then return end
+	local count = math.min(frames, FADE_FRAMES - from)
+	for frame = 0, count - 1 do
+		local gain = (from + frame) / FADE_FRAMES
+		for channel = frame * channels, frame * channels + channels - 1 do samples[channel] = tonumber(samples[channel]) * gain end
+	end
+	state.faded = from + count < FADE_FRAMES and from + count or nil
 end
 
 --- A treble player with the callbacks this thread needs, opening the device `state.device` names.
@@ -298,15 +321,16 @@ function AudioThread.open(state, send, producer)
 	player.onError = function(err)
 		send({ kind = "error", message = tostring(err) })
 	end
-	if producer ~= nil then
+	do
 		local timeline = player --[[@as { framesWritten: number, stagedFrames: number }]]
 		---@param samples ffi.cdata*
 		---@param frames number
 		---@param channels number
 		local function onSamples(samples, frames, channels)
+			AudioThread.fadeIn(state, samples, frames, channels)
 			-- Nothing is fed while the device is held for data: the meter must not show audio the
 			-- user has not heard yet, and the ring is cleared on a load.
-			if state.background or state.buffering then return end
+			if producer == nil or state.background or state.buffering then return end
 			producer:feed(samples, frames, channels, timeline.framesWritten + timeline.stagedFrames)
 		end
 		player.onSamples = onSamples
@@ -337,6 +361,7 @@ function AudioThread.apply(state, player, command, send, producer)
 		-- The place the queue starts at, until treble has adopted the first source: the app shows
 		-- it instead of nought while the track is being opened.
 		state.startPosition = command.startAt ~= nil and command.startAt > 0 and command.startAt or nil
+		state.faded = state.startPosition ~= nil and 0 or nil
 		local sources = makeSources(state, tracks, first)
 		if #sources == 0 then state.startPosition = nil end
 		for at = 1, #sources do player:enqueue(sources[at]) end
@@ -397,6 +422,9 @@ function AudioThread.apply(state, player, command, send, producer)
 		local sources = state.sources
 		local source = sources ~= nil and sources[state.index] or nil
 		if source ~= nil then
+			-- The device was let go of, and with it what was staged.
+			local held = player --[[@as { stream: table?, playing: table? }]]
+			if held.playing ~= nil and held.stream == nil then state.faded = 0 end
 			-- A load or seek held before treble adopted the track: start the reader at that place
 			-- so the adoption's own seek lands on the head and keeps the prefetched ring.
 			local startAt = state.startPosition
@@ -460,6 +488,7 @@ function AudioThread.apply(state, player, command, send, producer)
 		-- nought -- would make the bar jump back before it moves on. A seek treble refused has no
 		-- place of its own to report.
 		state.startPosition = accepted ~= false and seconds or nil
+		if accepted ~= false then state.faded = seconds > 0 and 0 or nil end
 		local tap = player --[[@as { playing: table? }]]
 		if tap.playing == nil then
 			-- treble holds the seek until it adopts the track; move the source head too, so its

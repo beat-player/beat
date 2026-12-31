@@ -6,7 +6,7 @@
 --
 -- Playback runs on a thread of its own: the backend below is a client that sends commands and
 -- mirrors what the audio thread reports, instead of a treble player whose `update` reads files on
--- this thread. Everything the rest of the app sees -- the queue, the fades, when a track starts and
+-- this thread. Everything the rest of the app sees -- the queue, when a track starts and
 -- ends -- stays here, so a slow network mount cannot freeze a frame.
 local Queue = require("beat.app.services.playback.queue")
 local PcmRing = require("beat.app.services.playback.pcm")
@@ -31,10 +31,6 @@ local AudioClient = require("beat.app.services.playback.audio_client")
 ---@field lastPlayheadPixel number? # The pixel the playhead was last drawn at, so it asks for a frame only when it moves
 ---@field orderDirty boolean
 ---@field loadedRepeatMode "off"|"all"|"one"
----@field fadeGain number
----@field fadeStart number?
----@field fadeActive boolean
----@field fadeDuration number
 ---@field onTrackStarted fun(track: beat.Track, position: number)?
 ---@field onTrackEnded fun(track: beat.Track, completed: boolean)?
 ---@field onQueueChanged fun()?
@@ -64,10 +60,6 @@ function Player.new()
 		lastPlayheadPixel = nil,
 		orderDirty = false,
 		loadedRepeatMode = "off",
-		fadeGain = 1,
-		fadeStart = nil,
-		fadeActive = false,
-		fadeDuration = 0.12,
 		equalizerBands = nil,
 		playingTrack = nil
 	}, Player)
@@ -81,18 +73,7 @@ end
 ---@param self beat.Player
 local function applyVolume(self)
 	if self.player == nil then return end
-	self.player:setVolume(self.isMuted ? 0 : self.volume * self.fadeGain)
-end
-
---- A manual start fades in over 120 ms; an automatic track change keeps the target volume. The fade is
---- moved on by the app's ticks, and a hidden app has one a second: there it would be a second of
---- silence, so there is none.
----@param self beat.Player
-local function beginFade(self)
-	local isFading = not self.background
-	self.fadeGain = isFading and 0 or 1
-	self.fadeStart = nil
-	self.fadeActive = isFading
+	self.player:setVolume(self.isMuted ? 0 : self.volume)
 end
 
 -- A track that starts or stops being the one playing is announced once, here, rather than by
@@ -140,8 +121,7 @@ end
 --- Starts the queue at its current position.
 ---@param self beat.Player
 ---@param isPlaying boolean?
----@param fade boolean?
-function Player:reload(isPlaying, fade)
+function Player:reload(isPlaying)
 	local player = ensurePlayer(self)
 	player:close()
 	self.loaded = false
@@ -177,12 +157,6 @@ function Player:reload(isPlaying, fade)
 	self.loaded = true
 	self.orderDirty = false
 	self.loadedRepeatMode = queue.repeatMode
-	if fade ~= false then
-		beginFade(self)
-	else
-		self.fadeGain = 1
-		self.fadeActive = false
-	end
 	applyVolume(self)
 
 	if isPlaying ~= false then
@@ -331,7 +305,6 @@ function Player:play()
 			self:reload(true)
 			return
 		end
-		beginFade(self)
 		applyVolume(self)
 		player:play()
 	end
@@ -355,8 +328,6 @@ function Player:stop()
 	self.lastPosition = 0
 	self.lastPlayheadPixel = nil
 	self.pendingNextAt = nil
-	self.fadeGain = 1
-	self.fadeActive = false
 	self.startAt = nil
 end
 
@@ -488,11 +459,6 @@ end
 function Player:setBackground(background)
 	if self.background == background then return end
 	self.background = background
-	if background and self.fadeActive then
-		self.fadeGain = 1
-		self.fadeActive = false
-		applyVolume(self)
-	end
 	local backgroundPlayer = self.player
 	if backgroundPlayer ~= nil then
 		local setBackground = backgroundPlayer.setBackground
@@ -721,23 +687,6 @@ function Player:update(now)
 
 	self.player:update(now)
 
-	if self.fadeActive then
-		if now == nil then
-			self.fadeGain = 1
-			self.fadeActive = false
-		else
-			if self.fadeStart == nil then self.fadeStart = now end
-			local t = math.max(0, math.min(1, (now - self.fadeStart) / self.fadeDuration))
-			if t >= 1 then
-				self.fadeGain = 1
-				self.fadeActive = false
-			else
-				self.fadeGain = 1 - (1 - t) ^ 3
-			end
-		end
-		applyVolume(self)
-	end
-
 	local pending = self.pending
 	self.pending = nil
 
@@ -759,7 +708,7 @@ function Player:update(now)
 			endTrack(self, true)
 			queue.position = math.max(1, math.min(pendingNextAt, #queue.order))
 			self.pendingNextAt = nil
-			self:reload(true, false)
+			self:reload(true)
 			return false, true
 		end
 
@@ -775,26 +724,19 @@ function Player:update(now)
 			if action == "stop" then
 				if self.player ~= nil then self.player:stop() end
 				self.loaded = false
-				self.fadeGain = 1
-				self.fadeActive = false
 			else
-				self:reload(true, false)
+				self:reload(true)
 			end
 		elseif action == "again" then
-			self:reload(true, false)
+			self:reload(true)
 		elseif action == "next" then
 			-- treble already started the next item it had queued.
-			self.fadeGain = 1
-			self.fadeActive = false
-			applyVolume(self)
 			beginTrack(self,  queue:current() --[[@as beat.Track]],  0 )
 		else
 			-- Nothing comes next: the device is idle, and the client is told so rather than left
 			-- to a snapshot that may still describe the track before it ended.
 			if self.player ~= nil then self.player:stop() end
 			self.loaded = false
-			self.fadeGain = 1
-			self.fadeActive = false
 		end
 		return false, true
 	end
@@ -842,9 +784,6 @@ function Player:close()
 	end
 	self.queue = nil
 	self.loaded = false
-	self.fadeGain = 1
-	self.fadeStart = nil
-	self.fadeActive = false
 	self.startAt = nil
 end
 

@@ -793,9 +793,8 @@ end
 local function untilPlayheadMoves(self)
 	local player = self.player
 	local width, duration = player.playheadWidth or 0, player:duration()
-	-- A volume being faded in is stepped by the tick, and is heard rather than seen; a bar of no known
-	-- length or width is drawn for every move.
-	if player.fadeActive or width <= 0 or duration <= 0 then return METER_TICK end
+	-- A bar of no known length or width is drawn for every move.
+	if width <= 0 or duration <= 0 then return METER_TICK end
 
 	local position = player:position()
 	local pixel = duration / width

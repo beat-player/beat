@@ -476,7 +476,6 @@ test.it("waits for the playhead to move when no meter is on screen", function()
 
 	local player = service.player
 	local at = 10
-	player.fadeActive = false
 	player.playheadWidth = 100
 	player.duration = function() return 200 end
 	player.position = function() return at end
@@ -496,11 +495,6 @@ test.it("waits for the playhead to move when no meter is on screen", function()
 	test.truthy(math.abs((clock --[[@as number]]) - 0.05) < 1e-9, "and as the clock reads another second")
 
 	at = 10
-	player.fadeActive = true
-	local _, fading = service:step(0)
-	test.equal(fading, 1 / 30, "a fade is stepped at the rate it always was")
-
-	player.fadeActive = false
 	player.playheadWidth = 1000000
 	local _, wide = service:step(0)
 	test.equal(wide, 1 / 30, "and a playhead that moves faster than frames are drawn asks for no more of them")

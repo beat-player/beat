@@ -68,57 +68,17 @@ end
 
 local oneTrack = track(1)
 
-test.it("fades a manual start in over 120 ms", function()
+test.it("leaves the volume alone when it starts and goes on", function()
 	local player = Player.new()
 	local volumes = standIn(player)
+	player:setVolume(0.5)
 	player:playTracks({ oneTrack }, 1)
-
-	test.equal(#volumes, 1)
-	test.equal(volumes[1], 0, "the first frame is silent")
-	test.equal(player.fadeGain, 0)
-	test.truthy(player.fadeActive)
-
 	player:update(100)
-	test.equal(player.fadeGain, 0)
-
-	player:update(100.06)
-	test.truthy(player.fadeGain > 0.8 and player.fadeGain < 1, "the ramp is part-way")
-
-	player:update(100.12)
-	test.equal(player.fadeGain, 1)
-	test.falsy(player.fadeActive)
-	test.equal(volumes[#volumes], 1)
-end)
-
-test.it("does not fade when the queue repeats the same track", function()
-	local player = Player.new()
-	local volumes = standIn(player)
-	player:playTracks({ oneTrack }, 1, { repeatMode = "one" })
-	player:update(100)
-	player:update(100.12)
-	test.equal(player.fadeGain, 1)
-
-	player.pending = "ended"
-	player:update(100.2)
-	test.equal(player.fadeGain, 1, "an automatic repeat starts at the target volume")
-	test.equal(volumes[#volumes], 1)
-end)
-
-test.it("starts at the target volume while the app is hidden, whose ticks are too far apart to fade", function()
-	local oneTrack = track(1, "/one.flac", 100)
-	local player = Player.new()
-	local volumes = standIn(player)
-	player:setBackground(true)
-	player:playTracks({ oneTrack }, 1)
-	test.equal(volumes[#volumes], 1, "it is heard at once")
-
-	-- One that was fading in as the app was hidden is not left part of the way.
-	player:setBackground(false)
-	player:playTracks({ oneTrack }, 1)
-	test.equal(volumes[#volumes], 0)
-	player:update(100)
-	player:setBackground(true)
-	test.equal(volumes[#volumes], 1)
+	player:pause()
+	player:play()
+	player:update(100.05)
+	-- A volume is heard after what is staged already: a fade made of one is a hole in the music.
+	for _, value in ipairs(volumes) do test.equal(value, 0.5) end
 end)
 
 test.it("changes repeat and shuffle without touching the current audio", function()
@@ -440,6 +400,8 @@ test.it("removes an upcoming track and leaves the current one playing", function
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100), track(3, "/three.flac", 100) }
 	local player = Player.new()
 	standIn(player)
+	local closes = 0
+	assert(player.player).close = function() closes += 1 end
 	player:playTracks(tracks, 1)
 
 	player:removeQueued(1)
@@ -448,7 +410,7 @@ test.it("removes an upcoming track and leaves the current one playing", function
 	test.equal(#queue.order, 2)
 	test.equal(assert(queue:upcoming(1)[1]).id, 3, "the second upcoming track follows the current one")
 	test.truthy(player.orderDirty, "the shorter order reaches treble at the boundary")
-	test.truthy(player.fadeActive, "the current track was not reloaded")
+	test.equal(closes, 1, "the current track was not reloaded")
 end)
 
 test.it("removes the current track and moves on to the next one", function()
@@ -468,6 +430,8 @@ test.it("moves an upcoming track and keeps the current track playing", function(
 	local tracks = { track(1, "/one.flac", 100), track(2, "/two.flac", 100), track(3, "/three.flac", 100) }
 	local player = Player.new()
 	standIn(player)
+	local closes = 0
+	assert(player.player).close = function() closes += 1 end
 	player:playTracks(tracks, 1)
 
 	player:moveQueued(2, 1)
@@ -476,7 +440,7 @@ test.it("moves an upcoming track and keeps the current track playing", function(
 	test.equal(assert(queue:upcoming(2)[1]).id, 3)
 	test.equal(assert(queue:upcoming(2)[2]).id, 2)
 	test.truthy(player.orderDirty)
-	test.truthy(player.fadeActive, "moving rows does not cut the current track")
+	test.equal(closes, 1, "moving rows does not cut the current track")
 end)
 
 test.it("skips a whole album or artist, and stops when no other group follows", function()
