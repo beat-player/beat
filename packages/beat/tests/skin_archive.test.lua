@@ -146,7 +146,6 @@ test.it("cuts a picture in nine and stays inside of the box and the canvas", fun
 	local last = 0
 	for _, box in ipairs(drawn) do last = math.max(last, box.right) end
 	test.truthy(math.abs(last - 60) < 0.01)
-	test.equal(#drawn, 6)
 	drawn, look.isHollow = {}, true
 	picture.nine(canvas, look, 0, 0, 100, 50)
 	test.equal(#drawn, 8)

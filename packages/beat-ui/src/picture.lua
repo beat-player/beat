@@ -33,6 +33,19 @@ picture.WHITE = WHITE
 ---@return number
 function picture.tint(r, g, b, a) return Quads.colour(r, g, b, a) end
 
+--- A piece of which nothing shows. It is written all the same, outside of the screen: a frame in which only a canvas is
+--- drawn again keeps which quads are of which picture, so how many a picture is may not change.
+---@param store wonderland.Canvas.Store
+---@param look beat.ui.Picture
+local function hidden(store, look)
+	local batch = store.batch
+	local r = batch.request
+	r.left, r.top, r.right, r.bottom = -2, 2, -2, 2
+	r.z, r.colour, r.texture, r.uv0, r.uv1 = store.z, 0, look.texture, 0, 0
+	r.own, r.blur, r.border, r.spread = 0, 0, 0, 0
+	batch:quadFrom()
+end
+
 --- Draws a part of a picture over a box, cut off where the canvas is.
 ---@param canvas wonderland.Canvas
 ---@param look beat.ui.Picture
@@ -47,8 +60,8 @@ function picture.tint(r, g, b, a) return Quads.colour(r, g, b, a) end
 ---@param tint number
 ---@param most number? # How far to the right it is drawn at most
 local function part(canvas, look, fromX, fromY, toX, toY, x, y, width, height, tint, most)
-	if width <= 0 or height <= 0 then return end
 	local store = canvas.store
+	if width <= 0 or height <= 0 then return hidden(store, look) end
 	local clip = store.clip
 	local left, top = store.left + x, store.top + y
 	local right, bottom = left + width, top + height
@@ -56,7 +69,7 @@ local function part(canvas, look, fromX, fromY, toX, toY, x, y, width, height, t
 	if most ~= nil and store.left + most < limit then limit = store.left + most end
 	local drawnLeft, drawnTop = math.max(left, clip.left), math.max(top, clip.top)
 	local drawnRight, drawnBottom = math.min(right, limit), math.min(bottom, clip.bottom)
-	if drawnRight <= drawnLeft or drawnBottom <= drawnTop then return end
+	if drawnRight <= drawnLeft or drawnBottom <= drawnTop then return hidden(store, look) end
 
 	local perX, perY = (toX - fromX) / width, (toY - fromY) / height
 	local wide, tall = (look.u1 - look.u0) / look.width, (look.v1 - look.v0) / look.height
