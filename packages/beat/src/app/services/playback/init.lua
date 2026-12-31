@@ -925,7 +925,8 @@ function Playback:step(now)
 	-- The meter falling back to rest after the music stops is worth the slower tick a moving meter
 	-- asks for; a track still being opened is the spinner, which is drawn at the display's rate.
 	local busy = false
-	if loading then
+	if loading or playing and not self.player:isAudible() then
+		-- One that was asked to go on and is not heard yet is looked at as often, for when it is.
 		busy = true
 	elseif meterEasing or (playing and metered) then
 		busy = METER_TICK

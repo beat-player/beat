@@ -1204,6 +1204,38 @@ test.it("answers a stop at once, before the audio thread has caught up", functio
 	client:shutdown()
 end)
 
+test.it("a paused track that goes on is only loading when that takes long", function()
+	local commands = threading.channel()
+	local events = threading.channel()
+	local client = AudioClient.attach(commands, events, nil)
+	client:load({ "/a.wav" }, 0, true, false)
+	local load = commands:pop() --[[@as beat.AudioMessage]]
+	events:push({
+		kind = "snapshot", commandId = load.id, playing = true, heard = 4410, position = 0.1,
+		duration = 100, sampleRate = 44100
+	})
+	client:update(1)
+	client:pause()
+
+	-- The app slept through the pause, so its clock is behind when it is clicked.
+	client:play()
+	test.falsy(client:isLoading(), "a resume is not a load")
+	test.falsy(client:isAudible(), "but nothing is heard yet")
+	client:update(60)
+	test.falsy(client:isLoading(), "the wait begins at the first step after the click")
+	client:update(60.2)
+	test.falsy(client:isLoading())
+	client:update(60.3)
+	test.truthy(client:isLoading(), "one that does not come is shown")
+
+	-- Another track has nothing of its own yet, however shortly after a resume.
+	client:pause()
+	client:play()
+	client:load({ "/b.wav" }, 0, true, false)
+	test.truthy(client:isLoading())
+	client:shutdown()
+end)
+
 test.it("is loading until the requested track is heard", function()
 	local commands = threading.channel()
 	local events = threading.channel()

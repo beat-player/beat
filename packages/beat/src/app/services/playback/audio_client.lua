@@ -71,6 +71,9 @@ local PcmRing = require("beat.app.services.playback.pcm")
 ---@field shutdown (fun(self: beat.AudioBackend): boolean?)?
 ---@field release (fun(self: beat.AudioBackend))?
 
+-- How long a paused track may take to be heard again before that is shown as loading.
+local RESUME_GRACE = 0.25
+
 ---@class beat.AudioClient
 ---@field private commands threading.Channel
 ---@field private events threading.Channel
@@ -95,6 +98,7 @@ local PcmRing = require("beat.app.services.playback.pcm")
 ---@field audioIndex number?
 ---@field loading boolean # Whether a requested track has yet to be heard
 ---@field loadingId number # The command that requested it
+---@field resumedAt number? # When a track that was heard before was asked to go on; infinite until the next step
 ---@field seeking boolean # Whether a seek's snapshot has yet to arrive
 ---@field seekId number # The command that asked for the seek
 ---@field seekAt number? # The place a seek asked for, shown while the device refills there
@@ -173,6 +177,7 @@ function AudioClient.attach(commands, events, handle)
 		audioIndex = nil,
 		loading = false,
 		loadingId = 0,
+		resumedAt = nil,
 		seeking = false,
 		seekId = 0,
 		seekAt = nil,
@@ -233,14 +238,18 @@ end
 --- has started on it.
 function AudioClient:beginLoading()
 	self.loading = true
+	self.resumedAt = nil
 	self.loadingId = self.commandId
 end
 
 --- Whether the track the user asked for has yet to produce heard audio, or the thread is holding
 --- the device paused while it buffers enough of it. A seek is neither: the track is already known
 --- and the bar keeps its place and its length while the ring refills at the new one.
+--- A paused track that goes on is heard again within a few steps, which is no wait to show: it is
+--- loading only once that has taken longer. `isAudible` does not wait to say what is heard.
 ---@return boolean
 function AudioClient:isLoading()
+	if self.resumedAt ~= nil and self.now - self.resumedAt < RESUME_GRACE then return false end
 	if self.loading then return true end
 	return self.buffering and self.seekAt == nil
 end
@@ -379,6 +388,8 @@ function AudioClient:play()
 	self.playing = true
 	self:send({ kind = "play" }, true)
 	self:beginLoading()
+	-- The clock stands still while the app sleeps through a pause: the next step is when this begins.
+	if self:hasHeard() then self.resumedAt = math.huge end
 end
 
 --- Pauses at once, including a track the thread is still opening or buffering: the user hears
@@ -545,6 +556,7 @@ end
 ---@param now number?
 function AudioClient:update(now)
 	if now ~= nil then self.now = now end
+	if self.resumedAt == math.huge then self.resumedAt = self.now end
 
 	for _ = 1, 256 do
 		local event = self.events:pop() --[[@as beat.AudioMessage?]]
