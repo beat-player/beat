@@ -109,11 +109,14 @@ if ffi.os ~= "Windows" then
 
 	--- A Discord that listens where the real one would. It says only what it is told to.
 	local function fake()
-		local folder = os.tmpname()
-		os.remove(folder)
+		-- An address has room for about a hundred letters, and a folder of temporary files on a Mac can be longer than that.
+		local taken = os.tmpname()
+		os.remove(taken)
+		local folder = "/tmp/beat-discord-" .. assert(taken:match("[^/]+$"))
 		fs.mkdirAll(folder)
 		env.set("XDG_RUNTIME_DIR", folder)
 		local at = folder .. "/discord-ipc-3"
+		assert(#at <= 103, "too long for an address")
 		local address = ffi.new("uint8_t[110]")
 		if ffi.os == "OSX" then address[0], address[1] = #at + 3, 1 else ffi.cast("uint16_t*", address)[0] = 1 end
 		ffi.copy(address + 2, at)
