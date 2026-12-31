@@ -5,6 +5,7 @@ local path = require("path")
 local trash = require("beat.trash")
 local files = require("beat.app.services.appearance.files")
 local Picker = require("beat.app.services.system.picker")
+local metrics = require("beat.app.components.helpers.metrics")
 
 -- How often an open file dialog is checked for an answer.
 local PICK_INTERVAL = 0.25
@@ -21,6 +22,7 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field themeImport fun(self: beat.ThemeInstallService, message: beat.ThemeImportMessage)
 ---@field picturePick fun(self: beat.ThemeInstallService, message: beat.PicturePickMessage)
 ---@field pictureImport fun(self: beat.ThemeInstallService, message: beat.PictureImportMessage)
+---@field editSkin fun(self: beat.ThemeInstallService, message: beat.EditSkinMessage)
 ---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
 
 ---@class beat.ThemeInstallService: beat.Service
@@ -215,6 +217,19 @@ ThemeInstall.on = {
 	pictureImport = function(self, message)
 		self.isForBar = false
 		self:importPicture(message.path)
+	end,
+	--- Opens the editor on the skin that is on, or on another. One that is not anyone's own is copied first, and the
+	--- copy is what is edited.
+	---@param self beat.ThemeInstallService
+	---@param message beat.EditSkinMessage
+	editSkin = function(self, message)
+		local app, window = self.app, self.app.window
+		-- There is no room for it on a phone.
+		if window ~= nil and metrics.mobile(app, window.width) or app:overlay("skin_editor") ~= nil then return end
+		if message.id ~= nil and message.id ~= self.appearance.theme.name then app:act({ type = "theme", name = message.id }) end
+		local file = message.id ~= nil and self.appearance:fileFor(message.id) or message.id == nil and self.appearance.file or nil
+		if message.isNew or file == nil or file.plugin ~= nil then app:act({ type = "createTheme" }) end
+		app:act({ type = "open", overlay = "skin_editor" })
 	end,
 	---@param self beat.ThemeInstallService
 	---@param message beat.ThemeRemoveMessage

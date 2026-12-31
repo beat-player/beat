@@ -308,6 +308,10 @@
 ---@field id string
 ---@class beat.CreateThemeMessage: beat.MessageFields
 ---@field const type "createTheme"
+---@class beat.EditSkinMessage: beat.MessageFields
+---@field const type "editSkin"
+---@field id string? # Default the one that is on
+---@field isNew boolean? # A copy of it, whoever's it is
 ---@class beat.OpenThemesMessage: beat.MessageFields
 ---@field const type "openThemes"
 ---@class beat.ReduceMotionMessage: beat.MessageFields
@@ -747,6 +751,7 @@
 --- | beat.ThemeImportMessage
 --- | beat.ThemeRemoveMessage
 --- | beat.CreateThemeMessage
+--- | beat.EditSkinMessage
 --- | beat.OpenThemesMessage
 --- | beat.ReduceMotionMessage
 --- | beat.PauseForOtherAudioMessage

@@ -52,6 +52,7 @@ local INPUT_MESSAGES = {
 			["/"] = { type = "openSearch" },
 			["ctrl+f"] = { type = "openSearch" },
 			["ctrl+o"] = { type = "chooseFolder" },
+			["ctrl+shift+s"] = { type = "editSkin" },
 			["ctrl+,"] = { type = "navigate", page = { kind = "settings" } }
 		}
 	},
@@ -87,7 +88,8 @@ local function inputMessage(event, registry)
 	local template = input.messages[name]
 	local modifiers = event.modifiers
 	if template == nil and modifiers ~= nil and modifiers.ctrl then
-		template = input.messages["ctrl+" .. tostring(name)]
+		local key = tostring(name):lower()
+		template = modifiers.shift and input.messages["ctrl+shift+" .. key] or input.messages["ctrl+" .. key]
 	end
 	if template == nil and event.name == "keyPress" and type(name) == "string" then
 		template = registry:keyMessage(name, modifiers ~= nil and modifiers.ctrl == true)

@@ -83,6 +83,8 @@ local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
 ---@type beat.NavigateMessage
 local OPEN_THEMES = { type = "navigate", page = { kind = "themes" } }
+---@type beat.EditSkinMessage
+local EDIT_SKIN = { type = "editSkin" }
 ---@type beat.NavigateMessage
 local OPEN_PLUGINS = { type = "navigate", page = { kind = "plugins" } }
 local GITHUB_ACTION = { type = "openURL", url = GITHUB }
@@ -138,7 +140,7 @@ local THEMES_ITEM = {} --[[@as beat.components.SettingsItem]]
 ---@field mix number
 local themesVersion ---@type beat.pages.SettingsThemesVersion?
 
---- Every theme as a small picture to press, and the one that turns by itself in front of them.
+--- Some of the themes as small pictures to press, and the one that turns by itself in front of them.
 ---@return wonderland.Element
 local function buildThemes()
 	local version = assert(themesVersion)
@@ -146,11 +148,18 @@ local function buildThemes()
 	local padX, padY = theme:px(16), theme:px(16)
 	local choices = themePicture.choices(app)
 	table.insert(choices, 1, { id = "auto", name = "Auto" })
+	-- One line of them, with the one that is on among them: the rest are a press further.
+	local room = column - (padX + theme:stroke("cards")) * 2
+	local count = math.max(2, math.floor((room + theme:px(12)) / (theme:px(PICTURE_WIDTH) + theme:px(12))))
+	for at = #choices, count + 1, -1 do
+		local choice = table.remove(choices)
+		if choice?.id == chosen then choices[count] = choice end
+	end
 	local strip, height = themePicture.strip(
 		theme,
 		choices,
 		chosen,
-		column - (padX + theme:stroke("cards")) * 2,
+		room,
 		PICTURE_WIDTH,
 		|id| -> { type = "theme", name = id }
 	)
@@ -234,7 +243,7 @@ local function buildPage()
 			app,
 			rowSlot(1),
 			column,
-			"Customize",
+			"All skins",
 			nil,
 			ui.icon(ctx, { name = "chevronRight", size = theme:px(18), colour = theme:color("muted") }),
 			theme:px(18),
@@ -252,6 +261,21 @@ local function buildPage()
 			theme:px(26)
 		)
 	}
+	-- After the way to all of them. A phone has no room for it.
+	if not ctx.mobile then
+		table.insert(appearanceRows, 3, settingsList.rowAt(
+			app,
+			rowSlot(26),
+			column,
+			"Skin editor",
+			"Make the app look the way you want. Ctrl+Shift+S opens it from anywhere.",
+			ui.icon(ctx, { name = "edit", size = theme:px(18), colour = theme:color("muted") }),
+			theme:px(18),
+			theme:px(18),
+			EDIT_SKIN
+		))
+	end
+
 	local appearance, appearanceHeight = settingsList.group(app, { title = "Appearance", rows = appearanceRows, width = column })
 
 	-- Hiding the window keeps its loop, media keys and audio alive, so only a backend that can put

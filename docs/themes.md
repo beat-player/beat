@@ -8,7 +8,7 @@ A skin, which was called a theme before, is a JSON file in the `themes` folder o
 | macOS | `~/Library/Application Support/beat/themes` |
 | Windows | `%APPDATA%\beat\themes` |
 
-You don't have to write one by hand. **Edit** on the Skins page opens the skin editor, which writes what you change to the
+You don't have to write one by hand. **Edit skin** on the Skins page, or Ctrl+Shift+S anywhere, opens the skin editor, which writes what you change to the
 skin's file as you go. The skins beat comes with stay as they are: editing one makes a copy. A phone has no editor, and
 has its own list of what can be changed on that page.
 

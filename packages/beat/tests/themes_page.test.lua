@@ -102,8 +102,14 @@ end
 
 test.skipIf(not canRender)("a press on a theme's name types a new one in its place", function()
 	local screen = themesScreen()
+	local card = assert(textCentre(screen, "Reef"), "the theme is on the shelf")
+	screen:click(card.x, card.y)
+	screen:draw()
 	local before = App.services.settings.values.theme
-	local name = assert(textCentre(screen, "Reef"), "the theme is on the shelf")
+	test.equal(before, "file:reef", "a press on it there turns it on")
+	-- The first on the page is the one that is on, over the rest.
+	local name = assert(textCentre(screen, "Reef"))
+	test.truthy(name.y < card.y)
 	screen:click(name.x, name.y)
 	screen:draw()
 	press(screen, "s", "s")
@@ -122,6 +128,8 @@ end)
 
 test.skipIf(not canRender)("leaving the field is being done with the name", function()
 	local screen = themesScreen()
+	App:act({ type = "theme", name = "file:reef" })
+	screen:draw()
 	local name = assert(textCentre(screen, "Reef"))
 	screen:click(name.x, name.y)
 	screen:draw()
@@ -204,4 +212,71 @@ test.it("is never larger than a phone has room for", function()
 	platform.maxScale = largest
 	App:act({ type = "uiScale", value = 1 })
 	App.services.playback.player:close()
+end)
+
+test.skipIf(not canRender)("the editor is a press or a key away", function()
+	local screen = themesScreen()
+	App:act({ type = "theme", name = "file:reef" })
+	screen:draw()
+	-- The one under the pointer has a way in of its own.
+	---@return number
+	local function pencils()
+		local count = 0
+		for at = 1, 4000 do
+			local message = element.messages[at]
+			if type(message) == "table" and message.type == "editSkin" and message.id == "day" then count = count + 1 end
+		end
+		return count
+	end
+	test.equal(pencils(), 0)
+	App:act({ type = "themesOver", custom = true, id = "day" })
+	screen:draw()
+	test.truthy(pencils() > 0)
+	local edit = assert(textCentre(screen, "Edit skin"))
+	screen:click(edit.x, edit.y)
+	test.truthy(App:overlay("skin_editor"))
+	App:act({ type = "dismiss" })
+	App.navigator.page = App.navigator:pageFor({ kind = "home" })
+	screen:draw()
+	---@param key string
+	local function keys(key) App:event({ name = "keyPress", window = screen.window, key = key, modifiers = { ctrl = true, shift = true } } --[[@as beat.AppEvent]]) end
+	keys("s")
+	screen:draw()
+	test.truthy(App:overlay("skin_editor"), "from any page")
+	test.equal(App.services.appearance.file?.id, "file:reef", "and no copy is made of one's own")
+	keys("S")
+	test.falsy(App:overlay("skin_editor"))
+	-- One of beat's own is copied, and another is turned to first.
+	App:act({ type = "editSkin", id = "day" })
+	screen:draw()
+	local copy = assert(App.services.appearance.file)
+	test.truthy(App:overlay("skin_editor"))
+	test.truthy(copy.id ~= "file:reef")
+	test.falsy(App.services.appearance.theme.isDark)
+	App:act({ type = "dismiss" })
+	App:act({ type = "theme", name = "night" })
+	fs.delete(files.folder() .. "/" .. copy.file)
+	screen:close()
+end)
+
+test.skipIf(not canRender)("the skins are in one line that is turned through, however many there are", function()
+	for at = 1, 12 do fs.write(configDirectory .. "/themes/zed" .. at .. ".json", '{ "name": "Zed ' .. at .. '" }') end
+	local screen = themesScreen()
+	test.truthy(textCentre(screen, "Night"))
+	test.falsy(textCentre(screen, "Zed 9"))
+	for _ = 1, 6 do
+		App:act({ type = "themesTurn", custom = true, to = (App.navigator.page.state.first or 1) + 4 })
+		screen:draw()
+	end
+	test.truthy(textCentre(screen, "Zed 9"), "the last is where it stops")
+	test.falsy(textCentre(screen, "Amoled"))
+	-- One that is on is where the line begins.
+	App:act({ type = "theme", name = "file:zed9" })
+	App.navigator.page = App.navigator:pageFor({ kind = "themes" })
+	screen:draw()
+	local first = assert(textCentre(screen, "Zed 9"))
+	test.truthy(first ~= nil)
+	App:act({ type = "theme", name = "night" })
+	screen:close()
+	for at = 1, 12 do fs.delete(configDirectory .. "/themes/zed" .. at .. ".json") end
 end)

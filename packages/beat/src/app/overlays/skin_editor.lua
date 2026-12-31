@@ -481,7 +481,10 @@ end
 ---@param modifiers winit.KeyModifiers?
 ---@return beat.AnyMessage?
 function skinEditor.key(_app, overlay, key, modifiers)
+	key = key:lower()
 	if modifiers?.ctrl then
+		-- What opens it from anywhere closes it as well.
+		if key == "s" and modifiers?.shift then return DONE end
 		if key == "z" then return edit(modifiers?.shift and "redo" or "undo") end
 		return key == "y" and edit("redo") or nil
 	end

@@ -727,7 +727,7 @@ if canRender then
 		test.truthy(App.services.appearance:isChanged())
 		App.navigator.page = App.navigator:pageFor({ kind = "themes" })
 		screen:draw()
-		App:act({ type = "themesEdit", custom = true })
+		App:act({ type = "editSkin" })
 		screen:draw()
 		screen:draw()
 		test.equal(App.overlays[1]?.name, "skin_editor")

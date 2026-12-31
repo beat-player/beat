@@ -4,6 +4,7 @@ local wonderland = require("wonderland")
 local fs = require("fs")
 local ui = require("beat-ui")
 local metrics = require("beat.app.components.helpers.metrics")
+local measure = require("beat.app.components.helpers.measure")
 local settingsList = require("beat.app.components.settings_list")
 local slider = require("beat.app.components.slider")
 local themePicture = require("beat.app.components.theme_picture")
@@ -23,8 +24,10 @@ local INSTALL = { type = "themesInstall", custom = true }
 local PICK = { type = "themePick" }
 ---@type beat.CreateThemeMessage
 local CREATE = { type = "createTheme" }
----@type beat.CustomMessage
-local EDIT = { type = "themesEdit", custom = true }
+---@type beat.EditSkinMessage
+local EDIT = { type = "editSkin" }
+---@type beat.EditSkinMessage
+local NEW = { type = "editSkin", isNew = true }
 ---@type beat.AnyMessage
 local RESET_LOOK = { type = "resetLook" }
 ---@type beat.OpenThemesMessage
@@ -34,8 +37,8 @@ local BACK = { type = "navigate", page = { kind = "settings" } }
 local NAMED = { type = "themesNamed", custom = true }
 local CUSTOM_ACCENT = { type = "open", overlay = "accent_picker" }
 
--- How wide a picture is allowed to get before another column goes in beside it.
-local CARD_WIDTH = 250
+-- About how wide each skin is in the line of them.
+local CARD_WIDTH = 150
 
 -- How finely the time a theme turns at is dragged, and the least there is of either, in minutes.
 local TIME_STEP = 15
@@ -128,6 +131,7 @@ end
 ---@field url string # What the link field holds
 ---@field naming string? # The theme whose name is being typed in place
 ---@field name string? # And what is typed, which may not be a name yet
+---@field first number? # Which skin the line of them begins with, once it was moved
 ---@field over string? # The theme the pointer is on, until `pointer_off.lua` says it has left
 
 ---@return beat.ThemesState
@@ -205,11 +209,9 @@ function themes.update(app, page, message)
 		app:refresh()
 		return true
 	end
-	if message.type == "themesEdit" then
-		-- One that is not anyone's own is copied first, and the copy is what is edited.
-		local file = app.services.appearance.file
-		if file == nil or file.plugin ~= nil then app:act(CREATE) end
-		app:act({ type = "open", overlay = "skin_editor" })
+	if message.type == "themesTurn" then
+		state.first = message.to
+		app:refresh()
 		return true
 	end
 	if message.type == "themesOver" then
@@ -236,14 +238,15 @@ end
 ---@field naming string? # The theme whose name has the keyboard
 ---@field name string? # What is typed there
 
---- What a theme is called, under its picture. One a person made is renamed by pressing the name,
---- which is saved as it is typed: leaving the field, however it is left, is being done with it.
+--- What the skin that is on is called. One a person made is renamed by pressing the name, which is saved as it is typed:
+--- leaving the field, however it is left, is being done with it.
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
 ---@param width number
 ---@return wonderland.Element
 local function nameView(kit, card, width)
 	local theme = kit.theme
+	local height = theme:px(36)
 	if kit.naming == card.id then
 		local handler = handlersFor(kit.app)
 		return ui.field(kit.ctx, {
@@ -252,23 +255,69 @@ local function nameView(kit, card, width)
 			placeholder = "Name",
 			oninput = handler.name,
 			onsubmit = handler.named,
-			width = width,
-			height = theme:px(30)
+			width = math.min(width, theme:px(320)),
+			height = height
 		})
 	end
-	---@return wonderland.StyleBuilder
-	local function style()
-		return theme:s():w(width):pad(0, 0, 0, theme:px(4)):text(theme:type("base")):weight("semibold")
-			:fg(theme:color("text")):ellipsis()
-	end
-	local name = text(card.name):style(style())
+	local ink = theme:s():text(theme:type("xl")):weight("bold"):fg(theme:color("text"))
+	local own = math.min(width, math.ceil(measure.width(kit.app, card.name, ink) or measure.estimate(card.name, theme:type("xl"), 0.6)) + 1)
+	local name = text(card.name):style(theme:s():w(own):text(theme:type("xl")):weight("bold"):fg(theme:color("text")):ellipsis())
+	local line = div():style(sty():row():w(width):h(height):gap(theme:px(6)):align("center")):children(name)
 	if card.own then
-		name:hover(style():radius(theme:radius("sm", "rows")):bg(theme:color("hover")))
-			:onClick({ type = "themesNaming", custom = true, id = card.id })
+		local rename = { type = "themesNaming", custom = true, id = card.id }
+		name:onClick(rename)
+		if own + theme:px(40) < width then line:children(ui.iconButton(kit.ctx, { name = "edit", size = theme:px(28), onClick = rename, key = "themes.rename" })) end
 	end
-	return name
+	return line
 end
 
+--- The skin that is on, and the way into changing it, which is what someone comes here for.
+---@param kit beat.pages.ThemesKit
+---@param card beat.components.ThemeChoice
+---@return wonderland.Element
+---@return number height
+local function current(kit, card)
+	local app, theme, ctx = kit.app, kit.theme, kit.ctx
+	local file = app.services.appearance.file
+	local isOwn = file ~= nil and file.plugin == nil
+	local pad, gap, stroke = theme:px(18), theme:px(22), theme:stroke("cards")
+	local inside = kit.column - pad * 2 - stroke * 2
+	local width = ctx.mobile and theme:px(120) or math.min(theme:px(260), math.floor(inside * 0.4))
+	local picture, tall = themePicture.view(theme, card.look, width, false)
+	local words = inside - width - gap
+	local high = theme:px(44)
+	local small = theme:s():w(words):text(theme:type("sm")):fg(theme:color(card.note ~= nil and "danger" or "muted")):ellipsis()
+	local note = card.note or isOwn and "Your skin" or file ~= nil and "From the " .. (file.plugin or "") .. " plugin" or "Comes with beat"
+
+	local buttons = div():style(sty():row():w(words):h(high):gap(theme:px(8)):align("center"))
+	if ctx.mobile then
+		buttons:children(ui.button(ctx, { label = isOwn and "New skin" or "Make a copy", onClick = CREATE, height = high, width = math.min(words - (isOwn and theme:px(92) or 0), theme:px(150)) }))
+	else
+		buttons:children(ui.button(ctx, { label = isOwn and "Edit skin" or "Copy and edit", icon = "edit", variant = "primary", onClick = EDIT, height = high, width = theme:px(170), key = "themes.edit" }))
+		if words > theme:px(430) then
+			buttons:children(text(isOwn and "Ctrl+Shift+S, from anywhere" or "beat's own stay as they are"):style(theme:s():text(theme:type("sm")):fg(theme:color("faint"))))
+		end
+	end
+	if isOwn then
+		buttons:children(ui.button(ctx, { label = "Remove", variant = "quiet", onClick = { type = "open", overlay = "theme_delete", theme = card.id }, height = high, width = theme:px(84), key = "themes.remove" }))
+	end
+	local line = math.ceil(theme:type("sm") * 1.4)
+	local content = theme:px(36) + line + theme:px(16) + high
+	local inner = math.max(tall, content)
+	local height = inner + pad * 2 + stroke * 2
+	local box = theme:fill(sty():row():w(kit.column):h(height):pad(pad):gap(gap):align("center"):radius(theme:radius("md", "cards")), "surface")
+		:border(stroke, theme:color("border"))
+	return ui.edge(div():style(box), theme:edge("cards")):children(
+		picture,
+		div():style(sty():column():w(words):h(content)):children(
+			nameView(kit, card, words),
+			div():style(sty():h(line + theme:px(16))):children(text(note):style(small)),
+			buttons
+		)
+	), height
+end
+
+--- One of the skins to change to.
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
 ---@param width number
@@ -276,87 +325,73 @@ end
 ---@return number height
 local function cardView(kit, card, width)
 	local theme = kit.theme
-	local on = theme.name == card.id
-	local rowHeight = theme:px(34)
-	local small = theme:px(30)
-	local words = width - (card.own and small + theme:px(6) or 0) - theme:px(4)
-	local noteHeight = card.note ~= nil and math.ceil(theme:type("sm") * 1.4) or 0
-	local picture, pictureHeight = themePicture.view(theme, card.look, width, on)
-	local height = pictureHeight + rowHeight + noteHeight
-
-	local row = div():style(sty():row():w(width):h(rowHeight):align("center"):justify("space-between")):children(
-		nameView(kit, card, words)
-	)
-	-- There is no pointer to put on one with a finger.
-	local touch = platform.android or platform.ios
-	if card.own and (touch or kit.over == card.id) then
-		row:children(ui.iconButton(kit.ctx, { name = "close", size = small, onClick = { type = "open", overlay = "theme_delete", theme = card.id } }))
-	end
-
+	local isOn = theme.name == card.id
+	local row = theme:px(28)
+	local picture, pictureHeight = themePicture.view(theme, card.look, width, isOn)
+	local height = pictureHeight + row
 	local element = div()
 		:style(sty():column():w(width):h(height)):hover(sty():column():w(width):h(height):bright(1.06))
 		:onClick({ type = "theme", name = card.id }):onMouseMove(handlersFor(kit.app).over(card.id))
-		:children(picture, row)
-	if card.own then element:onContextMenu({ type = "open", overlay = "theme_rename", theme = card.id }) end
-	if card.note ~= nil then
-		element:children(text(card.note):style(
-			theme:s():w(width):h(noteHeight):pad(0, 0, 0, theme:px(4)):text(theme:type("sm")):fg(theme:color("danger")):ellipsis()
+		:children(picture, div():style(sty():row():w(width):h(row):align("center")):children(
+			text(card.name):style(theme:s():w(width):pad(0, 0, 0, theme:px(2)):text(theme:type("sm")):weight("semibold")
+				:fg(theme:color(card.note ~= nil and "danger" or isOn and "text" or "muted")):ellipsis())
 		))
+	if card.own then element:onContextMenu({ type = "open", overlay = "theme_rename", theme = card.id }) end
+	-- Straight into it, without going by the top of the page.
+	if kit.over == card.id and not kit.ctx.mobile then
+		local size, inset = theme:px(30), theme:px(6)
+		element:children(div():style(sty():size(size, size):offset(width - size - inset, inset):radius(theme:radius("circle")):bg(theme:color("accent")):align("center"):justify("center"))
+			:onClick({ type = "editSkin", id = card.id }):children(ui.icon(kit.ctx, { name = "edit", size = theme:px(16), colour = theme.accentInk })))
 	end
 	return element, height
 end
 
---- The place after the last theme, where the next one goes.
+--- Every skin in one line, as many at once as there is room for.
 ---@param kit beat.pages.ThemesKit
----@param width number
+---@param cards beat.components.ThemeChoice[]
+---@param first number? # Where the line was moved to
 ---@return wonderland.Element
 ---@return number height
-local function newCard(kit, width)
-	local theme = kit.theme
-	local pictureHeight, rowHeight = math.floor(width * 0.62), theme:px(34)
-	local height = pictureHeight + rowHeight
-	---@param fill string
-	local function box(fill)
-		return sty():size(width, pictureHeight):row():align("center"):justify("center"):radius(width * 0.05)
-			:bg(fill):border(math.max(1, theme:px(2)), theme:color("text", 0.14))
-	end
-	return div():style(sty():column():w(width):h(height)):onClick(CREATE):children(
-		div():style(box(theme:color("text", 0.03))):hover(box(theme:color("text", 0.08))):onClick(CREATE):children(
-			ui.icon(kit.ctx, { name = "add", size = theme:px(30), colour = theme:color("muted") })
-		),
-		div():style(sty():row():w(width):h(rowHeight):align("center")):children(
-			text("New skin"):style(
-				theme:s():w(width):pad(0, 0, 0, theme:px(4)):text(theme:type("base")):weight("semibold")
-					:fg(theme:color("text")):ellipsis()
-			)
-		)
-	), height
-end
-
---- Every theme, as many to a line as there is room for.
----@param kit beat.pages.ThemesKit
----@return wonderland.Element
----@return number height
-local function shelf(kit)
+local function shelf(kit, cards, first)
 	local theme, width = kit.theme, kit.column
-	local cards = themePicture.choices(kit.app)
-	local gap = theme:px(16)
-	local columns = math.max(2, math.ceil((width + gap) / (theme:px(CARD_WIDTH) + gap)))
-	local cardWidth = math.floor((width - gap * (columns - 1)) / columns)
-	local rows, height = {}, 0
-	for first = 1, #cards + 1, columns do
-		local row, rowHeight = {}, 0
-		for at = first, math.min(first + columns - 1, #cards + 1) do
-			local card = cards[at]
-			local element, tall
-			if card ~= nil then element, tall = cardView(kit, card, cardWidth) else element, tall = newCard(kit, cardWidth) end
-			row[#row + 1] = element
-			rowHeight = math.max(rowHeight, tall)
+	local gap, head = theme:px(14), theme:px(34)
+	local count = math.max(2, math.floor((width + gap) / (theme:px(CARD_WIDTH) + gap)))
+	local cell = math.floor((width - gap * (count - 1)) / count)
+	local last = math.max(1, #cards - count + 1)
+	if first == nil then
+		-- Where the one that is on is seen, as near the start as that is.
+		first = 1
+		for at, card in ipairs(cards) do
+			if card.id == theme.name and at > count then first = at - count + 1 end
 		end
-		rows[#rows + 1] = div():style(sty():row():w(width):h(rowHeight):gap(gap)):children(row)
-		height = height + rowHeight + (first > 1 and theme:px(10) or 0)
 	end
-	return div():style(sty():column():w(width):h(height):gap(theme:px(10))):children(rows), height
+	first = math.max(1, math.min(last, first))
+
+	local line, tall = div(), 0
+	local shown = {} ---@type wonderland.Element[]
+	for at = first, math.min(#cards, first + count - 1) do
+		shown[#shown + 1], tall = cardView(kit, assert(cards[at]), cell)
+	end
+	line:style(sty():row():w(width):h(tall):gap(gap)):children(shown)
+
+	local title = div():style(sty():row():w(width):h(head):align("center"):justify("space-between")):children(
+		text("Skins"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text")))
+	)
+	if last > 1 then
+		local size = theme:px(32)
+		---@param name string
+		---@param to number
+		local function arrow(name, to)
+			to = math.max(1, math.min(last, to))
+			local isThere = to ~= first
+			return ui.iconButton(kit.ctx, { name = name, size = size, active = isThere, key = "themes." .. name, onClick = isThere and { type = "themesTurn", custom = true, to = to } or nil })
+		end
+		title:children(div():style(sty():row():w(size * 2 + theme:px(4)):h(size):gap(theme:px(4))):children(
+			arrow("chevronLeft", first - count), arrow("chevronRight", first + count)
+		))
+	end
+	local between = theme:px(10)
+	return div():style(sty():column():w(width):h(head + between + tall):gap(between)):children(title, line), head + between + tall
 end
 
 --- A row whose answer is one of a few.
@@ -639,27 +674,21 @@ local function customizeAll(kit)
 	return settingsList.group(app, { title = file ~= nil and "Customize " .. file.name or "Customize the built-in skins", rows = rows, width = kit.column })
 end
 
---- What is asked about the skin that is on: the two things that are for whoever looks at it rather than for how it is
---- made, and the way to the editor for everything else.
+--- What is for whoever looks at the skin that is on rather than for how it is made: all else is the editor's. A
+--- plugin's skin has neither.
 ---@param kit beat.pages.ThemesKit
----@return wonderland.Element
+---@return wonderland.Element?
 ---@return number height
 local function customize(kit)
 	local app = kit.app
 	local appearance = app.services.appearance
 	local file = appearance.file
-	local isOwn = file ~= nil and file.plugin == nil
-	local rows = {}
-	rows[1] = buttonRow(kit, "Look and layout", isOwn and "Edit" or "Copy and edit", EDIT, isOwn and "Colors, fonts, corners, and where everything is"
-		or file ~= nil and "This one is from the " .. (file.plugin or "") .. " plugin, so a copy is what changes" or "This one comes with beat, so a copy is what changes")
-	if isOwn or file == nil then
-		rows[2] = accentRow(kit)
-		rows[3] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
-	end
+	if file?.plugin ~= nil then return nil, 0 end
+	local rows = { accentRow(kit), chooseRow(kit, "Scale", SCALES, appearance:scaleChoice()) }
 	if file == nil and appearance:isChanged() then
-		rows[4] = buttonRow(kit, "Earlier changes", "Reset", RESET_LOOK, "Corners, fonts and such that were set for all of beat's own skins")
+		rows[3] = buttonRow(kit, "Earlier changes", "Reset", RESET_LOOK, "Corners, fonts and such that were set for all of beat's own skins")
 	end
-	return settingsList.group(app, { title = file ~= nil and file.name or appearance.theme.name:gsub("^%l", string.upper), rows = rows, width = kit.column })
+	return settingsList.group(app, { title = "Quick changes", rows = rows, width = kit.column })
 end
 
 --- What a part of the app has instead of the corners and lines of the theme.
@@ -927,7 +956,10 @@ function themes.view(app, page, window)
 	else
 		children[1] = div():style(sty():row():w(column):h(titleHeight):align("center"):justify("space-between")):children(
 			title,
-			ui.button(ctx, { label = "Back to settings", onClick = BACK, height = theme:px(32), width = theme:px(150) })
+			div():style(sty():row():h(theme:px(32)):w(theme:px(268)):gap(theme:px(8))):children(
+				ui.button(ctx, { label = "New skin", icon = "add", onClick = NEW, height = theme:px(32), width = theme:px(110) }),
+				ui.button(ctx, { label = "Back to settings", onClick = BACK, height = theme:px(32), width = theme:px(150) })
+			)
 		)
 	end
 
@@ -937,7 +969,11 @@ function themes.view(app, page, window)
 		children[#children + 1] = element
 		height = height + gap + elementHeight
 	end
-	add(shelf(kit))
+	local cards = themePicture.choices(app)
+	for _, card in ipairs(cards) do
+		if card.id == theme.name then add(current(kit, card)) end
+	end
+	add(shelf(kit, cards, page.state.first --[[@as number?]]))
 	-- Above what changes with the theme: dragging the day can turn to the other one, and what is being
 	-- dragged must not move for it.
 	add(turning(kit))
@@ -948,7 +984,8 @@ function themes.view(app, page, window)
 		if file?.plugin == nil then add(background(kit)) end
 		if file ~= nil and file.plugin == nil then add(partsGroup(kit)) end
 	else
-		add(customize(kit))
+		local quick, quickHeight = customize(kit)
+		if quick ~= nil then add(quick, quickHeight) end
 	end
 	add(adding(kit, page))
 
