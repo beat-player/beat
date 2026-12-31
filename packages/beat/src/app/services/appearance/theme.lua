@@ -521,6 +521,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field press "ripple"|"glow"|"sink"|"none" # What a press looks like
 ---@field topbarLayout beat.PlayerBarLayout? # The same for the top bar
 ---@field sidebarLayout beat.PlayerBarLayout? # And the sidebar
+---@field pages table<string, beat.PlayerBarLayout?>? # And each page that is not as beat has it
 ---@field playerBar beat.PlayerBarLayout? # What is in the player bar, where it is not what beat puts there
 ---@field coverPlay boolean # Whether a cover has a play button on it
 ---@field glass number # How see-through the window is, from nought to one
@@ -647,6 +648,7 @@ function theme.new(name, accent, scale, look)
 		playerBar = file?.playerBar,
 		topbarLayout = file?.topbarLayout,
 		sidebarLayout = file?.sidebarLayout,
+		pages = file?.pages,
 		roundArtists = roundArtists,
 		trackArtists = trackArtists,
 		compactLists = compactLists,

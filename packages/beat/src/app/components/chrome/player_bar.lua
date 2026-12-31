@@ -383,8 +383,19 @@ local function newArea(name) return { name = name, build = {} --[[@as beat.compo
 ---@type table<beat.WidgetArea, beat.components.chrome.WidgetArea>
 local areas = { playerBar = newArea("playerBar"), topbarLayout = newArea("topbarLayout"), sidebarLayout = newArea("sidebarLayout") }
 
+---@param name beat.WidgetArea
+---@return beat.components.chrome.WidgetArea
+local function areaOf(name)
+	local known = areas[name]
+	if known == nil then
+		known = newArea(name)
+		areas[name] = known
+	end
+	return known
+end
+
 -- The one that is being built. A memo's builder is run where it is asked for, so there is only ever one.
-local area = areas.playerBar
+local area = areaOf("playerBar")
 
 --- What draws the widgets that are not about what is playing, by their kind: the top bar and the sidebar bring their own.
 ---@alias beat.components.chrome.WidgetDraw fun(app: beat.App, ctx: beat.ui.Context, place: beat.BarPlace, key: string): wonderland.Element?
@@ -394,6 +405,19 @@ local others = {}
 ---@param kind string
 ---@param draw beat.components.chrome.WidgetDraw
 function playerBar.draws(kind, draw) others[kind] = draw end
+
+--- What a button shows that has no icon, by its name.
+---@alias beat.components.chrome.ButtonMark fun(app: beat.App, ctx: beat.ui.Context, size: number): wonderland.Element
+---@type table<string, beat.components.chrome.ButtonMark?>
+local marks = {}
+
+---@param name string
+---@param draw beat.components.chrome.ButtonMark
+function playerBar.marks(name, draw) marks[name] = draw end
+
+---@param name string
+---@return beat.components.chrome.ButtonMark?
+function playerBar.markOf(name) return marks[name] end
 
 -- Nothing is playing: what the parts that are there all the same are drawn for.
 ---@type beat.Track
@@ -551,7 +575,8 @@ end
 ---@type table<string, beat.AnyMessage>
 local CLICKS = {
 	shuffle = SHUFFLE, previous = PREVIOUS, play = TOGGLE_PLAY, next = NEXT, ["repeat"] = REPEAT,
-	pause = { type = "pause" }, stop = { type = "stop" }, player = OPEN_NOW_PLAYING, library = { type = "navigate", page = { kind = "library" } }
+	pause = { type = "pause" }, stop = { type = "stop" }, player = OPEN_NOW_PLAYING, library = { type = "navigate", page = { kind = "library" } },
+	queue = { type = "toggleQueue" }, more = { type = "toggleMore" }, equalizer = { type = "toggleEqualizer" }
 }
 -- What those show that are not called what their icon is.
 local ICONS = { stop = "close", player = "chevronUp" } ---@type table<string, string?>
@@ -624,8 +649,10 @@ local function controls(at)
 			local isOn = name == "repeat" and desktopBuild.repeatMode ~= "off"
 			local icon = name == "play" and (desktopBuild.playing and "pause" or "play")
 				or name == "repeat" and desktopBuild.repeatMode == "one" and "repeatOne" or ICONS[name] or name
+			local mark = marks[name]
 			button = ui.iconButton(ctx, {
 				name = icon,
+				content = mark ~= nil and mark(app, ctx, own) or nil,
 				size = own,
 				width = keyWidth,
 				raised = keys,
@@ -777,7 +804,7 @@ local function buildPlace(at)
 	local box = div():style(assert(styles.boxes[at]))
 	if kind == "cover" then
 		local album = desktopBuild.album
-		coverProps.album, coverProps.size, coverProps.radius = album, place.width, theme:radius("sm", "covers")
+		coverProps.album, coverProps.size, coverProps.radius = album, place.width, theme:radius(place.width > theme:px(120) and "lg" or "sm", "covers")
 		local art = cover.view(app, coverProps --[[@as beat.components.CoverProps]])
 		if album.id ~= 0 then
 			art:onClick(albumCard.actions(album).open)
@@ -855,7 +882,7 @@ end
 ---@param styles beat.components.chrome.PlayerBarStyles
 ---@param bar wonderland.Element
 local function drawPlaces(app, ctx, name, styles, bar)
-	area = areas[name]
+	area = areaOf(name)
 	desktopBuild = area.build
 	local theme = app.services.appearance.theme
 	local playback = app.services.playback
@@ -973,7 +1000,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 		if other ~= nil then
 			local made = other(app, ctx, place, assert(styles.keys[at]))
 			if made ~= nil then bar:children(div():style(assert(styles.boxes[at])):children(made)) end
-		elseif isIdle and (kind == "text" or kind == "cover") then
+		elseif isIdle and (kind == "cover" or kind == "text" and assert(styles.words[at])[2] ~= nil) then
 			-- There is nothing to say.
 		elseif kind ~= "progress" and not styles.clocks[at] then
 			local version = kind == "controls" and controlsDraw
@@ -1037,6 +1064,24 @@ end
 ---@param into wonderland.Element
 function playerBar.widgets(app, ctx, name, placed, width, into)
 	drawPlaces(app, ctx, name, barStyles(app.services.appearance.theme, width, name, placed), into)
+end
+
+--- Where one of the buttons of a place is, for what opens from it.
+---@param theme beat.Theme
+---@param place beat.BarPlace
+---@param name string
+---@return number? x
+function playerBar.buttonAt(theme, place, name)
+	local widget = place.widget
+	local gap, size = theme:px(widget.gap or 10), theme:px(widget.size --[[@as number?]] or 28)
+	local x, found = 0, nil ---@type number, number?
+	for index, button in ipairs(widget.buttons or places.BUTTONS) do
+		if index > 1 then x = x + gap end
+		if button == name then found = x end
+		x = x + (widget.keyWidth ~= nil and theme:px(widget.keyWidth) or button == "play" and theme:px(widget.playSize or 38) or size)
+	end
+	-- They are in the middle of it.
+	return found ~= nil and place.x + math.floor((place.width - x) / 2) + found or nil
 end
 
 --- Where the cover is in the bar, from the bar's own corner: where the full player's grows out of.

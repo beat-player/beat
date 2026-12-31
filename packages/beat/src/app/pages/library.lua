@@ -334,10 +334,59 @@ function libraryPage.update(app, page, message)
 	return false
 end
 
+--- How the list is laid out in a width.
+---@param app beat.App
+---@param window wonderland.RenderWindow
+---@param content number
+---@param count number # Of albums
+---@return boolean list
+---@return boolean isCompact
+---@return number columns
+---@return number cardWidth
+---@return number rowHeight
+---@return number headHeight
+---@return number totalRows
+local function listShape(app, window, content, count)
+	local theme = app.services.appearance.theme
+	local list = app.services.settings.values.view == "list"
+	local columns = metrics.gridColumns(app, content)
+	local gap = theme:space(16)
+	local cardWidth = math.max(theme:px(120), math.floor((content - gap * (columns - 1)) / columns))
+	-- One line for each, under the names of the columns.
+	local isCompact = list and theme.compactLists and not metrics.mobile(app, window.width)
+	local headHeight = isCompact and columnHead.height(theme) + theme:px(4) or 0
+	local rowHeight = isCompact and metrics.compactRowHeight(theme) or list and theme:space(64) or albumCard.height(app, cardWidth) + theme:space(12)
+	return list, isCompact, columns, cardWidth, rowHeight, headHeight, list and count or math.ceil(count / columns)
+end
+
+--- Whether the title and the controls are under each other, and how tall that is.
+---@param app beat.App
+---@param content number
+---@return boolean stacked
+---@return number height
+local function headShape(app, content)
+	local theme = app.services.appearance.theme
+	local stacked = metrics.units(app, content) < 480
+	return stacked, stacked and theme:px(104) or theme:px(58)
+end
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.Album[]
+local function albumsOf(app, page)
+	local sort = orderOf(app, page)
+	return page.by ~= nil and app.services.library:some(sort, page.by, page.value) or app.services.library:sorted(sort)
+end
+
+--- The page, or one of its two parts by itself.
 ---@param app beat.App
 ---@param page beat.PageInstance
 ---@param window wonderland.RenderWindow
-function libraryPage.view(app, page, window)
+---@param only "head"|"list"|nil
+---@param width number? # Of a part
+---@param from number? # Where on the page the list is, when it is by itself
+---@return wonderland.Element
+local function build(app, page, window, only, width, from)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local library = app.services.library.current
@@ -345,22 +394,19 @@ function libraryPage.view(app, page, window)
 		return libraryEmpty.view(app, ctx)
 	end
 	local sort = orderOf(app, page)
-	local albums = page.by ~= nil and app.services.library:some(sort, page.by, page.value) or app.services.library:sorted(sort)
+	local albums = albumsOf(app, page)
 	if #library.albums == 0 then
 		return libraryEmpty.view(app, ctx)
 	end
-	local content = metrics.contentWidth(app, window.width)
+	local content = width or metrics.contentWidth(app, window.width)
 	local mobile = metrics.mobile(app, window.width)
 
-	local list = app.services.settings.values.view == "list"
-	local columns = metrics.gridColumns(app, content)
+	local list, isCompact, columns, cardWidth, rowHeight, headHeight, totalRows = listShape(app, window, content, #albums)
 	local gap = theme:space(16)
-	local cardWidth = math.max(120, math.floor((content - gap * (columns - 1)) / columns))
 
 	-- Below this the title and the controls cannot sit on one line without one covering the
 	-- other, so the controls move under the title and the header grows by a row.
-	local stacked = metrics.units(app, content) < 480
-	local headerHeight = stacked ? (theme:px(104)) : (theme:px(58))
+	local stacked, headerHeight = headShape(app, content)
 	local viewWidth = theme:px(32)
 	local sortWidth = math.max(theme:px(88), math.min(theme:px(150), content - viewWidth - theme:px(8)))
 	local titleWidth = math.max(theme:px(0), content - sortWidth - viewWidth - theme:space(16))
@@ -476,18 +522,13 @@ function libraryPage.view(app, page, window)
 	headerBuild.summaryText, headerBuild.labelText = assert(summary.text), label.text
 	headerBuild.sortWidth, headerBuild.viewWidth, headerBuild.list = sortWidth, viewWidth, list
 	local header = memo("library.header", version, buildHeader)
+	if only == "head" then return header end
 
-	local cardHeight = albumCard.height(app, cardWidth)
-	-- One line for each, under the names of the columns.
-	local isCompact = list and theme.compactLists and not mobile
-	local headHeight = isCompact and columnHead.height(theme) + theme:px(4) or 0
-	local rowHeight = isCompact and metrics.compactRowHeight(theme) or list and theme:space(64) or cardHeight + theme:space(12)
-	local totalRows = list and #albums or math.ceil(#albums / columns)
 	local contentHeight = headerHeight + theme:space(18) + headHeight + totalRows * rowHeight
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
-	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight))
+	if only == nil then app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight)) end
 	local scroll = app.services.scroll:offset(app.navigator:key())
-	local listStart = headerHeight + theme:space(18) + headHeight
+	local listStart = (from or headerHeight + theme:space(18)) + headHeight
 	local first, last, top = app.services.scroll.slices(
 		#albums,
 		list ? 1 : columns,
@@ -612,6 +653,7 @@ function libraryPage.view(app, page, window)
 		end
 	end
 
+	if only ~= nil then return column end
 	if frameStyles.contentHeight ~= contentHeight then
 		frameStyles.contentHeight = contentHeight
 		frameStyles.content = sty():column():wrel(1.0):h(contentHeight):gap(theme:space(18))
@@ -621,5 +663,33 @@ function libraryPage.view(app, page, window)
 		:style(frameStyles.content)
 		:children(header, column)
 end
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+function libraryPage.view(app, page, window) return build(app, page, window) end
+
+libraryPage.needsLibrary = true
+libraryPage.parts = {
+	head = {
+		label = "Title, sorting",
+		icon = "edit",
+		height = function(app, _, _, width)
+			local _, height = headShape(app, width)
+			return height
+		end,
+		view = function(app, page, window, width) return build(app, page, window, "head", width) end
+	},
+	list = {
+		label = "Album list",
+		icon = "library",
+		height = function(app, page, window, width)
+			local _, _, _, _, rowHeight, headHeight, totalRows = listShape(app, window, width, #albumsOf(app, page))
+			return headHeight + totalRows * rowHeight
+		end,
+		view = function(app, page, window, width, _, top) return build(app, page, window, "list", width, top) end
+	}
+}
+libraryPage.layout = { gap = 18, items = { { widget = "part", part = "head" }, { widget = "part", part = "list" } } }
 
 return libraryPage

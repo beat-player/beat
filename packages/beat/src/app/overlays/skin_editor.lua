@@ -10,6 +10,7 @@ local toolbox = require("beat.app.components.skin_editor.toolbox")
 local places = require("beat.app.components.chrome.bar_places")
 local sidebar = require("beat.app.components.chrome.sidebar")
 local barEdit = require("beat.app.services.appearance.bar_edit")
+local pageLayout = require("beat.app.components.page_layout")
 local widgets = require("beat.app.services.appearance.widgets")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -70,20 +71,40 @@ local WHOLE = edit("part", { value = "skin" })
 ---@field preview beat.components.SkinPreview
 ---@field areas beat.components.SkinArea[] # Of the last frame, from the small window's corner
 ---@field spots beat.BarSpot[]
+---@field kinds beat.WidgetKind[]? # What is on the left, for the page it was made for
+---@field kindsFor string?
 ---@field draft string? # What is typed, while it is not something a text can say
 
 ---@class beat.SkinEditorOverlay: beat.OverlaySurface
 local skinEditor = { fullscreen = true }
 
+--- What the skin has on a page, or what is there without one. Each is read when it is first shown.
+---@param app beat.App
+---@param layouts beat.SkinLayouts
+---@param written table<beat.WidgetArea, string>
+---@param kind string
+---@param isPlain boolean? # As it is without a skin, whatever this one says
+local function readPage(app, layouts, written, kind, isPlain)
+	local surface = app.registry:surfaceOf(kind)
+	barEdit.labels = { page = assert(pageLayout.part(surface, "page")).label }
+	for name, part in pairs(surface.parts or {}) do barEdit.labels[name] = assert(part).label end
+	local area = "page:" .. kind
+	if layouts[area] ~= nil then return end
+	local layout = barEdit.copy(not isPlain and app.services.appearance.file?.pages?.[kind] or pageLayout.default(surface))
+	written[area] = widgets.write(layout)
+	layouts[area] = layout
+end
+
 --- What the skin has in each part of the window, with a list for all of theirs, so that something can be put in it.
 ---@param app beat.App
+---@param page string # The kind of the one that is shown
 ---@return beat.SkinLayouts
 ---@return table<beat.WidgetArea, string>
-local function read(app)
+local function read(app, page)
 	local file = app.services.appearance.file
 	local layouts, written = {}, {} ---@type beat.SkinLayouts, table<beat.WidgetArea, string>
 	for _, area in ipairs(widgets.ORDER) do
-		local kind = widgets.AREAS[area]
+		local kind = widgets.kindOf(area)
 		local layout = barEdit.copy(file?.[area] --[[@as beat.PlayerBarLayout?]] or kind.default)
 		written[area] = widgets.write(layout)
 		for _, group in ipairs(kind.groups) do
@@ -91,6 +112,7 @@ local function read(app)
 		end
 		layouts[area] = layout
 	end
+	readPage(app, layouts, written, page)
 	return layouts, written
 end
 
@@ -102,7 +124,7 @@ function skinEditor.new(app, _params)
 	if bytes == nil or file == nil then return nil end
 	app.services.scroll:reset(OPTIONS_KEY)
 	app.services.scroll:reset(TOOLBOX_KEY)
-	local layouts, written = read(app)
+	local layouts, written = read(app, "home")
 	---@type beat.SkinEditorState
 	return {
 		layouts = layouts,
@@ -132,8 +154,8 @@ end
 ---@param app beat.App
 ---@param state beat.SkinEditorState
 local function show(app, state)
-	for _, area in ipairs(widgets.ORDER) do
-		local layout = assert(state.layouts[area])
+	for area, layout in pairs(state.layouts) do
+		if layout == nil then continue end
 		local text_ = widgets.write(layout)
 		if text_ ~= state.written[area] then
 			state.written[area] = text_
@@ -178,7 +200,7 @@ end
 ---@param bytes string
 local function goTo(app, state, bytes)
 	app.services.appearance:restore(bytes)
-	state.layouts, state.written = read(app)
+	state.layouts, state.written = read(app, state.preview.page.kind)
 	state.lastKey = nil
 	choose(app, state, nil)
 	app:refresh()
@@ -232,7 +254,7 @@ end
 ---@return boolean
 local function hasRoom(app, state, area, widget)
 	local said ---@type string?
-	if barEdit.count(assert(state.layouts[area])) >= widgets.MOST then said = "There is no room for more in the " .. widgets.AREAS[area].label end
+	if barEdit.count(assert(state.layouts[area])) >= widgets.MOST then said = "There is no room for more in the " .. widgets.kindOf(area).label end
 	if isSearch(widget) and hasSearch(state) then said = "There is a search box already" end
 	if said ~= nil then app.services.toasts:show(said, "info") end
 	return said == nil
@@ -269,15 +291,49 @@ end
 ---@param state beat.SkinEditorState
 ---@param widget beat.Widget
 local function add(app, state, widget)
-	local chosen, area = state.chosen, options.PARTS[state.part]?.area
+	local chosen, area = state.chosen, options.areaOf(state)
 	if chosen ~= nil then
 		local _, _, _, own = barEdit.find(state.layouts, chosen)
 		area = own or area
 	end
-	local into = area or "playerBar" ---@type beat.WidgetArea
-	if not barEdit.fits(widget, into) then into, chosen = "sidebarLayout", nil end
+	local page = "page:" .. state.preview.page.kind
+	local into = area or (widgets.hasPart(widget) or state.layouts.playerBar?.isHidden or page == "page:player") and page or "playerBar" ---@type beat.WidgetArea
+	if not barEdit.fits(widget, into) then into, chosen = barEdit.fits(widget, "sidebarLayout") and "sidebarLayout" or page, nil end
 	if not hasRoom(app, state, into, widget) then return end
 	if arrange(app, state, function() barEdit.add(state.layouts, widget, chosen, into) end) then choose(app, state, widget) end
+end
+
+--- Has a page as it is without a skin again.
+---@param app beat.App
+---@param state beat.SkinEditorState
+---@param kind string
+local function resetPage(app, state, kind)
+	local area = "page:" .. kind
+	app:act({ type = "skinLayout", area = area })
+	state.layouts[area], state.written[area] = nil, nil
+	if kind == state.preview.page.kind then readPage(app, state.layouts, state.written, kind, true) end
+end
+
+--- Everything there is to put somewhere: what every page can have, and then what the one that is shown has of its own.
+---@param app beat.App
+---@param state beat.SkinEditorState
+---@return beat.WidgetKind[]
+local function kindsOf(app, state)
+	local kind = state.preview.page.kind
+	if state.kinds ~= nil and state.kindsFor == kind then return state.kinds end
+	local surface = app.registry:surfaceOf(kind)
+	local made, names = {}, {} ---@type beat.WidgetKind[], string[]
+	for at, known in ipairs(barEdit.KINDS) do made[at] = known end
+	for name in pairs(surface.parts or {}) do names[#names + 1] = name end
+	table.sort(names, |one, other| -> assert(pageLayout.part(surface, one)).label < assert(pageLayout.part(surface, other)).label)
+	if kind ~= "player" then names[#names + 1] = "page" end
+	for _, name in ipairs(names) do
+		local part = assert(pageLayout.part(surface, name))
+		made[#made + 1] = { label = part.label, icon = part.icon or "library", make = { widget = "part", part = name } }
+	end
+	if kind == "player" then made[#made + 1] = { label = "Rating", icon = "star", make = { widget = "rating" } } end
+	state.kinds, state.kindsFor = made, kind
+	return made
 end
 
 ---@param app beat.App
@@ -319,7 +375,18 @@ function skinEditor.update(app, overlay, message)
 		end
 		app:refresh()
 	elseif action == "scene" then
+		-- What is chosen is on the page that goes away, or in a bar the player has none of.
+		choose(app, state, nil, state.part)
 		preview.show(app, state.preview, message.value --[[@as string]])
+		readPage(app, state.layouts, state.written, state.preview.page.kind)
+		app:refresh()
+	elseif action == "scroll" then
+		preview.scroll(app, state.preview, message.by --[[@as number]])
+		app:refresh()
+	elseif action == "resetPage" then
+		remember(app, state)
+		resetPage(app, state, state.preview.page.kind)
+		choose(app, state, nil)
 		app:refresh()
 	elseif action == "style" then
 		remember(app, state, message.key --[[@as string]])
@@ -357,7 +424,7 @@ function skinEditor.update(app, overlay, message)
 		show(app, state)
 	elseif action == "set" then
 		local key = message.key --[[@as string]]
-		local area = options.PARTS[state.part]?.area
+		local area = options.areaOf(state)
 		local of = (chosen or area ~= nil and state.layouts[area] or nil) --[[@as table<string, unknown>?]]
 		if of == nil or of[key] == message.value then return true end
 		remember(app, state, key)
@@ -396,7 +463,7 @@ function skinEditor.update(app, overlay, message)
 		layout.behind = list
 		show(app, state)
 	elseif action == "add" then
-		local kind = assert(barEdit.KINDS[message.kind --[[@as number]]])
+		local kind = assert(kindsOf(app, state)[message.kind --[[@as number]]])
 		if kind.make.widget == "picture" then
 			state.waiting, state.imageFor = nil, nil
 			app:act({ type = "picturePick", target = "bar" })
@@ -483,6 +550,7 @@ function skinEditor.update(app, overlay, message)
 			for _, group in ipairs(widgets.AREAS[area].groups) do layout[group] = layout[group] or {} end
 			state.layouts[area] = layout
 		end
+		for kind in pairs(barEdit.copy(app.services.appearance.file?.pages or {})) do resetPage(app, state, kind) end
 		choose(app, state, nil)
 		show(app, state)
 	elseif action == "cancel" then
@@ -532,8 +600,11 @@ end
 ---@param state beat.SkinEditorState
 ---@param width number
 ---@param height number
+---@param scenes number # How wide the choice of pages is
+---@param picker wonderland.Element
+---@param tall number
 ---@return wonderland.Element
-local function menuBar(app, ctx, state, width, height)
+local function menuBar(app, ctx, state, width, height, scenes, picker, tall)
 	local theme = app.services.appearance.theme
 	local pad, gap, high = theme:px(14), theme:px(6), theme:px(32)
 	local used = 0
@@ -546,12 +617,7 @@ local function menuBar(app, ctx, state, width, height)
 		used = used + theme:px(size) + gap
 		buttons[#buttons + 1] = ui.button(ctx, { label = label, onClick = message, height = high, width = theme:px(size), variant = variant, key = "skinEditor." .. label })
 	end
-	local scenes = theme:px(150)
 	used = scenes + gap
-	local picker, tall = options.choices(app, {
-		{ label = "Home", message = edit("scene", { value = "home" }), selected = state.preview.page.kind == "home" },
-		{ label = "Library", message = edit("scene", { value = "library" }), selected = state.preview.page.kind == "library" }
-	}, scenes)
 	buttons[1] = div():style(sty():w(scenes):h(tall)):children(picker)
 	button("Undo", UNDO, 62, #state.steps == 0 and "quiet" or nil)
 	button("Redo", REDO, 62, #state.undone == 0 and "quiet" or nil)
@@ -648,7 +714,14 @@ end
 function skinEditor.view(app, overlay, window)
 	local state, theme, ctx = overlay.state, app.services.appearance.theme, app:ui(window)
 	local width, height = window.width, window.height
-	local top = theme:px(52)
+	-- The pages are along the top, in as many lines as there is room for them in beside the buttons.
+	local pages = {} ---@type beat.components.SkinEditorChoice[]
+	for at, page in ipairs(preview.pages(app)) do
+		pages[at] = { label = page.label, message = edit("scene", { value = page.kind }), selected = state.preview.page.kind == page.kind }
+	end
+	local scenes = math.max(theme:px(200), math.min(#pages * theme:px(78), width - theme:px(560)))
+	local picker, pickerHeight = options.choices(app, pages, scenes)
+	local top = math.max(theme:px(52), pickerHeight + theme:px(12))
 	local isSmall = width < theme:px(1100)
 	local leftWidth, rightWidth = theme:px(isSmall and 176 or 212), theme:px(isSmall and 232 or 288)
 	local tall, pad, line = height - top, theme:px(14), theme:stroke("panels")
@@ -707,7 +780,7 @@ function skinEditor.view(app, overlay, window)
 			end
 		end
 		for _, area in ipairs(areas) do
-			if drag == nil and state.chosen == nil and state.part == area.name then around(area, strong, thin * 2, 0) end
+			if drag == nil and state.chosen == nil and (state.part == area.name or state.part == "page" and widgets.pageOf(area.name) ~= nil) then around(area, strong, thin * 2, 0) end
 		end
 		for _, spot in ipairs(drawn) do
 			local widget = spot.widget
@@ -748,7 +821,7 @@ function skinEditor.view(app, overlay, window)
 		return edit("down", {
 			x = sceneX, y = sceneY,
 			widget = barEdit.widgetAt(spots, sceneX, sceneY),
-			part = area ~= nil and area.name or isInside and "page" or "skin"
+			part = area ~= nil and (widgets.pageOf(area.name) ~= nil and "page" or area.name) or isInside and "page" or "skin"
 		})
 	end
 	local function move(x, y)
@@ -762,7 +835,7 @@ function skinEditor.view(app, overlay, window)
 		if drag == nil and press ~= nil and (press.widget ~= nil or press.kind ~= nil) then
 			if press.x == nil or press.y == nil then press.x, press.y = sceneX, sceneY end
 			if math.abs(sceneX - assert(press.x)) + math.abs(sceneY - assert(press.y)) > theme:px(SLOP) then
-				local widget = press.widget or barEdit.copy(assert(barEdit.KINDS[press.kind]).make)
+				local widget = press.widget or barEdit.copy(assert(kindsOf(app, state)[press.kind]).make)
 				drag = { widget = widget, isNew = press.widget == nil, x = sceneX, y = sceneY, isOff = false }
 				state.drag = drag
 			end
@@ -785,9 +858,9 @@ function skinEditor.view(app, overlay, window)
 		return edit("moved")
 	end
 	local layer = div():style(sty():w(isHeld and width or width - leftWidth - rightWidth):h(isHeld and height or tall):offset(layerX, layerY):z(isHeld and 360 or 310))
-		:blockPointer():onMouseDown(down):onMouseMove(move):onMouseUp(function() return state.press ~= nil and UP or nil end)
+		:blockPointer():scroll(0):onScroll(|by| -> edit("scroll", { by = by })):onMouseDown(down):onMouseMove(move):onMouseUp(function() return state.press ~= nil and UP or nil end)
 
-	local cards, cardsHeight = toolbox.view(app, ctx, leftWidth - line - pad * 2)
+	local cards, cardsHeight = toolbox.view(app, ctx, leftWidth - line - pad * 2, kindsOf(app, state))
 	local changing, changingHeight = changes(app, ctx, state, rightWidth - line - pad * 2)
 	local drag = state.drag
 	local hint ---@type string?
@@ -795,11 +868,11 @@ function skinEditor.view(app, overlay, window)
 	if drag ~= nil then
 		isBad = drag.isOff and not drag.isNew
 		if drag.isOff then
-			hint = drag.isNew and "Drop it on the sidebar, the top bar or the player bar" or "Let go to remove it"
+			hint = drag.isNew and "Drop it on the page, the sidebar or one of the bars" or "Let go to remove it"
 		else
 			local isThere = false
 			for _, spot in ipairs(drawn) do isThere = isThere or spot.widget == shown end
-			hint = isTwice and "There is a search box already" or drag.slot == nil and "It only fits in the sidebar" or isThere and "Let go to put it there" or "There is no room to show it there"
+			hint = isTwice and "There is a search box already" or drag.slot == nil and "It doesn't fit there" or isThere and "Let go to put it there" or "There is no room to show it there"
 		end
 	elseif state.chosen == nil and state.part == "skin" then
 		hint = "Click anything to change it, or drag widgets in from the left"
@@ -811,7 +884,7 @@ function skinEditor.view(app, overlay, window)
 		div():style(sty():w(ownWidth):h(ownHeight):offset(atX, atY)):clip():children(scene),
 		div():style(sty():w(ownWidth):h(ownHeight):offset(atX, atY):z(300)):canvas(draw),
 		layer,
-		div():style(sty():w(width):h(top):offset(0, 0):z(320)):children(menuBar(app, ctx, state, width, top)),
+		div():style(sty():w(width):h(top):offset(0, 0):z(320)):children(menuBar(app, ctx, state, width, top, scenes, picker, pickerHeight)),
 		div():style(sty():w(leftWidth):h(tall):offset(0, top):z(320)):children(side(app, TOOLBOX_KEY, "Widgets", cards, cardsHeight, leftWidth, tall, true)),
 		div():style(sty():w(rightWidth):h(tall):offset(width - rightWidth, top):z(320)):children(side(app, OPTIONS_KEY, title, changing, changingHeight, rightWidth, tall, false))
 	)

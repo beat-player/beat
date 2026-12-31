@@ -16,7 +16,12 @@ local barEdit = {}
 ---@field height number
 
 --- What a widget of each kind is when it is new, in the order they are offered.
----@type { label: string, icon: string, make: beat.Widget }[]
+---@class beat.WidgetKind
+---@field label string
+---@field icon string
+---@field make beat.Widget
+
+---@type beat.WidgetKind[]
 barEdit.KINDS = {
 	{ label = "Cover", icon = "disc", make = { widget = "cover" } },
 	{ label = "Text", icon = "edit", make = { widget = "text", show = "title" } },
@@ -40,12 +45,16 @@ barEdit.KINDS = {
 	{ label = "Settings", icon = "settings", make = { widget = "settings" } }
 }
 
-local NAMES = { row = "Side by side", stack = "Stacked", free = "Free" }
+local NAMES = { row = "Side by side", stack = "Stacked", free = "Free", rating = "Rating" } ---@type table<string, string?>
 for _, kind in ipairs(barEdit.KINDS) do NAMES[kind.make.widget] = kind.label end
+
+--- What the parts of the page that is arranged are called.
+---@type table<string, string?>
+barEdit.labels = {}
 
 ---@param widget beat.Widget
 ---@return string
-function barEdit.name(widget) return NAMES[widget.widget] or widget.widget end
+function barEdit.name(widget) return widget.part ~= nil and (barEdit.labels[widget.part] or widget.part) or NAMES[widget.widget] or widget.widget end
 
 ---@generic T
 ---@param value T
@@ -93,9 +102,9 @@ end
 ---@return beat.Widget? parent
 ---@return beat.WidgetArea? area
 function barEdit.find(layouts, wanted)
-	for _, area in ipairs(widgets.ORDER) do
+	for area, layout in pairs(layouts) do
 		for _, group in ipairs(widgets.GROUPS) do
-			local list = layouts[area]?.[group] --[[@as beat.Widget[]?]]
+			local list = layout?.[group] --[[@as beat.Widget[]?]]
 			if list ~= nil then
 				local found, index, parent = findIn(list, wanted, nil)
 				if found ~= nil then return found, index, parent, area end
@@ -138,9 +147,8 @@ end
 
 ---@param layouts beat.SkinLayouts
 local function tidyAll(layouts)
-	for _, area in ipairs(widgets.ORDER) do
+	for _, layout in pairs(layouts) do
 		for _, group in ipairs(widgets.GROUPS) do
-			local layout = layouts[area]
 			local list = layout ~= nil and layout[group] --[[@as beat.Widget[]?]] or nil
 			if list ~= nil then tidy(list) end
 		end
@@ -203,9 +211,10 @@ function barEdit.add(layouts, widget, beside, area)
 	local list, index
 	if beside ~= nil then list, index = barEdit.find(layouts, beside) end
 	if list == nil or index == nil or list == layouts.playerBar?.behind then
-		local group = area == "sidebarLayout" and "top" or "center"
-		local own = layout[group] --[[@as beat.Widget[]?]] or {}
-		layout[group] = own
+		local group = area == "sidebarLayout" and "top" or widgets.pageOf(area) ~= nil and "items" or "center"
+		local groups = layout --[[@as table<string, beat.Widget[]?>]]
+		local own = groups[group] or {}
+		groups[group] = own
 		list, index = own, #own
 	end
 	table.insert(list, index + 1, widget)

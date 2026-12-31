@@ -216,6 +216,10 @@ end
 ---@return number
 function metrics.pageEnd(theme) return theme:space(32) end
 
+--- How tall the page that said so last is, for whoever has other things around it.
+---@type number?
+metrics.pageHeight = nil
+
 --- How far a page can scroll: its content, the shell's top padding above it and the margin under
 --- it, less the room the window gives it between the bars.
 ---@param app beat.App
@@ -223,6 +227,7 @@ function metrics.pageEnd(theme) return theme:space(32) end
 ---@param contentHeight number
 ---@return number
 function metrics.pageScrollLimit(app, window, contentHeight)
+	metrics.pageHeight = contentHeight
 	local theme = app.services.appearance.theme
 	local room = theme:space(20) + metrics.pageEnd(theme)
 	return math.max(0, contentHeight + room - metrics.viewportHeight(app, window.width, window.height))

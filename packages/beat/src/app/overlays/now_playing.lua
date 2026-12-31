@@ -15,6 +15,7 @@ local popup = require("beat.app.components.popup")
 local playerBar = require("beat.app.components.chrome.player_bar")
 local tapButton = require("beat.app.components.tap_button")
 local names = require("beat.music.names")
+local pageLayout = require("beat.app.components.page_layout")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local time = wonderland.time
@@ -827,11 +828,119 @@ function nowPlaying.update(app, overlay, message)
 	return true
 end
 
+-- The player as a page a skin arranges: it has no parts of its own, as all of it is widgets the bars have too.
+---@type beat.PageSurface
+nowPlaying.page = {
+	view = || -> div(),
+	layout = {
+		align = "center",
+		items = {
+			{
+				widget = "row", gap = 32, items = {
+					{ widget = "cover", size = 330 },
+					{
+						widget = "stack", gap = 12, width = 560, items = {
+							{ widget = "text", show = "title", size = "hero", weight = "bold" },
+							{ widget = "text", show = "{album}  ·  {artist}", size = "lg", color = "muted" },
+							{
+								widget = "row", items = {
+									{ widget = "controls", buttons = { "queue", "more" }, gap = 4 }, { widget = "spacer" }, { widget = "rating" }, { widget = "spacer" },
+									{ widget = "controls", buttons = { "shuffle", "repeat" }, gap = 4 }
+								}
+							},
+							{ widget = "progress", clocks = true },
+							{
+								widget = "row", items = {
+									{ widget = "volume", slider = "open", size = 28, width = 90 }, { widget = "spacer" },
+									{ widget = "controls", buttons = { "previous", "play", "next" }, size = 30, playSize = 54 }, { widget = "spacer" },
+									{ widget = "controls", buttons = { "equalizer" } }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+---@type beat.PageInstance
+local PLAYER = { kind = "player", state = {} }
+
+--- Where everything a skin has in the player is, and where that is in the window.
+---@param app beat.App
+---@param window wonderland.RenderWindow
+---@param layout beat.PlayerBarLayout
+---@param isArranged boolean
+---@return beat.components.PagePlaced
+---@return number x
+---@return number y
+function nowPlaying.places(app, window, layout, isArranged)
+	local theme = app.services.appearance.theme
+	local margin, head = theme:space(28), theme:px(40)
+	local placed = pageLayout.place(app, "page:player", nowPlaying.page, PLAYER, window, window.width - margin * 2, layout, isArranged)
+	-- In the middle, or from under the arrow down where it is as tall as the window.
+	return placed, margin, math.max(head, math.floor((window.height - placed.places.height) / 2))
+end
+
+playerBar.marks("more", function(app, _, size) return div():style(sty():size(size, size)):canvas(moreDraw(size, app.services.appearance.theme:color("muted"))) end)
+playerBar.marks("equalizer", function(app, _, size)
+	local inner = math.max(12, math.floor(size * 0.72 + 0.5))
+	return div():style(sty():size(inner, inner)):canvas(equalizerDraw(inner, app.services.appearance.theme:color("muted")))
+end)
+playerBar.draws("rating", function(app, ctx, place)
+	local track = app.services.playback:current()
+	if track == nil or not app.registry:hasPlugin("ratings") then return nil end
+	return ui.rating(ctx, { value = app.services.collections.taxonomy:rating(names.trackKey(track)), onRate = rateFor(track), size = place.height, gap = app.services.appearance.theme:px(2) })
+end)
+
+--- The player with what a skin has in it.
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.NowPlayingState>
 ---@param window wonderland.RenderWindow
+---@param layout beat.PlayerBarLayout
+---@param isArranged boolean
 ---@return wonderland.Element
-function nowPlaying.view(app, overlay, window)
+local function laidOut(app, overlay, window, layout, isArranged)
+	local theme, ctx = app.services.appearance.theme, app:ui(window)
+	local screen = screenStyles(theme, false)
+	local placed, left, top = nowPlaying.places(app, window, layout, isArranged)
+	local root = div():style(screen.screen)
+	if layout.visualizer ~= false then root:children(spectrumBackground.view(app, SPECTRUM)) end
+	local content = div():style(sty():w(placed.width):h(placed.places.height):offset(left, top))
+	playerBar.widgets(app, ctx, "page:player", placed.places, placed.width, content)
+	root:children(content)
+	-- What a button opens is beside it, where there is most room.
+	local wide, edge = theme:px(380), theme:px(12)
+	for _, place in ipairs(placed.places.list) do
+		if place.widget.widget == "controls" then
+			for _, name in ipairs({ "queue", "more" }) do
+				local at = playerBar.buttonAt(theme, place, name)
+				if at ~= nil then
+					local y = top + place.y
+					local x = math.max(edge, math.min(window.width - wide - edge, left + at))
+					local room = { below = window.height - edge - y - place.height, above = y - edge, top = 0, rowHeight = place.height }
+					local panel = anchored(app, name, name == "queue" and { room = room, toolWidth = wide } or { room = room, rowWidth = wide, x = 0 }, window)
+					if panel ~= nil then root:children(div():style(sty():w(wide):h(place.height):offset(x, y):z(120)):children(panel)) end
+				end
+			end
+		end
+	end
+	local margin = theme:space(28)
+	return root:children(div():style(sty():row():w(window.width - margin):h(theme:px(40)):offset(0, 0):z(110):justify("end"):align("center")):children(
+		tap(ctx, "chevronDown", theme:px(34), theme:px(34), EXPAND)
+	))
+end
+
+---@param app beat.App
+---@param overlay beat.OverlayInstance<beat.NowPlayingState>
+---@param window wonderland.RenderWindow
+---@param isArranged boolean? # It is in the middle of the skin editor
+---@return wonderland.Element
+function nowPlaying.view(app, overlay, window, isArranged)
+	local own = app.services.appearance.theme.pages?.player
+	-- A phone's is made for a thumb.
+	if own ~= nil and not metrics.mobile(app, window.width) then return laidOut(app, overlay, window, own, isArranged == true) end
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local state = overlay.state

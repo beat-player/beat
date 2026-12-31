@@ -22,6 +22,9 @@ local LINK, LINK_WIDTH, LINK_ICON, LINK_GAP = 34, 112, 38, 2
 local ICON, SEARCH_HEIGHT, SEARCH_LEAST = 32, 34, 120
 -- A tree is as tall as there is room for, and no less than so many of its rows.
 local BRANCH, BRANCHES_LEAST, TREE_WIDTH = 27, 4, 30
+local STAR, STAR_GAP, PAGE_GAP = 16, 2, 18
+-- What is as wide as a page when it is under others there.
+local WIDE = { text = true, divider = true, spacer = true, visualizer = true, part = true } ---@type table<string, true?>
 local PLAYLIST, PLAYLIST_LEAST, PLAYLIST_GAP, HEADING = 52, 36, 3, 28
 
 --- What goes first when there is not enough room.
@@ -47,6 +50,10 @@ local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "t
 ---@field padding number? # And what a bar has unless the skin says
 ---@field noTasks boolean? # Nothing is running, so what shows that is not there
 ---@field isPlain boolean? # Its volume slider has no room to come out into
+---@field isPage boolean? # A page: what is on it is as wide as it says rather than as the page
+---@field isNarrow boolean? # A page of a phone, where there is no room for two parts beside each other
+---@field share number? # How wide one of those beside each other is that doesn't say
+---@field part (fun(widget: beat.Widget, width: number): number)? # How tall one of the page's own is; nought for nothing to show
 
 --- Where anything of the bar is, drawn or not: what the editor points at.
 ---@class beat.BarSpot
@@ -80,6 +87,8 @@ local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "t
 ---@field rows number?
 ---@field rowHeight number?
 ---@field tall number # What is in it, where that is more than its height
+---@field isStack boolean? # Under each other, though it is a row
+---@field isTop boolean? # Beside each other from the top rather than around the middle
 
 ---@param widget beat.Widget
 ---@param width number # The window's
@@ -102,6 +111,11 @@ end
 local function group(theme, width, list, hidden, gap, isStack, around)
 	local items = {} ---@type beat.BarBox[]
 	local want, least, height, grows = 0, 0, 0, false
+	if around.isPage and not isStack then
+		-- Shares of a row are of what is left beside the gaps.
+		width = math.max(1, width - gap * (#list - 1))
+		around.share = math.floor(width / math.max(1, #list))
+	end
 	for _, widget in ipairs(list) do
 		if not hidden[widget.widget] and not (around.noTasks and widget.widget == "tasks") then
 			local box = places.measure(theme, width, widget, hidden, around, isStack and around.inner ~= nil)
@@ -130,11 +144,24 @@ end
 ---@return beat.BarBox
 function places.measure(theme, width, widget, hidden, around, isColumn)
 	local kind = widget.widget
+	local isUnder = isColumn == true
+	if around.isPage then isColumn = isUnder and WIDE[kind] == true end
 	if kind == "row" or kind == "stack" then
-		local box = group(theme, width, widget.items or {}, hidden, theme:px(widget.gap or ROW_GAP), kind == "stack", around)
-		box.widget = widget
 		local own, pad = said(widget, width, theme), theme:px(widget.pad or 0)
+		local hasPart = around.isPage and widgets.hasPart(widget)
+		local isStack = kind == "stack" or hasPart == true and around.isNarrow == true
+		local inside, inner, share = width, around.inner, around.share
+		if around.isPage then
+			inside = math.max(1, (own or not isUnder and share or width) - pad * 2)
+			around.inner = inside
+		end
+		local box = group(theme, inside, widget.items or {}, hidden, theme:px(widget.gap or ROW_GAP), isStack, around)
+		around.inner, around.share = inner, share
+		box.widget, box.isStack, box.isTop = widget, isStack, hasPart
 		box.pad = pad
+		if hasPart and own == nil then
+			box.want, box.least, box.grows = inside, math.min(inside, box.least), isUnder
+		end
 		box.want, box.least, box.height = box.want + pad * 2, box.least + pad * 2, box.height + pad * 2
 		if own ~= nil then box.want, box.least, box.grows = own, math.min(own, box.least), false end
 		if widget.height ~= nil then box.height = theme:px(widget.height) end
@@ -194,8 +221,18 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		-- One that is wider than the sidebar is smaller, and as tall as that makes it.
 		local inner = isColumn and around.inner or want
 		if want > inner then want, height = inner, math.floor(height * inner / want + 0.5) end
+	elseif kind == "part" then
+		want = own or isColumn and around.inner or around.share or width
+		height = around.part ~= nil and around.part(widget, want) or 0
+		-- One with nothing to show takes no room.
+		if height <= 0 then return { widget = widget, want = 0, least = 0, grows = false, height = 0, tall = 0, gap = 0, pad = 0, items = {} } end
+		grows = isColumn == true and own == nil
+	elseif kind == "rating" then
+		height = size or theme:px(STAR)
+		want = height * 5 + theme:px(STAR_GAP) * 4
 	elseif kind == "spacer" then
 		want, least = own or theme:px(SPACER), 0
+		grows = around.isPage == true and own == nil and not isColumn
 		if isColumn then want, height = 0, want end
 	elseif kind == "divider" then
 		want, height, grows = 1, isColumn and 1 or theme:px(COVER * 0.6), isColumn == true
@@ -302,7 +339,7 @@ local function put(theme, list, box, x, y, width, spots, parent)
 	local pad = box.pad
 	local inside = box.height - pad * 2
 	x, y, width = x + pad, y + pad, width - pad * 2
-	if widget.widget == "stack" then
+	if widget.widget == "stack" or box.isStack then
 		-- One that is taller than it says hangs over its lower end.
 		if box.tall < inside then y = y + math.floor((inside - box.tall) / 2) end
 		for _, item in ipairs(items) do
@@ -315,7 +352,7 @@ local function put(theme, list, box, x, y, width, spots, parent)
 		local widths = shared(items, width - box.gap * (#items - 1))
 		for at, item in ipairs(items) do
 			local own = assert(widths[at])
-			put(theme, list, item, x, y + math.floor((inside - item.height) / 2), own, spots, parent)
+			put(theme, list, item, x, box.isTop and y or y + math.floor((inside - item.height) / 2), own, spots, parent)
 			x = x + own + box.gap
 		end
 	end
@@ -512,6 +549,25 @@ function places.column(theme, width, height, layout, around)
 		end
 	end
 	return { height = height, list = list, spots = spots }
+end
+
+--- Places everything a page has, from its top down. It is as tall as that comes to.
+---@param theme beat.Theme
+---@param width number
+---@param layout beat.PlayerBarLayout
+---@param around beat.BarAround
+---@return beat.BarPlaces
+function places.page(theme, width, layout, around)
+	around.inner, around.isPlain, around.isPage = width, true, true
+	local of = layout.items or {}
+	local box = group(theme, width, of, {}, theme:px(layout.gap or PAGE_GAP), true, around)
+	box.widget = { widget = "stack", align = layout.align, items = of }
+	local list, spots = {}, {} ---@type beat.BarPlace[], beat.BarSpot[]
+	spots[1] = { items = of, isStack = true, x = 0, y = 0, width = width, height = math.max(box.height, theme:px(60)) }
+	put(theme, list, box, 0, 0, width, spots, of)
+	-- The page is no widget of its own.
+	table.remove(spots, 2)
+	return { height = box.height, list = list, spots = spots }
 end
 
 return places

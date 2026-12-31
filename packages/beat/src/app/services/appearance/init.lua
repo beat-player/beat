@@ -544,8 +544,16 @@ Appearance.on = {
 	skinLayout = function(self, message)
 		local file = self.file
 		if file == nil or file.plugin ~= nil then return end
-		file[message.area] = message.value
-		self:edit(file, { key = message.area, value = widgets.write(message.value), isRaw = true })
+		local kind = widgets.pageOf(message.area)
+		if kind ~= nil then
+			local pages = file.pages or {}
+			pages[kind] = message.value
+			file.pages = next(pages) ~= nil and pages or nil
+			self:edit(file, { key = "pages", value = widgets.writePages(pages), isRaw = true })
+		elseif message.value ~= nil then
+			file[message.area] = message.value
+			self:edit(file, { key = message.area, value = widgets.write(message.value), isRaw = true })
+		end
 		self:screenChanged()
 	end,
 

@@ -369,9 +369,9 @@ if canRender then
 		test.equal(named(state.layouts.playerBar?.left), "text")
 		test.equal(named(state.layouts.playerBar?.right), "open cover")
 		x, y = at(state, "cover")
-		screen:drag(x, y, 700, 350)
+		screen:drag(x, y, 100, 700)
 		screen:draw()
-		test.equal(named(state.layouts.playerBar?.right), "open", "letting go off the bar removes it")
+		test.equal(named(state.layouts.playerBar?.right), "open", "letting go off the app removes it")
 		App:act({ type = "barEdit", custom = true, action = "undo" })
 		test.equal(named(state.layouts.playerBar?.right), "open cover")
 		App:act({ type = "dismiss" })
@@ -384,30 +384,48 @@ if canRender then
 		themes.setFiles({})
 	end)
 
+	--- Where a widget is taken from.
+	---@param state beat.SkinEditorState
+	---@param kind string
+	---@return number x
+	---@return number y
+	local function card(state, kind)
+		local kinds = assert(state.kinds)
+		for at_, known in ipairs(kinds) do
+			-- The page's own are before them.
+			local index = at_ + #kinds - #barEdit.KINDS
+			if known.make.widget == kind then return index % 2 == 0 and 150 or 60, 130 + math.floor((index - 1) / 2) * 72 end
+		end
+		error("no " .. kind)
+	end
+
 	test.it("a widget comes out of the toolbox where it is let go of, or beside the others with a click", function()
 		local screen, state = editing()
 		local toX, toY = at(state, "open")
-		-- The second is the text; a press is drawn before the pointer has gone anywhere.
-		screen:event({ name = "mousePress", window = screen.window, x = 150, y = 130, button = 1 })
+		local fromX, fromY = card(state, "text")
+		-- A press is drawn before the pointer has gone anywhere.
+		screen:event({ name = "mousePress", window = screen.window, x = fromX, y = fromY, button = 1 })
 		screen:draw()
 		for step = 0, 4 do
-			screen:event({ name = "mouseMove", window = screen.window, x = 150 + (toX + 15 - 150) * step / 4, y = 130 + (toY - 130) * step / 4 })
+			screen:event({ name = "mouseMove", window = screen.window, x = fromX + (toX + 15 - fromX) * step / 4, y = fromY + (toY - fromY) * step / 4 })
 			screen:draw()
 		end
 		screen:event({ name = "mouseRelease", window = screen.window, x = toX + 15, y = toY, button = 1 })
 		screen:draw()
 		test.equal(named(state.layouts.playerBar?.right), "open text")
 		test.equal(state.chosen, state.layouts.playerBar?.right?.[2])
-		screen:event({ name = "mousePress", window = screen.window, x = 150, y = 130, button = 1 })
+		screen:event({ name = "mousePress", window = screen.window, x = fromX, y = fromY, button = 1 })
 		screen:draw()
-		screen:event({ name = "mouseMove", window = screen.window, x = 150, y = 130 })
-		screen:event({ name = "mouseMove", window = screen.window, x = 700, y = 350 })
+		screen:event({ name = "mouseMove", window = screen.window, x = fromX, y = fromY })
+		screen:event({ name = "mouseMove", window = screen.window, x = 100, y = 700 })
 		screen:draw()
-		screen:event({ name = "mouseRelease", window = screen.window, x = 700, y = 350, button = 1 })
+		screen:event({ name = "mouseRelease", window = screen.window, x = 100, y = 700, button = 1 })
 		screen:draw()
-		test.equal(named(state.layouts.playerBar?.right), "open text", "one let go of beside the bar is not added")
-		screen:click(150, 130)
-		test.equal(named(state.layouts.playerBar?.right), "open text text")
+		test.equal(named(state.layouts.playerBar?.right), "open text", "one let go of off the app is not added")
+		App:act({ type = "barEdit", custom = true, action = "down", part = "playerBar" })
+		screen:click(fromX, fromY)
+		test.equal(named(state.layouts.playerBar?.right), "open text")
+		test.equal(named(state.layouts.playerBar?.center), "controls text")
 		App:act({ type = "barEdit", custom = true, action = "cancel" })
 		screen:close()
 		themes.setFiles({})

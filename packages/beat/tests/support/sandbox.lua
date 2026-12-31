@@ -15,6 +15,7 @@ local path = require("path")
 local paths = require("beat.paths")
 local artworkCache = require("beat.music.artwork_cache")
 local trash = require("beat.trash")
+local picker = require("beat.app.services.system.picker")
 
 local VARIABLES = {
 	"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
@@ -59,6 +60,12 @@ end
 -- Captured before the file can swap `paths.directory` for its own scratch folder: the check
 -- below is about where beat resolves the account's directories, not where one file redirects it.
 local resolveConfig = paths.directory
+
+-- A dialog would be a real one, on the screen of whoever runs the tests, and wait for them. A file that is about dialogs
+-- brings its own.
+for name in pairs(picker --[[@as table<string, unknown>]]) do
+	if name:sub(1, 5) == "start" then (picker --[[@as table<string, unknown>]])[name] = function() error("a test opened a file dialog", 2) end end
+end
 
 ---@param location string
 local function inside(location)

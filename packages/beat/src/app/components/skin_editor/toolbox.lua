@@ -4,6 +4,7 @@ local iconGlyph = require("beat-ui.icon").glyph
 local logo = require("beat.app.components.logo")
 local barEdit = require("beat.app.services.appearance.bar_edit")
 local options = require("beat.app.components.skin_editor.options")
+local measure = require("beat.app.components.helpers.measure")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -34,7 +35,16 @@ end
 
 ---@type (fun(): beat.CustomMessage)[]
 local takes = {}
-for at = 1, #barEdit.KINDS do takes[at] = function() return options.edit("take", { kind = at }) end end
+---@param at number
+---@return fun(): beat.CustomMessage
+local function takeOf(at)
+	local made = takes[at]
+	if made == nil then
+		made = function() return options.edit("take", { kind = at }) end
+		takes[at] = made
+	end
+	return made
+end
 
 --- A picture of what it is, for those that no icon says it of.
 ---@param theme beat.Theme
@@ -78,19 +88,25 @@ end
 ---@param app beat.App
 ---@param ctx beat.ui.Context
 ---@param width number
+---@param kinds beat.WidgetKind[] # What there is to take
 ---@return wonderland.Element
 ---@return number height
-function toolbox.view(app, ctx, width)
+function toolbox.view(app, ctx, width, kinds)
 	local theme = app.services.appearance.theme
 	local gap, words = theme:px(6), theme:px(20)
 	local columns = 2
 	local own = math.floor((width - gap * (columns - 1)) / columns)
 	local tall, face = theme:px(66), theme:px(38)
-	local label = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("text"))
+	local function label() return theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("text")) end
+	local short = label()
 	---@param alpha number
 	local function card(alpha) return sty():column():w(own):h(tall):pad(theme:px(4), 0, 0, 0):align("center"):radius(theme:radius("md", "controls")):bg(theme:color("text", alpha)) end
 	local rows, row = {}, nil ---@type wonderland.Element[], wonderland.Element?
-	for at, kind in ipairs(barEdit.KINDS) do
+	-- What only this page has is what it is most likely for, so that comes first.
+	local ofPage = #kinds - #barEdit.KINDS
+	for place = 1, #kinds do
+		local at = place <= ofPage and #barEdit.KINDS + place or place - ofPage
+		local kind = assert(kinds[at])
 		local name = kind.make.widget
 		local picture = div():style(sty():row():size(theme:px(56), face):align("center"):justify("center"))
 		local draw = drawing(theme, name)
@@ -103,12 +119,14 @@ function toolbox.view(app, ctx, width)
 		else
 			picture:children(iconGlyph(ctx, kind.icon, theme:px(20), theme:color("text")))
 		end
-		if row == nil or (at - 1) % columns == 0 then
+		if row == nil or (place - 1) % columns == 0 then
 			row = div():style(sty():row():w(width):h(tall):gap(gap))
 			rows[#rows + 1] = row
 		end
-		row:children(div():style(card(0.06)):hover(card(0.12)):onMouseDown(assert(takes[at])):onMouseUp(up):children(
-			picture, div():style(sty():row():w(own):h(words):align("center"):justify("center")):children(text(kind.label):style(label))
+		row:children(div():style(card(0.06)):hover(card(0.12)):onMouseDown(takeOf(at)):onMouseUp(up):children(
+			picture, div():style(sty():row():w(own):h(words):align("center"):justify("center")):children(
+				text(kind.label):style((measure.width(app, kind.label, short) or 0) < own - theme:px(4) and short or label():w(own - theme:px(4)):ellipsis())
+			)
 		))
 	end
 	local height = #rows * (tall + gap) - gap

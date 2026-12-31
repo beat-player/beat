@@ -44,9 +44,12 @@ widgets.MOST = 40
 ---@field create boolean? # Whether there is a button for a new one under them
 ---@field menus string[]? # Which menus a menu bar has
 ---@field branches string[]? # And what a tree of the library has
+---@field part string? # Which of a page's own parts it is; "page" is all of it
+---@field rows number? # How many rows of covers one of those has
 
 --- Which of the window's parts a list of widgets is for.
----@alias beat.WidgetArea "playerBar"|"topbarLayout"|"sidebarLayout"
+--- One of the bars, or a page: "page:" and its kind. The full player is "page:player".
+---@alias beat.WidgetArea "playerBar"|"topbarLayout"|"sidebarLayout"|string
 
 ---@class beat.PlayerBarLayout
 ---@field height number?
@@ -63,9 +66,11 @@ widgets.MOST = 40
 ---@field left beat.Widget[]?
 ---@field center beat.Widget[]?
 ---@field right beat.Widget[]?
+---@field items beat.Widget[]? # On a page, from its top to its end
+---@field visualizer boolean? # Behind the full player
 
----@type ("behind"|"top"|"left"|"center"|"right"|"bottom")[]
-widgets.GROUPS = { "behind", "top", "left", "center", "right", "bottom" }
+---@type ("behind"|"top"|"left"|"center"|"right"|"bottom"|"items")[]
+widgets.GROUPS = { "behind", "top", "left", "center", "right", "bottom", "items" }
 
 --- The bar beat has when a skin says nothing of it.
 ---@type beat.PlayerBarLayout
@@ -125,7 +130,7 @@ widgets.SIDEBAR = {
 ---@field groups string[]
 ---@field rules table<string, beat.WidgetRule>
 
-local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true }
+local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
 local FIELDS = { title = true, artist = true, album = true, position = true, duration = true }
 
@@ -206,7 +211,7 @@ local function someOf(known)
 end
 
 -- What a button can look like, besides the names of the buttons.
-local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true }
+local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true, queue = true, more = true, equalizer = true }
 
 ---@param value unknown
 local function pictures(value)
@@ -225,6 +230,9 @@ local function fill(value) return type(value) == "string" and theme.isFill(value
 ---@param value unknown
 local function file(value) return theme.isPicture(value) and value or nil end
 
+---@param value unknown
+local function name(value) return type(value) == "string" and #value <= 80 and value ~= "" and value or nil end
+
 local EDGE = { raised = true, sunken = true }
 local SIDE = { start = true, center = true, ["end"] = true }
 
@@ -234,7 +242,7 @@ local RULES = {
 	cover = { size = { 16, 400 } },
 	text = {
 		show = shown, digits = boolean, gap = { 0, 40 }, width = width, align = SIDE, color = colour,
-		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true },
+		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
 	progress = { width = width, thickness = { 1, 40 }, thumb = boolean, clocks = boolean, color = colour },
@@ -250,6 +258,8 @@ local RULES = {
 	divider = {},
 	menu = { menus = someOf(widgets.MENUS) },
 	tree = { branches = someOf(widgets.BRANCHES), pad = { 0, 60 } },
+	part = { part = name, width = width, rows = { 1, 12 }, heading = boolean },
+	rating = { size = { 8, 60 } },
 	back = { size = { 16, 80 } },
 	forward = { size = { 16, 80 } },
 	search = { width = width },
@@ -262,7 +272,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "show", "file", "digits", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "rows", "show", "file", "digits", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -296,6 +306,9 @@ end
 ---@return boolean
 function widgets.isBox(kind) return kind == "row" or kind == "stack" or kind == "free" end
 
+-- What a page has, and nothing else.
+local PAGES_ONLY = { part = true, rating = true } ---@type table<string, true?>
+
 --- Reads one list of widgets. One that is wrong is left out, or what is wrong of it, and the rest is still there.
 ---@param said unknown
 ---@param where string
@@ -306,7 +319,7 @@ function widgets.isBox(kind) return kind == "row" or kind == "stack" or kind == 
 local function readList(said, where, wrong, count, area)
 	local list = {} ---@type beat.Widget[]
 	if type(said) ~= "table" or said[1] == nil and next(said) ~= nil then
-		wrong('"' .. where .. '" of the ' .. widgets.AREAS[area].label .. ' should be a list of widgets')
+		wrong('"' .. where .. '" of the ' .. widgets.kindOf(area).label .. ' should be a list of widgets')
 		return list
 	end
 	for _, entry in ipairs(said --[[@as unknown[] ]]) do
@@ -316,10 +329,10 @@ local function readList(said, where, wrong, count, area)
 		if rules == nil then
 			wrong('No widget called "' .. tostring(kind) .. '"')
 		elseif count.left == 0 then
-			wrong("Too many widgets in the " .. widgets.AREAS[area].label)
+			wrong("Too many widgets in the " .. widgets.kindOf(area).label)
 			return list
 		elseif not widgets.fits(area, kind --[[@as string]]) then
-			wrong('"' .. kind .. '" can only be in the sidebar')
+			wrong('"' .. kind .. '" can only be ' .. (PAGES_ONLY[kind --[[@as string]]] and "on a page" or "in the sidebar"))
 		else
 			count.left = count.left - 1
 			local made = { widget = kind } --[[@as table<string, unknown>]]
@@ -362,7 +375,42 @@ widgets.ORDER = { "topbarLayout", "sidebarLayout", "playerBar" }
 ---@param area beat.WidgetArea
 ---@param kind string
 ---@return boolean
-function widgets.fits(area, kind) return kind ~= "playlists" and kind ~= "tree" or area == "sidebarLayout" end
+function widgets.fits(area, kind)
+	if PAGES_ONLY[kind] then return widgets.pageOf(area) ~= nil end
+	return kind ~= "playlists" and kind ~= "tree" or area == "sidebarLayout"
+end
+
+---@type beat.WidgetAreaKind
+local PAGE = { label = "page", default = {}, groups = { "items" }, rules = { gap = { 0, 200 }, align = SIDE, visualizer = boolean } }
+
+--- What a part of the window can have. Every page can have the same.
+---@param area beat.WidgetArea
+---@return beat.WidgetAreaKind
+function widgets.kindOf(area) return widgets.AREAS[area] or PAGE end
+
+--- Which page an area is, for one that is a page.
+---@param area beat.WidgetArea
+---@return string?
+function widgets.pageOf(area) return area:match("^page:(.+)$") end
+
+-- Where the skin is changed from stays as it is, whatever a skin says.
+local FIXED = { settings = true, themes = true, plugins = true }
+
+--- Whether a skin can say what is on a page.
+---@param kind string
+---@return boolean
+function widgets.canArrange(kind) return not FIXED[kind] end
+
+--- Whether a widget is one of a page's own parts, or has one in it.
+---@param widget beat.Widget
+---@return boolean
+function widgets.hasPart(widget)
+	if widget.widget == "part" then return true end
+	for _, item in ipairs(widget.items or {}) do
+		if widgets.hasPart(item) then return true end
+	end
+	return false
+end
 
 ---@param list beat.Widget[]
 ---@param is fun(widget: beat.Widget): boolean
@@ -411,9 +459,9 @@ end
 ---@return beat.PlayerBarLayout?
 function widgets.parse(said, wrong, area)
 	area = area or "playerBar"
-	local kind = widgets.AREAS[area]
+	local kind = widgets.kindOf(area)
 	if type(said) ~= "table" then
-		wrong('"' .. area .. '" should be a list like { "' .. (area == "sidebarLayout" and "top" or "left") .. '": ["cover"] }')
+		wrong('"' .. area .. '" should be a list like { "' .. (area == "sidebarLayout" and "top" or widgets.pageOf(area) ~= nil and "items" or "left") .. '": ["cover"] }')
 		return nil
 	end
 	local made, count = {}, { left = widgets.MOST } ---@type table<string, unknown>, { left: number }
@@ -473,7 +521,7 @@ end
 ---@return string
 function widgets.write(layout)
 	local fields, lines = layout --[[@as table<string, unknown>]], {} ---@type table<string, unknown>, string[]
-	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden" }) do
+	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden", "visualizer" }) do
 		local value = fields[key]
 		if value ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. (type(value) == "string" and json.encode(value) or tostring(value)) end
 	end
@@ -482,6 +530,38 @@ function widgets.write(layout)
 		if list ~= nil and list[1] ~= nil then lines[#lines + 1] = '\t\t"' .. group .. '": ' .. widgets.writeList(list, "\t\t") end
 	end
 	return "{\n" .. table.concat(lines, ",\n") .. "\n\t}"
+end
+
+--- What a skin says of the pages, by their kind.
+---@param said unknown
+---@param wrong fun(text: string)
+---@return table<string, beat.PlayerBarLayout?>?
+function widgets.parsePages(said, wrong)
+	if type(said) ~= "table" then
+		wrong('"pages" should be a list like { "home": { "items": [] } }')
+		return nil
+	end
+	local made = {} ---@type table<string, beat.PlayerBarLayout?>
+	for kind, layout in pairs(said --[[@as table<unknown, unknown>]]) do
+		if type(kind) ~= "string" or not widgets.canArrange(kind) then
+			wrong('The page "' .. tostring(kind) .. '" stays as it is')
+		else
+			local own = widgets.parse(layout, wrong, "page:" .. kind)
+			-- One that says nothing of what is on it is the one beat has.
+			if own?.items?.[1] ~= nil then made[kind] = own end
+		end
+	end
+	return next(made) ~= nil and made or nil
+end
+
+---@param pages table<string, beat.PlayerBarLayout?>
+---@return string
+function widgets.writePages(pages)
+	local kinds, lines = {}, {} ---@type string[], string[]
+	for kind in pairs(pages) do kinds[#kinds + 1] = kind end
+	table.sort(kinds)
+	for at, kind in ipairs(kinds) do lines[at] = "\t\t" .. json.encode(kind) .. ": " .. widgets.write(assert(pages[kind])):gsub("\n", "\n\t") end
+	return lines[1] ~= nil and "{\n" .. table.concat(lines, ",\n") .. "\n\t}" or "{}"
 end
 
 return widgets

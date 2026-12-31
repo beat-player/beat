@@ -69,6 +69,15 @@ local icon = require("beat-ui.icon")
 --- the page from, its kind alone when absent; `restore` is the route a saved page reopens, nil when
 --- it no longer resolves, and a page without one is not reopened; `drop` is true when it took the
 --- files dropped on the window; `dropHint` is what the window says while files are dragged over it.
+--- A part of a page, which a skin can have anywhere on it. One that says how tall it is is not made while it is scrolled
+--- out of sight; one that doesn't is made to know.
+---@class beat.PagePart
+---@field label string # What the skin editor calls it
+---@field icon string?
+---@field options string[]? # What can be said of it
+---@field height (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow, width: number, widget: beat.Widget): number)? # Nought when it has nothing to show
+---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow, width: number, widget: beat.Widget, top: number): wonderland.Element?, number? # `top` is where on the page it is; it answers how tall it is too when it has no `height`
+
 ---@class beat.PageSurface
 ---@field key (fun(page: beat.PageKey): string)? # Which page this is, for scroll and for not navigating to itself; the kind when absent
 ---@field new (fun(app: beat.App, page: beat.PageInstance): beat.PageState?)? # The state a page starts with
@@ -79,6 +88,9 @@ local icon = require("beat-ui.icon")
 ---@field drop (fun(app: beat.App, page: beat.PageInstance, paths: string[]): boolean?)?
 ---@field dropHint (fun(app: beat.App, page: beat.PageInstance): beat.DropHint?)?
 ---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element
+---@field parts table<string, beat.PagePart?>? # What it is made of, for a skin that has those somewhere else
+---@field layout beat.PlayerBarLayout? # Where they are without a skin
+---@field needsLibrary boolean? # Without any music it says so, whatever a skin has on it
 ---@field header (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element?, number)? # What stays put above the page's scrolling body, and its height; nil scrolls the whole page
 
 --- What an overlay keeps while it is open. Each overlay declares its own state class and `new`
@@ -1199,6 +1211,14 @@ function Registry:page(kind)
 	local surface = resolvePage(self, kind)
 	if surface == nil then error("no page is registered for " .. tostring(kind), 2) end
 	return surface
+end
+
+--- The same for what a skin can arrange: a page, or the full player, which is over all of them.
+---@param kind string
+---@return beat.PageSurface
+function Registry:surfaceOf(kind)
+	if kind == "player" then return require("beat.app.overlays.now_playing").page end
+	return self:page(kind)
 end
 
 ---@param name string

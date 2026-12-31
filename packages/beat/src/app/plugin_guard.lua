@@ -56,6 +56,9 @@ local PAGE_ANSWERS = {
 	view = function(plugin, app, _, window) return stopped(app, plugin, window) end
 }
 local PAGE_CALLS = { "key", "new", "update", "leave", "save", "restore", "drop", "dropHint", "view", "header" }
+local PART_CALLS = { "height", "view" }
+---@type table<string, function>
+local PART_ANSWERS = { height = || -> 0, view = function() return nil, 0 end }
 local OVERLAY_CALLS = { "new", "update", "view", "close", "gone" }
 
 ---@param surface table
@@ -71,10 +74,10 @@ local function guard(surface, calls, needed, answers, plugin, disable, original)
 	for _, name in ipairs(calls) do
 		if surface[name] ~= nil or name == needed then
 			local answer = answers[name]
-			guarded[name] = function(a, b, c)
+			guarded[name] = function(a, b, c, d, e, f)
 				if not plugin.disabled then
-					local ok, first, second = xpcall(surface[name], pluginGuard.traced, a, b, c)
-					if ok and first == nil and name == needed and name == "view" then
+					local ok, first, second = xpcall(surface[name], pluginGuard.traced, a, b, c, d, e, f)
+					if ok and first == nil and name == needed and calls == PAGE_CALLS then
 						ok, first = false, "a page's view returned nothing to draw"
 					end
 					if ok then return first, second end
@@ -99,7 +102,13 @@ end
 ---@param original beat.PageSurface?
 ---@return beat.PageSurface
 function pluginGuard.page(surface, plugin, disable, original)
-	return guard(surface, PAGE_CALLS, "view", PAGE_ANSWERS, plugin, disable, original) --[[@as beat.PageSurface]]
+	local guarded = guard(surface, PAGE_CALLS, "view", PAGE_ANSWERS, plugin, disable, original) --[[@as beat.PageSurface]]
+	if surface.parts ~= nil then
+		local parts = {} ---@type table<string, beat.PagePart?>
+		for name, part in pairs(surface.parts) do parts[name] = guard(assert(part), PART_CALLS, "view", PART_ANSWERS, plugin, disable) --[[@as beat.PagePart]] end
+		guarded.parts = parts
+	end
+	return guarded
 end
 
 ---@param surface beat.OverlaySurface

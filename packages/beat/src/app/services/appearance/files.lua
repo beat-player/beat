@@ -47,6 +47,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field playerBar beat.PlayerBarLayout?
 ---@field topbarLayout beat.PlayerBarLayout?
 ---@field sidebarLayout beat.PlayerBarLayout?
+---@field pages table<string, beat.PlayerBarLayout?>? # What is on each page it says something of
 ---@field problem string? # The first thing wrong with it
 
 local files = {}
@@ -311,6 +312,7 @@ function files.from(id, name, data)
 	for _, area in ipairs(widgets.ORDER) do
 		if data[area] ~= nil then made[area] = widgets.parse(data[area], wrong, area) end
 	end
+	if data.pages ~= nil then made.pages = widgets.parsePages(data.pages, wrong) end
 	-- Without a bar the music is stopped somewhere else, or there is one.
 	if made.playerBar?.isHidden and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, |widget| -> widget.widget == "controls") == nil) then made.playerBar.isHidden = nil end
 	-- Whatever a skin takes out, the settings can be reached: that is where another one is chosen.
@@ -543,6 +545,7 @@ function files.create(from, accent, scale, said)
 		local layout = from[area] --[[@as beat.PlayerBarLayout?]]
 		if layout ~= nil then table.insert(lines, #lines - 1, '	"' .. area .. '": ' .. widgets.write(layout) .. ",") end
 	end
+	if from.pages ~= nil then table.insert(lines, #lines - 1, '	"pages": ' .. widgets.writePages(from.pages) .. ",") end
 	-- Before the colors: what the parts of the one that is on have for themselves.
 	for _, part in ipairs(theme.parts()) do
 		local own = from.parts[part.key]

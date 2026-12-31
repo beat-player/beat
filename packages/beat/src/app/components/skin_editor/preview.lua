@@ -3,6 +3,8 @@
 local Theme = require("beat.app.services.appearance.theme")
 local metrics = require("beat.app.components.helpers.metrics")
 local places = require("beat.app.components.chrome.bar_places")
+local pageLayout = require("beat.app.components.page_layout")
+local widgets = require("beat.app.services.appearance.widgets")
 
 local preview = {}
 
@@ -16,6 +18,8 @@ local preview = {}
 ---@field context table? # The app's own, for this window
 ---@field offsets table<string, number> # Where things are scrolled to in it
 ---@field limits table<string, number>
+---@field key string? # What its page is scrolled by
+---@field player beat.OverlayInstance? # What the full player keeps in it
 
 --- A part of the window that has widgets, in the small window.
 ---@class beat.components.SkinArea
@@ -41,20 +45,59 @@ function preview.new(app)
 	return { page = app.navigator:pageFor({ kind = "home" }), offsets = {}, limits = {} }
 end
 
+--- The pages a skin can say something of: beat's own, the full player, and those of plugins that can be gone to.
+---@param app beat.App
+---@return { label: string, kind: string }[]
+function preview.pages(app)
+	local list = { { label = "Home", kind = "home" }, { label = "Library", kind = "library" }, { label = "Playlists", kind = "playlists" } } ---@type { label: string, kind: string }[]
+	local library = app.services.library.current
+	if library?.albums?.[1] ~= nil then list[#list + 1] = { label = "Album", kind = "album" } end
+	if library?.artists?.[1] ~= nil then list[#list + 1] = { label = "Artist", kind = "artist" } end
+	list[#list + 1] = { label = "Player", kind = "player" }
+	for _, entry in ipairs(app.registry:nav()) do
+		local kind = entry.page.kind
+		local isNew = widgets.canArrange(kind)
+		for _, known in ipairs(list) do isNew = isNew and known.kind ~= kind end
+		if isNew then list[#list + 1] = { label = entry.title, kind = kind } end
+	end
+	return list
+end
+
 ---@param app beat.App
 ---@param state beat.components.SkinPreview
 ---@param kind string
 function preview.show(app, state, kind)
-	if state.page.kind ~= kind then state.page = app.navigator:pageFor({ kind = kind } --[[@as beat.Route]]) end
+	if state.page.kind == kind then return end
+	if kind == "player" then
+		state.page = { kind = kind, state = {} }
+		return
+	end
+	-- One of an album or an artist is of the first there is.
+	local library = app.services.library.current
+	local id = kind == "album" and library?.albums?.[1]?.id or kind == "artist" and library?.artists?.[1]?.id or nil
+	local route = { kind = kind, id = id } ---@type unknown
+	state.page = app.navigator:pageFor(route --[[@as beat.Route]])
+end
+
+--- Scrolls the page in it.
+---@param app beat.App
+---@param state beat.components.SkinPreview
+---@param by number
+function preview.scroll(app, state, by)
+	local key = state.key
+	if key == nil then return end
+	state.offsets[key] = math.max(0, math.min(state.limits[key] or 0, (state.offsets[key] or 0) + by * app.services.appearance.theme:px(60)))
 end
 
 ---@param app beat.App
 ---@param width number
 ---@param height number
 ---@param layouts beat.SkinLayouts
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
 ---@return beat.components.SkinArea[] areas
 ---@return beat.BarSpot[] spots # Everything in all of them, from the window's own corner
-local function placesOf(app, width, height, layouts)
+local function placesOf(app, width, height, layouts, page, window)
 	local sidebar, topbar = require("beat.app.components.chrome.sidebar"), require("beat.app.components.chrome.topbar")
 	local theme = app.services.appearance.theme
 	local side = metrics.sidebarWidth(app, width)
@@ -74,11 +117,46 @@ local function placesOf(app, width, height, layouts)
 			spots[#spots + 1] = spot
 		end
 	end
+	local area = "page:" .. page.kind
+	local layout = layouts[area] --[[@as beat.PlayerBarLayout?]]
+	---@param x number
+	---@param y number
+	---@param own number
+	---@param tall number
+	---@param placed beat.BarPlaces
+	---@param scrolled number
+	local function onPage(x, y, own, tall, placed, scrolled)
+		areas[#areas + 1] = { name = area, x = x, y = y, width = own, height = tall }
+		for _, spot in ipairs(placed.spots) do
+			-- Only what of it is in sight, and not where it is kept: the page is still drawn from that.
+			local top, low = math.max(y, spot.y + y - scrolled), math.min(y + tall, spot.y + y - scrolled + spot.height)
+			if low > top then
+				spots[#spots + 1] = { widget = spot.widget, parent = spot.parent, items = spot.items, isStack = spot.isStack, area = area, x = spot.x + x, y = top, width = spot.width, height = low - top }
+			end
+		end
+	end
+	if page.kind == "player" then
+		local placed, x, y = require("beat.app.overlays.now_playing").places(app, window, assert(layout), true)
+		onPage(x, y, placed.width, placed.places.height, placed.places, 0)
+		assert(areas[1]).y, assert(areas[1]).height = 0, height
+		return areas, spots
+	end
 	part("sidebarLayout", 0, 0, side, sidebar.places(app, side, pageHeight, assert(layouts.sidebarLayout)))
 	part("topbarLayout", side, metrics.topbarInset(app, width), width - side, topbar.places(app, width - side, width, assert(layouts.topbarLayout), true))
 	if bottom > 0 then
 		local placed = places.of(theme, width, layouts.playerBar)
 		part("playerBar", 0, height - placed.height, width, placed)
+	end
+	local surface = app.registry:page(page.kind)
+	if layout ~= nil and pageLayout.of(app, surface, page.kind) ~= nil then
+		local own = metrics.contentWidth(app, width)
+		local placed = pageLayout.place(app, area, surface, page, window, own, layout, true)
+		local top = metrics.topbarHeight(app, width) + metrics.frame(app, width)
+		local head = surface.header ~= nil and metrics.headerBox(app, select(2, surface.header(app, page, window)) or 0) or theme:space(20)
+		local scrolled = math.min(app.services.scroll:offset(app.navigator:key()), app.services.scroll.limits[app.navigator:key()] or 0)
+		-- What is over the page scrolls away with it.
+		local lead = surface.header ~= nil and head or 0
+		onPage(side + metrics.pad(app, width), top + lead, own, height - bottom - top - lead - metrics.frame(app, width), placed.places, scrolled - (head - lead))
 	end
 	return areas, spots
 end
@@ -109,6 +187,8 @@ function preview.view(app, state, window, width, height, factor, layouts, tried)
 	small.sidebar = theme.sidebar
 	local shown = tried or layouts
 	small.topbarLayout, small.sidebarLayout, small.playerBar = shown.topbarLayout, shown.sidebarLayout, shown.playerBar
+	local kind = state.page.kind
+	small.pages = { [kind] = shown["page:" .. kind] }
 	local own = state.window
 	if own == nil or own.width ~= width or own.height ~= height then
 		own = setmetatable({ width = width, height = height }, { __index = window }) --[[@as wonderland.RenderWindow]]
@@ -132,11 +212,16 @@ function preview.view(app, state, window, width, height, factor, layouts, tried)
 	end
 	local areas, spots, drawn ---@type beat.components.SkinArea[], beat.BarSpot[], beat.BarSpot[]
 	local ok, made = pcall(function()
-		areas, spots = placesOf(app, width, height, layouts)
+		state.key = kind ~= "player" and app.navigator:key() or nil
+		areas, spots = placesOf(app, width, height, layouts, state.page, own)
 		drawn = spots
 		if tried ~= nil then
-			local _, there = placesOf(app, width, height, tried)
+			local _, there = placesOf(app, width, height, tried, state.page, own)
 			drawn = there
+		end
+		if kind == "player" then
+			state.player = state.player or { name = "now_playing", state = {} }
+			return require("beat.app.overlays.now_playing").view(app, state.player --[[@as beat.OverlayInstance<beat.NowPlayingState>]], own, true)
 		end
 		return require("beat.app.shell").view(app, own, true)
 	end)

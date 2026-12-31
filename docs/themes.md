@@ -60,6 +60,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `press` | What a click looks like: `ripple`, `glow`, `sink`, which pushes a button in for as long as it is held, or `none`. |
 | `playerBar` | What is in the player bar and where. See below. |
 | `topbarLayout`, `sidebarLayout` | The same for the top bar and the sidebar. See below. |
+| `pages` | The same for each page and the full player. See below. |
 | `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
 | `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
@@ -239,8 +240,8 @@ You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, 
 { "widget": "controls", "size": 36, "playSize": 36, "keyWidth": 46, "pictures": { "play": "pictures/play.png", "playPressed": "pictures/play-down.png" } }
 ```
 
-You don't have to write any of this: the **skin editor**, on the Skins page, changes it by hand. Drag widgets from the left
-into the sidebar and the bars, around in them, or out of them to remove them. Click a widget or a part of the window to
+You don't have to write any of this: the **skin editor**, on the Skins page, changes it by hand. Pick a page along the
+top, and drag widgets from the left onto it or into the sidebar and the bars, around in them, or off the app to remove them. Click a widget or a part of the window to
 change it, its colors and its corners on the right. The arrow keys move what you clicked by a pixel (ten with Shift), Delete
 removes it, and Ctrl+Z undoes.
 
@@ -273,6 +274,38 @@ what is narrower than it goes. How wide it is stays `sidebar`.
 A sidebar with `"isFixed": true` is always as wide as the skin's `sidebar` says: it isn't folded in a narrow window and its edge
 can't be dragged. One that has the `controls` can take the place of the player bar, which `"playerBar": { "isHidden": true }`
 leaves out. Without `controls` in the sidebar the bar stays.
+
+## Pages
+
+`pages` says what is on a page: a list of `items` from its top down. They are the page's own parts and any widget from above,
+`row` and `stack` among them. A page you leave out stays as beat has it.
+
+```json
+{
+	"pages": {
+		"home": {
+			"items": [
+				{ "widget": "row", "gap": 24, "items": [{ "widget": "cover", "size": 150 }, { "widget": "text", "show": "title", "size": "xxl" }] },
+				{ "widget": "row", "gap": 24, "items": [{ "widget": "part", "part": "added", "rows": 2 }, { "widget": "part", "part": "artists", "rows": 2 }] },
+				{ "widget": "part", "part": "albums", "rows": 4 }
+			]
+		},
+		"player": { "align": "center", "items": [{ "widget": "cover", "size": 300 }, "progress", "controls"] }
+	}
+}
+```
+
+A `part` can have a `width`, like `"60%"`; beside each other in a `row` they share it. On a phone they are under each other.
+
+| Page | Its parts |
+|---|---|
+| `home` | `listened`, `added`, `albums`, `artists`, each with how many `rows` and `"heading": false` for none |
+| `library` | `head`, `list` |
+| `playlists` | `title`, `smart`, `own`, `tags`, with a `heading` |
+| `player` | None: it is the full player, and all of it is widgets. It can have `rating` and the buttons `queue`, `more` and `equalizer` too, and `"visualizer": false`. On a phone it stays as it is. |
+| Any other, and those of plugins | `page`, all of it as it is, to put things around. A plugin can have parts of its own. |
+
+A page can have a `gap` and an `align`. The pages for settings, skins and plugins stay as they are, so that there is always a way back.
 
 These widgets are for the app rather than for what is playing. They can be in the player bar too, except for `playlists` and `tree`.
 

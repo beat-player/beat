@@ -11,6 +11,7 @@ local onboarding = require("beat.app.components.onboarding")
 local metrics = require("beat.app.components.helpers.metrics")
 local sidebar = require("beat.app.components.chrome.sidebar")
 local topbar = require("beat.app.components.chrome.topbar")
+local pageLayout = require("beat.app.components.page_layout")
 require("beat.app.components.chrome.menu_bar")
 require("beat.app.components.chrome.tree")
 local edge = require("beat-ui.edge")
@@ -525,7 +526,8 @@ function shell.view(app, window, isArranged)
 	local surface = app.registry:page(page.kind)
 	local pageScroll, pageKey = app.services.scroll, app.navigator:key()
 	pageScroll:forgetLimit(pageKey)
-	local content = surface.view(app, page, window)
+	local layout = pageLayout.of(app, surface, page.kind)
+	local content = layout ~= nil and pageLayout.view(app, surface, page, window, layout, isArranged == true) or surface.view(app, page, window)
 	-- One of beat's own that did not say how far it scrolls has nothing below what is shown.
 	if pageScroll:limit(pageKey) == nil and app.registry:isBuiltInPage(page.kind) then pageScroll:setLimit(pageKey, 0) end
 	local header, headerHeight = nil, 0

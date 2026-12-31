@@ -97,6 +97,69 @@ end
 ---@field name wonderland.StyleBuilder
 ---@field role wonderland.StyleBuilder
 
+--- The box of a shelf, which depends on the card and the gap: the same for every frame of a layout, so it is kept where the
+--- theme keeps what it built rather than made per frame.
+---@param theme beat.Theme
+---@param cardWidth number
+---@param cardHeight number
+---@return wonderland.StyleBuilder
+local function shelfRow(theme, cardWidth, cardHeight)
+	local shelf = styles.of(theme, "homeShelf", cardWidth) --[[@as { row: wonderland.StyleBuilder }]]
+	local rowBox = shelf.row
+	if rowBox == nil then
+		rowBox = sty():row():wrel(1.0):h(cardHeight):gap(theme:space(16))
+		shelf.row = rowBox
+	end
+	return rowBox
+end
+
+--- Artists beside each other, as wide as the covers over them.
+---@param app beat.App
+---@param library beat.Library
+---@param from number # Which of them is the first
+---@param columns number
+---@param cardWidth number
+---@param cardHeight number
+---@param rowBox wonderland.StyleBuilder
+---@return wonderland.Element
+local function artistRow(app, library, from, columns, cardWidth, cardHeight, rowBox)
+	local theme = app.services.appearance.theme
+	local artist = styles.of(theme, "homeArtist", cardWidth) --[[@as beat.components.HomeArtistStyles]]
+	if artist.card == nil then
+		artist.card = sty():w(cardWidth):h(cardHeight):column():gap(theme:px(6))
+		artist.hover = sty():w(cardWidth):h(cardHeight):column():gap(theme:px(6)):bright(1.08)
+		artist.art = sty():size(cardWidth, cardWidth):radius(theme:artistRadius("md")):bg(theme:color("elevated"))
+		artist.name = theme:s():w(cardWidth):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
+		artist.role = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
+	end
+	local cards = {}
+	local radius = theme:artistRadius("md")
+	for at = from, math.min(from + columns - 1, #library.artists) do
+		local entry = library.artists[at]
+		if entry ~= nil then
+			local album = entry.albums[1]
+			local art
+			if album ~= nil then
+				local coverProps = artistCoverProps
+				if coverProps == nil then
+					coverProps = { album = album, size = cardWidth, radius = radius }
+					artistCoverProps = coverProps
+				else
+					coverProps.album, coverProps.size, coverProps.radius = album, cardWidth, radius
+				end
+				art = cover.view(app, coverProps)
+			else
+				art = div():style(artist.art)
+			end
+			cards[#cards + 1] = div()
+				:style(artist.card):hover(artist.hover)
+				:onClick(artistAction(entry))
+				:children(art, text(entry.name):style(artist.name), text("Artist"):style(artist.role))
+		end
+	end
+	return div():style(rowBox):children(cards)
+end
+
 ---@type beat.PageSurface
 local home = {}
 
@@ -124,21 +187,13 @@ function home.view(app, page, window)
 	local content = metrics.contentWidth(app, window.width)
 	local columns = metrics.gridColumns(app, content)
 	local gap = theme:space(16)
-	local cardWidth = math.max(120, math.floor((content - gap * (columns - 1)) / columns))
+	local cardWidth = math.max(theme:px(120), math.floor((content - gap * (columns - 1)) / columns))
 	local recent = library:recentlyAdded(columns)
 
 	local cardHeight = albumCard.height(app, cardWidth)
 	local sectionHeight = theme:px(24)
 
-	-- The shelf's own boxes, which depend on the card and the gap: the same for every frame of a
-	-- layout, so they are kept where the theme keeps what it built rather than made per frame.
-	local shelf = styles.of(theme, "homeShelf", cardWidth) --[[@as { row: wonderland.StyleBuilder }]]
-	local rowBox = shelf.row
-	if rowBox == nil then
-		rowBox = sty():row():wrel(1.0):h(cardHeight):gap(gap)
-		shelf.row = rowBox
-	end
-
+	local rowBox = shelfRow(theme, cardWidth, cardHeight)
 	local listened = listenedAlbums(app, library, columns)
 	local children = {}
 	local height = 0
@@ -154,41 +209,8 @@ function home.view(app, page, window)
 	height = height + sectionHeight + cardHeight + sectionHeight + cardHeight + gap * 4
 
 	if #library.artists > 0 then
-		local artist = styles.of(theme, "homeArtist", cardWidth) --[[@as beat.components.HomeArtistStyles]]
-		if artist.card == nil then
-			artist.card = sty():w(cardWidth):h(cardHeight):column():gap(theme:px(6))
-			artist.hover = sty():w(cardWidth):h(cardHeight):column():gap(theme:px(6)):bright(1.08)
-			artist.art = sty():size(cardWidth, cardWidth):radius(theme:artistRadius("md")):bg(theme:color("elevated"))
-			artist.name = theme:s():w(cardWidth):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
-			artist.role = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
-		end
-		local cards = {}
-		local radius = theme:artistRadius("md")
-		for at = 1, math.min(columns, #library.artists) do
-			local entry = library.artists[at]
-			if entry ~= nil then
-				local album = entry.albums[1]
-				local art
-				if album ~= nil then
-					local coverProps = artistCoverProps
-					if coverProps == nil then
-						coverProps = { album = album, size = cardWidth, radius = radius }
-						artistCoverProps = coverProps
-					else
-						coverProps.album, coverProps.size, coverProps.radius = album, cardWidth, radius
-					end
-					art = cover.view(app, coverProps)
-				else
-					art = div():style(artist.art)
-				end
-				cards[#cards + 1] = div()
-					:style(artist.card):hover(artist.hover)
-					:onClick(artistAction(entry))
-					:children(art, text(entry.name):style(artist.name), text("Artist"):style(artist.role))
-			end
-		end
 		children[#children + 1] = ui.section(ctx, ARTISTS)
-		children[#children + 1] = div():style(rowBox):children(cards)
+		children[#children + 1] = artistRow(app, library, 1, columns, cardWidth, cardHeight, rowBox)
 		height = height + sectionHeight + cardHeight + gap * 2
 	end
 
@@ -197,5 +219,80 @@ function home.view(app, page, window)
 	if column.style == nil then column.style = sty():column():wrel(1.0):h(height):gap(gap) end
 	return div():style(column.style):children(children)
 end
+
+--- How a shelf of so many rows is laid out in a width.
+---@param app beat.App
+---@param width number
+---@return number columns
+---@return number cardWidth
+---@return number cardHeight
+local function shelfSize(app, width)
+	local theme = app.services.appearance.theme
+	local gap = theme:space(16)
+	local columns = metrics.gridColumns(app, width)
+	local cardWidth = math.max(theme:px(120), math.floor((width - gap * (columns - 1)) / columns))
+	return columns, cardWidth, albumCard.height(app, cardWidth)
+end
+
+--- One of the page's shelves by itself, with its heading.
+---@param label string
+---@param heading { title: string }
+---@param slot number
+---@param albumsOf (fun(app: beat.App, library: beat.Library, limit: number): beat.Album[])? # Nothing for the artists
+---@return beat.PagePart
+local function shelfPart(label, heading, slot, albumsOf)
+	---@param app beat.App
+	---@param columns number
+	---@param widget beat.Widget
+	---@return number rows
+	---@return beat.Album[]?
+	local function rowsOf(app, columns, widget)
+		local library = assert(app.services.library.current)
+		local wanted = widget.rows or 1
+		local list = albumsOf ~= nil and albumsOf(app, library, columns * wanted) or nil
+		return math.min(wanted, math.ceil(#(list or library.artists) / columns)), list
+	end
+	return {
+		label = label,
+		icon = albumsOf ~= nil and "disc" or "person",
+		options = { "rows", "heading" },
+		height = function(app, _, _, width, widget)
+			local theme = app.services.appearance.theme
+			local columns, _, cardHeight = shelfSize(app, width)
+			local rows = rowsOf(app, columns, widget)
+			if rows == 0 then return 0 end
+			return rows * (cardHeight + theme:space(16)) - (widget.heading == false and theme:space(16) or -theme:px(24))
+		end,
+		view = function(app, _, window, width, widget)
+			local theme, ctx = app.services.appearance.theme, app:ui(window)
+			local columns, cardWidth, cardHeight = shelfSize(app, width)
+			local rows, list = rowsOf(app, columns, widget)
+			local rowBox = shelfRow(theme, cardWidth, cardHeight)
+			local column = styles.of(theme, "homePart", width) --[[@as { style: wonderland.StyleBuilder }]]
+			if column.style == nil then column.style = sty():column():w(width):gap(theme:space(16)) end
+			local made = div():style(column.style)
+			if widget.heading ~= false then made:children(ui.section(ctx, heading)) end
+			for row = 0, rows - 1 do
+				if list == nil then
+					made:children(artistRow(app, assert(app.services.library.current), row * columns + 1, columns, cardWidth, cardHeight, rowBox))
+				else
+					local cards = {} ---@type wonderland.Element[]
+					for at = row * columns + 1, math.min((row + 1) * columns, #list) do cards[#cards + 1] = albumCard.view(app, assert(list[at]), cardWidth, ctx, slot) end
+					made:children(div():style(rowBox):children(cards))
+				end
+			end
+			return made
+		end
+	}
+end
+
+home.needsLibrary = true
+home.parts = {
+	listened = shelfPart("Last played", RECENTLY_LISTENED, 1, listenedAlbums),
+	added = shelfPart("Just added", RECENTLY_ADDED, 2, function(_, library, limit) return library:recentlyAdded(limit) end),
+	albums = shelfPart("Albums", YOUR_ALBUMS, 3, function(_, library) return library.albums end),
+	artists = shelfPart("Artists", ARTISTS, 4)
+}
+home.layout = { gap = 16, items = { { widget = "part", part = "listened" }, { widget = "part", part = "added" }, { widget = "part", part = "albums" }, { widget = "part", part = "artists" } } }
 
 return home

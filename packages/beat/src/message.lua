@@ -264,7 +264,7 @@
 ---@class beat.SkinLayoutMessage: beat.MessageFields
 ---@field const type "skinLayout"
 ---@field area beat.WidgetArea
----@field value beat.PlayerBarLayout
+---@field value beat.PlayerBarLayout? # Nothing for a page as beat has it
 ---@class beat.GlassMessage: beat.MessageFields
 ---@field const type "glass"
 ---@field value number

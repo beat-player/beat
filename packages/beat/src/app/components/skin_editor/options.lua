@@ -14,6 +14,8 @@ local places = require("beat.app.components.chrome.bar_places")
 local widgets = require("beat.app.services.appearance.widgets")
 local barEdit = require("beat.app.services.appearance.bar_edit")
 local sidebar = require("beat.app.components.chrome.sidebar")
+local playerBar = require("beat.app.components.chrome.player_bar")
+local pageLayout = require("beat.app.components.page_layout")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -194,6 +196,7 @@ end
 ---@return number? # Nought is what it is without being told
 local function orNothing(value) return value > 0 and value or nil end
 
+local PLAYER_BUTTONS = { "shuffle", "previous", "play", "next", "repeat", "queue", "more", "equalizer" }
 local COLOURS = { { "Text", nil }, { "Soft", "muted" }, { "Accent", "accent" }, { "Display", "displayText" } }
 local SIDES = { { "Left", nil }, { "Center", "center" }, { "Right", "end" } }
 
@@ -227,6 +230,14 @@ options.PARTS = {
 	messages = { label = "Warnings", colors = { "danger", "warning", "success" } }
 }
 local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "scrollbars", "controls", "displays", "panels", "messages" }
+--- Which part of the window what is chosen is, for one that has widgets: the page is the one that is shown.
+---@param state beat.SkinEditorState
+---@return beat.WidgetArea?
+function options.areaOf(state)
+	if state.part == "page" then return "page:" .. state.preview.page.kind end
+	return options.PARTS[state.part]?.area
+end
+
 -- What a menu bar and a tree can have, by what a skin calls it.
 ---@type table<string, string>
 local NAMES = {
@@ -429,7 +440,9 @@ end
 ---@param name string
 local function ofPart(kit, name)
 	local theme, part = kit.theme, assert(options.PARTS[name])
-	local layout = part.area ~= nil and kit.state.layouts[part.area] or nil
+	local area = options.areaOf(kit.state)
+	local layout = (area ~= nil and kit.state.layouts[area] or nil) --[[@as beat.PlayerBarLayout?]]
+	local isPage = area ~= nil and widgets.pageOf(area) ~= nil
 	colourRows(kit, part.colors)
 	if layout ~= nil and part.area == "playerBar" then
 		amount(kit, "Height", "height", metrics.playerBarHeight(theme) / theme.scale, 48, 180)
@@ -444,6 +457,11 @@ local function ofPart(kit, name)
 		amount(kit, "Space at the ends", "padding", layout.padding or 32, 0, 80)
 		amount(kit, "Space between", "gap", layout.gap or 10, 0, 50)
 		pick(kit, "Middle", "between", layout.between == true, { { "Of the bar", false }, { "Between the sides", true } })
+	elseif layout ~= nil and isPage then
+		amount(kit, "Space between", "gap", layout.gap or 18, 0, 80)
+		pick(kit, "Side", "align", layout.align, { { "Left", nil }, { "Center", "center" }, { "Right", "end" } })
+		if area == "page:player" then switch(kit, "Visualizer behind", layout.visualizer ~= false, edit("set", { key = "visualizer", value = layout.visualizer == false })) end
+		opens(kit, "Put this page back", nil, edit("resetPage"))
 	elseif layout ~= nil then
 		slide(kit, "Width", "sidebar", theme.sidebar, 200, 360, function(to) return style("sidebar", { type = "sidebarWidth", width = to }) end)
 		amount(kit, "Space at the sides", "padding", layout.padding or 16, 0, 40)
@@ -483,8 +501,20 @@ function options.fill(kit)
 	local kind = widget.widget
 	local size = type(widget.size) == "number" and widget.size --[[@as number]] or nil
 	local wide = type(widget.width) == "number" and widget.width --[[@as number]] or nil
-	if kind == "cover" then
-		amount(kit, "Size", "size", size or isColumn and theme.sidebar - 32 or 40, 20, isColumn and 330 or 120)
+	local isPage = area ~= nil and widgets.pageOf(area) ~= nil
+	if kind == "part" then
+		local part = pageLayout.part(app.registry:surfaceOf(kit.state.preview.page.kind), widget.part)
+		for _, option in ipairs(part?.options or {}) do
+			if option == "rows" then
+				amount(kit, "Rows", "rows", widget.rows or 1, 1, 6)
+			else
+				switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false and nil or widget.heading ~= false and false }))
+			end
+		end
+		local share = type(widget.width) == "string" and tonumber((widget.width --[[@as string]]):match("^[%d%.]+")) or nil
+		amount(kit, "Width", "width", share or 100, 20, 100, function(value) return value < 100 and value .. "%" or nil end, share ~= nil and math.floor(share + 0.5) .. "%" or "all there is")
+	elseif kind == "cover" then
+		amount(kit, "Size", "size", size or isColumn and theme.sidebar - 32 or 40, 20, isPage and 400 or isColumn and 330 or 120)
 	elseif kind == "text" then
 		local own = state.draft ~= nil or widget.show ~= nil and widgets.template(widget) == widget.show
 		local list = {} ---@type beat.components.SkinEditorChoice[]
@@ -506,11 +536,11 @@ function options.fill(kit)
 			}), tall)
 		end
 		if theme.images.digits ~= nil then switch(kit, "Numbers from the skin", widget.digits == true, edit("set", { key = "digits", value = widget.digits ~= true or nil })) end
-		pick(kit, "Letters", "size", widget.size or "base", { { "XS", "xs" }, { "S", "sm" }, { "M", "base" }, { "L", "lg" }, { "XL", "xl" }, { "XXL", "xxl" } })
+		pick(kit, "Letters", "size", widget.size or "base", { { "XS", "xs" }, { "S", "sm" }, { "M", "base" }, { "L", "lg" }, { "XL", "xl" }, { "XXL", "xxl" }, { "Hero", "hero" } })
 		pick(kit, "Weight", "weight", widget.weight, { { "Normal", nil }, { "Medium", "semibold" }, { "Bold", "bold" } })
 		pick(kit, "Color", "color", widget.color ~= "text" and widget.color or nil, COLOURS)
 		pick(kit, "Side", "align", widget.align ~= "start" and widget.align or nil, SIDES)
-		amount(kit, "Width", "width", wide or isColumn and theme.sidebar - 32 or 210, 40, 600)
+		amount(kit, "Width", "width", wide or isColumn and theme.sidebar - 32 or 210, 40, isPage and 1000 or 600)
 	elseif kind == "progress" then
 		local share = type(widget.width) == "string" and tonumber((widget.width --[[@as string]]):match("^[%d%.]+")) or nil
 		local isFixed = wide ~= nil
@@ -528,12 +558,14 @@ function options.fill(kit)
 		local has = {} ---@type table<string, true>
 		for _, name in ipairs(widget.buttons or places.BUTTONS) do has[name] = true end
 		local made, gap, tall = {}, theme:px(4), theme:px(34) ---@type wonderland.Element[], number, number
-		local cell = math.floor((kit.most - gap * 4) / 5)
-		for at, name in ipairs(places.BUTTONS) do
-			local isOn = has[name] == true
+		-- What opens beside the player opens nowhere else.
+		local known = area == "page:player" and PLAYER_BUTTONS or places.BUTTONS
+		local cell = math.floor((kit.most - gap * (#known - 1)) / #known)
+		for at, name in ipairs(known) do
+			local isOn, mark = has[name] == true, playerBar.markOf(name)
 			local function face(alpha) return sty():size(cell, tall):radius(theme:radius("sm", "controls")):align("center"):justify("center"):bg(theme:color(isOn and "accent" or "text", alpha)) end
 			made[at] = div():style(face(isOn and 1 or 0.08)):hover(face(isOn and 0.85 or 0.16)):onClick(edit("button", { name = name })):children(
-				iconGlyph(kit.ctx, name, theme:px(17), isOn and theme.accentInk or theme:color("faint"))
+				mark ~= nil and mark(app, kit.ctx, theme:px(17)) or iconGlyph(kit.ctx, name, theme:px(17), isOn and theme.accentInk or theme:color("faint"))
 			)
 		end
 		add(kit, "Buttons", div():style(sty():row():gap(gap):w(kit.most):h(tall)):children(made), tall)
@@ -546,6 +578,8 @@ function options.fill(kit)
 		if area == "playerBar" then pick(kit, "Slider", "slider", widget.slider == "open" and "open" or nil, { { "Comes out", nil }, { "Always there", "open" } }) end
 		amount(kit, "Size", "size", size or 30, 16, 60)
 		if widget.slider == "open" or area ~= "playerBar" then amount(kit, "Width", "width", wide or 100, 40, 300) end
+	elseif kind == "rating" then
+		amount(kit, "Size", "size", size or 16, 8, 40)
 	elseif kind == "open" then
 		amount(kit, "Size", "size", size or 30, 16, 60)
 	elseif kind == "back" or kind == "forward" or kind == "tasks" or kind == "settings" then

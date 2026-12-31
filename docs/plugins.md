@@ -196,6 +196,18 @@ with wonderland and `require("beat-ui")` components using `app:ui(window)`. A pa
 library through `app.services.library`, sends messages with `app:act(...)`, and gets its own state
 from `new`.
 
+A skin can put things around a page, and arrange it when the page says what it is made of. `parts` has each by name, with a
+`label`, an `icon`, a `view(app, page, window, width, widget, top)` and a `height` with the same arguments but the last. A part
+with a `height` isn't built while it is scrolled out of sight; one without answers its height after its element. `layout` is
+where they are without a skin:
+
+```lua
+page.parts = {
+	list = { label = "Downloads", icon = "library", height = |app, page, window, width| -> 400, view = |app, page, window, width| -> drawList(app, width) }
+}
+page.layout = { items = { { widget = "part", part = "list" } } }
+```
+
 ### `handle.overlay(name, surfaceOrModule)`
 
 An overlay has `new(app, params)` (return `nil` to refuse opening), optional `update`, `view`,

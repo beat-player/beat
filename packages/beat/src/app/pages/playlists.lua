@@ -181,6 +181,8 @@ end
 local smartTiles = {}
 ---@type wonderland.Element[]
 local ownTiles = {}
+-- What a part has none of that isn't about it.
+local NONE = {}
 
 -- What the New playlist tile is built from, written again each frame.
 ---@type beat.components.playlists.NewTileProps
@@ -383,18 +385,32 @@ function playlists.update(app, page, message)
 	return false
 end
 
+---@param ctx beat.ui.Context
+---@param title string
+---@return wonderland.Element
+local function heading(ctx, title)
+	sectionProps.title = title
+	return ui.section(ctx, sectionProps)
+end
+
+--- The page, or one of its parts by itself.
 ---@param app beat.App
 ---@param page beat.PageInstance<beat.PlaylistsState>
 ---@param window wonderland.RenderWindow
+---@param only "title"|"smart"|"own"|"tags"|nil
+---@param width number? # Of a part
+---@param hasHeading boolean?
 ---@return wonderland.Element
-function playlists.view(app, page, window)
+---@return number height
+local function build(app, page, window, only, width, hasHeading)
 	local state = page.state
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local mobile = metrics.mobile(app, window.width)
 	local taxonomy = app.services.collections.taxonomy
-	local content = metrics.contentWidth(app, window.width)
-	local tags = taxonomy:visibleTags()
+	local content = width or metrics.contentWidth(app, window.width)
+	local isAll = only == nil
+	local tags = (isAll or only == "tags") and taxonomy:visibleTags() or NONE
 
 	-- No create buttons up here: a playlist is made from the + tile that opens its own grid, and a
 	-- tag from the + pill at the end of the tags, so each is made where it will appear.
@@ -407,6 +423,7 @@ function playlists.view(app, page, window)
 		headerStyles.style = headerStyle
 	end
 	local header = text("Playlists"):style(headerStyle)
+	if only == "title" then return header, headerHeight end
 
 	-- Two across on a phone and at least four on a desktop, which is the ladder the shelves use
 	-- widened to the promise this page makes: the smart lists read as a row, not a column.
@@ -424,7 +441,7 @@ function playlists.view(app, page, window)
 	end
 	rowStyle = assert(rowStyle)
 
-	local smart = Smart.all()
+	local smart = (isAll or only == "smart") and Smart.all() or NONE
 	local smartCount = #smart
 	for at = 1, smartCount do
 		local playlist = smart[at]
@@ -433,9 +450,12 @@ function playlists.view(app, page, window)
 
 	-- The automatic playlist a tag carries is shown as the tag itself below; this grid is the
 	-- lists the listener chose to make.
-	ownTiles[1] = tile.newPlaylist(app, newTileProps)
-	local ownCount = 1
-	local listed = taxonomy.playlists
+	local ownCount = 0
+	if isAll or only == "own" then
+		ownTiles[1] = tile.newPlaylist(app, newTileProps)
+		ownCount = 1
+	end
+	local listed = (isAll or only == "own") and taxonomy.playlists or NONE
 	for at = 1, #listed do
 		local playlist = listed[at]
 		if playlist.autoTagId == nil then
@@ -587,76 +607,113 @@ function playlists.view(app, page, window)
 		lineWidth = lineWidth + (lineWidth > 0 and pillGap or 0) + usedWidth
 	end
 
-	-- The last pill makes a new tag: accent-edged like the New playlist tile, so the two ways to
-	-- make something look alike, and placed where the tag it makes will appear.
-	local newLabel = "New tag"
-	local newLabelStyles = styles.of(theme, "playlistsNewLabel", nameSize) --[[@as { base: wonderland.StyleBuilder?, label: wonderland.StyleBuilder?, width: number? }]]
-	local labelBase = newLabelStyles.base
-	if labelBase == nil then
-		labelBase = theme:s():text(nameSize):weight("semibold")
-		newLabelStyles.base = labelBase
-	end
-	local newLabelWidth = math.ceil(
-		(measure.width(app, newLabel, assert(labelBase)) or measure.estimate(newLabel, nameSize, 0.54)) + 1
-	)
-	local labelText = newLabelStyles.label
-	if labelText == nil or newLabelStyles.width ~= newLabelWidth then
-		labelText = theme:s():w(newLabelWidth):text(nameSize):weight("semibold"):fg(theme:color("accent"))
-		newLabelStyles.width, newLabelStyles.label = newLabelWidth, labelText
-	end
-	local newIconSize = theme:px(mobile and 18 or 15)
-	local newWidth = pillPadLeft + newIconSize + theme:px(6) + newLabelWidth + theme:px(14) + theme:stroke("controls") * 2
-	local parts = pillParts(theme, closeWidth, pillHeight, newWidth)
-	local newPill = div()
-		:style(assert(parts.newPill)):hover(assert(parts.newPillHover))
-		:onClick(NEW_TAG)
-		:children(
-			ui.icon(ctx, iconOf("add", newIconSize, theme:color("accent"))),
-			text(newLabel):style(assert(labelText))
-		)
-	if lineWidth > 0 and lineWidth + pillGap + newWidth > content then tagLine, lineWidth = flushTagLine(tagRows, tagLine, lineStyle) end
-	tagLine[#tagLine + 1] = newPill
-	lineWidth = lineWidth + (lineWidth > 0 and pillGap or 0) + newWidth
-	tagLine, lineWidth = flushTagLine(tagRows, tagLine, lineStyle)
-
-	local tagHeight = #tagRows * pillHeight + math.max(0, #tagRows - 1) * pillGap
-	if #tags == 0 then
-		-- With no tags yet the pill alone does not say what a tag is for.
-		local emptyStyles = styles.of(theme, "playlistsEmptyTags", emptyTagHeight) --[[@as { style: wonderland.StyleBuilder? }]]
-		local emptyStyle = emptyStyles.style
-		if emptyStyle == nil then
-			emptyStyle = theme:s():wrel(1.0):h(emptyTagHeight):text(theme:type("sm")):fg(theme:color("muted"))
-			emptyStyles.style = emptyStyle
+	local tagHeight = 0
+	if isAll or only == "tags" then
+		-- The last pill makes a new tag: accent-edged like the New playlist tile, so the two ways to
+		-- make something look alike, and placed where the tag it makes will appear.
+		local newLabel = "New tag"
+		local newLabelStyles = styles.of(theme, "playlistsNewLabel", nameSize) --[[@as { base: wonderland.StyleBuilder?, label: wonderland.StyleBuilder?, width: number? }]]
+		local labelBase = newLabelStyles.base
+		if labelBase == nil then
+			labelBase = theme:s():text(nameSize):weight("semibold")
+			newLabelStyles.base = labelBase
 		end
-		tagRows[#tagRows + 1] = text("A tag is also a smart playlist."):style(emptyStyle)
-		tagHeight = tagHeight + pillGap + emptyTagHeight
+		local newLabelWidth = math.ceil(
+			(measure.width(app, newLabel, assert(labelBase)) or measure.estimate(newLabel, nameSize, 0.54)) + 1
+		)
+		local labelText = newLabelStyles.label
+		if labelText == nil or newLabelStyles.width ~= newLabelWidth then
+			labelText = theme:s():w(newLabelWidth):text(nameSize):weight("semibold"):fg(theme:color("accent"))
+			newLabelStyles.width, newLabelStyles.label = newLabelWidth, labelText
+		end
+		local newIconSize = theme:px(mobile and 18 or 15)
+		local newWidth = pillPadLeft + newIconSize + theme:px(6) + newLabelWidth + theme:px(14) + theme:stroke("controls") * 2
+		local parts = pillParts(theme, closeWidth, pillHeight, newWidth)
+		local newPill = div()
+			:style(assert(parts.newPill)):hover(assert(parts.newPillHover))
+			:onClick(NEW_TAG)
+			:children(
+				ui.icon(ctx, iconOf("add", newIconSize, theme:color("accent"))),
+				text(newLabel):style(assert(labelText))
+			)
+		if lineWidth > 0 and lineWidth + pillGap + newWidth > content then tagLine, lineWidth = flushTagLine(tagRows, tagLine, lineStyle) end
+		tagLine[#tagLine + 1] = newPill
+		lineWidth = lineWidth + (lineWidth > 0 and pillGap or 0) + newWidth
+		tagLine, lineWidth = flushTagLine(tagRows, tagLine, lineStyle)
+
+		tagHeight = #tagRows * pillHeight + math.max(0, #tagRows - 1) * pillGap
+		if #tags == 0 then
+			-- With no tags yet the pill alone does not say what a tag is for.
+			local emptyStyles = styles.of(theme, "playlistsEmptyTags", emptyTagHeight) --[[@as { style: wonderland.StyleBuilder? }]]
+			local emptyStyle = emptyStyles.style
+			if emptyStyle == nil then
+				emptyStyle = theme:s():wrel(1.0):h(emptyTagHeight):text(theme:type("sm")):fg(theme:color("muted"))
+				emptyStyles.style = emptyStyle
+			end
+			tagRows[#tagRows + 1] = text("A tag is also a smart playlist."):style(emptyStyle)
+			tagHeight = tagHeight + pillGap + emptyTagHeight
+		end
 	end
 	local sectionHeight = theme:px(24)
 	local sectionGap = theme:space(18)
 	local smartHeight = gridHeightFor(smartCount, columns, tileHeight, gap)
 	local ownHeight = gridHeightFor(ownCount, columns, tileHeight, gap)
 
-	local children = { header }
-	local height = headerHeight
-	sectionProps.title = "Smart playlists"
-	children[#children + 1] = ui.section(ctx, sectionProps)
-	height = height + sectionGap + sectionHeight
-	children[#children + 1] = addGridRows(div():style(columnStyle(theme, smartHeight, gap)), smartTiles, smartCount, columns, rowStyle)
-	height = height + sectionGap + smartHeight
-	sectionProps.title = "Your playlists"
-	children[#children + 1] = ui.section(ctx, sectionProps)
-	height = height + sectionGap + sectionHeight
-	children[#children + 1] = addGridRows(div():style(columnStyle(theme, ownHeight, gap)), ownTiles, ownCount, columns, rowStyle)
-	height = height + sectionGap + ownHeight
-	sectionProps.title = "Tags"
-	children[#children + 1] = ui.section(ctx, sectionProps)
-	height = height + sectionGap + sectionHeight
-	children[#children + 1] = div():style(columnStyle(theme, tagHeight, pillGap)):children(tagRows)
-	height = height + sectionGap + tagHeight
+	local children = isAll and { header } or {}
+	local height = isAll and headerHeight or 0
+	local hasTitles = isAll or hasHeading ~= false
+	local before = isAll and sectionGap or 0
+	if isAll or only == "smart" then
+		if hasTitles then
+			children[#children + 1] = heading(ctx, "Smart playlists")
+			height = height + before + sectionHeight + sectionGap
+		end
+		children[#children + 1] = addGridRows(div():style(columnStyle(theme, smartHeight, gap)), smartTiles, smartCount, columns, rowStyle)
+		height = height + smartHeight
+	end
+	if isAll or only == "own" then
+		if hasTitles then
+			children[#children + 1] = heading(ctx, "Your playlists")
+			height = height + before + sectionHeight + sectionGap
+		end
+		children[#children + 1] = addGridRows(div():style(columnStyle(theme, ownHeight, gap)), ownTiles, ownCount, columns, rowStyle)
+		height = height + ownHeight
+	end
+	if isAll or only == "tags" then
+		if hasTitles then
+			children[#children + 1] = heading(ctx, "Tags")
+			height = height + before + sectionHeight + sectionGap
+		end
+		children[#children + 1] = div():style(columnStyle(theme, tagHeight, pillGap)):children(tagRows)
+		height = height + tagHeight
+	end
 
-	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
+	if isAll then app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height)) end
 
-	return div():style(columnStyle(theme, height, sectionGap)):children(children)
+	return div():style(columnStyle(theme, height, sectionGap)):children(children), height
 end
+
+---@param app beat.App
+---@param page beat.PageInstance<beat.PlaylistsState>
+---@param window wonderland.RenderWindow
+---@return wonderland.Element
+function playlists.view(app, page, window) return (build(app, page, window)) end
+
+---@param only "title"|"smart"|"own"|"tags"
+---@param label string
+---@param icon string
+---@return beat.PagePart
+local function part(only, label, icon)
+	return {
+		label = label,
+		icon = icon,
+		options = only ~= "title" and { "heading" } or nil,
+		view = function(app, page, window, width, widget) return build(app, page --[[@as beat.PageInstance<beat.PlaylistsState>]], window, only, width, widget.heading) end
+	}
+end
+
+playlists.needsLibrary = true
+playlists.parts = { title = part("title", "Title", "edit"), smart = part("smart", "Smart playlists", "playlists"), own = part("own", "Your playlists", "playlists"), tags = part("tags", "Tags", "edit") }
+playlists.layout = { gap = 18, items = { { widget = "part", part = "title" }, { widget = "part", part = "smart" }, { widget = "part", part = "own" }, { widget = "part", part = "tags" } } }
 
 return playlists
