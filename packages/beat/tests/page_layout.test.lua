@@ -275,11 +275,36 @@ if canRender then
 		test.equal(saved.problem, nil)
 		test.equal(saved.pages?.library?.items?.[1]?.part, "list")
 		test.equal(saved.pages?.home, nil, "only what changed is written")
+		-- The switch for a heading, as a press on it does it: off, and on again.
+		act("scene", { value = "home" })
+		local shelf = assert(state.layouts["page:home"]?.items?.[1])
+		act("down", { widget = shelf })
+		act("up")
+		---@return beat.CustomMessage
+		local function heading()
+			local found ---@type beat.CustomMessage?
+			local settingsList = require("beat.app.components.settings_list")
+			local real = settingsList.toggle
+			settingsList.toggle = function(app, props)
+				if props.onClick.key == "heading" then found = props.onClick --[[@as beat.CustomMessage]] end
+				return real(app, props)
+			end
+			App:refresh()
+			screen:draw()
+			settingsList.toggle = real
+			return assert(found)
+		end
+		for _, isShown in ipairs({ false, true, false, true }) do
+			App:act(heading())
+			screen:draw()
+			test.equal(shelf.heading ~= false, isShown)
+		end
+		act("scene", { value = "library" })
 		act("scroll", { by = 3 })
 		act("resetPage")
 		test.equal(parts("page:library"), "head list")
 		service:flush()
-		test.equal(files.parse("pages.json", assert(fs.read(file))).pages, nil)
+		test.equal(files.parse("pages.json", assert(fs.read(file))).pages?.library, nil)
 		App:act({ type = "dismiss" })
 		screen:close()
 		fs.delete(file)

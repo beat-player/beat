@@ -508,7 +508,7 @@ function options.fill(kit)
 			if option == "rows" then
 				amount(kit, "Rows", "rows", widget.rows or 1, 1, 6)
 			else
-				switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false and nil or widget.heading ~= false and false }))
+				switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false }))
 			end
 		end
 		local share = type(widget.width) == "string" and tonumber((widget.width --[[@as string]]):match("^[%d%.]+")) or nil
