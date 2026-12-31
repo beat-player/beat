@@ -2,6 +2,9 @@
 -- same thing that is sent, so the two can't differ.
 local presence = {}
 
+-- The icon of beat's application, for a song without a cover.
+presence.LOGO = "https://cdn.discordapp.com/app-icons/1588296043391615058/6645398064be01f46fe4bd71e7318546.png?size=512"
+
 ---@class beat.discord.Settings
 ---@field name "app"|"top"|"second" # What it says beside the person's name in a list
 ---@field top string
@@ -26,7 +29,7 @@ presence.DEFAULTS = {
 ---@field top string?
 ---@field second string?
 ---@field coverText string?
----@field cover string? # An address, or the name of a picture the application has
+---@field cover string? # The address of a picture
 ---@field startedAt number? # In seconds since 1970
 ---@field endsAt number?
 ---@field button { label: string, url: string }?
@@ -112,7 +115,7 @@ function presence.of(values, track, isPlaying, startedAt, cover)
 		second = second,
 		coverText = values.cover ~= "none" and line(presence.fill(values.coverText, track)) or nil,
 		-- The one of the application until there is one of the album.
-		cover = values.cover == "album" and (cover or "beat") or values.cover == "logo" and "beat" or nil,
+		cover = values.cover == "album" and (cover or presence.LOGO) or values.cover == "logo" and presence.LOGO or nil,
 		startedAt = isTimed and startedAt or nil,
 		endsAt = isTimed and values.time == "bar" and track.duration > 0 and startedAt + track.duration or nil,
 		button = buttonOf(values, track)

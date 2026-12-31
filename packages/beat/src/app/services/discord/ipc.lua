@@ -108,7 +108,7 @@ local function unixSocket()
 	return {
 		open = function(name)
 			for _, folder in ipairs(foldersOf()) do
-				for _, inside in ipairs({ "", "app/com.discordapp.Discord/", "snap.discord/", ".flatpak/com.discordapp.Discord/xdg-run/", ".flatpak/dev.vencord.Vesktop/xdg-run/" }) do
+				for _, inside in ipairs({ "", "app/com.discordapp.Discord/", "snap.discord/", "app/dev.vencord.Vesktop/", ".flatpak/com.discordapp.Discord/xdg-run/", ".flatpak/dev.vencord.Vesktop/xdg-run/" }) do
 					local handle = connect(folder .. "/" .. inside .. name)
 					if handle ~= nil then return handle end
 				end

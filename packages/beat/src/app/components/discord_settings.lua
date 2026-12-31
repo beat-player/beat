@@ -45,14 +45,14 @@ local function submitted() return nil end
 local OPEN_PORTAL = { type = "openURL", url = "https://discord.com/developers/applications" }
 
 ---@param service beat.DiscordService
+---@param isPlaying boolean
 ---@return string
-local function statusText(service)
+local function statusText(service, isPlaying)
 	local status = service.status
 	if status == "connected" then return "Connected" .. (service.person ~= nil and " as " .. service.person or "") end
 	if status == "connecting" then return "Connecting…" end
 	if status == "refused" then return "Discord doesn't know this application ID" end
-	if status == "setup" then return "Add an application ID below to connect" end
-	return "Discord isn't open, or nothing is playing"
+	return isPlaying and "Can't find Discord. In Vesktop, turn on Rich Presence in its settings first." or "Connects when you play something"
 end
 
 ---@param theme beat.Theme
@@ -101,7 +101,7 @@ local function profile(app, theme, shown, track, position, width, height)
 	local body = div():style(sty():row():w(width - pad * 2):h(art):gap(gap):align("center"))
 	if hasCover then
 		local library = app.services.library.current
-		local album = shown.cover ~= "beat" and library ~= nil and library:album(track.albumId) or nil
+		local album = shown.cover ~= presence.LOGO and library ~= nil and library:album(track.albumId) or nil
 		-- Until the cover is found out there, or without one, it is the picture of the application.
 		local values = app.services.settings:plugin("discord")
 		if album == nil and values.cover == "album" and library ~= nil then album = library:album(track.albumId) end
@@ -111,7 +111,7 @@ local function profile(app, theme, shown, track, position, width, height)
 	body:children(lines)
 
 	local card = div():style(sty():column():w(width):h(height):pad(pad):gap(theme:px(8)):radius(theme:px(8)):bg(CARD)):children(
-		text("Listening to beat"):style(theme:s():h(theme:px(16)):text(theme:px(12)):weight("bold"):fg(SOFT)),
+		text("Listening to Beat"):style(theme:s():h(theme:px(16)):text(theme:px(12)):weight("bold"):fg(SOFT)),
 		body
 	)
 	if shown.button ~= nil then
@@ -131,7 +131,7 @@ end
 local function member(theme, name, shown, width)
 	local pad, size, gap = theme:px(10), theme:px(34), theme:px(10)
 	local room = width - pad * 2 - size - gap
-	local said = "beat"
+	local said = "Beat"
 	if shown?.name == "top" and shown?.top ~= nil then said = assert(shown?.top) elseif shown?.name == "second" and shown?.second ~= nil then said = assert(shown?.second) end
 	local words = div():style(sty():column():w(room):h(theme:px(LIST_HEIGHT)):gap(theme:px(2)):justify("center")):children(text(name):style(ink(theme, room, 14, INK, "medium")))
 	if shown ~= nil then words:children(text("Listening to " .. said):style(ink(theme, room, 12, FAINT, "regular"))) end
@@ -146,9 +146,8 @@ local function member(theme, name, shown, width)
 end
 
 ---@param values beat.discord.Settings
----@param hasApplication boolean
 ---@return string[]
-local function rowsOf(values, hasApplication)
+local function rowsOf(values)
 	local rows = { "top", "second", "name", "cover" } ---@type string[]
 	if values.cover ~= "none" then rows[#rows + 1] = "coverText" end
 	rows[#rows + 1] = "time"
@@ -156,8 +155,7 @@ local function rowsOf(values, hasApplication)
 	rows[#rows + 1] = "button"
 	if values.button ~= "none" then rows[#rows + 1] = "buttonLabel" end
 	if values.button == "own" then rows[#rows + 1] = "buttonUrl" end
-	-- Without one of beat's own nothing works before this is said.
-	table.insert(rows, hasApplication and #rows + 1 or 1, "application")
+	rows[#rows + 1] = "application"
 	return rows
 end
 
@@ -168,11 +166,11 @@ local LABELS = {
 }
 ---@type table<string, string>
 local HINTS = {
-	top = "{title}", second = "{artist}", coverText = "{album}", buttonLabel = "What the button says", buttonUrl = "https://", application = "From Discord's developer page"
+	top = "{title}", second = "{artist}", coverText = "{album}", buttonLabel = "What the button says", buttonUrl = "https://", application = "Only to use your own instead of beat's"
 }
 ---@type table<string, string[][]>
 local CHOICES = {
-	name = { { "Top line", "top" }, { "Second line", "second" }, { "beat", "app" } },
+	name = { { "Top line", "top" }, { "Second line", "second" }, { "Beat", "app" } },
 	cover = { { "Album cover", "album" }, { "beat's logo", "logo" }, { "None", "none" } },
 	time = { { "Progress bar", "bar" }, { "Time played", "elapsed" }, { "None", "none" } },
 	paused = { { "Hide it", "hide" }, { "Say paused", "show" } },
@@ -224,7 +222,7 @@ return {
 
 		local isOn = service.status == "connected"
 		local dot = theme:px(8)
-		local note = isHidden and isOn and "Paused, so nothing is shown now" or statusText(service)
+		local note = isHidden and isOn and "Paused, so nothing is shown now" or statusText(service, track ~= SAMPLE and playback.player:isPlaying())
 		local column = div():style(sty():column():w(width):gap(gap)):children(
 			div():style(sty():row():w(width):h(theme:px(STATUS) - gap):gap(theme:px(8)):align("center")):children(
 				div():style(sty():size(dot, dot):radius(dot / 2):bg(theme:color(isOn and "success" or service.status == "refused" and "danger" or "faint"))),
@@ -235,7 +233,7 @@ return {
 
 		local label = math.min(theme:px(LABEL), math.floor(width * 0.35))
 		local room = width - label - gap
-		for _, key in ipairs(rowsOf(values, service:hasOwnApplication())) do
+		for _, key in ipairs(rowsOf(values)) do
 			local control ---@type wonderland.Element
 			local choices = CHOICES[key]
 			if choices ~= nil then
@@ -267,7 +265,7 @@ return {
 	---@param ctx beat.PluginSettingsContext
 	height = function(app, ctx)
 		local theme, values = app.services.appearance.theme, ctx.values --[[@as beat.discord.Settings]]
-		local gap, rows = theme:px(GAP), #rowsOf(values, serviceOf(app):hasOwnApplication())
+		local gap, rows = theme:px(GAP), #rowsOf(values)
 		local pictures = theme:px(cardHeight(values)) + (isWide(theme, ctx.width) and 0 or gap + theme:px(LIST_HEIGHT))
 		return theme:px(STATUS) + pictures + rows * (theme:px(ROW) + gap) + gap + theme:px(NOTE) * #NOTES
 	end

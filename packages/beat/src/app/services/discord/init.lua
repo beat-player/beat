@@ -4,8 +4,8 @@ local Covers = require("beat.app.services.discord.covers")
 local Ipc = require("beat.app.services.discord.ipc")
 local presence = require("beat.app.services.discord.presence")
 
--- beat's own application on Discord, which is what says "beat" there. Empty until there is one.
-local APPLICATION = ""
+-- beat's own application on Discord, which is what says "Beat" there.
+local APPLICATION = "1588296043391615058"
 -- How long until it is looked for again after it wasn't there.
 local RETRY = 15
 -- It takes five in twenty seconds and leaves the rest.
@@ -15,7 +15,7 @@ local SETTLE, SETTLE_TYPING = 0.4, 1.2
 -- How far the song has to be from where it was going to be, to have been moved.
 local JUMP = 2
 
----@alias beat.discord.Status "setup"|"waiting"|"connecting"|"connected"|"refused"
+---@alias beat.discord.Status "waiting"|"connecting"|"connected"|"refused"
 
 ---@class beat.DiscordService: beat.Service
 ---@field settings beat.SettingsService
@@ -58,10 +58,6 @@ function Discord:applicationId()
 	return own or APPLICATION
 end
 
---- Whether there is one of beat's, so that no one has to bring theirs.
----@return boolean
-function Discord:hasOwnApplication() return APPLICATION ~= "" end
-
 --- What is shown of the song that is on now.
 ---@return beat.discord.Shown?
 function Discord:shown()
@@ -95,7 +91,8 @@ function Discord:hear(messages, now)
 		if message.evt == "READY" then
 			local user = data?.user --[[@as table<string, unknown>?]]
 			local name = type(user?.global_name) == "string" and user?.global_name or user?.username
-			self.status, self.person, self.problem = "connected", type(name) == "string" and name or nil, nil
+			-- Vesktop answers without saying who it is.
+			self.status, self.person, self.problem = "connected", type(name) == "string" and name:lower() ~= "arrpc" and name or nil, nil
 			self.dueAt = now
 		elseif message.code ~= nil then
 			-- It ends the talk itself after this: there is no such application.
@@ -115,11 +112,6 @@ function Discord:connect(now, isWanted)
 		self:disconnect()
 		self.retryAt, self.status = 0, "waiting"
 	end
-	if application == "" then
-		self.status = "setup"
-		return
-	end
-	if self.status == "setup" then self.status, self.retryAt = "waiting", 0 end
 	local ipc = self.ipc
 	if ipc ~= nil then
 		self:hear(ipc:receive(), now)
@@ -159,7 +151,7 @@ function Discord:step(now)
 	local status, person, problem = self.status, self.person, self.problem
 	self:connect(now, isPlaying)
 	local hasChanged = status ~= self.status or person ~= self.person or problem ~= self.problem
-	if self.status ~= "connected" then return hasChanged, self.ipc ~= nil and 0.1 or isPlaying and self.status ~= "setup" and RETRY or false end
+	if self.status ~= "connected" then return hasChanged, self.ipc ~= nil and 0.1 or isPlaying and RETRY or false end
 
 	if self.dueAt == nil then return hasChanged, false end
 	if now < self.dueAt then return hasChanged, self.dueAt - now end

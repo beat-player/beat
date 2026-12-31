@@ -215,6 +215,13 @@ if ffi.os ~= "Windows" then
 		discord.close()
 	end)
 
+	test.it("is connected to a Vesktop, which doesn't say who it is", function()
+		local own = service()
+		own:hear({ { evt = "READY", data = { user = { username = "arrpc", global_name = "arRPC" } } } }, 100)
+		test.equal(own.status, "connected")
+		test.equal(own.person, nil)
+	end)
+
 	test.it("says that an application isn't known, and tries another at once", function()
 		local discord = fake()
 		local own, _, _, _, values = service({ application = "1" })
@@ -230,8 +237,7 @@ if ffi.os ~= "Windows" then
 		test.equal(own.status, "connecting")
 		values.application = "not a number"
 		own:step(131)
-		test.equal(own.status, "setup")
-		test.equal(own.ipc, nil)
+		test.equal(own.application, "1588296043391615058", "what is no number is beat's own")
 		own:close()
 		discord.close()
 	end)
