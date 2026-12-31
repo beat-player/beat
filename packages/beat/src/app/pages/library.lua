@@ -40,6 +40,7 @@ local memo = wonderland.memo
 
 --- The header's second line, kept with the counts it names.
 ---@class beat.LibrarySummary
+---@field list beat.Album[]?
 ---@field albums number?
 ---@field tracks number?
 ---@field text string
@@ -157,8 +158,39 @@ end
 ---@type beat.PageSurface
 local libraryPage = {}
 
+-- What there can be of it rather than all.
+local KINDS = { genre = true, year = true, recent = true }
+
+---@param _ beat.App
+---@param saved beat.SavedPageInput
 ---@return beat.Route
-function libraryPage.restore() return { kind = "library" } end
+function libraryPage.restore(_, saved)
+	local by, value = saved?.by, saved?.value
+	if type(by) ~= "string" or not KINDS[by] then return { kind = "library" } end
+	if by == "genre" and type(value) ~= "string" or by == "year" and type(value) ~= "number" then return { kind = "library" } end
+	return { kind = "library", by = by, value = value } --[[@as beat.Route]]
+end
+
+---@param page beat.PageKey
+---@return string
+function libraryPage.key(page) return page.by ~= nil and "library:" .. page.by .. ":" .. tostring(page.value) or "library" end
+
+---@param _ beat.App
+---@param page beat.PageInstance
+---@return beat.SavedPage
+function libraryPage.save(_, page) return { kind = "library", by = page.by, value = page.value } end
+
+---@class beat.LibraryState: beat.PageState
+---@field sort string? # What the ones added last are in the order of, once that is chosen
+
+---@return beat.LibraryState
+function libraryPage.new() return {} end
+
+--- The order a page is in. What was added last begins with the last, whatever the library is in.
+---@param app beat.App
+---@param page beat.PageInstance
+---@return string
+local function orderOf(app, page) return page.by == "recent" and (page.state.sort --[[@as string?]] or "recent") or app.services.settings.values.sort end
 
 local SORT_LABELS = {
 	title = "Title",
@@ -247,6 +279,7 @@ end
 ---@field controls wonderland.StyleBuilder
 ---@field header wonderland.StyleBuilder
 ---@field titleStyle wonderland.StyleBuilder
+---@field titleText string
 ---@field summaryStyle wonderland.StyleBuilder
 ---@field summaryText string
 ---@field labelText string
@@ -261,7 +294,7 @@ local headerVersion
 local function buildHeader()
 	local s = headerBuild
 	local titleBlock = div():style(s.titleBlock):children(
-		text("Library"):style(s.titleStyle),
+		text(s.titleText):style(s.titleStyle),
 		text(s.summaryText):style(s.summaryStyle)
 	)
 	local controls = div():style(s.controls):children(
@@ -289,6 +322,11 @@ function libraryPage.update(app, page, message)
 		app.services.settings:changed()
 		return true
 	elseif message.type == "sort" then
+		if page.by == "recent" then
+			page.state.sort = message.value or "recent"
+			app:refresh()
+			return true
+		end
 		app.services.settings.values.sort = message.value or "title"
 		app.services.settings:changed()
 		return true
@@ -306,8 +344,9 @@ function libraryPage.view(app, page, window)
 	if library == nil then
 		return libraryEmpty.view(app, ctx)
 	end
-	local albums = app.services.library:sorted(app.services.settings.values.sort)
-	if #albums == 0 then
+	local sort = orderOf(app, page)
+	local albums = page.by ~= nil and app.services.library:some(sort, page.by, page.value) or app.services.library:sorted(sort)
+	if #library.albums == 0 then
 		return libraryEmpty.view(app, ctx)
 	end
 	local content = metrics.contentWidth(app, window.width)
@@ -342,10 +381,16 @@ function libraryPage.view(app, page, window)
 		textStyles.summary = summaryStyle
 	end
 	local summary = styles.of(theme, "librarySummary") --[[@as beat.LibrarySummary]]
-	if summary.albums ~= #albums or summary.tracks ~= #library.tracks then
-		summary.albums, summary.tracks = #albums, #library.tracks
-		summary.text = format.count(#albums, "album") .. ", " .. format.count(#library.tracks, "track")
+	if summary.list ~= albums or summary.albums ~= #albums or summary.tracks ~= #library.tracks then
+		summary.list, summary.albums, summary.tracks = albums, #albums, #library.tracks
+		local tracks = #library.tracks
+		if page.by ~= nil then
+			tracks = 0
+			for _, album in ipairs(albums) do tracks = tracks + #album.tracks end
+		end
+		summary.text = format.count(#albums, "album") .. ", " .. format.count(tracks, "track")
 	end
+	local title = page.by == nil and "Library" or page.by == "recent" and "Recently added" or tostring(page.value)
 
 	local blockWidth = stacked and content or titleWidth
 	local kept = chrome[stacked and 1 or 2]
@@ -361,7 +406,6 @@ function libraryPage.view(app, page, window)
 		chrome[stacked and 1 or 2] = kept
 	end
 
-	local sort = app.services.settings.values.sort
 	local narrow = sortWidth < theme:px(130)
 	local label = styles.of(theme, "librarySortLabel") --[[@as beat.LibrarySortLabel]]
 	if label.sort ~= sort or label.narrow ~= narrow then
@@ -392,7 +436,8 @@ function libraryPage.view(app, page, window)
 		or version.viewWidth ~= viewWidth
 		or version.list ~= list
 		or version.view ~= view.view
-		or version.sort ~= view.sort
+		or version.sort ~= sort
+		or version.title ~= title
 		or version.revision ~= app.services.settings.revision
 		or version.albums ~= #albums
 		or version.tracks ~= #library.tracks
@@ -414,7 +459,8 @@ function libraryPage.view(app, page, window)
 			viewWidth = viewWidth,
 			list = list,
 			view = view.view,
-			sort = view.sort,
+			sort = sort,
+			title = title,
 			revision = app.services.settings.revision,
 			albums = #albums,
 			tracks = #library.tracks,
@@ -426,6 +472,7 @@ function libraryPage.view(app, page, window)
 	headerBuild.app, headerBuild.ctx = app, ctx
 	headerBuild.titleBlock, headerBuild.controls, headerBuild.header = kept.titleBlock, kept.controls, kept.header
 	headerBuild.titleStyle, headerBuild.summaryStyle = titleStyle, summaryStyle
+	headerBuild.titleText = title
 	headerBuild.summaryText, headerBuild.labelText = assert(summary.text), label.text
 	headerBuild.sortWidth, headerBuild.viewWidth, headerBuild.list = sortWidth, viewWidth, list
 	local header = memo("library.header", version, buildHeader)

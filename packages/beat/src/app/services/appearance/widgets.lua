@@ -41,6 +41,8 @@ widgets.MOST = 40
 ---@field count number? # How many playlists
 ---@field heading boolean?
 ---@field create boolean? # Whether there is a button for a new one under them
+---@field menus string[]? # Which menus a menu bar has
+---@field branches string[]? # And what a tree of the library has
 
 --- Which of the window's parts a list of widgets is for.
 ---@alias beat.WidgetArea "playerBar"|"topbarLayout"|"sidebarLayout"
@@ -178,6 +180,28 @@ local function pages(value)
 	return list[1] ~= nil and list or nil
 end
 
+--- What a tree of the library can have, in the order it has it.
+---@type string[]
+widgets.BRANCHES = { "recent", "artists", "albums", "genres", "years", "playlists" }
+---@type string[]
+widgets.MENUS = { "file", "view", "play", "tools", "help" }
+
+--- A check for a list of a few names, each once at most.
+---@param known string[]
+---@return fun(value: unknown): unknown
+local function someOf(known)
+	return function(value)
+		if type(value) ~= "table" then return nil end
+		local list, isLeft = {}, {} ---@type string[], table<unknown, true?>
+		for _, name in ipairs(known) do isLeft[name] = true end
+		for at, name in ipairs(value --[[@as unknown[] ]]) do
+			if not isLeft[name] then return nil end
+			isLeft[name], list[at] = nil, name --[[@as string]]
+		end
+		return list[1] ~= nil and list or nil
+	end
+end
+
 -- What a button can look like, besides the names of the buttons.
 local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, next = true, ["repeat"] = true, repeatOn = true }
 
@@ -221,6 +245,8 @@ local RULES = {
 	links = { pages = pages, labels = boolean },
 	playlists = { count = { 0, 12 }, heading = boolean, create = boolean },
 	divider = {},
+	menu = { menus = someOf(widgets.MENUS) },
+	tree = { branches = someOf(widgets.BRANCHES) },
 	back = { size = { 16, 80 } },
 	forward = { size = { 16, 80 } },
 	search = { width = width },
@@ -232,7 +258,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -500, 500 }
 -- In what order they are written.
-local ORDER = { "show", "file", "digits", "buttons", "pages", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
+local ORDER = { "show", "file", "digits", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -327,7 +353,7 @@ widgets.ORDER = { "topbarLayout", "sidebarLayout", "playerBar" }
 ---@param area beat.WidgetArea
 ---@param kind string
 ---@return boolean
-function widgets.fits(area, kind) return kind ~= "playlists" or area == "sidebarLayout" end
+function widgets.fits(area, kind) return kind ~= "playlists" and kind ~= "tree" or area == "sidebarLayout" end
 
 ---@param list beat.Widget[]
 ---@param is fun(widget: beat.Widget): boolean
@@ -358,6 +384,11 @@ end
 ---@return boolean
 function widgets.isSettings(widget)
 	if widget.widget == "settings" then return true end
+	if widget.widget == "menu" then
+		for _, menu in ipairs(widget.menus or widgets.MENUS) do
+			if menu == "tools" then return true end
+		end
+	end
 	for _, page in ipairs(widget.widget == "links" and widget.pages or {}) do
 		if page == "settings" then return true end
 	end
@@ -400,7 +431,7 @@ local function written(widget, indent)
 	local parts = { '"widget": ' .. json.encode(widget.widget) }
 	for _, key in ipairs(ORDER) do
 		local value = fields[key]
-		if (key == "buttons" or key == "pages") and type(value) == "table" then
+		if type(value) == "table" then
 			local names = {}
 			for at, name in ipairs(value --[[@as string[] ]]) do names[at] = json.encode(name) end
 			parts[#parts + 1] = '"' .. key .. '": [' .. table.concat(names, ", ") .. "]"

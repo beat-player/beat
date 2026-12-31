@@ -270,6 +270,14 @@ local function nameView(kit, card, width)
 		name:onClick(rename)
 		if own + theme:px(40) < width then line:children(ui.iconButton(kit.ctx, { name = "edit", size = theme:px(28), onClick = rename, key = "themes.rename" })) end
 	end
+	-- What it is, for as many words as there is room for after the name.
+	local left = width - own - (card.own and theme:px(40) or 0)
+	for _, tag in ipairs(card.tags or {}) do
+		local badge, wide = settingsList.badge(kit.app, tag)
+		left = left - wide - theme:px(6)
+		if left < 0 then break end
+		line:children(badge)
+	end
 	return line
 end
 
@@ -288,16 +296,14 @@ local function current(kit, card)
 	local picture, tall = themePicture.view(theme, card.look, width, false)
 	local words = inside - width - gap
 	local high = theme:px(44)
-	local small = theme:s():w(words):text(theme:type("sm")):fg(theme:color(card.note ~= nil and "danger" or "muted")):ellipsis()
-	local note = card.note or isOwn and "Your skin" or file ~= nil and "From the " .. (file.plugin or "") .. " plugin" or "Comes with beat"
 
 	local buttons = div():style(sty():row():w(words):h(high):gap(theme:px(8)):align("center"))
 	if ctx.mobile then
 		buttons:children(ui.button(ctx, { label = isOwn and "New skin" or "Make a copy", onClick = CREATE, height = high, width = math.min(words - (isOwn and theme:px(92) or 0), theme:px(150)) }))
 	else
 		buttons:children(ui.button(ctx, { label = isOwn and "Edit skin" or "Copy and edit", icon = "edit", variant = "primary", onClick = EDIT, height = high, width = theme:px(170), key = "themes.edit" }))
-		if words > theme:px(isOwn and 520 or 430) then
-			buttons:children(text(isOwn and "Ctrl+Shift+S, from anywhere" or "beat's own stay as they are"):style(theme:s():text(theme:type("sm")):fg(theme:color("faint"))))
+		if isOwn and words > theme:px(520) then
+			buttons:children(text("Ctrl+Shift+S, from anywhere"):style(theme:s():text(theme:type("sm")):fg(theme:color("faint"))))
 		end
 	end
 	if isOwn then
@@ -306,7 +312,8 @@ local function current(kit, card)
 		end
 		buttons:children(ui.button(ctx, { label = "Remove", variant = "quiet", onClick = { type = "open", overlay = "theme_delete", theme = card.id }, height = high, width = theme:px(84), key = "themes.remove" }))
 	end
-	local line = math.ceil(theme:type("sm") * 1.4)
+	-- What is wrong with its file, if anything is.
+	local line = card.note ~= nil and math.ceil(theme:type("sm") * 1.4) or 0
 	local content = theme:px(36) + line + theme:px(16) + high
 	local inner = math.max(tall, content)
 	local height = inner + pad * 2 + stroke * 2
@@ -316,7 +323,7 @@ local function current(kit, card)
 		picture,
 		div():style(sty():column():w(words):h(content)):children(
 			nameView(kit, card, words),
-			div():style(sty():h(line + theme:px(16))):children(text(note):style(small)),
+			div():style(sty():h(line + theme:px(16))):children(text(card.note or ""):style(theme:s():w(words):text(theme:type("sm")):fg(theme:color("danger")):ellipsis())),
 			buttons
 		)
 	), height
@@ -341,7 +348,7 @@ local function cardView(kit, card, width)
 			text(card.name):style(theme:s():w(width):pad(0, 0, 0, theme:px(2)):text(theme:type("sm")):weight("semibold")
 				:fg(theme:color(card.note ~= nil and "danger" or isOn and "text" or "muted")):ellipsis())
 		))
-	if card.own then element:onContextMenu({ type = "open", overlay = "theme_rename", theme = card.id }) end
+	element:onContextMenu({ type = "open", overlay = "menu", menu = "skin", theme = card.id })
 	-- Straight into it, without going by the top of the page.
 	if kit.over == card.id and not kit.ctx.mobile then
 		local size, inset = theme:px(30), theme:px(6)

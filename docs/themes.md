@@ -41,6 +41,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | Key | |
 |---|---|
 | `name` | What beat calls it. The file's name if you leave it out. |
+| `tags` | Up to four words on what it is, like `["Winamp"]`, shown beside its name. |
 | `base` | `night`, `day` or `amoled`. Colors you leave out come from it. |
 | `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. |
 | `border` | How thick lines are, from 0 to 6. The default is 2. |
@@ -262,18 +263,20 @@ The top bar has `left`, `center` and `right`, and can have a `height` (40 to 160
 sidebar has a `top` and a `bottom`, each a list from top to bottom, and can have a `padding`, a `gap` and an `align`: where
 what is narrower than it goes. How wide it is stays `sidebar`.
 
-These widgets are for the app rather than for what is playing. They can be in the player bar too, except for `playlists`.
+These widgets are for the app rather than for what is playing. They can be in the player bar too, except for `playlists` and `tree`.
 
 | Widget | What it can be told |
 |---|---|
 | `logo` | |
 | `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons. Under each other in the sidebar, and side by side anywhere else. |
 | `playlists` | The ones played last: `count` (up to 12), `heading` and `create`, `false` to leave out the name over them or the button for a new one. Only in the sidebar. |
+| `menu` | Menus like old programs had. `menus`, any of `file`, `view`, `play`, `tools` and `help`. |
+| `tree` | The library as a tree, in all the room there is. `branches`, any of `recent`, `artists`, `albums`, `genres`, `years` and `playlists`. Only in the sidebar. |
 | `search` | `width`. It takes all the room there is without one. |
 | `back`, `forward`, `tasks`, `settings` | `size`. Tasks shows only while there are some. |
 | `divider` | A line |
 
-A skin can't leave out the settings: without a way to them in the top bar or the sidebar, their button is put in the top bar.
+A skin can't leave out the settings: without a way to them in the top bar or the sidebar (the `tools` menu is one), their button is put in the top bar.
 When the sidebar is folded in or too low, what matters least in it is left out.
 
 ## Saying a color

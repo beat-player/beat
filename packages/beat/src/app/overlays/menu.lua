@@ -7,6 +7,8 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local popup = require("beat.app.components.popup")
 local styleCache = require("beat.app.components.helpers.styles")
+local metrics = require("beat.app.components.helpers.metrics")
+local platform = require("beat.platform")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -22,7 +24,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field at { theme: beat.Theme, width: number, height: number, x: number, y: number, style: wonderland.StyleBuilder }? # The box that places the panel, kept for this opening
 
 -- Each menu keeps the width it had when it was its own overlay: enough for its longest entry.
-local WIDTH = { album = 218, track = 210, playlist = 196, shuffle = 210, skip = 210 }
+local WIDTH = { album = 218, track = 210, playlist = 196, shuffle = 210, skip = 210, skin = 190 }
 
 -- The glyph column of a menu row. Every row leads with the same square, whether or not a plugin
 -- gave its action an icon, so the titles line up down the menu.
@@ -383,6 +385,22 @@ local function fixedView(app, state, window, entries, messages, widthUnits, acti
 	return framed(app, state, styles, panel, width, height, x, y)
 end
 
+--- What can be done with a skin from its picture. The ones beat and plugins bring are not changed, only copied.
+---@param app beat.App
+---@param id string
+---@return beat.MenuAction[]
+local function skinEntries(app, id)
+	local file = app.services.appearance:fileFor(id)
+	local isOwn, isMobile = file ~= nil and file.plugin == nil, app.window ~= nil and metrics.mobile(app, app.window.width)
+	local entries = {} ---@type beat.MenuAction[]
+	if not isMobile then entries[1] = { title = isOwn and "Edit" or "Copy and edit", icon = "edit", message = { type = "editSkin", id = id } } end
+	if not isOwn then return entries end
+	entries[#entries + 1] = { title = "Rename", icon = "tag", message = { type = "open", overlay = "theme_rename", theme = id } }
+	if not isMobile and not platform.web then entries[#entries + 1] = { title = "Share", icon = "folder", message = { type = "shareSkin", id = id } } end
+	entries[#entries + 1] = { title = "Remove", icon = "close", tone = "danger", message = { type = "open", overlay = "theme_delete", theme = id } }
+	return entries
+end
+
 ---@class beat.MenuOverlay: beat.OverlaySurface
 local menu = { light = true, leaves = true }
 
@@ -410,6 +428,16 @@ function menu.new(app, params)
 		local messages = menuName == "skip" and SKIP_MESSAGES or messagesFor(source, id)
 		---@type beat.MenuState
 		return { menu = menuName, id = id or 0, source = source, x = x, y = y, messages = messages }
+	end
+
+	if menuName == "skin" then
+		local entries = type(params.theme) == "string" and skinEntries(app, params.theme --[[@as string]]) or {}
+		if entries[1] == nil then return nil end
+		if x == nil or y == nil then
+			local pointer = app.layoutPlugin ~= nil and app.window ~= nil and app.layoutPlugin:pointer(app.window) or nil
+			x, y = pointer?.x or 0, pointer?.y or 0
+		end
+		return { menu = menuName, x = x, y = y, entries = entries }
 	end
 
 	local context = CONTEXT[menuName]

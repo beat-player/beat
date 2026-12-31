@@ -141,12 +141,24 @@ test.skipIf(not canRender)("leaving the field is being done with the name", func
 	screen:close()
 end)
 
-test.skipIf(not canRender)("a right click on a theme asks for its name", function()
+test.skipIf(not canRender)("a right click on a theme has what can be done with it", function()
 	local screen = themesScreen()
 	local name = assert(textCentre(screen, "Reef"))
 	screen:event({ name = "mousePress", window = screen.window, x = name.x, y = name.y - 60, button = 3 })
 	screen:draw()
-	test.truthy(App:overlay("theme_rename"), "anywhere on its card")
+	test.truthy(App:overlay("menu"), "anywhere on its card")
+	test.falsy(App:overlay("theme_rename"), "and nothing is asked before it is chosen")
+	-- Until it is all the way out.
+	for _ = 1, 30 do
+		App.services.motion:step(wonderland.time.now())
+		require("threading").sleep(10)
+		screen:draw()
+	end
+	test.truthy(textCentre(screen, "Remove"))
+	local rename = assert(textCentre(screen, "Rename"))
+	screen:click(rename.x, rename.y)
+	screen:draw()
+	test.truthy(App:overlay("theme_rename"))
 	press(screen, "s", "s")
 	local cancel = assert(textCentre(screen, "Cancel"))
 	screen:click(cancel.x, cancel.y)

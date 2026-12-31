@@ -226,8 +226,15 @@ options.PARTS = {
 	messages = { label = "Warnings", colors = { "danger", "warning", "success" } }
 }
 local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "controls", "displays", "panels", "messages" }
+-- What a menu bar and a tree can have, by what a skin calls it.
+---@type table<string, string>
+local NAMES = {
+	file = "File", view = "View", play = "Play", tools = "Tools", help = "Help",
+	recent = "Recently added", artists = "Artists", albums = "Albums", genres = "Genres", years = "Years", playlists = "Playlists"
+}
+
 -- Which of those says how a widget looks.
-local LOOKS = { controls = "play", links = "rows", playlists = "rows", search = "fields" }
+local LOOKS = { controls = "play", links = "rows", playlists = "rows", tree = "rows", menu = "menus", search = "fields" }
 
 --- Something the skin has a message for already, as one step to undo.
 ---@param key string
@@ -542,6 +549,19 @@ function options.fill(kit)
 			switch(kit, page.label, isOn, edit("page", { name = page.name, value = not isOn }))
 		end
 		if not isColumn then switch(kit, "Names", widget.labels ~= false, edit("set", { key = "labels", value = widget.labels == false })) end
+	elseif kind == "menu" or kind == "tree" then
+		local key = kind == "menu" and "menus" or "branches"
+		local all, said = kind == "menu" and widgets.MENUS or widgets.BRANCHES, widget.menus or widget.branches
+		local has = {} ---@type table<string, true>
+		for _, name in ipairs(said or all) do has[name] = true end
+		for _, name in ipairs(all) do
+			local list = {} ---@type string[]
+			for _, other in ipairs(all) do
+				if (has[other] == true) ~= (other == name) then list[#list + 1] = other end
+			end
+			-- Not the last of them: without any there is nothing there to take hold of.
+			switch(kit, NAMES[name] or name, has[name] == true, edit("set", { key = key, value = list[1] ~= nil and list or said }))
+		end
 	elseif kind == "playlists" then
 		amount(kit, "How many", "count", widget.count or 3, 0, 12)
 		switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false }))

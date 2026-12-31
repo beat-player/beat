@@ -26,7 +26,7 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field picturePick fun(self: beat.ThemeInstallService, message: beat.PicturePickMessage)
 ---@field pictureImport fun(self: beat.ThemeInstallService, message: beat.PictureImportMessage)
 ---@field editSkin fun(self: beat.ThemeInstallService, message: beat.EditSkinMessage)
----@field shareSkin fun(self: beat.ThemeInstallService)
+---@field shareSkin fun(self: beat.ThemeInstallService, message: beat.ShareSkinMessage)
 ---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
 
 --- A kind of skin that isn't beat's, and what makes one of beat's from it. A plugin adds it.
@@ -335,10 +335,11 @@ ThemeInstall.on = {
 		self.isForBar = false
 		self:importPicture(message.path)
 	end,
-	--- Makes one file of the skin that is on, to send to someone, where the person says.
+	--- Makes one file of a skin, to send to someone, where the person says.
 	---@param self beat.ThemeInstallService
-	shareSkin = function(self)
-		local file = self.appearance.file
+	---@param message beat.ShareSkinMessage
+	shareSkin = function(self, message)
+		local file = message.id ~= nil and self.appearance:fileFor(message.id) or message.id == nil and self.appearance.file or nil
 		if self.pick ~= nil or self.worker ~= nil or file == nil or file.plugin ~= nil then return end
 		self.sharing = file
 		self.pick = Picker.start(self.window(), { title = "Choose where to save " .. file.name })

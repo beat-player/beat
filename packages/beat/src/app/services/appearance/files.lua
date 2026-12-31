@@ -16,6 +16,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field name string # What it is called
 ---@field file string # The name of the file
 ---@field plugin string? # The plugin it came with, when it did not come from a file
+---@field tags string[]? # A word or two each on what it is, shown beside its name
 ---@field palette table<string, string> # Its colors, as they are now
 ---@field tones table<string, beat.Tone> # The ones that are said in terms of another
 ---@field gradients table<string, beat.GradientStop[]> # And those that are more than one
@@ -50,6 +51,8 @@ local widgets = require("beat.app.services.appearance.widgets")
 local files = {}
 
 local CORNERS = { square = 0, soft = 1, round = 2 }
+-- More of them, or longer ones, and there is no room for the name.
+local MOST_TAGS, LONGEST_TAG = 4, 24
 local DENSITIES = { compact = 0.8, normal = 1, roomy = 1.2 }
 
 ---@return string
@@ -158,6 +161,13 @@ function files.from(id, name, data)
 	end
 
 	if type(data.name) == "string" and data.name:match("%S") then made.name = data.name end
+	if data.tags ~= nil then
+		local tags = {} ---@type string[]
+		for at, tag in ipairs(type(data.tags) == "table" and data.tags --[[@as unknown[] ]] or {}) do
+			if at <= MOST_TAGS and type(tag) == "string" and tag:match("%S") and #tag <= LONGEST_TAG then tags[#tags + 1] = tag end
+		end
+		if tags[1] ~= nil then made.tags = tags elseif type(data.tags) ~= "table" then wrong('"tags" should be a list of words') end
+	end
 	local palette, base = theme.basePalette(data.base)
 	if data.base ~= nil and data.base ~= base then wrong('No base theme called "' .. tostring(data.base) .. '"') end
 	made.palette = palette

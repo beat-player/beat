@@ -318,6 +318,7 @@
 ---@field isNew boolean? # A copy of it, whoever's it is
 ---@class beat.ShareSkinMessage: beat.MessageFields
 ---@field const type "shareSkin"
+---@field id string? # Default the one that is on
 ---@class beat.OpenThemesMessage: beat.MessageFields
 ---@field const type "openThemes"
 ---@class beat.ReduceMotionMessage: beat.MessageFields
@@ -340,6 +341,12 @@
 ---@field name string
 ---@class beat.ToggleViewMessage: beat.MessageFields
 ---@field const type "toggleView"
+---@class beat.LibraryViewMessage: beat.MessageFields
+---@field const type "libraryView"
+---@field value "list"|"grid"
+---@class beat.TreeToggleMessage: beat.MessageFields
+---@field const type "treeToggle"
+---@field name string # Which branch of the sidebar's tree
 ---@class beat.SortMessage: beat.MessageFields
 ---@field const type "sort"
 ---@field value string

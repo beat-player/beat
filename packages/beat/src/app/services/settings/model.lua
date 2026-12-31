@@ -22,6 +22,7 @@ local settings = {}
 ---@field view "grid"|"list"
 ---@field sidebarWidth number
 ---@field sidebarCollapsed boolean
+---@field treeOpen string[] # Which branches of the sidebar's tree are open
 ---@field uiScale number
 ---@field roundness string # "square", "soft" or "round"
 ---@field border number # How thick lines are
@@ -81,6 +82,7 @@ local DEFAULTS = {
 	view = "grid",
 	sidebarWidth = 264,
 	sidebarCollapsed = false,
+	treeOpen = { "artists" },
 	uiScale = 1,
 	roundness = "soft",
 	border = 2,
@@ -136,7 +138,7 @@ local function number(value, fallback)
 	return value
 end
 
---- The file names of switched-off plugins. Anything but a string in the list is not a name and is
+--- The file names of switched-off plugins, or any other names. Anything but a string in the list is not one and is
 --- dropped, the same way a colour or a folder of the wrong type falls back to its default.
 ---@param value unknown
 ---@return string[]
@@ -282,6 +284,7 @@ function settings.load(dir)
 		view = data.view == "list" ? "list" : "grid",
 		sidebarWidth = math.max(200, math.min(360, number(data.sidebarWidth, DEFAULTS.sidebarWidth))),
 		sidebarCollapsed = data.sidebarCollapsed == true,
+		treeOpen = data.treeOpen == nil and { "artists" } or pluginNames(data.treeOpen),
 		uiScale = math.max(0.75, math.min(1.5, number(data.uiScale, DEFAULTS.uiScale))),
 		roundness = (data.roundness == "square" or data.roundness == "round") and data.roundness or DEFAULTS.roundness,
 		border = math.max(0, math.min(6, number(data.border, DEFAULTS.border))),

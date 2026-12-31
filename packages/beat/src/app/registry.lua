@@ -23,6 +23,8 @@ local icon = require("beat-ui.icon")
 ---@field kind string
 ---@field id number?
 ---@field category "albums"|"artists"|"tracks"?
+---@field by "genre"|"year"|"recent"? # Which of its albums the library shows
+---@field value (string|number)?
 ---@field state S
 
 --- What picks the one page of a kind: the kind itself, and the id or category that tells two
@@ -31,6 +33,8 @@ local icon = require("beat-ui.icon")
 ---@field kind string
 ---@field id number?
 ---@field category "albums"|"artists"|"tracks"?
+---@field by "genre"|"year"|"recent"?
+---@field value (string|number)?
 
 --- A page written down for the next launch. It is not a route: an album or artist is named by
 --- what the library files it under -- a key or a name that survives a rescan -- rather than the
@@ -41,6 +45,8 @@ local icon = require("beat-ui.icon")
 ---@field albumKey string?
 ---@field artistName string?
 ---@field playlistId number?
+---@field by "genre"|"year"|"recent"?
+---@field value (string|number)?
 
 --- A page as the settings file wrote it down: its fields are whatever JSON decoded, so each is
 --- unknown until the page's `restore` reads it.
@@ -50,6 +56,8 @@ local icon = require("beat-ui.icon")
 ---@field albumKey unknown
 ---@field artistName unknown
 ---@field playlistId unknown
+---@field by unknown
+---@field value unknown
 
 --- What the window shows while files are dragged over a page that takes them.
 ---@class beat.DropHint
@@ -287,6 +295,7 @@ local icon = require("beat-ui.icon")
 --- A theme as a plugin gives it, which is what the file of one says.
 ---@class beat.ThemeDefinition
 ---@field name string
+---@field tags string[]?
 ---@field base "night"|"day"|"amoled"?
 ---@field colors table<string, string>?
 ---@field corners "square"|"soft"|"round"|number?

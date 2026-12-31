@@ -4,6 +4,7 @@
 local metrics = require("beat.app.components.helpers.metrics")
 local progress = require("beat.app.components.progress")
 local widgets = require("beat.app.services.appearance.widgets")
+local menuTitles = require("beat.app.components.helpers.menu_titles")
 
 local places = {}
 
@@ -18,6 +19,8 @@ local SPACER = 16
 local LOGO, LOGO_HEIGHT, LOGO_WIDTH = 22, 52, 92
 local LINK, LINK_WIDTH, LINK_ICON, LINK_GAP = 34, 112, 38, 2
 local ICON, SEARCH_HEIGHT, SEARCH_LEAST = 32, 34, 120
+-- A tree is as tall as there is room for, and no less than so many of its rows.
+local BRANCH, BRANCHES_LEAST, TREE_WIDTH = 27, 4, 30
 local PLAYLIST, PLAYLIST_LEAST, PLAYLIST_GAP, HEADING = 52, 36, 3, 28
 
 --- What goes first when there is not enough room.
@@ -205,6 +208,12 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		rowHeight = theme:space(PLAYLIST)
 		height = places.playlistsHeight(theme, widget, rows, rowHeight)
 		grows, least = true, 0
+	elseif kind == "menu" then
+		local _, across = menuTitles.of(theme, widget.menus)
+		want, height = across, theme:px(menuTitles.HEIGHT)
+	elseif kind == "tree" then
+		rowHeight = theme:space(BRANCH)
+		want, least, grows, height = around.inner or 0, theme:px(TREE_WIDTH), true, rowHeight * BRANCHES_LEAST
 	elseif kind == "search" then
 		least = theme:px(SEARCH_LEAST)
 		want, height, grows = math.max(least, own or 0), theme:px(SEARCH_HEIGHT), own == nil
@@ -399,11 +408,20 @@ function places.column(theme, width, height, layout, around)
 	-- The logo has room of its own around it, and anything else is not to touch the top of the window.
 	local first = layout.top?.[1]
 	local lead = first ~= nil and first.widget ~= "logo" and theme:px(12) or 0
-	local playlistsBox ---@type beat.BarBox?
+	local playlistsBox, treeBox ---@type beat.BarBox?, beat.BarBox?
+	--- How tall the two lists are, after something in them is another height.
+	local function tally()
+		for _, side in ipairs(groups) do
+			local tallest = -gap
+			for _, item in ipairs(side.items or {}) do tallest = tallest + item.height + gap end
+			side.height = math.max(0, tallest)
+			side.tall = side.height
+		end
+	end
 	for step = 0, #LEAST_BESIDE do
 		if step > 0 then hidden[assert(LEAST_BESIDE[step])] = true end
 		local total = 0
-		playlistsBox = nil
+		playlistsBox, treeBox = nil, nil
 		for side, widgetsOf in ipairs(lists) do
 			local items, tall = {}, 0 ---@type beat.BarBox[], number
 			for _, widget in ipairs(widgetsOf) do
@@ -422,6 +440,7 @@ function places.column(theme, width, height, layout, around)
 						tall = tall + (items[1] ~= nil and gap or 0) + box.height
 						items[#items + 1] = box
 						if widget.widget == "playlists" then playlistsBox = box end
+						if widget.widget == "tree" then treeBox = treeBox or box end
 					end
 				end
 			end
@@ -443,14 +462,18 @@ function places.column(theme, width, height, layout, around)
 			box.height = places.playlistsHeight(theme, box.widget, rows, assert(box.rowHeight))
 			box.tall = box.height
 			over = over - (before - box.height)
-			for _, side in ipairs(groups) do
-				local tallest = -gap
-				for _, item in ipairs(side.items or {}) do tallest = tallest + item.height + gap end
-				side.height = math.max(0, tallest)
-				side.tall = side.height
-			end
+			tally()
 		end
-		if over <= 0 then break end
+		if over <= 0 then
+			-- What is left is the tree's.
+			local spare = -over - (layout.bottom?.[1] == nil and theme:px(12) or 0)
+			if treeBox ~= nil and spare > 0 then
+				treeBox.height = treeBox.height + spare
+				treeBox.tall = treeBox.height
+				tally()
+			end
+			break
+		end
 	end
 
 	local list, spots = {}, {} ---@type beat.BarPlace[], beat.BarSpot[]

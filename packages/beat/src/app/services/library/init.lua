@@ -67,6 +67,7 @@ local SAVE_TICK = 0.03
 ---@field outdated string[]? # Tracks an older cache may have grouped by folder, which a scan reads again
 ---@field sortedAlbums beat.Album[]?
 ---@field sortedFor string?
+---@field someAlbums { from: beat.Album[], by: string, value: (string|number)?, list: beat.Album[] }? # The ones of a genre or a year that were asked for last
 ---@field sortedVersion number? # The library version `sortedAlbums` was computed for
 ---@field root string? # The root whose cache is being read, until it is in
 ---@field loading boolean # Whether the cache from the last scan is still being read
@@ -825,6 +826,91 @@ function LibraryService:sorted(order)
 	self.sortedVersion = library.version
 	self.sortedAt = time.now()
 	return albums
+end
+
+-- As many as are what was added last.
+local MOST_RECENT = 100
+
+--- The genres a tag names, which may be several.
+---@param genre string
+---@return fun(): string?
+local function genresIn(genre) return genre:gmatch("%s*([^;%z]*[^;%z%s])") end
+
+--- Every genre there is, each as it is written first, in order.
+---@return string[]
+function LibraryService:genres()
+	local list, seen = {}, {} ---@type string[], table<string, true>
+	-- The same few are on every track.
+	local read = {} ---@type table<string, true>
+	for _, track in ipairs(self.current?.tracks or {}) do
+		local genre = track.genre
+		if genre ~= nil and not read[genre] then
+			read[genre] = true
+			for name in genresIn(genre) do
+				local folded = names.fold(name)
+				if not seen[folded] then seen[folded], list[#list + 1] = true, name end
+			end
+		end
+	end
+	table.sort(list, |a, b| -> names.fold(a) < names.fold(b))
+	return list
+end
+
+--- Every year an album is of, the latest first.
+---@return number[]
+function LibraryService:years()
+	local list, seen = {}, {} ---@type number[], table<number, true>
+	for _, album in ipairs(self.current?.albums or {}) do
+		local year = album.year
+		if year ~= nil and year > 0 and not seen[year] then seen[year], list[#list + 1] = true, year end
+	end
+	table.sort(list, |a, b| -> a > b)
+	return list
+end
+
+---@param album beat.Album
+---@param folded string
+---@return boolean
+local function hasGenre(album, folded)
+	local last ---@type string?
+	for _, track in ipairs(album.tracks) do
+		local genre = track.genre
+		if genre ~= nil and genre ~= last then
+			last = genre
+			for name in genresIn(genre) do
+				if names.fold(name) == folded then return true end
+			end
+		end
+	end
+	return false
+end
+
+--- The albums of one genre or one year, or the ones added last, in an order. Kept for as long as the order of all of
+--- them is.
+---@param order string
+---@param by "genre"|"year"|"recent"
+---@param value (string|number)?
+---@return beat.Album[]
+function LibraryService:some(order, by, value)
+	local from = self:sorted(order)
+	local known = self.someAlbums
+	if known ~= nil and known.from == from and known.by == by and known.value == value then return known.list end
+	local list = {} ---@type beat.Album[]
+	if by == "recent" then
+		local recent, library = {}, self.current ---@type table<beat.Album, true>, beat.Library?
+		local all = library?.recent or {}
+		for at = #all, math.max(1, #all - MOST_RECENT + 1), -1 do recent[assert(all[at])] = true end
+		for _, album in ipairs(from) do
+			if recent[album] then list[#list + 1] = album end
+		end
+	else
+		local folded = by == "genre" and names.fold(tostring(value)) or ""
+		for _, album in ipairs(from) do
+			if by == "year" and album.year == value or by == "genre" and hasGenre(album, folded) then list[#list + 1] = album end
+		end
+	end
+	self.someAlbums = { from = from, by = by, value = value, list = list }
+	return list
 end
 
 return LibraryService

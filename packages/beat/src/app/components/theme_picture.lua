@@ -7,6 +7,8 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local themePicture = {}
 
+local BUILT_IN = { "Built-in" }
+
 --- What a picture of a theme is drawn from.
 ---@class beat.components.ThemeLook
 ---@field palette table<string, string>
@@ -107,6 +109,7 @@ end
 ---@field look beat.components.ThemeLook? # Nothing for the automatic one
 ---@field note string? # What is wrong with it
 ---@field own boolean? # A person made it, so it can be taken out
+---@field tags string[]? # What is said beside its name
 
 --- The picture of one look by itself, for a picker that changes it as it is dragged.
 ---@param look beat.components.ThemeLook
@@ -130,7 +133,8 @@ function themePicture.choices(app)
 		list[#list + 1] = {
 			id = name,
 			name = name:sub(1, 1):upper() .. name:sub(2),
-			look = { palette = themeModule.paletteNamed(name), accent = accent, corners = corners, border = values.border }
+			look = { palette = themeModule.paletteNamed(name), accent = accent, corners = corners, border = values.border },
+			tags = BUILT_IN
 		}
 	end
 	for _, file in ipairs(appearance.files) do
@@ -145,7 +149,8 @@ function themePicture.choices(app)
 				border = file.border or values.border
 			},
 			note = file.problem,
-			own = file.plugin == nil
+			own = file.plugin == nil,
+			tags = file.tags or file.plugin ~= nil and { assert(file.plugin) } or nil
 		}
 	end
 	return list

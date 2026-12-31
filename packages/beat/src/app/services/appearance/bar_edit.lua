@@ -31,6 +31,8 @@ barEdit.KINDS = {
 	{ label = "Logo", icon = "disc", make = { widget = "logo" } },
 	{ label = "Pages", icon = "home", make = { widget = "links" } },
 	{ label = "Playlists", icon = "playlists", make = { widget = "playlists" } },
+	{ label = "Library tree", icon = "library", make = { widget = "tree" } },
+	{ label = "Menus", icon = "viewList", make = { widget = "menu" } },
 	{ label = "Search", icon = "search", make = { widget = "search" } },
 	{ label = "Back", icon = "chevronLeft", make = { widget = "back" } },
 	{ label = "Forward", icon = "chevronRight", make = { widget = "forward" } },

@@ -14,6 +14,8 @@ local SAVE_DELAY = 0.6
 
 --- The messages this service answers, each with the handler that takes it.
 ---@class beat.SettingsHandlers
+---@field treeToggle fun(self: beat.SettingsService, message: beat.TreeToggleMessage)
+---@field libraryView fun(self: beat.SettingsService, message: beat.LibraryViewMessage)
 ---@field toggleSidebar fun(self: beat.SettingsService, message: beat.ToggleSidebarMessage)
 ---@field minimizeToTray fun(self: beat.SettingsService, message: beat.MinimizeToTrayMessage)
 ---@field batteryProfile fun(self: beat.SettingsService, message: beat.BatteryProfileMessage)
@@ -92,6 +94,25 @@ end
 -- The settings screen's controls: each value is saved once the changes settle, and the message that
 -- carried it is what redraws the screen.
 Settings.on = {
+	---@param self beat.SettingsService
+	---@param message beat.TreeToggleMessage
+	treeToggle = function(self, message)
+		local list, isThere = {}, false ---@type string[], boolean
+		for _, name in ipairs(self.values.treeOpen) do
+			if name == message.name then isThere = true else list[#list + 1] = name end
+		end
+		if not isThere then list[#list + 1] = message.name end
+		self.values.treeOpen = list
+		self:changed()
+	end,
+
+	---@param self beat.SettingsService
+	---@param message beat.LibraryViewMessage
+	libraryView = function(self, message)
+		self.values.view = message.value == "list" and "list" or "grid"
+		self:changed()
+	end,
+
 	---@param self beat.SettingsService
 	---@param message beat.ToggleSidebarMessage
 	toggleSidebar = function(self, message)
