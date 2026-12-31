@@ -250,8 +250,8 @@
 ---@class beat.ThemePartMessage: beat.MessageFields
 ---@field const type "themePart"
 ---@field part string
----@field key "corners"|"border"|"edge"
----@field value (number|string)? # Nil for the theme's own
+---@field key "corners"|"border"|"edge"|"width"|"arrows"
+---@field value (number|string|boolean)? # Nil for the theme's own
 ---@class beat.SkinImageMessage: beat.MessageFields
 ---@field const type "skinImage"
 ---@field name string

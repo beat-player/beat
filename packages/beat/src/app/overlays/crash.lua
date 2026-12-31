@@ -1,6 +1,7 @@
 -- What a plugin, or beat itself in its last run, went down with and where, for whoever is going to
 -- fix it: the whole traceback, scrolled, and a button that copies it with the versions it happened on.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local path = require("path")
 local dialog = require("beat.app.components.dialog")
 local measure = require("beat.app.components.helpers.measure")
@@ -125,7 +126,7 @@ local AROUND_LOG = 260
 local function logView(app, state, body)
 	local theme = app.services.appearance.theme
 	local size = theme:type("xs")
-	local pad, bar = theme:px(12), theme:px(6)
+	local pad, bar = theme:px(12), scrollBar.width(theme, 6)
 	local inner = body.inner - pad * 2 - bar
 	local face = sty():font("monospace"):text(size):fg(theme:color("text"))
 	local letter = (measure.width(app, ("0"):rep(40), face) or size * 0.62 * 40) / 40
@@ -144,9 +145,8 @@ local function logView(app, state, body)
 	local kept = byHeight[height] --[[@as beat.CrashStyles?]]
 	if kept == nil then
 		kept = {
-			box = sty()
-				:column():w(body.inner):h(height):pad(pad):radius(theme:radius("sm", "fields")):bg(theme:color("bg"))
-				:bar(bar, theme:px(32), theme:color("faint")),
+			box = scrollBar.style(theme, sty()
+				:column():w(body.inner):h(height):pad(pad):radius(theme:radius("sm", "fields")):bg(theme:color("bg")), 6, 32),
 			row = sty():row():w(inner):h(lineHeight):align("center"),
 			line = face:w(inner):h(lineHeight)
 		}
@@ -162,7 +162,7 @@ local function logView(app, state, body)
 	end
 	local below = #lines * lineHeight - place - (last - first + 1) * lineHeight
 	if below > 0 then rows[#rows + 1] = div():style(sty():w(inner):h(below)) end
-	return div():style(assert(kept.box)):scroll(offset):onScroll(state.scrollHandler):children(rows), height
+	return scrollBar.draw(theme, div():style(assert(kept.box)):scroll(offset):onScroll(state.scrollHandler)):children(rows), height
 end
 
 ---@type beat.OverlaySurface

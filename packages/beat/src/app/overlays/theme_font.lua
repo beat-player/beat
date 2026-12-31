@@ -1,5 +1,6 @@
 -- What the text of a theme is set in: the font that comes with beat, or one of this machine, each written in itself.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local quicksand = require("beat-ui.font")
 local dialog = require("beat.app.components.dialog")
@@ -114,7 +115,7 @@ function themeFont.view(app, overlay, window)
 	local listHeight = rowHeight * math.max(2, math.min(MOST_ROWS, most, 1 + #installed))
 	state.scrollMax = math.max(0, #shown * rowHeight - listHeight)
 	local offset = math.min(app.services.scroll:offset(LIST_KEY), state.scrollMax)
-	local width = state.scrollMax > 0 and body.inner - theme:px(8) or body.inner
+	local width = state.scrollMax > 0 and body.inner - scrollBar.width(theme, 6) - theme:px(2) or body.inner
 	local first, last, above = Scroll.slices(#shown, 1, rowHeight, offset, listHeight)
 	local rows = {} ---@type wonderland.Element[]
 	if above > 0 then rows[1] = div():style(sty():w(width):h(above)) end
@@ -131,8 +132,8 @@ function themeFont.view(app, overlay, window)
 	end
 	local below = #shown * rowHeight - above - math.max(0, last - first + 1) * rowHeight
 	if below > 0 then rows[#rows + 1] = div():style(sty():w(width):h(below)) end
-	body:add(div():style(sty():column():w(body.inner):h(listHeight):bar(theme:px(6), theme:px(32), theme:color("faint")))
-		:scroll(offset):onScroll(state.scroll):children(rows), listHeight)
+	body:add(scrollBar.draw(theme, div():style(scrollBar.style(theme, sty():column():w(body.inner):h(listHeight), 6, 32))
+		:scroll(offset):onScroll(state.scroll)):children(rows), listHeight)
 	return body:view({ title = "Font", actions = { dialog.button(app, ctx, "Done", CLOSE, "primary") } })
 end
 

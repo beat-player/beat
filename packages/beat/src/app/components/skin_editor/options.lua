@@ -222,10 +222,11 @@ options.PARTS = {
 	controls = { label = "Switches and choices", colors = {}, style = "controls" },
 	displays = { label = "Displays", colors = { "display", "displayText" }, images = { "display", "digits" } },
 	sliders = { label = "Sliders", colors = {}, images = { "sliderTrack", "sliderFill", "sliderThumb" } },
+	scrollbars = { label = "Scrollbars", colors = { "button", "buttonText", "field" }, images = { "scrollTrack", "scrollThumb", "scrollUp", "scrollDown" }, style = "scrollbars" },
 	panels = { label = "Panels and edges", colors = { "frame", "edgeLight", "edgeDark" }, style = "panels" },
 	messages = { label = "Warnings", colors = { "danger", "warning", "success" } }
 }
-local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "controls", "displays", "panels", "messages" }
+local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "scrollbars", "controls", "displays", "panels", "messages" }
 -- What a menu bar and a tree can have, by what a skin calls it.
 ---@type table<string, string>
 local NAMES = {
@@ -397,6 +398,7 @@ end
 ---@type table<string, string>
 local IMAGE_NAMES = {
 	buttons = "Image", primary = "Main button image", sliderTrack = "Line image", sliderFill = "Filled image", sliderThumb = "Handle image", digits = "Numbers image",
+	scrollTrack = "Groove image", scrollThumb = "Handle image", scrollUp = "Up image", scrollDown = "Down image",
 	page = "Frame image"
 }
 local HAS_PRESSED = { buttons = true, primary = true, play = true }
@@ -445,6 +447,14 @@ local function ofPart(kit, name)
 		amount(kit, "Space at the sides", "padding", layout.padding or 16, 0, 40)
 		amount(kit, "Space between", "gap", layout.gap or 4, 0, 40)
 		pick(kit, "Side", "align", layout.align or "center", { { "Left", "start" }, { "Center", "center" }, { "Right", "end" } })
+	end
+	if name == "scrollbars" then
+		-- As thin as they are without a skin is not to say anything of them.
+		local own = theme.parts.scrollbars
+		slide(kit, "Width", "scrollWidth", own?.width or own ~= nil and 15 or 8, 8, 28, function(to)
+			return style("scrollWidth", { type = "themePart", part = "scrollbars", key = "width", value = to > 8 and to or nil })
+		end, own == nil and "as they are" or nil)
+		switch(kit, "Arrows at the ends", own?.arrows == true, style("scrollArrows", { type = "themePart", part = "scrollbars", key = "arrows", value = own?.arrows ~= true or nil }))
 	end
 	if part.style ~= nil then partStyle(kit, part.style) end
 	for _, image in ipairs(part.images or {}) do imageRows(kit, image) end

@@ -2,6 +2,7 @@
 -- as well as the rows from the library, so the panel says where the files go, what else loses
 -- them, and whether the deletion can be undone before the person confirms it.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local path = require("path")
 local confirmDialog = require("beat.app.overlays.confirm_dialog")
 local format = require("beat.app.components.helpers.format")
@@ -167,7 +168,7 @@ local function fileList(app, state, names, inner, window)
 	local room = math.max(rowHeight * 2, window.height - theme:px(AROUND_LIST))
 	local listHeight = math.min(full, theme:px(190), room)
 	local scrollMax = math.max(0, full - listHeight)
-	local listWidth = scrollMax > 0 and inner - theme:px(6) or inner
+	local listWidth = scrollMax > 0 and inner - scrollBar.width(theme, 6) or inner
 	state.scrollMax = scrollMax
 	local offset = math.min(app.services.scroll:offset(LIST_KEY), scrollMax)
 
@@ -175,7 +176,7 @@ local function fileList(app, state, names, inner, window)
 	local kept = byHeight[listHeight] --[[@as beat.TrackDeleteStyles?]]
 	if kept == nil then
 		kept = {
-			list = sty():column():w(inner):h(listHeight):bar(theme:px(6), theme:px(32), theme:color("faint")),
+			list = scrollBar.style(theme, sty():column():w(inner):h(listHeight), 6, 32),
 			fileRow = sty():row():w(listWidth):h(rowHeight):align("center"),
 			fileName = theme:s():w(listWidth):text(theme:type("sm")):fg(theme:color("text")):ellipsis()
 		}
@@ -191,7 +192,7 @@ local function fileList(app, state, names, inner, window)
 	end
 	local bottom = full - place - (last - first + 1) * rowHeight
 	if bottom > 0 then rows[#rows + 1] = div():style(sty():w(listWidth):h(bottom)) end
-	return div():style(assert(kept.list)):scroll(offset):onScroll(assert(state.scrollHandler)):children(rows), listHeight
+	return scrollBar.draw(theme, div():style(assert(kept.list)):scroll(offset):onScroll(assert(state.scrollHandler))):children(rows), listHeight
 end
 
 return confirmDialog.overlay({

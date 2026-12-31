@@ -255,6 +255,14 @@ function files.from(id, name, data)
 				own.border = part.lines and within(border, 0, 6) or nil
 				if own.border == nil then wrong(part.lines and 'The border of "' .. part.key .. '" should be a number' or '"' .. part.key .. '" has no border') end
 			end
+			if part.bar then
+				local width, arrows = said.width, said.arrows
+				if width ~= nil and width ~= "theme" then
+					own.width = within(width, 6, 28)
+					if own.width == nil then wrong('The width of "scrollbars" should be a number') end
+				end
+				if arrows == true then own.arrows = true elseif arrows ~= nil and arrows ~= false and arrows ~= "theme" then wrong('"arrows" should be true or false') end
+			end
 			local edge, gap = said.edge, said.gap
 			if edge ~= nil and edge ~= "theme" then
 				if part.edges and (edge == "raised" or edge == "sunken" or edge == "flat") then own.edge = edge else wrong('The edge of "' .. part.key .. '" should be raised, sunken or flat') end
@@ -533,6 +541,8 @@ function files.create(from, accent, scale, said)
 			if own.border ~= nil then says[#says + 1] = '"border": ' .. own.border end
 			if own.edge ~= nil then says[#says + 1] = '"edge": "' .. own.edge .. '"' end
 			if own.gap ~= nil then says[#says + 1] = '"gap": ' .. own.gap end
+			if own.width ~= nil then says[#says + 1] = '"width": ' .. own.width end
+			if own.arrows then says[#says + 1] = '"arrows": true' end
 			table.insert(lines, #lines - 1, '	"' .. part.key .. '": { ' .. table.concat(says, ", ") .. " },")
 		end
 	end

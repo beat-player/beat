@@ -1,6 +1,7 @@
 -- The library as a tree in the sidebar, for a skin that wants one: what was added last, every artist, album, genre and
 -- year, and the playlists. A branch is only looked through once it is open, and only the rows that are seen are built.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local ripple = require("beat-ui.ripple")
 local cache = require("beat-ui.cache")
@@ -123,7 +124,7 @@ end
 ---@param width number
 ---@param height number
 ---@return wonderland.StyleBuilder
-local function boxStyle(ctx, width, height) return sty():column():w(width):h(height):bar(ctx:px(8), ctx:px(28), ctx:color("faint")) end
+local function boxStyle(ctx, width, height) return scrollBar.style(ctx.theme --[[@as beat.Theme]], sty():column():w(width):h(height), 8, 28) end
 
 ---@param ctx beat.ui.Context
 ---@param width number
@@ -195,7 +196,7 @@ local function buildTree()
 	local place, page, rows = version.place, version.page, version.rows
 	local value = page.by == "recent" and "recent" or page.by ~= nil and page.by .. ":" .. tostring(page.value) or nil
 	local hasBar = #rows * height > place.height
-	local width = place.width - (hasBar and theme:px(10) or 0)
+	local width = place.width - (hasBar and scrollBar.width(theme, 8) + theme:px(2) or 0)
 	local arrow, icon, gap, pad = theme:px(14), theme:px(16), theme:px(7), theme:px(4)
 	local made = {} ---@type wonderland.Element[]
 	if version.first > 1 then made[1] = div():style(cache.of(ctx, spaceStyle, "treeSpace", (version.first - 1) * height) --[[@as wonderland.StyleBuilder]]) end
@@ -217,8 +218,8 @@ local function buildTree()
 	end
 	local rest = (#rows - version.last) * height
 	if rest > 0 then made[#made + 1] = div():style(cache.of(ctx, spaceStyle, "treeSpace", rest) --[[@as wonderland.StyleBuilder]]) end
-	return div():style(cache.of(ctx, boxStyle, "treeBox", place.width, place.height) --[[@as wonderland.StyleBuilder]])
-		:scroll(version.offset):onScroll(onScroll):children(made)
+	return scrollBar.draw(theme, div():style(cache.of(ctx, boxStyle, "treeBox", place.width, place.height) --[[@as wonderland.StyleBuilder]])
+		:scroll(version.offset):onScroll(onScroll)):children(made)
 end
 
 playerBar.draws("tree", function(app, ctx, place, key)

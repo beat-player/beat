@@ -6,6 +6,7 @@
 -- last only while the panel is open; what they come to is a message, and the queue behind it is
 -- the playback service's (see `queueRemove` and `queueMove`).
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -451,7 +452,7 @@ function queuePanel.view(app, overlay, window)
 	local scrollMax = math.max(0, fullHeight - listHeight)
 	local offset = math.min(app.services.scroll:offset("queue"), scrollMax)
 	-- The bar takes its strip from the rows, so they are narrowed by it rather than run under it.
-	local barWidth = theme:px(6)
+	local barWidth = scrollBar.width(theme, 6)
 	local listWidth = scrollMax > 0 and (inner - barWidth) or inner
 
 	-- What the gestures read, as the frame that draws them leaves it.
@@ -546,10 +547,10 @@ function queuePanel.view(app, overlay, window)
 		if bottom > 0 then list[#list + 1] = div():style(sty():w(listWidth):h(bottom)) end
 
 		local input = inputFor(app, overlay)
-		rows[#rows + 1] = div()
-			:style(sty():column():w(inner):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint"))):scroll(offset)
+		rows[#rows + 1] = scrollBar.draw(theme, div()
+			:style(scrollBar.style(theme, sty():column():w(inner):h(listHeight), 6, 32)):scroll(offset)
 			:onMouseDown(input.press):onMouseMove(input.move):onMouseUp(input.release)
-			:onScroll(assert(state.scrollHandler)):children(list)
+			:onScroll(assert(state.scrollHandler))):children(list)
 	end
 
 	local panel = ui.edge(div(), theme:edge("menus"))

@@ -135,7 +135,8 @@ end
 ---@type table<string, string|true>
 local IMAGES = {
 	buttons = "buttons", primary = "buttons", play = "play", fields = "fields", rows = "rows", cards = "cards", menus = "menus", dialogs = "dialogs",
-	sidebar = "panels", topbar = "panels", bar = "panels", page = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true
+	sidebar = "panels", topbar = "panels", bar = "panels", page = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true,
+	scrollTrack = true, scrollThumb = true, scrollUp = true, scrollDown = true
 }
 -- The colors that are under one of those, which is then all there is to see.
 local COVERED = {
@@ -403,6 +404,7 @@ local RADII = { sm = 6, md = 8, lg = 10, xl = 14, hero = 20, full = 999, circle 
 ---@field lines boolean?
 ---@field edges boolean? # Whether it can stand out or be set in
 ---@field frame boolean? # Whether it is the panels of the window, which have a frame between them and no corners
+---@field bar boolean? # Whether it is the scroll bars, which have a width and arrows, and no corners
 
 ---@type beat.ThemePartKind[]
 local PARTS = {
@@ -415,7 +417,8 @@ local PARTS = {
 	{ key = "cards", lines = true, edges = true },
 	{ key = "menus", lines = true, edges = true },
 	{ key = "dialogs", lines = true, edges = true },
-	{ key = "panels", edges = true, frame = true }
+	{ key = "panels", edges = true, frame = true },
+	{ key = "scrollbars", edges = true, bar = true }
 }
 
 --- The parts a theme can say something of, in the order they are shown.
@@ -431,6 +434,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field border number?
 ---@field edge ("raised"|"sunken"|"flat")? # Lines of light and shadow around it, instead of its own
 ---@field gap number? # How thick the frame around the page is, before the scale
+---@field width number? # Of a scroll bar, before the scale
+---@field arrows boolean? # And whether it has one at each end
 
 --- What of a theme is not a colour.
 ---@class beat.ThemeLook

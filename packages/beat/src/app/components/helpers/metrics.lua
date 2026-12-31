@@ -5,6 +5,7 @@
 -- that sizes itself from the content box -- and the answer only changes when the window, the theme
 -- or the rail's own settings do. What is worked out is kept against those, so the arithmetic is
 -- done once per window rather than once per question.
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local platform = require("beat.platform")
 
 local metrics = {}
@@ -100,10 +101,10 @@ local function sizesFor(app, width)
 			pad = pad,
 			sidebar = sidebar,
 			-- Wonderland takes a scrolling box's bar out of its content, adding the bar's width to
-			-- the right padding, so the page body (`shell.lua`, a bar of px(8)) leaves a page that
+			-- the right padding, so the page body (`shell.lua`, a bar of px(8) unless a skin has a wider one) leaves a page that
 			-- much less than its two paddings do. A column as wide as this ends at the edge text may
 			-- be drawn to; one 8 px wider had its right-aligned labels cut on a phone.
-			content = width ~= nil and (width - sidebar - pad * 2 - theme:px(8)) or 0,
+			content = width ~= nil and (width - sidebar - pad * 2 - scrollBar.width(theme, 8)) or 0,
 			-- A phone has no top bar: its page begins under the status bar. A desktop keeps the
 			-- bar that holds the search field and settings.
 			topbar = mobile and (metrics.insets()) or (theme:px(theme.topbarLayout?.height or 64) + (metrics.insets())),
@@ -179,7 +180,16 @@ end
 ---@param height number
 ---@return number
 function metrics.viewportHeight(app, width, height)
-	return height - metrics.topbarHeight(app, width) - metrics.bottomHeight(app, width)
+	return height - metrics.topbarHeight(app, width) - metrics.bottomHeight(app, width) - metrics.frame(app, width) * 2
+end
+
+--- How thick the frame is that a skin puts around the page, which the page is inside of.
+---@param app beat.App
+---@param width number
+---@return number
+function metrics.frame(app, width)
+	local theme = app.services.appearance.theme
+	return sizesFor(app, width).mobile and 0 or theme:px(theme.parts.panels?.gap or 0)
 end
 
 --- The margin under a page's content: what lets the last of it come to rest above the player bar

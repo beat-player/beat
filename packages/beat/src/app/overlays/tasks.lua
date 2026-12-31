@@ -3,6 +3,7 @@
 -- popover like the queue and the sort menu: a press outside it closes it, and the controls take
 -- the messages they send rather than letting the press close the panel first.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local Scroll = require("beat.app.services.scroll")
 local format = require("beat.app.components.helpers.format")
@@ -148,7 +149,7 @@ function tasksPanel.view(app, overlay, window)
 	overlay.state.scrollMax = scrollMax
 	local offset = math.min(app.services.scroll:offset("tasks"), scrollMax)
 	local height = padding * 2 + headerHeight + gap + listHeight
-	local barWidth = theme:px(6)
+	local barWidth = scrollBar.width(theme, 6)
 	local listWidth = scrollMax > 0 and (inner - barWidth) or inner
 
 	local header = div()
@@ -182,9 +183,9 @@ function tasksPanel.view(app, overlay, window)
 
 	local rows = {
 		header,
-		div()
-			:style(sty():column():w(inner):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint"))):scroll(offset)
-			:onScroll(assert(overlay.state.scrollHandler)):children(list)
+		scrollBar.draw(theme, div()
+			:style(scrollBar.style(theme, sty():column():w(inner):h(listHeight), 6, 32)):scroll(offset)
+			:onScroll(assert(overlay.state.scrollHandler))):children(list)
 	}
 
 	local panel = div()

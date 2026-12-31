@@ -180,6 +180,49 @@ local function screenOf()
 	end
 end
 
+test.it("reads and writes a scroll bar of a skin's own", function()
+	local files = require("beat.app.services.appearance.files")
+	local made = files.parse("a.json", '{ "scrollbars": { "width": 18, "arrows": true, "edge": "flat" }, "images": { "scrollThumb": "a.png" } }')
+	test.equal(made.problem, nil)
+	test.equal(made.parts.scrollbars?.width, 18)
+	test.equal(made.parts.scrollbars?.arrows, true)
+	test.equal(files.parse("a.json", '{ "scrollbars": { "width": 400 } }').parts.scrollbars?.width, 28)
+	test.equal(files.parse("a.json", '{ "scrollbars": { "width": "theme", "arrows": "theme" } }').problem, nil, "what the editor writes for one that says nothing any more")
+	test.truthy(files.parse("a.json", '{ "scrollbars": { "arrows": 3 } }').problem)
+	test.truthy(files.parse("a.json", '{ "scrollbars": { "width": "wide" } }').problem)
+	test.truthy(files.parse("a.json", '{ "buttons": { "gap": 3 } }').problem)
+end)
+
+test.skipIf(not canRender)("a page scrolls by the arrows of a skin's bar, in a frame or not", function()
+	for _, gap in ipairs({ 0, 6 }) do
+		fs.write(paths.file("themes") .. "/bars.json", '{ "name": "Bars", "scrollbars": { "width": 20, "arrows": true }, "panels": { "edge": "raised", "gap": ' .. gap .. " } }")
+		fs.write(paths.file("settings.json"), '{ "theme": "file:bars" }')
+		App:init({ scan = false })
+		App.services.library.current = music()
+		App.services.settings.values.root = configDirectory
+		App.navigator.page = App.navigator:pageFor({ kind = "settings" })
+		local screen = wonderland.headless.new(function(window, assets)
+			App.window, App.assets = window, assets
+			App.services.covers:use(assets)
+			return require("beat.app.shell").view(App, window)
+		end, { width = 1200, height = 700, onMessage = function(message) App:act(message) end })
+		App.layoutPlugin = screen.layoutPlugin
+		screen:draw()
+		screen:draw()
+		local metrics = require("beat.app.components.helpers.metrics")
+		local scroll, x = App.services.scroll, 1200 - gap - 10
+		local bottom = metrics.topbarHeight(App, 1200) + gap + metrics.viewportHeight(App, 1200, 700)
+		test.truthy((scroll:limit("settings") or 0) > 0)
+		screen:click(x, bottom - 8)
+		test.truthy((scroll.targets.settings or 0) > 0, "down by the lower one")
+		screen:click(x, metrics.topbarHeight(App, 1200) + gap + 8)
+		test.equal(scroll.targets.settings, 0, "and back by the upper one")
+		screen:close()
+		App.services.playback.player:close()
+		App.layoutPlugin = nil
+	end
+end)
+
 test.skipIf(not canRender)("a branch opens, and what is in it leads to those albums", function()
 	local screen, press = screenOf()
 	test.falsy(find(screen, "2001"))

@@ -90,6 +90,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `cards` | The boxes on the settings pages |
 | `menus` | Menus, the queue and other small panels |
 | `dialogs` | Dialogs |
+| `scrollbars` | Everything that scrolls. They have a `width` from 6 to 28, `"arrows": true` for one at each end, and an `edge`. They look like the buttons do, in the colors `button`, `buttonText` and `field`. A phone keeps its thin ones. |
 | `panels` | The sidebar, the top bar, the page and the player bar. They have an `edge` and a `gap`, and nothing else. |
 
 `edge` gives a part a light and a dark side, as old apps had: `raised` stands out, `sunken` is set in. It is drawn
@@ -151,6 +152,7 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `page` | The frame around the page. It needs a `gap`: `"panels": { "gap": 5 }` |
 | `display` | Boxes in the bars with `"fill": "display"` |
 | `sliderTrack`, `sliderFill`, `sliderThumb` | The line of a slider, what is filled of it, and its handle |
+| `scrollTrack`, `scrollThumb`, `scrollUp`, `scrollDown` | What a scrollbar is in, its handle, and its arrows |
 | `digits` | Twelve pictures of the same width in one: `0123456789:-`. Texts with `"digits": true` are written with them. |
 
 | | |

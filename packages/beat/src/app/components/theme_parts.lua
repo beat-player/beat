@@ -12,7 +12,7 @@ local parts = {}
 
 local LABELS = {
 	buttons = "Buttons", play = "Play buttons", controls = "Switches and choices", fields = "Text boxes", covers = "Covers",
-	rows = "Rows and links", cards = "Cards", menus = "Menus", dialogs = "Dialogs", panels = "Panels"
+	rows = "Rows and links", cards = "Cards", menus = "Menus", dialogs = "Dialogs", panels = "Panels", scrollbars = "Scrollbars"
 }
 
 ---@type { label: string, value: number? }[]
@@ -25,7 +25,7 @@ parts.EDGES = { { label = "Skin" }, { label = "Flat", value = "flat" }, { label 
 
 ---@type beat.components.ThemePartNamed[]
 parts.list = {}
-for at, part in ipairs(themeModule.parts()) do parts.list[at] = { key = part.key, label = assert(LABELS[part.key]), lines = part.lines, edges = part.edges, corners = not part.frame } end
+for at, part in ipairs(themeModule.parts()) do parts.list[at] = { key = part.key, label = assert(LABELS[part.key]), lines = part.lines, edges = part.edges, corners = not part.frame and not part.bar } end
 
 ---@param key unknown
 ---@return beat.components.ThemePartNamed?
@@ -55,6 +55,8 @@ function parts.describe(own)
 	if own.corners ~= nil then words[1] = word(parts.CORNERS, own.corners) .. " corners" end
 	if own.border ~= nil then words[#words + 1] = own.border == 0 and "no lines" or word(parts.LINES, own.border):lower() .. " lines" end
 	if own.edge ~= nil then words[#words + 1] = own.edge end
+	if own.width ~= nil then words[#words + 1] = own.width .. " wide" end
+	if own.arrows then words[#words + 1] = "arrows" end
 	local said = table.concat(words, ", ")
 	return said:sub(1, 1):upper() .. said:sub(2)
 end

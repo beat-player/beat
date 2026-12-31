@@ -2,6 +2,7 @@
 -- dialog is not the way in, and where a typed or pasted path is opened. The first launch draws it in
 -- the welcome card (components/onboarding.lua); the page it also is stays usable on its own.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local files = require("beat.files")
 local path = require("path")
 local ui = require("beat-ui")
@@ -207,10 +208,10 @@ local function folderStyles(ctx, width, sectionHeight, listHeight, rowHeight, he
 		title = ctx:s():w(width):h(titleHeight):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text")):ellipsis(),
 		copy = ctx:s():w(width):h(copyHeight):text(ctx:type("sm")):fg(ctx:color("muted")):ellipsis(),
 		pathRow = sty():row():w(width):h(ctx:px(34)):gap(ctx:px(8)):align("center"),
-		list = sty()
+		list = scrollBar.style(ctx.theme --[[@as beat.Theme]], sty()
 			:column():w(width):h(listHeight)
 			:pad(ctx:px(6) - ctx:stroke("cards"), ctx:px(16) - ctx:stroke("cards")):radius(ctx:radius("md", "cards")):bg(ctx:color("surface"))
-			:border(ctx:stroke("cards"), ctx:color("border")):bar(ctx:px(8), ctx:px(40), ctx:color("faint")),
+			:border(ctx:stroke("cards"), ctx:color("border")), 8, 40),
 		group = sty():row():w(groupWidth):h(rowHeight):gap(ctx:px(10)):align("center"),
 		name = ctx:s():w(nameWidth):text(ctx:type("base")):fg(ctx:color("text")):ellipsis(),
 		empty = sty():row():w(width - ctx:px(32)):h(listHeight - ctx:px(12)):align("center"):justify("center"),
@@ -273,7 +274,7 @@ function folders.view(app, page, window, width, height)
 	local backAndGap = back ~= nil and (backWidth + theme:px(8)) or 0
 	local primaryWidth = mobile and width or math.min(theme:px(300), math.max(theme:px(128), width - chooseWidth - backAndGap - theme:px(16)))
 	local actionsWidth = mobile and (backAndGap + chooseWidth) or (backAndGap + primaryWidth)
-	local groupWidth = width - theme:px(32) - theme:px(16) - theme:px(8) - theme:px(16)
+	local groupWidth = width - theme:px(32) - theme:px(16) - scrollBar.width(theme, 8) - theme:px(16)
 	local nameWidth = groupWidth - theme:px(20) - theme:px(10)
 
 	local styles = cache.of(
@@ -313,7 +314,7 @@ function folders.view(app, page, window, width, height)
 
 	app.services.scroll:setLimit(app.navigator:key(), math.max(0, #state.entries * rowHeight + theme:px(12) - listHeight))
 	local scroll = app.services.scroll:offset("folders")
-	local list = div():style(styles.list):scroll(scroll):onScroll(scrollHandler(app))
+	local list = scrollBar.draw(theme, div():style(styles.list):scroll(scroll):onScroll(scrollHandler(app)))
 	if #state.entries == 0 then
 		list:children({
 			div():style(styles.empty):children(text(state.error or (state.reading and "Reading…" or "No folders here")):style(state.error ~= nil and styles.emptyError or styles.emptyText))

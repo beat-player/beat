@@ -4,6 +4,7 @@
 -- messages, and never change the app themselves.
 local pointerOff = require("beat.app.components.helpers.pointer_off")
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local cache = require("beat-ui.cache")
 local onboarding = require("beat.app.components.onboarding")
@@ -318,9 +319,8 @@ end
 ---@param top number # Room above the first of the content: none under a pinned header, which has its own
 ---@return wonderland.StyleBuilder
 local function pageBodyStyle(ctx, bodyHeight, pad, top)
-	return sty()
-		:column():wrel(1.0):h(bodyHeight):pad(top, pad, metrics.pageEnd(ctx.theme), pad):gap(ctx:space(18))
-		:bar(ctx:px(8), ctx:px(40), ctx:color("faint"))
+	return scrollBar.style(ctx.theme --[[@as beat.Theme]], sty()
+		:column():wrel(1.0):h(bodyHeight):pad(top, pad, metrics.pageEnd(ctx.theme), pad):gap(ctx:space(18)), 8, 40)
 end
 
 --- The box a page's pinned header sits in: the page's own top margin above it and a gap below.
@@ -339,27 +339,30 @@ local function clipStyle(ctx, bodyHeight)
 	return sty():column():wrel(1.0):h(bodyHeight)
 end
 
---- The page's own box, which leaves the frame its right side: what scrolls there has its bar along it.
+--- The page's own box, which leaves the frame its sides but the left one, where nothing of a page is: what scrolls
+--- there has its bar along the right, from the top to the bottom.
 ---@param ctx beat.ui.Context
 ---@param bodyHeight number
 ---@param gap number
 ---@return wonderland.StyleBuilder
 local function framedStyle(ctx, bodyHeight, gap)
-	return clipStyle(ctx, bodyHeight):pad(0, gap, 0, 0)
+	return clipStyle(ctx, bodyHeight):pad(gap, gap, gap, 0)
 end
 
---- The frame a skin puts around the page, drawn over the room at its sides: the page is as large as it would be
---- without one.
+--- The frame a skin puts around the page.
 ---@param ctx beat.ui.Context
 ---@param gap number
+---@param across number # How wide the page is with it, and how tall
+---@param tall number
 ---@return { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }
-local function pageFrame(ctx, gap)
+local function pageFrame(ctx, gap, across, tall)
 	local theme = ctx.theme --[[@as beat.Theme]]
 	local colour = theme:color(theme.colors.frame ~= nil and "frame" or "sidebar")
 	local look = theme:edge("panels", "sunken")
 	local drawn = theme:image("page")
 	return {
-		box = sty():fill():offset(0, 0),
+		-- From the corner of the page, which is inside of it.
+		box = sty():w(across):h(tall):offset(0, -gap),
 		draw = function(canvas)
 			local width, height = canvas.width, canvas.height
 			if drawn ~= nil then
@@ -532,6 +535,8 @@ function shell.view(app, window, isArranged)
 	local pageHeight = height - bottomHeight
 	local topbarHeight = metrics.topbarHeight(app, width)
 	local bodyHeight = pageHeight - topbarHeight
+	local gap = metrics.frame(app, width)
+	local pageRoom = bodyHeight - gap * 2
 	local pad = metrics.pad(app, width)
 	local scroll = pageScroll:offset(pageKey)
 
@@ -550,12 +555,12 @@ function shell.view(app, window, isArranged)
 	-- resize or a page that scrolls asks for the same one again. A page with a pinned header gives
 	-- that header the top of the box, and only what is under it scrolls.
 	local headerBox = header ~= nil and metrics.headerBox(app, headerHeight) or 0
-	local bodyStyle = cache.of(uiCtx, pageBodyStyle, "shellPageBody", bodyHeight - headerBox, pad, header ~= nil and 0 or theme:space(20)) --[[@as wonderland.StyleBuilder]]
+	local bodyStyle = cache.of(uiCtx, pageBodyStyle, "shellPageBody", pageRoom - headerBox, pad, header ~= nil and 0 or theme:space(20)) --[[@as wonderland.StyleBuilder]]
 
-	local pageBody = div():style(bodyStyle):scroll(scroll):onScroll(send.scroll):children(content)
+	local pageBody = scrollBar.draw(theme, div():style(bodyStyle):scroll(scroll):onScroll(send.scroll)):children(content)
 	if header ~= nil then
 		local headerStyle = cache.of(uiCtx, pageHeaderStyle, "shellPageHeader", headerHeight, pad) --[[@as wonderland.StyleBuilder]]
-		local column = cache.of(uiCtx, clipStyle, "shellPageColumn", bodyHeight) --[[@as wonderland.StyleBuilder]]
+		local column = cache.of(uiCtx, clipStyle, "shellPageColumn", pageRoom) --[[@as wonderland.StyleBuilder]]
 		local pinned = div():style(column):children(div():style(headerStyle):children(header))
 		pageBody = pinned:children(pageBody)
 	end
@@ -567,7 +572,7 @@ function shell.view(app, window, isArranged)
 	if transitionStyle ~= nil then moving = div():style(transitionStyle):children(pageBody) end
 
 	-- Clipped so a page arriving from the side cannot draw over the sidebar during its travel.
-	local clip = cache.of(uiCtx, clipStyle, "shellPageClip", bodyHeight) --[[@as wonderland.StyleBuilder]]
+	local clip = cache.of(uiCtx, clipStyle, "shellPageClip", pageRoom) --[[@as wonderland.StyleBuilder]]
 	local pageClip = div():style(clip):scroll(0):onScroll(send.scroll):children(moving)
 
 	-- The rail is the one part of the content box that moves: its width eases while it opens or
@@ -578,11 +583,10 @@ function shell.view(app, window, isArranged)
 	local mainBox = cache.of(uiCtx, mainStyle, "shellMain", pageHeight, rightWidth, topInset) --[[@as wonderland.StyleBuilder]]
 	local main = div():style(mainBox)
 	if not mobile then main:onMouseMove(send.leavePlaylist) end
-	local gap = mobile and 0 or theme:px(theme.parts.panels?.gap or 0)
 	local inner = cache.of(uiCtx, framedStyle, "shellBody", bodyHeight, gap) --[[@as wonderland.StyleBuilder]]
 	local body = div():style(inner):children(pageClip)
 	if gap > 0 then
-		local around = cache.of(uiCtx, pageFrame, "shellPageFrame", gap) --[[@as { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }]]
+		local around = cache.of(uiCtx, pageFrame, "shellPageFrame", gap, rightWidth, bodyHeight) --[[@as { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }]]
 		body:children(div():style(around.box):canvas(around.draw))
 	end
 	-- A phone has no top bar: the page begins under the status bar, and the back gesture is the

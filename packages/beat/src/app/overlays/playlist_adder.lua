@@ -5,6 +5,7 @@
 -- segmented choice, a search over both, and both lists are windowed like every other long list in
 -- the app so a library of thousands costs a handful of rows a frame.
 local wonderland = require("wonderland")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local cover = require("beat.app.components.cover")
 local format = require("beat.app.components.helpers.format")
@@ -542,7 +543,7 @@ local function adderFrame(
 		windowWidth = window.width,
 		windowHeight = window.height,
 		header = sty():row():wrel(1.0):h(headerHeight):gap(theme:px(8)):align("center"),
-		list = sty():column():w(content):h(listHeight):bar(barWidth, theme:px(32), theme:color("faint")),
+		list = scrollBar.style(theme, sty():column():w(content):h(listHeight), 6, 32),
 		panel = theme:fill(sty()
 			:w(width):h(total + under):column():pad(edge, edge, edge + under, edge):gap(gap):radius(radius)
 			, "elevated"):border(theme:stroke("dialogs"), theme:color("border"))
@@ -610,7 +611,7 @@ function playlistAdder.view(app, overlay, window)
 	local searchHeight = theme:px(sheet and 46 or 38)
 	local toggleHeight = theme:px(34)
 	local sectionHeight = theme:px(20)
-	local barWidth = theme:px(6)
+	local barWidth = scrollBar.width(theme, 6)
 	local inset = metrics.bottomCover()
 
 	local count = state.mode == "albums" and #albums or #tracks
@@ -739,9 +740,9 @@ function playlistAdder.view(app, overlay, window)
 		local bottom = fullHeight - top - (last - first + 1) * rowHeight
 		if bottom > 0 then rows[#rows + 1] = div():style(spacerStyle(state, bottom)) end
 
-		list = div()
+		list = scrollBar.draw(theme, div()
 			:style(frame.list):scroll(offset)
-			:onScroll(assert(state.scrollHandler)):children(rows)
+			:onScroll(assert(state.scrollHandler))):children(rows)
 	end
 
 	local segment = settingsList.segmented(
