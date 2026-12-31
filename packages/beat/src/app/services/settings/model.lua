@@ -65,9 +65,9 @@ local settings = {}
 -- written before one of them existed never had the chance to say no to it, so it starts off there
 -- too. The version is written with the file, which is what keeps the switch a person does turn on
 -- from being turned off again at the next launch.
-local PLUGIN_DEFAULTS_VERSION = 2
+local PLUGIN_DEFAULTS_VERSION = 3
 ---@type { name: string, since: number }[]
-local INTRODUCED = { { name = "debug", since = 2 } }
+local INTRODUCED = { { name = "debug", since = 2 }, { name = "discord", since = 3 } }
 
 ---@type beat.Settings
 local DEFAULTS = {
@@ -118,10 +118,10 @@ local DEFAULTS = {
 	equalizerCustomPresets = {},
 	equalizerPreamp = 0,
 	equalizerProfile = nil,
-	-- A fresh install starts with the stars and the performance overlay off: both are extras some
+	-- A fresh install starts with the stars, the performance overlay and Discord off: they are extras some
 	-- people want, not part of the player. A settings file that already names its switches keeps
 	-- whatever it says, so someone who turned one on is not turned off by an update.
-	disabledPlugins = { "ratings", "debug" },
+	disabledPlugins = { "ratings", "debug", "discord" },
 	pluginDefaultsVersion = PLUGIN_DEFAULTS_VERSION,
 	plugins = {},
 	lastPage = nil

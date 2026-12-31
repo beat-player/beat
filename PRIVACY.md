@@ -23,6 +23,12 @@ While it is connected and turned on, beat sends Last.fm the title, artist, album
 
 You can turn this off or disconnect in beat's settings at any time. Disconnecting removes your username and access key from beat. To delete plays already sent, or to remove beat's access to your account, use Last.fm's website.
 
+### Discord, only if you turn it on
+
+The Discord plugin is off until you turn it on. While it is on and Discord is open, beat gives the Discord app on your computer what you chose to show of the song that is playing: its title, artist, album and how far along it is, and a button if you added one. Discord shows that to the people who can see your profile. What it does with this information is covered by [Discord's privacy policy](https://discord.com/privacy).
+
+If you chose to show album covers, beat asks Apple's public catalog for the cover, with the artist and album name. Apple also sees your IP address. Choose another picture in the plugin's settings and beat doesn't ask.
+
 ### MusicBrainz, only when you match something
 
 When you choose "Match on MusicBrainz" for an album or track, or a plugin you installed asks beat to match one, beat sends MusicBrainz its title and artist. It then downloads cover pictures for the results from the Cover Art Archive, which is hosted by the Internet Archive. This is sent over an encrypted connection, and these services also see your IP address. The [MetaBrainz privacy policy](https://metabrainz.org/privacy) and the [Internet Archive's](https://archive.org/about/terms) apply.
