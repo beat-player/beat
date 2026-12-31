@@ -25,8 +25,21 @@ local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "t
 ---@field width number
 ---@field height number
 
+--- Where anything of the bar is, drawn or not: what the editor points at.
+---@class beat.BarSpot
+---@field widget beat.Widget? # Nothing for a whole part of the bar
+---@field parent beat.Widget[]? # The list it is in
+---@field items beat.Widget[]? # And the one in it
+---@field isStack boolean
+---@field isEdge boolean? # An edge of the bar that has nothing along it
+---@field x number
+---@field y number
+---@field width number
+---@field height number
+
 ---@class beat.BarPlaces
 ---@field height number
+---@field spots beat.BarSpot[]
 ---@field list beat.BarPlace[] # In the order they are drawn, without what is behind them
 
 --- How large a widget is: what it wants, the least it can be, and whether it takes what is left.
@@ -175,10 +188,14 @@ end
 ---@param x number
 ---@param y number
 ---@param width number
-local function put(theme, list, box, x, y, width)
+---@param spots beat.BarSpot[]
+---@param parent beat.Widget[]
+local function put(theme, list, box, x, y, width, spots, parent)
 	local widget, items = box.widget, box.items
 	if widget.x ~= nil then x = x + theme:px(widget.x) end
 	if widget.y ~= nil then y = y + theme:px(widget.y) end
+	spots[#spots + 1] = { widget = widget, parent = parent, items = widget.items, isStack = widget.widget == "stack", x = x, y = y, width = width, height = box.height }
+	parent = widget.items or parent
 	if items == nil then
 		if widget.widget ~= "spacer" then list[#list + 1] = { widget = widget, x = x, y = y, width = width, height = box.height } end
 		return
@@ -194,14 +211,14 @@ local function put(theme, list, box, x, y, width)
 		for _, item in ipairs(items) do
 			local own = item.grows and width or math.min(width, item.want)
 			local spare = width - own
-			put(theme, list, item, x + (widget.align == "end" and spare or widget.align == "center" and math.floor(spare / 2) or 0), y, own)
+			put(theme, list, item, x + (widget.align == "end" and spare or widget.align == "center" and math.floor(spare / 2) or 0), y, own, spots, parent)
 			y = y + item.height + box.gap
 		end
 	else
 		local widths = shared(items, width - box.gap * (#items - 1))
 		for at, item in ipairs(items) do
 			local own = assert(widths[at])
-			put(theme, list, item, x, y + math.floor((inside - item.height) / 2), own)
+			put(theme, list, item, x, y + math.floor((inside - item.height) / 2), own, spots, parent)
 			x = x + own + box.gap
 		end
 	end
@@ -210,9 +227,10 @@ end
 --- Places everything a bar has, for a window this wide.
 ---@param theme beat.Theme
 ---@param width number
+---@param layout beat.PlayerBarLayout? # Default the one the theme has
 ---@return beat.BarPlaces
-function places.of(theme, width)
-	local layout = theme.playerBar or widgets.DEFAULT
+function places.of(theme, width, layout)
+	layout = layout or theme.playerBar or widgets.DEFAULT
 	local gap = theme:px(layout.gap or GAP)
 	local apart, padding = theme:px(layout.apart or APART), theme:px(layout.padding or PADDING)
 	local inner = width - padding * 2
@@ -234,15 +252,35 @@ function places.of(theme, width)
 	end
 
 	local list = {} ---@type beat.BarPlace[]
+	local spots = {} ---@type beat.BarSpot[]
 	local height = metrics.playerBarHeight(theme)
+	--- A whole part of the bar, which has something in it or not.
+	---@param of beat.Widget[]
+	---@param box beat.BarBox
+	---@param x number
+	---@param y number
+	---@param own number
+	---@param tall number
+	local function part(of, box, x, y, own, tall)
+		spots[#spots + 1] = { items = of, isStack = false, x = x, y = y, width = own, height = tall }
+		-- The part is no widget of its own: what is in it is placed as a row without one.
+		local row = { widget = "row", items = of } ---@type beat.Widget
+		local at = #spots + 1
+		box.widget = row
+		put(theme, list, box, x, y + math.floor((tall - box.height) / 2), own, spots, of)
+		table.remove(spots, at)
+	end
 	---@param edge beat.Widget[]?
 	---@param isTop boolean
 	---@return number
 	local function along(edge, isTop)
 		local box = group(theme, width, edge or {}, {}, gap, false)
-		if box.items?.[1] == nil then return 0 end
+		if box.items?.[1] == nil then
+			if edge ~= nil then spots[#spots + 1] = { items = edge, isStack = false, isEdge = true, x = 0, y = isTop and 0 or height - 2, width = width, height = 2 } end
+			return 0
+		end
 		local own = box.grows and width or math.min(width, box.want)
-		put(theme, list, box, math.floor((width - own) / 2), isTop and 0 or height - box.height, own)
+		part(assert(edge), box, math.floor((width - own) / 2), isTop and 0 or height - box.height, own, box.height)
 		return box.height
 	end
 	local top, bottom = along(layout.top, true), along(layout.bottom, false)
@@ -250,19 +288,25 @@ function places.of(theme, width)
 	local left, center, right = assert(groups[1]), assert(groups[2]), assert(groups[3])
 	local widths = shared(groups, room)
 	local leftWidth, centerWidth, rightWidth = assert(widths[1]), assert(widths[2]), assert(widths[3])
+	---@param of beat.Widget[]?
 	---@param box beat.BarBox
 	---@param x number
 	---@param own number
-	local function place(box, x, own)
-		if box.items?.[1] ~= nil then put(theme, list, box, x, top + math.floor((height - top - bottom - box.height) / 2), own) end
+	local function place(of, box, x, own)
+		if of == nil then return end
+		if box.items?.[1] ~= nil then
+			part(of, box, x, top, own, height - top - bottom)
+		else
+			spots[#spots + 1] = { items = of, isStack = false, x = x, y = top, width = 2, height = height - top - bottom }
+		end
 	end
-	place(left, padding, leftWidth)
-	place(right, width - padding - rightWidth, rightWidth)
+	place(layout.left, left, padding, leftWidth)
+	place(layout.right, right, width - padding - rightWidth, rightWidth)
 	local from = padding + (leftWidth > 0 and leftWidth + apart or 0)
 	local to = width - padding - (rightWidth > 0 and rightWidth + apart or 0) - centerWidth
 	local x = layout.between and math.floor((from + to) / 2) or math.floor((width - centerWidth) / 2)
-	place(center, math.max(from, math.min(to, x)), centerWidth)
-	return { height = height, list = list }
+	place(layout.center, center, math.max(from, math.min(to, x)), centerWidth)
+	return { height = height, list = list, spots = spots }
 end
 
 return places

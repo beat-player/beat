@@ -23,7 +23,7 @@ local slider = {}
 ---@field value number
 ---@field min number? # Default 0
 ---@field max number? # Default 1
----@field onchange fun(value: number): beat.Message
+---@field onchange fun(value: number): beat.AnyMessage
 ---@field trackColour string
 ---@field fillColour string
 ---@field thumbColour string? # Default the fill colour

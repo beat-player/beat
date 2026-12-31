@@ -11,6 +11,7 @@ local theme = require("beat.app.services.appearance.theme")
 local files = require("beat.app.services.appearance.files")
 local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
+local widgets = require("beat.app.services.appearance.widgets")
 local system = require("beat.app.services.appearance.system")
 local links = require("beat.app.services.system.links")
 local platform = require("beat.platform")
@@ -139,6 +140,7 @@ end
 ---@field pictureBlur fun(self: beat.AppearanceService, message: beat.PictureBlurMessage)
 ---@field themePicture fun(self: beat.AppearanceService, message: beat.ThemePictureMessage)
 ---@field themePart fun(self: beat.AppearanceService, message: beat.ThemePartMessage)
+---@field playerBar fun(self: beat.AppearanceService, message: beat.PlayerBarMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
 ---@field themeAuto fun(self: beat.AppearanceService, message: beat.ThemeAutoMessage)
@@ -470,6 +472,17 @@ Appearance.on = {
 		own[message.key] = message.value
 		file.parts[message.part] = next(own) ~= nil and own or nil
 		self:edit(file, { within = message.part, key = message.key, value = message.value or "theme" })
+		self:screenChanged()
+	end,
+
+	--- What is in the player bar, in a theme a person made.
+	---@param self beat.AppearanceService
+	---@param message beat.PlayerBarMessage
+	playerBar = function(self, message)
+		local file = self.file
+		if file == nil or file.plugin ~= nil then return end
+		file.playerBar = message.value
+		self:edit(file, { key = "playerBar", value = widgets.write(message.value), isRaw = true })
 		self:screenChanged()
 	end,
 

@@ -272,3 +272,140 @@ if canRender then
 		themes.setFiles({})
 	end)
 end
+
+local barEdit = require("beat.app.services.appearance.bar_edit")
+
+---@param list beat.Widget[]?
+---@return string
+local function named(list)
+	local names = {}
+	for at, widget in ipairs(list or {}) do names[at] = widget.widget .. (widget.items ~= nil and "(" .. named(widget.items) .. ")" or "") end
+	return table.concat(names, " ")
+end
+
+test.it("moves a widget within a list, into another and out of a box", function()
+	local layout = assert(skin('{ "left": ["cover", "text", "open"], "center": [{ "widget": "row", "items": ["controls"] }], "right": [] }').playerBar)
+	local left = assert(layout.left)
+	local cover = assert(left[1])
+	barEdit.move(layout, cover, { list = left, index = 3, x = 0, y = 0, width = 0, height = 0 })
+	test.equal(named(left), "text cover open", "before the third, which is second once it is out")
+	barEdit.move(layout, cover, { list = left, index = 2, x = 0, y = 0, width = 0, height = 0 })
+	test.equal(named(left), "text cover open", "where it is already")
+	local controls = assert(layout.center?.[1]?.items?.[1])
+	barEdit.move(layout, controls, { list = left, index = 1, x = 0, y = 0, width = 0, height = 0 })
+	test.equal(named(left), "controls text cover open")
+	test.equal(named(layout.center), "", "a box with nothing in it is gone")
+	local box = assert(barEdit.wrap(layout, cover))
+	test.equal(named(left), "controls text row(cover) open")
+	barEdit.unwrap(layout, box)
+	test.equal(named(left), "controls text cover open")
+end)
+
+test.it("a box can't be dropped into itself, and an empty part can be dropped on", function()
+	local bar = '{ "left": [{ "widget": "row", "pad": 4, "items": ["cover", "open"] }], "center": ["controls"], "right": [] }'
+	local made = themed(bar)
+	local layout = assert(made.playerBar)
+	local spots = places.of(made, 1280).spots
+	local box = assert(layout.left?.[1])
+	local inside ---@type beat.BarSpot?
+	for _, spot in ipairs(spots) do
+		if spot.widget?.widget == "cover" then inside = spot end
+	end
+	local x, y = assert(inside).x + inside.width, inside.y + 10
+	test.equal(assert(barEdit.slotAt(spots, x, y, nil)).list, box.items)
+	test.truthy(assert(barEdit.slotAt(spots, x, y, box)).list ~= box.items)
+	test.equal(assert(barEdit.slotAt(spots, 1270, 40, box)).list, layout.right)
+end)
+
+test.it("writes the bar into a file and leaves the rest of it as it was", function()
+	local layout = assert(skin('{ "left": ["cover"] }').playerBar)
+	local before_ = '{\n\t"name": "Mine",\n\t"playerBar": { "left": [{ "widget": "text", "show": "a } b" }] },\n\t"colors": { "bg": "#111111" }\n}\n'
+	local after = files.edited(before_, { key = "playerBar", value = widgets.write(layout), isRaw = true })
+	local read_ = files.parse("mine.json", after)
+	test.equal(read_.problem, nil)
+	test.equal(named(read_.playerBar?.left), "cover")
+	test.truthy(after:find('"colors": { "bg": "#111111" }', 1, true) ~= nil)
+	local none = files.parse("mine.json", files.edited('{ "name": "Mine" }', { key = "playerBar", value = widgets.write(layout), isRaw = true }))
+	test.equal(named(none.playerBar?.left), "cover")
+	test.equal(none.name, "Mine")
+end)
+
+if canRender then
+	--- Opens the editor on a skin that is a real file.
+	---@return wonderland.Headless
+	---@return beat.BarEditorState
+	---@return string file
+	local function editing()
+		local screen = open(1280, 720)
+		local service = App.services.appearance
+		fs.mkdirAll(files.folder())
+		local file = files.folder() .. "/bar.json"
+		fs.write(file, '{ "name": "Bar", "playerBar": { "left": ["cover", { "widget": "text", "width": 120 }], "center": ["controls"], "right": ["open"] } }')
+		service:readFiles()
+		App:act({ type = "theme", name = "file:bar" })
+		App:act({ type = "open", overlay = "bar_editor" })
+		screen:draw()
+		screen:draw()
+		return screen, assert(App.overlays[1]).state --[[@as beat.BarEditorState]], file
+	end
+
+	---@param state beat.BarEditorState
+	---@param kind string
+	---@return number x
+	---@return number y
+	local function at(state, kind)
+		for _, spot in ipairs(state.spots) do
+			if spot.widget?.widget == kind then return math.floor(spot.x + spot.width / 2), math.floor(720 - state.barHeight + spot.y + spot.height / 2) end
+		end
+		error("no " .. kind)
+	end
+
+	test.it("a widget is dragged across the bar, off it, and brought back", function()
+		local screen, state, file = editing()
+		local x, y = at(state, "cover")
+		local toX, toY = at(state, "open")
+		screen:drag(x, y, toX + 30, toY)
+		screen:draw()
+		test.equal(named(state.layout.left), "text")
+		test.equal(named(state.layout.right), "open cover")
+		x, y = at(state, "cover")
+		screen:drag(x, y, 640, 300)
+		screen:draw()
+		test.equal(named(state.layout.right), "open", "over the panel and all, letting go off the bar removes it")
+		App:act({ type = "barEdit", custom = true, action = "undo" })
+		test.equal(named(state.layout.right), "open cover")
+		App:act({ type = "dismiss" })
+		App.services.appearance:flush()
+		local saved = files.parse("bar.json", assert(fs.read(file)))
+		test.equal(saved.problem, nil)
+		test.equal(named(saved.playerBar?.right), "open cover")
+		screen:close()
+		fs.delete(file)
+		themes.setFiles({})
+	end)
+
+	test.it("a click picks a widget without moving it, and cancelling puts everything back", function()
+		local screen, state = editing()
+		screen:click(at(state, "text"))
+		test.equal(state.chosen?.widget, "text")
+		test.equal(#state.steps, 0)
+		App:act({ type = "barEdit", custom = true, action = "set", key = "width", value = 200 })
+		App:act({ type = "barEdit", custom = true, action = "set", key = "width", value = 210 })
+		test.equal(#state.steps, 1, "one drag of a slider is one step")
+		for kind = 1, #barEdit.KINDS do App:act({ type = "barEdit", custom = true, action = "add", kind = kind == 8 and 1 or kind }) screen:draw() end
+		-- Whatever can be chosen has a panel, and what is written of it is what a file may say.
+		for _, spot in ipairs(state.spots) do
+			state.chosen = spot.widget
+			screen:draw()
+		end
+		test.equal(files.parse("a.json", '{ "playerBar": ' .. widgets.write(state.layout) .. " }").problem, nil)
+		App:act({ type = "barEdit", custom = true, action = "cancel" })
+		test.equal(named(App.services.appearance.theme.playerBar?.left), "cover text")
+		test.equal(App.services.appearance.theme.playerBar?.left?.[2]?.width, 120)
+		test.equal(#App.overlays, 0)
+		screen:close()
+		App.services.appearance:flush()
+		fs.delete(files.folder() .. "/bar.json")
+		themes.setFiles({})
+	end)
+end

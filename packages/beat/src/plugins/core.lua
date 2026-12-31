@@ -18,6 +18,7 @@ local themesPage = "beat.app.pages.themes"
 local accentPicker = "beat.app.overlays.accent_picker"
 local themeDelete = "beat.app.overlays.theme_delete"
 local themeRename = "beat.app.overlays.theme_rename"
+local barEditor = "beat.app.overlays.bar_editor"
 local menu = "beat.app.overlays.menu"
 local mobileMenu = "beat.app.overlays.mobile_menu"
 local confirmLeave = "beat.app.overlays.confirm_leave"
@@ -39,6 +40,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.page("themes", themesPage)
 	handle.overlay("accent_picker", accentPicker)
 	handle.overlay("theme_delete", themeDelete)
+	handle.overlay("bar_editor", barEditor)
 	handle.overlay("theme_rename", themeRename)
 	handle.overlay("theme_font", "beat.app.overlays.theme_font")
 	handle.overlay("theme_part", "beat.app.overlays.theme_part")

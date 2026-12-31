@@ -228,6 +228,7 @@ end
 ---@field within string? # "colors" or a part of the app, or nothing for the file itself
 ---@field key string
 ---@field value string|number|boolean
+---@field isRaw boolean? # The value is JSON already: a list, or fields
 
 --- Where a string that starts here ends.
 ---@param bytes string
@@ -243,20 +244,43 @@ local function stringEnd(bytes, from)
 	return #bytes
 end
 
+--- Where a list or the fields that start here end.
+---@param bytes string
+---@param from number
+---@return number
+local function blockEnd(bytes, from)
+	local depth, at = 0, from
+	while at <= #bytes do
+		local byte = bytes:sub(at, at)
+		if byte == '"' then
+			at = stringEnd(bytes, at)
+		elseif byte == "{" or byte == "[" then
+			depth = depth + 1
+		elseif byte == "}" or byte == "]" then
+			depth = depth - 1
+			if depth == 0 then return at end
+		end
+		at = at + 1
+	end
+	return #bytes
+end
+
 --- A theme's file with one value changed, and everything else in it as the person who wrote it left
 --- it: what order it is in, how it is indented, and what beat does not know about.
 ---@param bytes string
 ---@param edit beat.ThemeEdit
 ---@return string
 function files.edited(bytes, edit)
-	local value = type(edit.value) == "string" and json.encode(edit.value) or tostring(edit.value)
+	local value = type(edit.value) == "string" and not edit.isRaw and json.encode(edit.value) or tostring(edit.value)
 	---@type (string|false)[]
 	local parents = {}
 	local key ---@type string?
 	local at, inside = 1, nil ---@type number, number?
 	while at <= #bytes do
 		local byte = bytes:sub(at, at)
-		if byte == "{" or byte == "[" then
+		if (byte == "{" or byte == "[") and key == edit.key and ((edit.within == nil and #parents == 1) or (#parents == 2 and parents[2] == edit.within)) then
+			return bytes:sub(1, at - 1) .. value .. bytes:sub(blockEnd(bytes, at) + 1)
+		elseif byte == "{" or byte == "[" then
 			parents[#parents + 1] = byte == "{" and (key or "") or false
 			key = nil
 			if (#parents == 1 and edit.within == nil) or (#parents == 2 and parents[2] == edit.within) then inside = at end

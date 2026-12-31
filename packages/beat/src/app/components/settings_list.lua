@@ -180,7 +180,7 @@ end
 ---@field controlHeight number? # How tall it is; default px(32)
 ---@field width number # The group's width; the row is its inner width
 ---@field dim boolean? # Drawn quieter: a row that is shown but cannot be changed
----@field onClick beat.Message? # The whole row is a target, as a link to another page is
+---@field onClick beat.AnyMessage? # The whole row is a target, as a link to another page is
 ---@field badge wonderland.Element? # Something small after the label, such as a version
 ---@field badgeWidth number?
 
@@ -345,7 +345,7 @@ local ROW = { label = "", width = 0 }
 ---@param control wonderland.Element?
 ---@param controlWidth number?
 ---@param controlHeight number?
----@param onClick beat.Message?
+---@param onClick beat.AnyMessage?
 ---@param badge wonderland.Element?
 ---@param badgeWidth number?
 ---@return beat.components.SettingsItem
@@ -492,7 +492,7 @@ end
 
 ---@class beat.components.ToggleProps
 ---@field on boolean
----@field onClick beat.Message # What flipping it sends
+---@field onClick beat.AnyMessage # What flipping it sends
 
 --- An on/off switch: a knob in a track, the track filled in the accent when on. Returns the
 --- element and its width.

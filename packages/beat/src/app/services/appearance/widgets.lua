@@ -5,6 +5,9 @@ local theme = require("beat.app.services.appearance.theme")
 
 local widgets = {}
 
+--- More than anyone has room for: a file from somewhere else is not to keep the app busy.
+widgets.MOST = 40
+
 --- One thing in the bar. What it does not say is up to the widget. Sizes are before the scale.
 ---@class beat.Widget
 ---@field widget string
@@ -48,9 +51,6 @@ local widgets = {}
 
 ---@type ("behind"|"top"|"left"|"center"|"right"|"bottom")[]
 widgets.GROUPS = { "behind", "top", "left", "center", "right", "bottom" }
-
---- More than anyone has room for: a file from somewhere else is not to keep the app busy.
-local MOST = 40
 
 --- The bar beat has when a skin says nothing of it.
 ---@type beat.PlayerBarLayout
@@ -195,6 +195,11 @@ local function checked(rule, value)
 	return type(value) == "string" and (rule --[[@as table<string, true>]])[value] and value or nil
 end
 
+--- Whether a text can say this.
+---@param value unknown
+---@return boolean
+function widgets.canShow(value) return shown(value) ~= nil end
+
 --- What a text says before anything is put into it.
 ---@param widget beat.Widget
 ---@return string
@@ -259,7 +264,7 @@ function widgets.parse(said, wrong)
 		wrong('"playerBar" should be a list like { "left": ["cover"] }')
 		return nil
 	end
-	local made, count = {}, { left = MOST } ---@type table<string, unknown>, { left: number }
+	local made, count = {}, { left = widgets.MOST } ---@type table<string, unknown>, { left: number }
 	for _, group in ipairs(widgets.GROUPS) do
 		if said[group] ~= nil then made[group] = readList(said[group], group, wrong, count) end
 	end
@@ -319,7 +324,8 @@ function widgets.write(layout)
 		if fields[key] ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. tostring(fields[key]) end
 	end
 	for _, group in ipairs(widgets.GROUPS) do
-		if layout[group] ~= nil then lines[#lines + 1] = '\t\t"' .. group .. '": ' .. widgets.writeList(layout[group] --[[@as beat.Widget[] ]], "\t\t") end
+		local list = layout[group] --[[@as beat.Widget[]?]]
+		if list ~= nil and list[1] ~= nil then lines[#lines + 1] = '\t\t"' .. group .. '": ' .. widgets.writeList(list, "\t\t") end
 	end
 	return "{\n" .. table.concat(lines, ",\n") .. "\n\t}"
 end

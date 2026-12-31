@@ -239,6 +239,7 @@
 ---@field name string
 ---@class beat.PicturePickMessage: beat.MessageFields
 ---@field const type "picturePick"
+---@field target "bar"? # For the player bar, rather than behind the window
 ---@class beat.PictureImportMessage: beat.MessageFields
 ---@field const type "pictureImport"
 ---@field path string
@@ -251,6 +252,9 @@
 ---@field part string
 ---@field key "corners"|"border"|"edge"
 ---@field value (number|string)? # Nil for the theme's own
+---@class beat.PlayerBarMessage: beat.MessageFields
+---@field const type "playerBar"
+---@field value beat.PlayerBarLayout
 ---@class beat.GlassMessage: beat.MessageFields
 ---@field const type "glass"
 ---@field value number
@@ -723,6 +727,7 @@
 --- | beat.PictureImportMessage
 --- | beat.ThemeFontMessage
 --- | beat.ThemePartMessage
+--- | beat.PlayerBarMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage

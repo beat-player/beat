@@ -23,6 +23,8 @@ local INSTALL = { type = "themesInstall", custom = true }
 local PICK = { type = "themePick" }
 ---@type beat.CreateThemeMessage
 local CREATE = { type = "createTheme" }
+---@type beat.OpenMessage
+local EDIT_BAR = { type = "open", overlay = "bar_editor" }
 ---@type beat.OpenThemesMessage
 local OPEN_FOLDER = { type = "openThemes" }
 local BACK = { type = "navigate", page = { kind = "settings" } }
@@ -681,9 +683,10 @@ local function customize(kit)
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)
 	if file ~= nil then
+		if not kit.ctx.mobile then rows[#rows + 1] = buttonRow(kit, "Player bar", "Edit", EDIT_BAR, "Choose what is in it and drag it into place") end
 		rows[#rows + 1] = colorsItem(kit, file)
 	else
-		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in skins keep theirs. Copy this one to change them, and the style of each part.")
+		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in skins keep theirs. Copy this one to change them, the player bar and the style of each part.")
 	end
 	return settingsList.group(app, { title = file ~= nil and "Customize " .. file.name or "Customize the built-in skins", rows = rows, width = kit.column })
 end
