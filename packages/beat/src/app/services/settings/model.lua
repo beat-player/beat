@@ -125,6 +125,10 @@ local DEFAULTS = {
 	lastPage = nil
 }
 
+--- Everything as it is before anyone changed it. Not to be changed either.
+---@return beat.Settings
+function settings.defaults() return DEFAULTS end
+
 ---@param value unknown
 ---@param fallback number
 local function number(value, fallback)

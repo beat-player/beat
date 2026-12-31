@@ -15,6 +15,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 local system = require("beat.app.services.appearance.system")
 local links = require("beat.app.services.system.links")
 local platform = require("beat.platform")
+local model = require("beat.app.services.settings.model")
 
 local time = wonderland.time
 
@@ -144,6 +145,7 @@ end
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
 ---@field themeAuto fun(self: beat.AppearanceService, message: beat.ThemeAutoMessage)
+---@field resetLook fun(self: beat.AppearanceService)
 ---@field createTheme fun(self: beat.AppearanceService)
 ---@field openThemes fun(self: beat.AppearanceService)
 
@@ -369,6 +371,19 @@ end
 
 local CORNER_SIZES = { square = 0, soft = 1, round = 2 }
 
+--- What can be said of all of beat's own skins at once, from when that was asked on the skins page.
+local LOOK = { "roundness", "border", "font", "fontSize", "density", "picture", "pictureBlur", "glass", "glassPage", "glassTint", "coverPlay", "press", "roundArtists", "trackArtists", "compactLists" }
+
+--- Whether any of that is not as beat comes.
+---@return boolean
+function Appearance:isChanged()
+	local values, usual = self.settings.values, model.defaults()
+	for _, key in ipairs(LOOK) do
+		if values[key] ~= usual[key] then return true end
+	end
+	return false
+end
+
 --- What the themes page asks for. Each changes the theme that is on and the screen with it.
 Appearance.on = {
 	---@param self beat.AppearanceService
@@ -565,6 +580,15 @@ Appearance.on = {
 		if name == nil then return end
 		self:readFiles()
 		assert(self.on).theme(self, { type = "theme", name = "file:" .. name:gsub("%.json$", "") })
+	end,
+
+	--- Beat's own skins as they come.
+	---@param self beat.AppearanceService
+	resetLook = function(self)
+		local values, usual = self.settings.values, model.defaults()
+		for _, key in ipairs(LOOK) do values[key] = usual[key] end
+		self.settings:changed()
+		self:screenChanged()
 	end,
 
 	openThemes = function()

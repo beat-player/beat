@@ -252,6 +252,8 @@
 ---@field part string
 ---@field key "corners"|"border"|"edge"
 ---@field value (number|string)? # Nil for the theme's own
+---@class beat.ResetLookMessage: beat.MessageFields
+---@field const type "resetLook"
 ---@class beat.SkinLayoutMessage: beat.MessageFields
 ---@field const type "skinLayout"
 ---@field area beat.WidgetArea
@@ -729,6 +731,7 @@
 --- | beat.ThemeFontMessage
 --- | beat.ThemePartMessage
 --- | beat.SkinLayoutMessage
+--- | beat.ResetLookMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage

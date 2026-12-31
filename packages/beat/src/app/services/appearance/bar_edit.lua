@@ -55,6 +55,17 @@ function barEdit.copy(value)
 	return made --[[@as T]]
 end
 
+---@param value unknown
+---@param made table<unknown, unknown> # Every table that was copied, and what it was copied to
+---@return unknown
+local function traced(value, made)
+	if type(value) ~= "table" then return value end
+	local own = {} ---@type table<unknown, unknown>
+	made[value] = own
+	for key, field in pairs(value --[[@as table<unknown, unknown>]]) do own[key] = traced(field, made) end
+	return own
+end
+
 ---@param list beat.Widget[]
 ---@param wanted beat.Widget
 ---@param parent beat.Widget?
@@ -158,6 +169,26 @@ function barEdit.move(layouts, widget, slot)
 	end
 	table.insert(slot.list, math.min(index, #slot.list + 1), widget)
 	tidyAll(layouts)
+end
+
+--- What there would be with a widget where a slot says, or without it, and what the widget is in that.
+---@param layouts beat.SkinLayouts
+---@param widget beat.Widget
+---@param slot beat.BarSlot? # Nothing for taken out
+---@return beat.SkinLayouts
+---@return beat.Widget
+function barEdit.tried(layouts, widget, slot)
+	local made = {} ---@type table<unknown, unknown>
+	local copy = traced(layouts, made) --[[@as beat.SkinLayouts]]
+	local own = (made[widget] or barEdit.copy(widget)) --[[@as beat.Widget]]
+	-- One whose picture is still to be picked is the room for one.
+	if own.widget == "picture" and own.file == nil then own = { widget = "spacer", width = 40 } end
+	if slot == nil then
+		barEdit.remove(copy, own)
+	else
+		barEdit.move(copy, own, { list = made[slot.list] --[[@as beat.Widget[] ]], index = slot.index, x = 0, y = 0, width = 0, height = 0 })
+	end
+	return copy, own
 end
 
 --- Adds a new one beside another, or where there is most room for one in a part of the window.

@@ -15,6 +15,23 @@ local function up() return UP end
 -- What a visualizer looks like at one moment.
 local LEVELS = { 0.35, 0.6, 0.9, 0.7, 1, 0.55, 0.75, 0.4, 0.25 }
 
+--- Those bars in a box, for a visualizer that has nothing to show.
+---@param canvas wonderland.Canvas
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param colour string
+function toolbox.levels(canvas, x, y, width, height, colour)
+	local gap = math.max(1, math.floor(height * 0.08))
+	local count = math.max(4, math.floor(width / math.max(4, height * 0.22)))
+	local wide = math.max(1, (width - gap * (count - 1)) / count)
+	for at = 1, count do
+		local tall = height * 0.8 * assert(LEVELS[(at - 1) % #LEVELS + 1])
+		canvas:rect(x + (at - 1) * (wide + gap), y + height - tall, wide, tall, colour, 0)
+	end
+end
+
 ---@type (fun(): beat.CustomMessage)[]
 local takes = {}
 for at = 1, #barEdit.KINDS do takes[at] = function() return options.edit("take", { kind = at }) end end

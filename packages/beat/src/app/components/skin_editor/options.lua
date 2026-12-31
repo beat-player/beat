@@ -7,6 +7,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local themeColors = require("beat.app.components.theme_colors")
 local themeParts = require("beat.app.components.theme_parts")
+local themeModule = require("beat.app.services.appearance.theme")
 local settingsList = require("beat.app.components.settings_list")
 local slider = require("beat.app.components.slider")
 local places = require("beat.app.components.chrome.bar_places")
@@ -90,10 +91,11 @@ end
 ---@param control wonderland.Element
 ---@param height number
 ---@param value string? # Said at the other end of the line
-local function add(kit, label, control, height, value)
+---@param isActive boolean? # The arrow keys are for it
+local function add(kit, label, control, height, value, isActive)
 	local theme = kit.theme
 	local words = theme:px(22)
-	local style = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
+	local style = theme:s():text(theme:type("sm")):fg(theme:color(isActive and "accent" or "muted"))
 	local line = div():style(sty():row():w(kit.most):h(words):justify("space-between")):children(text(label):style(style))
 	if value ~= nil then line:children(text(value):style(theme:s():text(theme:type("sm")):fg(theme:color("text")))) end
 	kit.list[#kit.list + 1] = { element = div():style(sty():column():w(kit.most):h(words + height)):children(line, control), height = words + height }
@@ -112,6 +114,43 @@ local function pick(kit, label, key, value, choices)
 	add(kit, label, options.choices(kit.app, list, kit.most))
 end
 
+--- Something dragged from one number to another. The one that was dragged last is what the arrow keys are for.
+---@param kit beat.components.SkinEditorKit
+---@param label string
+---@param key string # What it is known by among the others
+---@param value number
+---@param least number
+---@param most number
+---@param make fun(value: number): beat.CustomMessage?
+---@param shown string?
+---@param step number? # How far it goes at once
+local function slide(kit, label, key, value, least, most, make, shown, step)
+	local theme, height = kit.theme, kit.theme:px(26)
+	local by = step or 1
+	---@param to number
+	local function changed(to)
+		local message = make(math.floor(to / by + 0.5) * by)
+		if message ~= nil then message.slider = key end
+		return message
+	end
+	kit.state.sliders[key] = function(steps)
+		local to = math.max(least, math.min(most, value + steps * by))
+		return changed(to)
+	end
+	add(kit, label, slider.view(kit.app, {
+		width = kit.most,
+		height = height,
+		value = math.max(least, math.min(most, value)),
+		min = least,
+		max = most,
+		instance = "skinEditor." .. key,
+		onchange = function(to) return changed(to) or edit("moved") end,
+		trackColour = theme:color("text", 0.16),
+		fillColour = theme:color("accent"),
+		thumbColour = theme:color("text")
+	}), height, shown or tostring(math.floor(value + 0.5)), kit.state.slider == key)
+end
+
 ---@param kit beat.components.SkinEditorKit
 ---@param label string
 ---@param key string
@@ -121,24 +160,18 @@ end
 ---@param make (fun(value: number): unknown)? # What it is kept as; the number itself otherwise
 ---@param shown string? # What is said of it
 local function amount(kit, label, key, value, least, most, make, shown)
-	local theme, height = kit.theme, kit.theme:px(26)
-	add(kit, label, slider.view(kit.app, {
-		width = kit.most,
-		height = height,
-		value = math.max(least, math.min(most, value)),
-		min = least,
-		max = most,
-		instance = "skinEditor." .. key,
-		onchange = function(to)
-			local whole = math.floor(to + 0.5)
-			local kept = whole ---@type unknown
-			if make ~= nil then kept = make(whole) end
-			return edit("set", { key = key, value = kept })
-		end,
-		trackColour = theme:color("text", 0.16),
-		fillColour = theme:color("accent"),
-		thumbColour = theme:color("text")
-	}), height, shown or tostring(math.floor(value + 0.5)))
+	slide(kit, label, key, value, least, most, function(to)
+		local kept = to ---@type unknown
+		if make ~= nil then kept = make(to) end
+		-- Out of nothing, one step is as far as the first that is something.
+		if make ~= nil and kept == nil and to > value and to > 0 then
+			for further = to, most do
+				kept = make(further)
+				if kept ~= nil then break end
+			end
+		end
+		return edit("set", { key = key, value = kept })
+	end, shown)
 end
 
 ---@param kit beat.components.SkinEditorKit
@@ -223,8 +256,11 @@ local function opens(kit, label, value, message, swatch)
 	line:children(text(label):style(theme:s():w(own):text(theme:type("sm")):fg(theme:color("text")):ellipsis()))
 	local rest = room - own - pad
 	if value ~= nil and rest > theme:px(24) then
+		-- As wide as it is: a box any narrower than its text ends it in an ellipsis.
+		local tiny = theme:s():text(theme:type("xs")):fg(theme:color("muted"))
+		local wide = math.min(rest, math.ceil(measure.width(app, value, tiny) or measure.estimate(value, theme:type("xs"), 0.55)) + 2)
 		line:children(div():style(sty():row():w(rest):h(height):align("center"):justify("end")):children(
-			text(value):style(theme:s():text(theme:type("xs")):fg(theme:color("muted")):ellipsis())
+			text(value):style(theme:s():w(wide):text(theme:type("xs")):fg(theme:color("muted")):ellipsis())
 		))
 	end
 	kit.list[#kit.list + 1] = { element = line, height = height, isLine = true }
@@ -286,6 +322,40 @@ for at, room in ipairs({ { "Compact", 0.8 }, { "Normal", 1 }, { "Roomy", 1.2 } }
 	SPACING[at] = { label = room[1] --[[@as string]], value = room[2] --[[@as number]], message = { type = "density", value = room[2] --[[@as number]] } }
 end
 
+---@type { label: string, value: string, message: beat.AnyMessage }[]
+local PRESSES = {
+	{ label = "Ripple", value = "ripple", message = { type = "pressLook", value = "ripple" } },
+	{ label = "Glow", value = "glow", message = { type = "pressLook", value = "glow" } },
+	{ label = "Press in", value = "sink", message = { type = "pressLook", value = "sink" } },
+	{ label = "Nothing", value = "none", message = { type = "pressLook", value = "none" } }
+}
+
+--- What is behind the window, a picture or the desktop, and how much of it is seen.
+---@param kit beat.components.SkinEditorKit
+local function background(kit)
+	local theme, picture = kit.theme, kit.theme.picture
+	opens(kit, "Background picture", picture ~= nil and picture:match("([^/]+)$") or "None", edit("backdrop"))
+	if picture ~= nil then opens(kit, "Remove the picture", nil, style("picture", { type = "themePicture", name = "" })) end
+	---@param label string
+	---@param key "glass"|"glassPage"|"glassTint"|"pictureBlur"
+	---@param value number # From nought to one
+	---@param most number
+	local function share(label, key, value, most)
+		local percent = math.floor(value * 100 + 0.5)
+		slide(kit, label, key, percent, 0, most, function(to) return style(key, { type = key, value = to } --[[@as beat.AnyMessage]]) end, percent .. "%", 5)
+	end
+	if picture ~= nil then
+		share("Seen through the bars", "glass", theme.glass, 100)
+		share("Seen through the page", "glassPage", theme.glassPage, 100)
+		share("Blur", "pictureBlur", theme.pictureBlur, 100)
+	elseif kit.app.window?.hasAlpha then
+		share("Desktop seen through", "glass", theme.glass, 80)
+		share("Through the page", "glassPage", theme.glassPage, 100)
+		-- Windows has only the soft one to give.
+		if not themeModule.hasPane then share("Soften colors", "glassTint", theme.glassTint, 100) end
+	end
+end
+
 --- What is the same for all of the skin, and the way to each of its parts.
 ---@param kit beat.components.SkinEditorKit
 local function whole(kit)
@@ -308,6 +378,8 @@ local function whole(kit)
 	styles(kit, "Corners", "corners", theme.corners, CORNERS)
 	styles(kit, "Lines", "border", theme.border, LINES)
 	styles(kit, "Spacing", "density", theme.density, SPACING)
+	styles(kit, "Click effect", "press", theme.press, PRESSES)
+	background(kit)
 	add(kit, "Parts", div(), 0)
 	for _, name in ipairs(ORDER) do opens(kit, assert(options.PARTS[name]).label, nil, edit("part", { value = name })) end
 end
@@ -333,11 +405,7 @@ local function ofPart(kit, name)
 		amount(kit, "Space between", "gap", layout.gap or 10, 0, 50)
 		pick(kit, "Middle", "between", layout.between == true, { { "Of the bar", false }, { "Between the sides", true } })
 	elseif layout ~= nil then
-		add(kit, "Width", slider.view(kit.app, {
-			width = kit.most, height = theme:px(26), value = theme.sidebar, min = 200, max = 360, instance = "skinEditor.sidebar",
-			onchange = function(to) return style("sidebar", { type = "sidebarWidth", width = to }) end,
-			trackColour = theme:color("text", 0.16), fillColour = theme:color("accent"), thumbColour = theme:color("text")
-		}), theme:px(26), tostring(theme.sidebar))
+		slide(kit, "Width", "sidebar", theme.sidebar, 200, 360, function(to) return style("sidebar", { type = "sidebarWidth", width = to }) end)
 		amount(kit, "Space at the sides", "padding", layout.padding or 16, 0, 40)
 		amount(kit, "Space between", "gap", layout.gap or 4, 0, 40)
 		pick(kit, "Side", "align", layout.align or "center", { { "Left", "start" }, { "Center", "center" }, { "Right", "end" } })
@@ -355,6 +423,7 @@ end
 --- What can be changed of the widget that is chosen, of the part of the skin that is, or of all of it.
 ---@param kit beat.components.SkinEditorKit
 function options.fill(kit)
+	kit.state.sliders = {}
 	local app, theme, state = kit.app, kit.theme, kit.state
 	local widget = state.chosen
 	if widget == nil then

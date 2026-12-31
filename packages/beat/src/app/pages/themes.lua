@@ -23,8 +23,10 @@ local INSTALL = { type = "themesInstall", custom = true }
 local PICK = { type = "themePick" }
 ---@type beat.CreateThemeMessage
 local CREATE = { type = "createTheme" }
----@type beat.OpenMessage
-local EDIT_BAR = { type = "open", overlay = "skin_editor" }
+---@type beat.CustomMessage
+local EDIT = { type = "themesEdit", custom = true }
+---@type beat.AnyMessage
+local RESET_LOOK = { type = "resetLook" }
 ---@type beat.OpenThemesMessage
 local OPEN_FOLDER = { type = "openThemes" }
 local BACK = { type = "navigate", page = { kind = "settings" } }
@@ -79,12 +81,6 @@ local SCALES = {
 if platform.maxScale >= 1.25 then
 	SCALES[3] = { label = "125%", value = 1.25, message = { type = "uiScale", value = 1.25 } }
 end
----@type beat.pages.ThemesChoice[]
-local WIDTHS = {
-	{ label = "Narrow", value = 220, message = { type = "sidebarWidth", width = 220 } },
-	{ label = "Balanced", value = 264, message = { type = "sidebarWidth", width = 264 } },
-	{ label = "Wide", value = 320, message = { type = "sidebarWidth", width = 320 } }
-}
 ---@type beat.pages.ThemesChoice[]
 local TURNS = {
 	{ label = "Never", value = "off", message = { type = "themeAuto", off = true } },
@@ -207,6 +203,13 @@ function themes.update(app, page, message)
 		state.naming = nil
 		app:focusField(nil)
 		app:refresh()
+		return true
+	end
+	if message.type == "themesEdit" then
+		-- One that is not anyone's own is copied first, and the copy is what is edited.
+		local file = app.services.appearance.file
+		if file == nil or file.plugin ~= nil then app:act(CREATE) end
+		app:act({ type = "open", overlay = "skin_editor" })
 		return true
 	end
 	if message.type == "themesOver" then
@@ -605,11 +608,11 @@ local function background(kit)
 	return settingsList.group(app, { title = "Background", rows = rows, width = kit.column })
 end
 
---- Everything about the theme that is on.
+--- Everything about the theme that is on, for a phone: there is no room for the editor on one.
 ---@param kit beat.pages.ThemesKit
 ---@return wonderland.Element
 ---@return number height
-local function customize(kit)
+local function customizeAll(kit)
 	local app, theme = kit.app, kit.theme
 	local appearance = app.services.appearance
 	local file = appearance.file
@@ -624,19 +627,39 @@ local function customize(kit)
 	rows[#rows + 1] = buttonRow(kit, "Font", "Choose", CHOOSE_FONT, theme.fontFamily)
 	rows[#rows + 1] = chooseRow(kit, "Spacing", DENSITIES, theme.density)
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
-	if not kit.ctx.mobile then rows[#rows + 1] = chooseRow(kit, "Sidebar", WIDTHS, theme.sidebar) end
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
-	if not kit.ctx.mobile then rows[#rows + 1] = switchRow(kit, "Compact lists", theme.compactLists, { type = "compactLists", value = not theme.compactLists }) end
 	rows[#rows + 1] = switchRow(kit, "Artist under each track", theme.trackArtists, { type = "trackArtists", value = not theme.trackArtists })
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)
 	if file ~= nil then
-		if not kit.ctx.mobile then rows[#rows + 1] = buttonRow(kit, "Skin editor", "Open", EDIT_BAR, "Move what is in the window around, and color it as you see it") end
 		rows[#rows + 1] = colorsItem(kit, file)
 	else
-		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in skins keep theirs. Copy this one to change them, the player bar and the style of each part.")
+		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in skins keep theirs. Copy this one to change them and the style of each part.")
 	end
 	return settingsList.group(app, { title = file ~= nil and "Customize " .. file.name or "Customize the built-in skins", rows = rows, width = kit.column })
+end
+
+--- What is asked about the skin that is on: the two things that are for whoever looks at it rather than for how it is
+--- made, and the way to the editor for everything else.
+---@param kit beat.pages.ThemesKit
+---@return wonderland.Element
+---@return number height
+local function customize(kit)
+	local app = kit.app
+	local appearance = app.services.appearance
+	local file = appearance.file
+	local isOwn = file ~= nil and file.plugin == nil
+	local rows = {}
+	rows[1] = buttonRow(kit, "Look and layout", isOwn and "Edit" or "Copy and edit", EDIT, isOwn and "Colors, fonts, corners, and where everything is"
+		or file ~= nil and "This one is from the " .. (file.plugin or "") .. " plugin, so a copy is what changes" or "This one comes with beat, so a copy is what changes")
+	if isOwn or file == nil then
+		rows[2] = accentRow(kit)
+		rows[3] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
+	end
+	if file == nil and appearance:isChanged() then
+		rows[4] = buttonRow(kit, "Earlier changes", "Reset", RESET_LOOK, "Corners, fonts and such that were set for all of beat's own skins")
+	end
+	return settingsList.group(app, { title = file ~= nil and file.name or appearance.theme.name:gsub("^%l", string.upper), rows = rows, width = kit.column })
 end
 
 --- What a part of the app has instead of the corners and lines of the theme.
@@ -918,11 +941,15 @@ function themes.view(app, page, window)
 	-- Above what changes with the theme: dragging the day can turn to the other one, and what is being
 	-- dragged must not move for it.
 	add(turning(kit))
-	add(customize(kit))
-	-- Not for a plugin's theme, which is not changed.
-	local file = app.services.appearance.file
-	if file?.plugin == nil then add(background(kit)) end
-	if file ~= nil and file.plugin == nil then add(partsGroup(kit)) end
+	if mobile then
+		add(customizeAll(kit))
+		-- Not for a plugin's theme, which is not changed.
+		local file = app.services.appearance.file
+		if file?.plugin == nil then add(background(kit)) end
+		if file ~= nil and file.plugin == nil then add(partsGroup(kit)) end
+	else
+		add(customize(kit))
+	end
 	add(adding(kit, page))
 
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
