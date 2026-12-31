@@ -341,6 +341,8 @@ end
 -- The least an accent stands out from what it is drawn on. It is what the play button, the playhead
 -- and a chosen tab are filled in, and what some words are written in.
 local ACCENT_CONTRAST = 3
+-- And the least words do on the page of a skin. Many are faint on purpose, so it is only what nobody could read.
+local READABLE = 1.7
 
 --- Whether a palette is one for a dark room, by the colour of its page.
 ---@param palette table<string, string>
@@ -591,6 +593,13 @@ function theme.new(name, accent, scale, look)
 		if colours[token] == nil then
 			colours[token] = colours[other]
 			if FILLS[token] then gradients[token] = gradients[other] end
+		end
+	end
+	-- Whatever a skin says, what is written can be read: without that there would be no way to choose another.
+	if file ~= nil then
+		local ground = luminance(parse(assert(colours.bg)))
+		for _, token in ipairs({ "text", "muted" }) do
+			if contrast(luminance(parse(assert(colours[token]))), ground) < READABLE then colours[token] = ground > 0.18 and "#101010" or "#f0f0f0" end
 		end
 	end
 	-- What lies under the pointer keeps the look of what was there.

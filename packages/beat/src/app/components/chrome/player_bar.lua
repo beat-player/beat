@@ -325,7 +325,7 @@ local function barStyles(theme, width, name, placed)
 		bar = theme:fill(sty():row():wrel(1.0):h(placed.height), "bar", true),
 		layer = sty():w(width):h(placed.height):offset(0, 0)
 	}
-	for _, widget in ipairs(name == "playerBar" and (theme.playerBar or widgets.DEFAULT).behind or {}) do
+	for _, widget in ipairs(name == "playerBar" and widgets.barOf(theme.playerBar).behind or {}) do
 		if widget.widget == "visualizer" then styles.hasMeter = true end
 	end
 	for at, place in ipairs(placed.list) do
@@ -841,7 +841,7 @@ end
 local function buildBehind()
 	local app, theme, styles = desktopBuild.app, desktopBuild.theme, desktopBuild.styles
 	local made = {} ---@type wonderland.Element[]
-	for _, widget in ipairs((theme.playerBar or widgets.DEFAULT).behind or {}) do
+	for _, widget in ipairs(widgets.barOf(theme.playerBar).behind or {}) do
 		if widget.widget == "visualizer" then
 			made[#made + 1] = spectrumBackground.view(app)
 		elseif widget.widget == "picture" then
@@ -868,7 +868,7 @@ local function picturesReady(app, theme, styles)
 		if (place.widget.widget == "picture" or place.widget.widget == "free" and place.widget.file ~= nil) and app.services.backdrop:picture(assert(place.widget.file)) ~= nil then ready = ready + 1 end
 	end
 	local behind = {} ---@type beat.Widget[]
-	if area.name == "playerBar" then behind = theme.playerBar?.behind or behind end
+	if area.name == "playerBar" then behind = widgets.barOf(theme.playerBar).behind or behind end
 	for _, widget in ipairs(behind) do
 		if widget.widget == "picture" and app.services.backdrop:picture(assert(widget.file)) ~= nil then ready = ready + 1 end
 	end

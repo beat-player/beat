@@ -643,6 +643,7 @@ end
 ---@field cells unknown[]
 
 ---@class beat.components.chrome.SidebarBuild
+---@field width number # The window's
 ---@field app beat.App
 ---@field ctx beat.ui.Context
 ---@field theme beat.Theme
@@ -971,12 +972,21 @@ end
 local function keptPlaces(app, side, height, layout)
 	local cached = app.services.appearance.theme:cache()
 	local nav, revision = navOf(app, stateOf(app)), app.services.collections.taxonomy.revision
-	local kept = cached.sidebarPlaces --[[@as { side: number, height: number, nav: unknown, revision: number, placed: beat.BarPlaces }?]]
+	local kept = cached.sidebarPlaces --[[@as { side: number, height: number, nav: unknown, revision: number, placed: beat.BarPlaces, hasSettings: boolean }?]]
 	if kept == nil or kept.side ~= side or kept.height ~= height or kept.nav ~= nav or kept.revision ~= revision then
-		kept = { side = side, height = height, nav = nav, revision = revision, placed = sidebar.places(app, side, height, layout) }
+		kept = { side = side, height = height, nav = nav, revision = revision, placed = sidebar.places(app, side, height, layout), hasSettings = false }
+		kept.hasSettings = widgets.canReachSettings(kept.placed.list, side, height)
 		cached.sidebarPlaces = kept
 	end
 	return kept.placed
+end
+
+--- Whether the settings can be gone to from here, as it was last drawn.
+---@param app beat.App
+---@return boolean
+function sidebar.hasSettings(app)
+	local theme = app.services.appearance.theme
+	return theme.sidebarLayout ~= nil and (theme:cache().sidebarPlaces --[[@as { hasSettings: boolean }?]])?.hasSettings == true
 end
 
 ---@param ctx beat.ui.Context
@@ -1060,7 +1070,7 @@ local function laidOut(placed)
 	local handlerState = handlersOf(app)
 	local box = cache.of(ctx, ownRailStyle, "sidebarOwnRoot", viewBuild.side) --[[@as wonderland.StyleBuilder]]
 	local rail = ui.edge(div():style(box), ctx:edge("sidebar")):onMouseMove(handlerState.hover)
-	if not theme.sidebarLayout?.isFixed then rail:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }) end
+	if not metrics.isFixed(theme, viewBuild.width) then rail:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }) end
 	playerBar.widgets(app, ctx, "sidebarLayout", placed, viewBuild.side, rail)
 	return rail
 end
@@ -1277,7 +1287,7 @@ function sidebar.view(app, props)
 
 	viewBuild.app, viewBuild.ctx, viewBuild.theme, viewBuild.types = app, ctx, theme, types
 	viewBuild.current, viewBuild.nav = current, nav
-	viewBuild.side, viewBuild.open, viewBuild.height = side, open, height
+	viewBuild.side, viewBuild.open, viewBuild.height, viewBuild.width = side, open, height, width
 	viewBuild.railPad, viewBuild.rowPad, viewBuild.inner = railPad, rowPad, inner
 	viewBuild.navIcon, viewBuild.navGap, viewBuild.navPad, viewBuild.navRoom = navIcon, navGap, navPad, navRoom
 	viewBuild.navRowHeight, viewBuild.navHeight = navRowHeight, navHeight

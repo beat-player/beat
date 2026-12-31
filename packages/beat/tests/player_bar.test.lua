@@ -802,7 +802,7 @@ test.it("leaves the bar out only where the sidebar has the player, and keeps tha
 	local theme = App.services.appearance.theme
 	theme.playerBar, theme.sidebarLayout, theme.sidebar = made.playerBar, made.sidebarLayout, 275
 	App.services.settings.values.sidebarCollapsed = true
-	test.equal(metrics.playerBarHeight(theme), 0)
+	test.falsy(metrics.hasBar(App, 900))
 	test.equal(metrics.sidebarWidth(App, 900), theme:px(275))
 	local placed = require("beat.app.components.chrome.bar_places").column(theme, 275, 700, assert(made.sidebarLayout), {})
 	local tree = assert(placed.list[#placed.list])

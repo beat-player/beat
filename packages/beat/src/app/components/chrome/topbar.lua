@@ -9,6 +9,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local searchField = require("beat.app.components.search_field")
 local playerBar = require("beat.app.components.chrome.player_bar")
 local places = require("beat.app.components.chrome.bar_places")
+local widgets = require("beat.app.services.appearance.widgets")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local memo = wonderland.memo
@@ -265,18 +266,26 @@ local function laidOut(app, props, layout)
 	-- While it is arranged by hand everything in it is there to be taken hold of.
 	local hasTasks = props.isArranged == true or #app.services.tasks:tasks() > 0
 	local cache_ = theme:cache()
-	local kept = cache_.topbarPlaces --[[@as { width: number, window: number, hasTasks: boolean, placed: beat.BarPlaces, box: wonderland.StyleBuilder }?]]
+	local kept = cache_.topbarPlaces --[[@as { width: number, window: number, hasTasks: boolean, placed: beat.BarPlaces, box: wonderland.StyleBuilder, hasSettings: boolean }?]]
 	if kept == nil or kept.width ~= width or kept.window ~= props.width or kept.hasTasks ~= hasTasks then
 		local placed = topbar.places(app, width, props.width, layout, hasTasks)
 		local box = sty():w(width):h(placed.height)
 		if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then theme:fill(box, "topbar", true) end
-		kept = { width = width, window = props.width, hasTasks = hasTasks, placed = placed, box = box }
+		kept = { width = width, window = props.width, hasTasks = hasTasks, placed = placed, box = box, hasSettings = widgets.canReachSettings(placed.list, width, placed.height) }
 		cache_.topbarPlaces = kept
 	end
 	local bar = div():style(kept.box)
 	if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then ui.edge(bar, ctx:edge("topbar")) end
 	playerBar.widgets(app, ctx, "topbarLayout", kept.placed, width, bar)
 	return bar
+end
+
+--- Whether the settings can be gone to from here, as it was last drawn.
+---@param app beat.App
+---@return boolean
+function topbar.hasSettings(app)
+	local theme = app.services.appearance.theme
+	return theme.topbarLayout == nil or (theme:cache().topbarPlaces --[[@as { hasSettings: boolean }?]])?.hasSettings == true
 end
 
 ---@param app beat.App

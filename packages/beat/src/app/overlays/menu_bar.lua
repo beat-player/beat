@@ -106,6 +106,7 @@ local MENUS = {
 			LINE,
 			{ label = "Skins", message = go("themes") },
 			{ label = "Edit this skin", keys = "Ctrl+Shift+S", message = { type = "editSkin" } },
+			{ label = "beat's own look", keys = "Ctrl+Shift+D", message = { type = "safeLook" } },
 			{ label = "Plugins", message = go("plugins") },
 			LINE,
 			{ label = "Settings", keys = "Ctrl+,", message = go("settings") }

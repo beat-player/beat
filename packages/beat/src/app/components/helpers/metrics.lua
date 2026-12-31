@@ -15,8 +15,7 @@ local metrics = {}
 ---@return number
 function metrics.playerBarHeight(theme)
 	local bar = (theme --[[@as beat.Theme]]).playerBar
-	if bar?.isHidden then return 0 end
-	local own = bar?.height
+	local own = not bar?.isHidden and bar?.height or nil
 	return own ~= nil and theme:px(own) or math.max(theme:px(74), theme:space(96))
 end
 
@@ -77,13 +76,28 @@ end
 ---@return boolean
 function metrics.isNarrow(theme, width) return width < theme:px(760) end
 
+--- Whether a skin's sidebar is as wide as it says: one that would leave less than a third of the window isn't.
+---@param theme beat.Theme
+---@param width number
+---@return boolean
+function metrics.isFixed(theme, width) return theme.sidebarLayout?.isFixed == true and theme:px(theme.sidebar) <= width * 0.65 end
+
+--- Whether there is a player bar: not where a skin has the player in its sidebar and that has room for it.
+---@param app beat.App
+---@param width number
+---@return boolean
+function metrics.hasBar(app, width)
+	local theme = app.services.appearance.theme
+	return not theme.playerBar?.isHidden or not metrics.isFixed(theme, width) and metrics.isFolded(app, width)
+end
+
 --- Whether the sidebar is only its icons.
 ---@param app beat.App
 ---@param width number
 ---@return boolean
 function metrics.isFolded(app, width)
 	local theme = app.services.appearance.theme
-	return not theme.sidebarLayout?.isFixed and (app.services.settings.values.sidebarCollapsed or width < theme:px(1040))
+	return not metrics.isFixed(theme, width) and (app.services.settings.values.sidebarCollapsed or width < theme:px(1040))
 end
 
 ---@type table<beat.App, beat.components.metrics.Sizes>
@@ -190,7 +204,7 @@ function metrics.bottomHeight(app, width)
 		local player = (app.services.playback:current()) ~= nil ? (theme:px(64)) : 0
 		return player + theme:px(58) + inset
 	end
-	return ((app.services.playback:current()) ~= nil ? metrics.playerBarHeight(theme) : 0) + inset
+	return ((app.services.playback:current()) ~= nil and metrics.hasBar(app, width) ? metrics.playerBarHeight(theme) : 0) + inset
 end
 
 ---@param app beat.App

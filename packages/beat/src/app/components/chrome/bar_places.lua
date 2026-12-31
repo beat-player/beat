@@ -366,7 +366,7 @@ end
 ---@return beat.BarPlaces
 function places.of(theme, width, layout, around)
 	around = around or {}
-	layout = layout or theme.playerBar or widgets.DEFAULT
+	layout = layout or widgets.barOf(theme.playerBar)
 	local gap = theme:px(layout.gap or GAP)
 	local apart, padding = theme:px(layout.apart or APART), layout.padding == nil and around.padding or theme:px(layout.padding or PADDING)
 	local inner = width - padding * 2

@@ -405,3 +405,13 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 | `danger`, `success`, `warning` | What they say |
 
 An accent too close to the page to be seen is made lighter or darker until it is.
+
+## When a skin goes wrong
+
+A skin can't lock anyone out of beat:
+
+- **Ctrl+,** opens the settings and **Ctrl+Shift+D** goes back to beat's own look, whatever is on the screen. The skin is still on the Skins page.
+- Where the button for the settings is left out, out of the window or too small, beat draws one of its own in the corner.
+- Text that is almost the color of the page is written in black or white.
+- Where there is no room for a sidebar with the player in it, the player bar is there again.
+- The pages for settings, skins and plugins can't be arranged.

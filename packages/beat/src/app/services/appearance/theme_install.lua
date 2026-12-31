@@ -25,6 +25,7 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field themeImport fun(self: beat.ThemeInstallService, message: beat.ThemeImportMessage)
 ---@field picturePick fun(self: beat.ThemeInstallService, message: beat.PicturePickMessage)
 ---@field pictureImport fun(self: beat.ThemeInstallService, message: beat.PictureImportMessage)
+---@field safeLook fun(self: beat.ThemeInstallService)
 ---@field editSkin fun(self: beat.ThemeInstallService, message: beat.EditSkinMessage)
 ---@field shareSkin fun(self: beat.ThemeInstallService, message: beat.ShareSkinMessage)
 ---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
@@ -343,6 +344,15 @@ ThemeInstall.on = {
 		if self.pick ~= nil or self.worker ~= nil or file == nil or file.plugin ~= nil then return end
 		self.sharing = file
 		self.pick = Picker.start(self.window(), { title = "Choose where to save " .. file.name })
+	end,
+	--- Beat as it looks without a skin, for one that can't be used. The skin stays where it is.
+	---@param self beat.ThemeInstallService
+	safeLook = function(self)
+		local app = self.app
+		local editor = app:overlay("skin_editor")
+		if editor ~= nil then app:close(editor) end
+		app:act({ type = "theme", name = "night" })
+		self.toasts:show("Back to beat's own look. Your skins are still on the Skins page.", "info")
 	end,
 	--- Opens the editor on the skin that is on, or on another. One that is not anyone's own is copied first, and the
 	--- copy is what is edited.

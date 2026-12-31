@@ -27,6 +27,9 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local shell = {}
 
+---@type beat.NavigateMessage
+local OPEN_SETTINGS = { type = "navigate", page = { kind = "settings" } }
+
 -- A page slide has the same handful of positions every time. They are made once per scale and
 -- picked from, rather than made from the frame's exact progress: a style is interned by its
 -- values, so asking for one per frame is asking the arena to grow with every transition.
@@ -228,7 +231,7 @@ local function sheet(app, overlay, window, ctx, t)
 	if screen == nil then return nil end
 	local width, height = window.width, window.height
 	local top = height - metrics.bottomHeight(app, width)
-	local bar = (app.services.playback:current()) ~= nil and (ctx.mobile and ctx:px(64) or metrics.playerBarHeight(ctx.theme)) or 0
+	local bar = (app.services.playback:current()) ~= nil and (ctx.mobile and ctx:px(64) or metrics.hasBar(app, width) and metrics.playerBarHeight(ctx.theme) or 0) or 0
 	local bottom = math.floor(top + bar + (height - top - bar) * t + 0.5)
 	local box = cache.of(ctx, sheetBoxStyle, "shellSheetBox", width, height) --[[@as wonderland.StyleBuilder]]
 	local page = div():style(box):blockPointer():children(screen)
@@ -405,6 +408,26 @@ local chromeProps = {}
 ---@type table<string, unknown>
 local toastProps = {}
 
+---@param ctx beat.ui.Context
+---@param width number
+---@return wonderland.StyleBuilder
+local function wayOutStyle(ctx, width)
+	local size, edge = ctx:px(36), ctx:px(8)
+	return sty():row():size(size, size):offset(width - size - edge, edge):z(75):align("center"):justify("center"):radius(size / 2):bg("#17181a"):border(ctx:px(1), "#ffffff40")
+end
+
+--- The way into the settings, for a skin that has it where nobody can press it. It is in colors of its own, as those of the
+--- skin may be what is wrong.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param width number
+---@return wonderland.Element
+local function wayOut(app, ctx, width)
+	return div():style(cache.of(ctx, wayOutStyle, "shellWayOut", width) --[[@as wonderland.StyleBuilder]]):onClick(OPEN_SETTINGS):children(
+		ui.icon(ctx, { name = "settings", size = ctx:px(20), colour = "#f0f0f0" })
+	)
+end
+
 -- Where the shadow of a bottom bar falls: the scan cards and the tooltip are placed above the
 -- chrome rather than inside the page's scroll.
 --- The root's layers, bottom first: the frame, then the phone's player bar and tabs (or the
@@ -434,7 +457,7 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		end
 		chromeProps.width, chromeProps.ui = width, uiCtx
 		root:children(mobileNav.view(app, chromeProps --[[@as beat.components.chrome.MobileNavProps]]))
-	elseif bar > 0 and metrics.playerBarHeight(app.services.appearance.theme) > 0 then
+	elseif bar > 0 and metrics.hasBar(app, width) then
 		chromeProps.width, chromeProps.ui = width, uiCtx
 		root:children(playerBar.view(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]]))
 		local volumeLayer = playerBar.volumeLayer(app)
@@ -451,6 +474,7 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		local tooltip = sidebar.tooltip(app, chromeProps --[[@as beat.components.chrome.SidebarTooltipProps]])
 		if tooltip ~= nil then root:children(tooltip) end
 	end
+	if not mobile and not topbar.hasSettings(app) and not sidebar.hasSettings(app) then root:children(wayOut(app, uiCtx, width)) end
 	return root
 end
 

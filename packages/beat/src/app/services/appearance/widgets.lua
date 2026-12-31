@@ -5,6 +5,9 @@ local theme = require("beat.app.services.appearance.theme")
 
 local widgets = {}
 
+-- The least of a button that has to be in the window.
+local SEEN = 14
+
 --- More than anyone has room for: a file from somewhere else is not to keep the app busy.
 widgets.MOST = 40
 
@@ -434,6 +437,27 @@ function widgets.first(layout, is)
 		if found ~= nil then return found end
 	end
 	return nil
+end
+
+--- What is in the player bar. A skin that has none has the one of beat where there is no room for what it has instead.
+---@param layout beat.PlayerBarLayout?
+---@return beat.PlayerBarLayout
+function widgets.barOf(layout) return layout ~= nil and not layout.isHidden and layout or widgets.DEFAULT end
+
+--- Whether one of a skin's ways into the settings can be seen and pressed: in the window, and not a speck.
+---@param list beat.BarPlace[]
+---@param width number # Of what they are in, as is the height
+---@param height number
+---@return boolean
+function widgets.canReachSettings(list, width, height)
+	for _, place in ipairs(list) do
+		if widgets.isSettings(place.widget) then
+			local across = math.min(width, place.x + place.width) - math.max(0, place.x)
+			local down = math.min(height, place.y + place.height) - math.max(0, place.y)
+			if across >= SEEN and down >= SEEN then return true end
+		end
+	end
+	return false
 end
 
 --- Whether a widget is a way into the settings.

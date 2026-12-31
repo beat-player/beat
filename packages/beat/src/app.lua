@@ -57,6 +57,8 @@ local INPUT_MESSAGES = {
 			["ctrl+f"] = { type = "openSearch" },
 			["ctrl+o"] = { type = "chooseFolder" },
 			["ctrl+shift+s"] = { type = "editSkin" },
+			-- For a skin that can't be used: beat looks as it does without one.
+			["ctrl+shift+d"] = { type = "safeLook" },
 			["ctrl+,"] = { type = "navigate", page = { kind = "settings" } }
 		}
 	},

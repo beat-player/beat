@@ -315,6 +315,8 @@
 ---@field id string
 ---@class beat.CreateThemeMessage: beat.MessageFields
 ---@field const type "createTheme"
+---@class beat.SafeLookMessage: beat.MessageFields
+---@field const type "safeLook"
 ---@class beat.EditSkinMessage: beat.MessageFields
 ---@field const type "editSkin"
 ---@field id string? # Default the one that is on
@@ -769,6 +771,7 @@
 --- | beat.ThemeImportMessage
 --- | beat.ThemeRemoveMessage
 --- | beat.CreateThemeMessage
+--- | beat.SafeLookMessage
 --- | beat.EditSkinMessage
 --- | beat.ShareSkinMessage
 --- | beat.OpenThemesMessage

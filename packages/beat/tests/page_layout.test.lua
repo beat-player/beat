@@ -118,6 +118,20 @@ test.it("reads what is on each page, writes it as it was, and leaves the way bac
 	test.equal(skinOf('"pages": { "home": { "items": ["tree"] } }').problem, '"tree" can only be in the sidebar')
 end)
 
+test.it("writes in a color that can be told from the page", function()
+	---@param colors string
+	---@return table<string, string>
+	local function worn(colors)
+		themes.setFiles({ files.parse("dim.json", '{ "name": "Dim", "colors": { ' .. colors .. " } }") })
+		local made = themes.new("file:dim", "lime", 1)
+		themes.setFiles({})
+		return made.colors
+	end
+	test.equal(worn('"bg": "#202020", "text": "#242424"').text, "#f0f0f0")
+	test.equal(worn('"bg": "#ffffff", "text": "#fefefe", "muted": "#ffffff"').muted, "#101010")
+	test.equal(worn('"bg": "#202020", "text": "#777777"').text, "#777777", "what is only faint is as the skin says")
+end)
+
 if canRender then
 	---@param pages table<string, beat.PlayerBarLayout?>
 	---@param kind string
@@ -200,6 +214,47 @@ if canRender then
 		screen:draw()
 		test.equal(App.services.scroll:limit(key), before + 118)
 		screen:close()
+	end)
+
+	test.it("nobody is locked out by a skin", function()
+		local screen = open(1200, 700)
+		local metrics = require("beat.app.components.helpers.metrics")
+		local topbar, sidebar = require("beat.app.components.chrome.topbar"), require("beat.app.components.chrome.sidebar")
+		local theme = App.services.appearance.theme
+		---@param layout beat.PlayerBarLayout
+		---@return boolean
+		local function reaches(layout)
+			theme.topbarLayout, theme.styleCache = layout, nil
+			App:refresh()
+			screen:draw()
+			return topbar.hasSettings(App) or sidebar.hasSettings(App)
+		end
+		test.truthy(topbar.hasSettings(App))
+		test.truthy(reaches({ right = { { widget = "settings" } } }))
+		-- Off the window, or so far up that there is nothing of it to press.
+		for _, widget in ipairs({ { widget = "settings", x = 900 }, { widget = "settings", y = -60 } }) do
+			test.falsy(reaches({ right = { widget --[[@as beat.Widget]] } }))
+			-- beat's own is in the corner then.
+			App.navigator.page = App.navigator:pageFor({ kind = "library" })
+			App:refresh()
+			screen:draw()
+			screen:click(1200 - 8 - 18, 8 + 18)
+			test.equal(App.navigator.page.kind, "settings")
+		end
+
+		-- A sidebar with the player in it that takes most of the window is folded, and the bar is back.
+		theme.sidebarLayout = { isFixed = true, padding = 0, top = { { widget = "free", width = 550, height = 200, items = { { widget = "controls" } } } } }
+		theme.sidebar, theme.playerBar, theme.styleCache = 550, { isHidden = true }, nil
+		test.falsy(metrics.hasBar(App, 1200))
+		test.truthy(metrics.hasBar(App, 780))
+		test.truthy(metrics.sidebarWidth(App, 780) < 100)
+		test.truthy(metrics.playerBarHeight(theme) > 0)
+		screen:close()
+
+		-- And the key for when it is the colors.
+		App:act({ type = "theme", name = "file:gone" })
+		App:event({ name = "keyPress", window = App.window, key = "D", modifiers = { ctrl = true, shift = true } } --[[@as beat.AppEvent]])
+		test.equal(App.services.settings.values.theme, "night")
 	end)
 
 	test.it("the full player has what a skin puts in it, and what its buttons open is there", function()
