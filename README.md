@@ -27,6 +27,7 @@
 - **Make it yours.** Change every color, or make them all from the cover that's playing. A theme is one small file. See [docs/themes.md](docs/themes.md).
 - **MusicBrainz matching.** Right-click an album or track to fill in its tags and cover, and see every change before it is written.
 - **Last.fm scrobbling.**
+- **Voice control.** Press `V` and say what you want to hear, or turn on "Hey beat". It runs on your device and nothing you say leaves it. English only, not on iOS.
 - **Plugins** in Lua: install a bundle from a URL or drop it in the plugins folder. See [docs/plugins.md](docs/plugins.md).
 - **Updates itself.** Choose release or nightly builds in Settings.
 - **Desktop and Android**, with media controls on the lock screen and minimize to tray where your desktop has one.

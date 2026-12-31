@@ -17,7 +17,8 @@ local OPTIONAL = {
 	ratings = true,
 	metadata = true,
 	musicbrainz = true,
-	debug = true
+	debug = true,
+	voice = true
 }
 
 --- Whether a built-in plugin can be switched off.

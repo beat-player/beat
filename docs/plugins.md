@@ -647,3 +647,15 @@ button with its **Open folder** label opens the plugins directory. Cards a plugi
 sit under the **Plugin Settings** section heading. A switch, like installing or removing, is
 applied when the app is rebuilt: the page offers a Restart button and marks the row "Needs
 restart" until then.
+
+## Voice commands
+
+A plugin can add its own to voice control. Send them once beat runs, for example from a service's first `step`:
+
+```lua
+app:act({ type = "voice:commands", custom = true, plugin = "my-plugin", commands = {
+	{ id = "my-plugin:lyrics", phrases = { "show the lyrics", "lyrics of {track}" }, message = { type = "my-plugin:lyrics", custom = true } }
+} })
+```
+
+The message is sent when somebody says one of the phrases. `{any}`, `{artist}`, `{album}`, `{track}` and `{playlist}` are names from the library, and arrive as `name = { kind, id, name }`. `{text}` is anything else, as `text`.

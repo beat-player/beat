@@ -1480,10 +1480,15 @@ test.it("shows a plugin's button in the search field, and only one", function()
 	local message = { type = "one:talk", custom = true }
 	local one = beat.plugin({ name = "one", version = "1.0.0", setup = |handle| -> handle.searchButton({ icon = "microphone", message = message }) })
 	local two = beat.plugin({ name = "two", version = "1.0.0", setup = |handle| -> handle.searchButton({ icon = "search", message = message }) })
-	App:init({ scan = false, plugins = { one, two } })
-	test.equal(assert(App.registry:searchButton()).icon, "microphone")
+	App:init({ scan = false, plugins = { two } })
+	test.equal(assert(App.registry:searchButton()).icon, "microphone", "voice control is there first")
+	-- Without that there is room for another's.
+	fs.write(paths.file("settings.json"), '{ "disabledPlugins": ["voice"], "pluginDefaultsVersion": 2 }')
+	App:init({ scan = false, plugins = { two, one } })
+	test.equal(assert(App.registry:searchButton()).icon, "search")
 	App:init({ scan = false })
 	test.equal(App.registry:searchButton(), nil)
+	fs.delete(paths.file("settings.json"))
 end)
 
 test.it("sends the message of a plugin's key, but never takes one of the app's own", function()
@@ -1499,16 +1504,16 @@ test.it("sends the message of a plugin's key, but never takes one of the app's o
 		---@param handle beat.PluginHandle
 		setup = function(handle)
 			handle.service("keys:service", module)
-			handle.key("v", { type = "keys:pressed", custom = true, name = "v" })
+			handle.key("b", { type = "keys:pressed", custom = true, name = "b" })
 			handle.key("ctrl+m", { type = "keys:pressed", custom = true, name = "ctrl+m" })
 			handle.key("/", { type = "keys:pressed", custom = true, name = "/" })
 		end
 	}
 	App:init({ scan = false, plugins = { plugin } })
 
-	App:event({ name = "keyPress", key = "v" })
+	App:event({ name = "keyPress", key = "b" })
 	App:event({ name = "keyPress", key = "m" })
 	App:event({ name = "keyPress", key = "m", modifiers = { ctrl = true } })
 	App:event({ name = "keyPress", key = "/" })
-	test.equal(table.concat(heard, " "), "v ctrl+m")
+	test.equal(table.concat(heard, " "), "b ctrl+m")
 end)

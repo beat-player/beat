@@ -1,0 +1,11 @@
+require("tests.support.sandbox")
+local test = require("lde-test")
+local actions = require("beat.app.services.voice.actions")
+
+test.it("only says what can be pronounced", function()
+	test.equal(actions.spoken("Playing Get Lucky (feat. Pharrell Williams) by Daft Punk"), "Playing Get Lucky by Daft Punk")
+	test.equal(actions.spoken("Playing Don’t Stop by Björk"), "Playing Don't Stop by Björk")
+	test.equal(actions.spoken("Playing サンタさん by Momoiro Clover Z"), nil)
+	test.equal(actions.spoken("Doki Doki ☆ Morning"), "Doki Doki Morning")
+	test.equal(actions.spoken("!!!"), nil)
+end)

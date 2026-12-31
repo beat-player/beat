@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 22 December 2026
+Last updated: 31 December 2026
 
 beat is a music player for the files on your device. It has no ads, no analytics, no tracking and no beat account. The developer does not receive any information about you or your music.
 
@@ -10,6 +10,7 @@ This policy covers beat on every platform, including the version on Google Play.
 
 - **Your music.** beat asks for permission to read audio files so it can find and play them. The files are never uploaded.
 - **What beat remembers.** Your settings, playlists, ratings, play counts, last queue and a list of your music are kept in beat's own storage.
+- **Your voice.** Voice control uses the microphone only after you press its button, or while "Hey beat" is on, which it isn't until you turn it on. What you say is recognised on your device. It is not recorded, saved or sent anywhere. The first time, beat downloads what it needs for this from Hugging Face and, depending on your device, npm, pub.dev or jsDelivr.
 - **An error log.** beat writes errors to a file on your device to help with troubleshooting. It can include file names. It is not sent to anyone.
 
 ## What leaves your device

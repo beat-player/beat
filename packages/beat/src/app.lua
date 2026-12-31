@@ -35,6 +35,8 @@ local logo = require("beat.app.logo")
 -- overlays of one feature; outside plugins are loaded after them, from the config directory's
 -- `plugins` folder, or through `opts.plugins` for a caller that supplies them itself.
 local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "debug" }
+-- It downloads the library it recognises speech with, which iOS runs none of and a store doesn't allow.
+if edition.outsidePlugins and not platform.ios then BUILT_IN[#BUILT_IN + 1] = "voice" end
 
 -- What the window's keys, media keys and tray menu items ask for: by event, the field of it that
 -- names the input, and the message each input sends. The tray's playback items are the same
