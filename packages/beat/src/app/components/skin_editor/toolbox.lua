@@ -1,0 +1,84 @@
+-- What the skin editor has on its left: every widget there is, to be dragged into the bar.
+local wonderland = require("wonderland")
+local iconGlyph = require("beat-ui.icon").glyph
+local barEdit = require("beat.app.services.appearance.bar_edit")
+local options = require("beat.app.components.skin_editor.options")
+
+local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+
+local toolbox = {}
+
+-- One that is let go of before it is drawn as held is let go of here.
+local UP = options.edit("up")
+local function up() return UP end
+-- What a visualizer looks like at one moment.
+local LEVELS = { 0.35, 0.6, 0.9, 0.7, 1, 0.55, 0.75, 0.4, 0.25 }
+
+---@type (fun(): beat.CustomMessage)[]
+local takes = {}
+for at = 1, #barEdit.KINDS do takes[at] = function() return options.edit("take", { kind = at }) end end
+
+--- A picture of what it is, for those that no icon says it of.
+---@param theme beat.Theme
+---@param kind string
+---@return (fun(canvas: wonderland.Canvas))?
+local function drawing(theme, kind)
+	local strong, soft = theme:color("text"), theme:color("text", 0.25)
+	if kind == "progress" then
+		return function(canvas)
+			local width, middle, thick, knob = canvas.width, canvas.height / 2, theme:px(3), theme:px(9)
+			local from = theme:px(8)
+			canvas:rect(from, middle - thick / 2, width - from * 2, thick, soft, thick / 2)
+			canvas:rect(from, middle - thick / 2, (width - from * 2) * 0.55, thick, theme:color("accent"), thick / 2)
+			canvas:rect(from + (width - from * 2) * 0.55 - knob / 2, middle - knob / 2, knob, knob, strong, knob / 2)
+		end
+	elseif kind == "visualizer" then
+		return function(canvas)
+			local wide, gap = theme:px(3), theme:px(2)
+			local from, most = (canvas.width - #LEVELS * (wide + gap) + gap) / 2, canvas.height - theme:px(14)
+			for at, level in ipairs(LEVELS) do
+				canvas:rect(from + (at - 1) * (wide + gap), canvas.height - theme:px(7) - most * level, wide, most * level, theme:color("accent"), 1)
+			end
+		end
+	elseif kind == "spacer" then
+		return function(canvas)
+			local from, thick, tall = theme:px(12), math.max(1, theme:px(2)), theme:px(16)
+			local top = (canvas.height - tall) / 2
+			canvas:rect(from, top, thick, tall, strong, 0)
+			canvas:rect(canvas.width - from - thick, top, thick, tall, strong, 0)
+			canvas:rect(from + thick, canvas.height / 2 - thick / 2, canvas.width - from * 2 - thick * 2, thick, soft, 0)
+		end
+	end
+	return nil
+end
+
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param width number
+---@return wonderland.Element
+---@return number height
+function toolbox.view(app, ctx, width)
+	local theme = app.services.appearance.theme
+	local tall, gap, face = theme:px(48), theme:px(6), theme:px(56)
+	local label = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("text"))
+	local cards = {} ---@type wonderland.Element[]
+	for at, kind in ipairs(barEdit.KINDS) do
+		local name = kind.make.widget
+		local picture = div():style(sty():row():size(face, tall):align("center"):justify("center"))
+		local draw = drawing(theme, name)
+		if draw ~= nil then
+			picture:canvas(draw)
+		elseif name == "text" then
+			picture:children(text("Aa"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text"))))
+		else
+			picture:children(iconGlyph(ctx, kind.icon, theme:px(22), theme:color("text")))
+		end
+		---@param alpha number
+		local function card(alpha) return sty():row():w(width):h(tall):align("center"):radius(theme:radius("md", "controls")):bg(theme:color("text", alpha)) end
+		cards[at] = div():style(card(0.06)):hover(card(0.12)):onMouseDown(assert(takes[at])):onMouseUp(up):children(picture, text(kind.label):style(label))
+	end
+	local height = #cards * (tall + gap) - gap
+	return div():style(sty():column():w(width):h(height):gap(gap)):children(cards), height
+end
+
+return toolbox

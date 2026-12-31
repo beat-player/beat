@@ -136,6 +136,7 @@ local icon = require("beat-ui.icon")
 ---@field new fun(app: beat.App, params: beat.OverlayParams): beat.OverlayState? # The overlay's state, or nil to refuse to open
 ---@field update (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, message: beat.AnyMessage): boolean?)? # True when the message was this overlay's
 ---@field view (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, window: wonderland.RenderWindow): wonderland.Element?)?
+---@field key (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>, key: string, modifiers: winit.KeyModifiers?): beat.AnyMessage?)? # What a key does while it is the top one, before what the key does everywhere
 ---@field close (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What closing it undoes: a focused field, a draft
 ---@field gone (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What it still drew with until it had left, given back
 

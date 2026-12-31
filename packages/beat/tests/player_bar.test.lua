@@ -333,7 +333,7 @@ end)
 if canRender then
 	--- Opens the editor on a skin that is a real file.
 	---@return wonderland.Headless
-	---@return beat.BarEditorState
+	---@return beat.SkinEditorState
 	---@return string file
 	local function editing()
 		local screen = open(1280, 720)
@@ -343,19 +343,19 @@ if canRender then
 		fs.write(file, '{ "name": "Bar", "playerBar": { "left": ["cover", { "widget": "text", "width": 120 }], "center": ["controls"], "right": ["open"] } }')
 		service:readFiles()
 		App:act({ type = "theme", name = "file:bar" })
-		App:act({ type = "open", overlay = "bar_editor" })
+		App:act({ type = "open", overlay = "skin_editor" })
 		screen:draw()
 		screen:draw()
-		return screen, assert(App.overlays[1]).state --[[@as beat.BarEditorState]], file
+		return screen, assert(App.overlays[1]).state --[[@as beat.SkinEditorState]], file
 	end
 
-	---@param state beat.BarEditorState
+	---@param state beat.SkinEditorState
 	---@param kind string
 	---@return number x
 	---@return number y
 	local function at(state, kind)
 		for _, spot in ipairs(state.spots) do
-			if spot.widget?.widget == kind then return math.floor(spot.x + spot.width / 2), math.floor(720 - state.barHeight + spot.y + spot.height / 2) end
+			if spot.widget?.widget == kind then return math.floor(state.barX + spot.x + spot.width / 2), math.floor(state.barY + spot.y + spot.height / 2) end
 		end
 		error("no " .. kind)
 	end
@@ -364,14 +364,14 @@ if canRender then
 		local screen, state, file = editing()
 		local x, y = at(state, "cover")
 		local toX, toY = at(state, "open")
-		screen:drag(x, y, toX + 30, toY)
+		screen:drag(x, y, toX + 15, toY)
 		screen:draw()
 		test.equal(named(state.layout.left), "text")
 		test.equal(named(state.layout.right), "open cover")
 		x, y = at(state, "cover")
 		screen:drag(x, y, 640, 300)
 		screen:draw()
-		test.equal(named(state.layout.right), "open", "over the panel and all, letting go off the bar removes it")
+		test.equal(named(state.layout.right), "open", "letting go off the bar removes it")
 		App:act({ type = "barEdit", custom = true, action = "undo" })
 		test.equal(named(state.layout.right), "open cover")
 		App:act({ type = "dismiss" })
@@ -381,6 +381,67 @@ if canRender then
 		test.equal(named(saved.playerBar?.right), "open cover")
 		screen:close()
 		fs.delete(file)
+		themes.setFiles({})
+	end)
+
+	test.it("a widget comes out of the toolbox where it is let go of, or beside the others with a click", function()
+		local screen, state = editing()
+		local toX, toY = at(state, "open")
+		-- The second is the text; a press is drawn before the pointer has gone anywhere.
+		screen:event({ name = "mousePress", window = screen.window, x = 60, y = 180, button = 1 })
+		screen:draw()
+		for step = 0, 4 do
+			screen:event({ name = "mouseMove", window = screen.window, x = 60 + (toX + 15 - 60) * step / 4, y = 180 + (toY - 180) * step / 4 })
+			screen:draw()
+		end
+		screen:event({ name = "mouseRelease", window = screen.window, x = toX + 15, y = toY, button = 1 })
+		screen:draw()
+		test.equal(named(state.layout.right), "open text")
+		test.equal(state.chosen, state.layout.right?.[2])
+		screen:event({ name = "mousePress", window = screen.window, x = 60, y = 180, button = 1 })
+		screen:draw()
+		screen:event({ name = "mouseMove", window = screen.window, x = 60, y = 180 })
+		screen:event({ name = "mouseMove", window = screen.window, x = 500, y = 200 })
+		screen:draw()
+		screen:event({ name = "mouseRelease", window = screen.window, x = 500, y = 200, button = 1 })
+		screen:draw()
+		test.equal(named(state.layout.right), "open text", "one let go of beside the bar is not added")
+		screen:click(60, 180)
+		test.equal(named(state.layout.right), "open text text")
+		App:act({ type = "barEdit", custom = true, action = "cancel" })
+		screen:close()
+		themes.setFiles({})
+	end)
+
+	test.it("keys nudge, remove and undo, and the app is as it was afterwards", function()
+		local screen, state = editing()
+		---@param key string
+		---@param modifiers table?
+		local function press(key, modifiers) App:event({ name = "keyPress", window = screen.window, key = key, modifiers = modifiers } --[[@as beat.AppEvent]]) end
+		screen:click(at(state, "text"))
+		press("left")
+		press("down", { shift = true })
+		test.equal(state.chosen?.x, -1)
+		test.equal(state.chosen?.y, 10)
+		press("delete")
+		test.equal(named(state.layout.left), "cover")
+		press("z", { ctrl = true })
+		test.equal(named(state.layout.left), "cover text")
+		press("y", { ctrl = true })
+		test.equal(named(state.layout.left), "cover")
+		press("f", { ctrl = true })
+		test.equal(#App.overlays, 1, "nothing is opened under it")
+		test.equal(App.navigator.page.kind, "library")
+		local theme = App.services.appearance.theme
+		App:act({ type = "barEdit", custom = true, action = "scene", value = "library" })
+		screen:draw()
+		test.equal(App.services.appearance.theme, theme, "the small one is only there while it is drawn")
+		test.equal(theme.scale, 1)
+		press("escape")
+		screen:draw()
+		test.equal(#App.overlays, 0)
+		screen:close()
+		App.services.appearance:flush()
 		themes.setFiles({})
 	end)
 

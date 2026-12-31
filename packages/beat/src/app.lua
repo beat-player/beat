@@ -997,7 +997,12 @@ function App:event(event, handler)
 	elseif name == "mediaLoop" then
 		self:act({ type = "repeat", mode = event.loop == "track" and "one" or event.loop == "all" and "all" or "off" })
 	else
-		local message = inputMessage(event, self.registry)
+		local top, message = self.overlays[#self.overlays], nil ---@type beat.OverlayInstance?, beat.AnyMessage?
+		if event.name == "keyPress" and top ~= nil then
+			local press = self.registry:overlay(top.name).key
+			if press ~= nil then message = press(self, top, event.key, event.modifiers) end
+		end
+		message = message or inputMessage(event, self.registry)
 		if message ~= nil then self:act(message) end
 		if name == "keyPress" then self:refresh() end
 	end

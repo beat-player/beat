@@ -188,8 +188,9 @@ You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, 
 { "widget": "controls", "size": 36, "playSize": 36, "keyWidth": 46, "pictures": { "play": "pictures/play.png", "playPressed": "pictures/play-down.png" } }
 ```
 
-You don't have to write any of this: **Edit** next to **Player bar** on the Themes page changes it by hand. Drag what is in
-the bar to where you want it, or up out of the bar to remove it, and click something to change it.
+You don't have to write any of this: the **skin editor**, next to **Player bar** on the Skins page, changes it by hand. Drag
+widgets from the left into the bar, around in it, or out of it to remove them, and click one to change it on the right. The
+arrow keys move what you clicked by a pixel (ten with Shift), Delete removes it, and Ctrl+Z undoes.
 
 When the window is too narrow, texts and the progress bar get shorter first. Then widgets are left out, the least
 important ones first, and never the controls.

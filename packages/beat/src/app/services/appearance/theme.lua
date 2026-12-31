@@ -11,6 +11,7 @@ local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
 
 ---@class beat.ThemeModule
+---@field scaled fun(of: beat.Theme, factor: number): beat.Theme
 ---@field new fun(name: string?, accent: string?, scale: number?, look: beat.ThemeLook?): beat.Theme
 ---@field setFiles fun(files: beat.ThemeFile[])
 ---@field names fun(): string[]
@@ -611,6 +612,20 @@ function theme.new(name, accent, scale, look)
 		types = types,
 		letters = letters
 	}, Theme)
+end
+
+--- The same theme with everything in it that much larger or smaller, letters and all.
+---@param of beat.Theme
+---@param factor number
+---@return beat.Theme
+function theme.scaled(of, factor)
+	local made = {} ---@type table<string, unknown>
+	for key, value in pairs(of --[[@as table<string, unknown>]]) do made[key] = value end
+	local types = {} ---@type table<string, number>
+	for name, size in pairs(of.types --[[@as table<string, number>]]) do types[name] = math.max(1, math.floor(size * factor + 0.5)) end
+	made.scale, made.letters, made.types = of.scale * factor, of.letters * factor, types
+	made.pixels, made.spaces, made.styleCache = {}, {}, nil
+	return setmetatable(made, Theme) --[[@as beat.Theme]]
 end
 
 --- What Windows lays over the blur behind a window, which is what makes one a pane to read on rather than a
