@@ -769,3 +769,25 @@ test.it("puts what is in a free box where each says, and its buttons pause and s
 	for _, name in ipairs({ "stop", "pause" }) do App:act(assert(styles.CLICKS[name])) end
 	test.equal(table.concat(asked, ", "), "stop, pause")
 end)
+
+test.it("leaves the bar out only where the sidebar has the player, and keeps that sidebar open", function()
+	local metrics = require("beat.app.components.helpers.metrics")
+	local made = skinOf('"playerBar": { "isHidden": true }, "sidebar": 275, "sidebarLayout": { "isFixed": true, "padding": 0, "top": [{ "widget": "free", "width": 275, "height": 232, "items": ["controls"] }, { "widget": "tree", "pad": 14 }] }')
+	test.equal(made.problem, nil)
+	local again = skinOf('"playerBar": ' .. widgets.write(assert(made.playerBar)) .. ', "sidebarLayout": ' .. widgets.write(assert(made.sidebarLayout)))
+	test.truthy(again.playerBar?.isHidden)
+	test.truthy(again.sidebarLayout?.isFixed)
+	test.equal(skinOf('"playerBar": { "isHidden": true }, "sidebarLayout": { "top": ["tree"] }').playerBar?.isHidden, nil, "the music could not be stopped")
+	test.equal(skinOf('"playerBar": { "isHidden": true }').playerBar?.isHidden, nil)
+
+	App:init({ scan = false })
+	local theme = App.services.appearance.theme
+	theme.playerBar, theme.sidebarLayout, theme.sidebar = made.playerBar, made.sidebarLayout, 275
+	App.services.settings.values.sidebarCollapsed = true
+	test.equal(metrics.playerBarHeight(theme), 0)
+	test.equal(metrics.sidebarWidth(App, 900), theme:px(275))
+	local placed = require("beat.app.components.chrome.bar_places").column(theme, 275, 700, assert(made.sidebarLayout), {})
+	local tree = assert(placed.list[#placed.list])
+	test.equal(tree.widget.widget .. " " .. tree.x .. " " .. tree.width, "tree 14 247")
+	test.equal(placed.list[1]?.y, 0)
+end)

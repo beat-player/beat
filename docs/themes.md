@@ -270,6 +270,10 @@ The top bar has `left`, `center` and `right`, and can have a `height` (40 to 160
 sidebar has a `top` and a `bottom`, each a list from top to bottom, and can have a `padding`, a `gap` and an `align`: where
 what is narrower than it goes. How wide it is stays `sidebar`.
 
+A sidebar with `"isFixed": true` is always as wide as the skin's `sidebar` says: it isn't folded in a narrow window and its edge
+can't be dragged. One that has the `controls` can take the place of the player bar, which `"playerBar": { "isHidden": true }`
+leaves out. Without `controls` in the sidebar the bar stays.
+
 These widgets are for the app rather than for what is playing. They can be in the player bar too, except for `playlists` and `tree`.
 
 | Widget | What it can be told |
@@ -278,7 +282,7 @@ These widgets are for the app rather than for what is playing. They can be in th
 | `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons. Under each other in the sidebar, and side by side anywhere else. |
 | `playlists` | The ones played last: `count` (up to 12), `heading` and `create`, `false` to leave out the name over them or the button for a new one. Only in the sidebar. |
 | `menu` | Menus like old programs had. `menus`, any of `file`, `view`, `play`, `tools` and `help`. |
-| `tree` | The library as a tree, in all the room there is. `branches`, any of `recent`, `artists`, `albums`, `genres`, `years` and `playlists`. Only in the sidebar. |
+| `tree` | The library as a tree, in all the room there is. `branches`, any of `recent`, `artists`, `albums`, `genres`, `years` and `playlists`. `pad` is room at its sides, which `links` in the sidebar can have too. Only in the sidebar. |
 | `search` | `width`. It takes all the room there is without one. |
 | `back`, `forward`, `tasks`, `settings` | `size`. Tasks shows only while there are some. |
 | `divider` | A line |

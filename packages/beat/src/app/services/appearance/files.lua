@@ -276,7 +276,7 @@ function files.from(id, name, data)
 				if part.edges and (edge == "raised" or edge == "sunken" or edge == "flat") then own.edge = edge else wrong('The edge of "' .. part.key .. '" should be raised, sunken or flat') end
 			end
 			if gap ~= nil then
-				own.gap = part.frame and within(gap, 0, 16) or nil
+				own.gap = part.frame and within(gap, 0, 32) or nil
 				if own.gap == nil then wrong(part.frame and 'The gap of "panels" should be a number' or '"' .. part.key .. '" has no gap') end
 			end
 			if next(own) ~= nil then made.parts[part.key] = own end
@@ -285,7 +285,7 @@ function files.from(id, name, data)
 		end
 	end
 	if data.sidebar ~= nil then
-		made.sidebar = within(data.sidebar, 200, 360)
+		made.sidebar = within(data.sidebar, 200, 600)
 		if made.sidebar == nil then wrong('"sidebar" should be a number') end
 	end
 	for _, key in ipairs({ "glass", "glassPage", "glassTint" }) do
@@ -311,6 +311,8 @@ function files.from(id, name, data)
 	for _, area in ipairs(widgets.ORDER) do
 		if data[area] ~= nil then made[area] = widgets.parse(data[area], wrong, area) end
 	end
+	-- Without a bar the music is stopped somewhere else, or there is one.
+	if made.playerBar?.isHidden and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, |widget| -> widget.widget == "controls") == nil) then made.playerBar.isHidden = nil end
 	-- Whatever a skin takes out, the settings can be reached: that is where another one is chosen.
 	if made.topbarLayout ~= nil and widgets.first(made.topbarLayout, widgets.isSettings) == nil and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, widgets.isSettings) == nil) then
 		made.topbarLayout.right = made.topbarLayout.right or {}

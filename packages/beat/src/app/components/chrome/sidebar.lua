@@ -398,9 +398,7 @@ end
 ---@return number
 function sidebar.width(app, windowWidth, now)
 	local target = metrics.sidebarWidth(app, windowWidth)
-	local values = app.services.settings.values
-	local collapsed = values.sidebarCollapsed or windowWidth < app.services.appearance.theme:px(1040)
-	return app.services.sidebar:width(target, collapsed, now or wonderland.time.now())
+	return app.services.sidebar:width(target, metrics.isFolded(app, windowWidth), now or wonderland.time.now())
 end
 
 ---@class beat.components.chrome.SidebarProps
@@ -1061,9 +1059,8 @@ local function laidOut(placed)
 	local app, ctx, theme = viewBuild.app, viewBuild.ctx, viewBuild.theme
 	local handlerState = handlersOf(app)
 	local box = cache.of(ctx, ownRailStyle, "sidebarOwnRoot", viewBuild.side) --[[@as wonderland.StyleBuilder]]
-	local rail = ui.edge(div():style(box), ctx:edge("sidebar"))
-		:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize })
-		:onMouseMove(handlerState.hover)
+	local rail = ui.edge(div():style(box), ctx:edge("sidebar")):onMouseMove(handlerState.hover)
+	if not theme.sidebarLayout?.isFixed then rail:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }) end
 	playerBar.widgets(app, ctx, "sidebarLayout", placed, viewBuild.side, rail)
 	return rail
 end

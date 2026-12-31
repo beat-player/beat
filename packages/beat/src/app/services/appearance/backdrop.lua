@@ -13,7 +13,7 @@ local quicksand = require("beat-ui.font")
 -- How large the picture is kept at most, on its longer side. In a browser, making it smaller takes far longer.
 local MOST = platform.web and 1280 or 2048
 -- And one that is a part of the player bar.
-local SMALL_MOST = 512
+local SMALL_MOST = 1200
 -- One the skin draws the app with is cut in its own pixels, so it is never made smaller than this.
 local IMAGE_MOST = 2048
 local STRIP_LENGTH, STRIP_THICKNESS = 256, 2

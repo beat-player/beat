@@ -433,7 +433,7 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		end
 		chromeProps.width, chromeProps.ui = width, uiCtx
 		root:children(mobileNav.view(app, chromeProps --[[@as beat.components.chrome.MobileNavProps]]))
-	elseif bar > 0 then
+	elseif bar > 0 and metrics.playerBarHeight(app.services.appearance.theme) > 0 then
 		chromeProps.width, chromeProps.ui = width, uiCtx
 		root:children(playerBar.view(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]]))
 		local volumeLayer = playerBar.volumeLayer(app)

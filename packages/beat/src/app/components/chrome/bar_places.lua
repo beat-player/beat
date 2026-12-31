@@ -285,6 +285,10 @@ local function put(theme, list, box, x, y, width, spots, parent)
 	spots[#spots + 1] = { widget = widget, parent = parent, items = widget.items, isStack = widget.widget == "stack", x = x, y = y, width = width, height = box.height }
 	parent = widget.items or parent
 	if items == nil then
+		if widget.pad ~= nil then
+			local pad = theme:px(widget.pad)
+			x, width = x + pad, math.max(1, width - pad * 2)
+		end
 		if widget.widget ~= "spacer" then list[#list + 1] = { widget = widget, isColumn = box.isColumn, rows = box.rows, rowHeight = box.rowHeight, x = x, y = y, width = width, height = box.height } end
 		return
 	end
@@ -420,7 +424,7 @@ function places.column(theme, width, height, layout, around)
 	local lists = { layout.top or {}, layout.bottom or {} }
 	-- The logo has room of its own around it, and anything else is not to touch the top of the window.
 	local first = layout.top?.[1]
-	local lead = first ~= nil and first.widget ~= "logo" and theme:px(12) or 0
+	local lead = first ~= nil and first.widget ~= "logo" and layout.padding ~= 0 and theme:px(12) or 0
 	local playlistsBox, treeBox ---@type beat.BarBox?, beat.BarBox?
 	--- How tall the two lists are, after something in them is another height.
 	local function tally()

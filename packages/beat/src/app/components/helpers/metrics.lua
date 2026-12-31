@@ -14,7 +14,9 @@ local metrics = {}
 ---@param theme beat.Theme | beat.ui.Theme
 ---@return number
 function metrics.playerBarHeight(theme)
-	local own = (theme --[[@as beat.Theme]]).playerBar?.height
+	local bar = (theme --[[@as beat.Theme]]).playerBar
+	if bar?.isHidden then return 0 end
+	local own = bar?.height
 	return own ~= nil and theme:px(own) or math.max(theme:px(74), theme:space(96))
 end
 
@@ -75,6 +77,15 @@ end
 ---@return boolean
 function metrics.isNarrow(theme, width) return width < theme:px(760) end
 
+--- Whether the sidebar is only its icons.
+---@param app beat.App
+---@param width number
+---@return boolean
+function metrics.isFolded(app, width)
+	local theme = app.services.appearance.theme
+	return not theme.sidebarLayout?.isFixed and (app.services.settings.values.sidebarCollapsed or width < theme:px(1040))
+end
+
 ---@type table<beat.App, beat.components.metrics.Sizes>
 local sizes = setmetatable({}, { __mode = "k" })
 
@@ -91,13 +102,14 @@ local function sizesFor(app, width)
 		local mobile = width ~= nil and not theme.isDesktop and metrics.isNarrow(theme, width)
 		local sidebar = 0
 		if width ~= nil and not mobile then
-			if values.sidebarCollapsed or width < theme:px(1040) then
+			if metrics.isFolded(app, width) then
 				sidebar = theme:px(76)
 			else
 				sidebar = theme:px(theme.sidebar)
 			end
 		end
-		local pad = mobile and theme:space(16) or theme:space(32)
+		-- Inside of a frame a skin has around the page, however thick that is.
+		local pad = mobile and theme:space(16) or math.max(theme:space(32), theme:px(theme.parts.panels?.gap or 0) + theme:space(16))
 		memo = {
 			window = width,
 			theme = theme,

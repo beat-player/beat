@@ -31,7 +31,7 @@ widgets.MOST = 40
 ---@field slider string?
 ---@field icon boolean? # Whether there is one before the slider of the volume
 ---@field file string?
----@field pad number? # In a row or a stack, around what is in it
+---@field pad number? # In a row or a stack, around what is in it; of links and a tree, at their sides
 ---@field fill string? # And what it is filled with
 ---@field edge string?
 ---@field keys boolean? # Controls with a face of their own
@@ -54,6 +54,8 @@ widgets.MOST = 40
 ---@field gap number? # Between the widgets of a group
 ---@field apart number? # The least there is between two groups
 ---@field align string? # In the sidebar, where what is narrower than it goes
+---@field isFixed boolean? # A sidebar that is as wide as the skin says, whatever the window is
+---@field isHidden boolean? # There is no player bar: what it has is in the sidebar
 ---@field between boolean? # The middle one is centred between the others rather than in the window
 ---@field behind beat.Widget[]? # Under everything else, each as large as the bar
 ---@field top beat.Widget[]? # Along the edges, across the whole window
@@ -243,18 +245,18 @@ local RULES = {
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
 	logo = {},
-	links = { pages = pages, labels = boolean },
+	links = { pages = pages, labels = boolean, pad = { 0, 60 } },
 	playlists = { count = { 0, 12 }, heading = boolean, create = boolean },
 	divider = {},
 	menu = { menus = someOf(widgets.MENUS) },
-	tree = { branches = someOf(widgets.BRANCHES) },
+	tree = { branches = someOf(widgets.BRANCHES), pad = { 0, 60 } },
 	back = { size = { 16, 80 } },
 	forward = { size = { 16, 80 } },
 	search = { width = width },
 	tasks = { size = { 16, 80 } },
 	settings = { size = { 16, 80 } },
 	row = { gap = { 0, 200 }, width = width, height = { 1, 300 }, pad = { 0, 40 }, fill = fill, edge = EDGE },
-	free = { file = file, width = { 16, 1200 }, height = { 16, 300 } },
+	free = { file = file, width = { 16, 1200 }, height = { 16, 600 } },
 	stack = { gap = { 0, 200 }, width = width, height = { 1, 300 }, align = SIDE, pad = { 0, 40 }, fill = fill, edge = EDGE }
 }
 -- What is the same for all of them.
@@ -342,7 +344,7 @@ local function readList(said, where, wrong, count, area)
 end
 
 ---@type table<string, beat.WidgetRule>
-local BAR = { height = { 40, 240 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean }
+local BAR = { height = { 40, 240 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isHidden = boolean }
 
 ---@type table<beat.WidgetArea, beat.WidgetAreaKind>
 widgets.AREAS = {
@@ -351,7 +353,7 @@ widgets.AREAS = {
 		label = "top bar", default = widgets.TOPBAR, groups = { "left", "center", "right" },
 		rules = { height = { 40, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean }
 	},
-	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE } }
+	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE, isFixed = boolean } }
 }
 ---@type beat.WidgetArea[]
 widgets.ORDER = { "topbarLayout", "sidebarLayout", "playerBar" }
@@ -471,7 +473,7 @@ end
 ---@return string
 function widgets.write(layout)
 	local fields, lines = layout --[[@as table<string, unknown>]], {} ---@type table<string, unknown>, string[]
-	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align" }) do
+	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden" }) do
 		local value = fields[key]
 		if value ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. (type(value) == "string" and json.encode(value) or tostring(value)) end
 	end
