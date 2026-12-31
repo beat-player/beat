@@ -15,6 +15,7 @@ colors.list = {
 	{ "frame", "Frame" },
 	{ "display", "Display" },
 	{ "displayText", "Display text" },
+	{ "playing", "Current song" },
 	{ "stripe", "Every other row" },
 	{ "edgeLight", "Light edge" },
 	{ "edgeDark", "Dark edge" },

@@ -576,10 +576,13 @@ end
 local CLICKS = {
 	shuffle = SHUFFLE, previous = PREVIOUS, play = TOGGLE_PLAY, next = NEXT, ["repeat"] = REPEAT,
 	pause = { type = "pause" }, stop = { type = "stop" }, player = OPEN_NOW_PLAYING, library = { type = "navigate", page = { kind = "library" } },
-	queue = { type = "toggleQueue" }, more = { type = "toggleMore" }, equalizer = { type = "toggleEqualizer" }
+	queue = { type = "toggleQueue" }, more = { type = "toggleMore" }, equalizer = { type = "toggleEqualizer" },
+	close = { type = "windowAction", action = "close" }, minimize = { type = "windowAction", action = "minimize" }, maximize = { type = "windowAction", action = "maximize" },
+	folder = { type = "chooseFolder" }, clear = { type = "queueClear" }, search = { type = "openSearch" }, settings = { type = "navigate", page = { kind = "settings" } },
+	home = { type = "navigate", page = { kind = "home" } }, playlists = { type = "navigate", page = { kind = "playlists" } }
 }
 -- What those show that are not called what their icon is.
-local ICONS = { stop = "close", player = "chevronUp" } ---@type table<string, string?>
+local ICONS = { stop = "close", player = "chevronUp", minimize = "chevronDown", maximize = "chevronUp", folder = "add", clear = "delete" } ---@type table<string, string?>
 
 ---@param styles beat.components.chrome.PlayerBarStyles
 ---@param asset wonderland.Asset
@@ -620,6 +623,15 @@ local function drawnFace(app, styles, widget, name, width, height)
 	return made
 end
 
+---@param theme beat.Theme
+---@param width number
+---@param height number
+---@param alpha number
+---@return wonderland.StyleBuilder
+local function hiddenStyle(theme, width, height, alpha)
+	return sty():size(width, height):bg(alpha > 0 and theme:color("text", alpha) or "#00000000")
+end
+
 ---@param at number
 ---@return wonderland.Element
 local function controls(at)
@@ -634,7 +646,10 @@ local function controls(at)
 		local own = name == "play" and theme:px(widget.playSize or 38) or size
 		local face = drawnFace(app, styles, widget, name, keyWidth or own, own)
 		local button ---@type wonderland.Element
-		if face ~= nil then
+		if widget.isHidden then
+			-- The skin has it in a picture, which is lit a little under the pointer.
+			button = div():style(hiddenStyle(theme, keyWidth or own, own, 0)):hover(hiddenStyle(theme, keyWidth or own, own, 0.16)):active(hiddenStyle(theme, keyWidth or own, own, 0.3)):onClick(CLICKS[name])
+		elseif face ~= nil then
 			button = face:onClick(CLICKS[name])
 		elseif name == "play" and not keys then
 			local glyph = math.floor(own * PLAY_GLYPH_SCALE + 0.5)
@@ -701,6 +716,7 @@ local function fieldOf(field, app, track)
 	if field == "title" then return track.title end
 	if field == "artist" then return track.artist end
 	if field == "album" then return track.album end
+	if field == "khz" then return track.sampleRate > 0 and tostring(math.floor(track.sampleRate / 1000 + 0.5)) or "" end
 	local player = app.services.playback.player
 	local isUnknown = player:isLoading() and not player:hasHeard()
 	if field == "position" then return format.clock(isUnknown and 0 or player:position()) end
@@ -754,6 +770,51 @@ local function drawnDigits(look, gap, isEnd)
 	return made
 end
 
+-- What letters a skin's picture of them has, in its three lines.
+local LETTERS = { 'ABCDEFGHIJKLMNOPQRSTUVWXYZ"@', "0123456789\1.:()-'!_+\\/[]^&%,=$#", "\2\3\4?*" }
+local COLUMNS = 31
+---@type table<number, number>
+local LETTER_AT = {}
+for line, letters in ipairs(LETTERS) do
+	for at = 1, #letters do LETTER_AT[assert(letters:byte(at))] = (line - 1) * COLUMNS + at - 1 end
+end
+for byte = 97, 122 do LETTER_AT[byte] = LETTER_AT[byte - 32] end
+
+--- Whether a skin has all of the letters of a text. Few have more than those of English.
+---@param said string
+---@return boolean
+local function hasLetters(said)
+	for at = 1, #said do
+		local byte = assert(said:byte(at))
+		if byte ~= 32 and LETTER_AT[byte] == nil then return false end
+	end
+	return true
+end
+
+--- A text in the letters a skin drew.
+---@param look beat.ui.Picture
+---@param isEnd boolean
+---@return beat.components.chrome.DrawnDigits
+local function drawnLetters(look, isEnd)
+	local made = { said = "", look = look, gap = 0, isEnd = isEnd, draw = function(_canvas) end } ---@type beat.components.chrome.DrawnDigits
+	made.draw = function(canvas)
+		local own, high = look.width / COLUMNS, look.height / 3
+		local wide, tall = math.floor(own * look.scale + 0.5), math.floor(high * look.scale + 0.5)
+		local said = made.said
+		local count = math.min(#said, math.floor(canvas.width / wide))
+		local x, y = made.isEnd and canvas.width - count * wide or 0, math.floor((canvas.height - tall) / 2)
+		for at = 1, count do
+			local index = LETTER_AT[assert(said:byte(at))]
+			if index ~= nil then
+				local column, line = index % COLUMNS, math.floor(index / COLUMNS)
+				picture.part(canvas, look, column * own, line * high, (column + 1) * own, (line + 1) * high, x, y, wide, tall)
+			end
+			x = x + wide
+		end
+	end
+	return made
+end
+
 ---@param at number
 ---@return wonderland.Element
 local function words(at)
@@ -765,6 +826,16 @@ local function words(at)
 		local kept = styles.digits[at]
 		if kept == nil then
 			kept = drawnDigits(numbers, desktopBuild.theme:px(place.widget.gap or 0), place.widget.align == "end")
+			styles.digits[at] = kept
+		end
+		kept.said = said
+		return div():style(assert(styles.boxes[at])):canvas(kept.draw)
+	end
+	local letters = place.widget.letters and desktopBuild.theme:image("letters") or nil
+	if letters ~= nil and hasLetters(said) then
+		local kept = styles.digits[at]
+		if kept == nil then
+			kept = drawnLetters(letters, place.widget.align == "end")
 			styles.digits[at] = kept
 		end
 		kept.said = said
@@ -815,7 +886,7 @@ local function buildPlace(at)
 	elseif kind == "open" then
 		return box:children(ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = area.name .. ".nowPlaying" .. at }))
 	elseif kind == "visualizer" then
-		return box:children(spectrumBackground.view(app))
+		return box:children(widget.colors ~= nil and spectrumBackground.blocks(app, widget.colors) or spectrumBackground.view(app))
 	end
 	-- A row or a stack with a face of its own, under what is in it.
 	if widget.fill == "display" and theme:image("display") ~= nil then return ui.edge(box, theme:edge("display")) end

@@ -291,6 +291,7 @@ home.parts = {
 	listened = shelfPart("Last played", RECENTLY_LISTENED, 1, listenedAlbums),
 	added = shelfPart("Just added", RECENTLY_ADDED, 2, function(_, library, limit) return library:recentlyAdded(limit) end),
 	albums = shelfPart("Albums", YOUR_ALBUMS, 3, function(_, library) return library.albums end),
+	queue = require("beat.app.components.queue_list").part,
 	artists = shelfPart("Artists", ARTISTS, 4)
 }
 home.layout = { gap = 16, items = { { widget = "part", part = "listened" }, { widget = "part", part = "added" }, { widget = "part", part = "albums" }, { widget = "part", part = "artists" } } }

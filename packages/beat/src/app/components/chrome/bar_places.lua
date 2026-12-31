@@ -29,6 +29,7 @@ local PLAYLIST, PLAYLIST_LEAST, PLAYLIST_GAP, HEADING = 52, 36, 3, 28
 
 --- What goes first when there is not enough room.
 local LEAST_BESIDE = { "picture", "visualizer", "cover", "spacer", "text", "progress", "volume", "controls", "open", "search" }
+local NOTHING = {} ---@type table<string, true>
 local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "text", "progress" }
 
 ---@class beat.BarPlace
@@ -168,9 +169,9 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		return box
 	end
 	if kind == "free" then
-		-- As large as it says, and what is in it is where that says, from its corner.
+		-- As large as it says, and what is in it is where that says, from its corner. Leaving any of it out makes no room.
 		local own, tall = said(widget, width, theme) or theme:px(FREE_WIDTH), theme:px(widget.height or FREE_HEIGHT)
-		local items = group(theme, width, widget.items or {}, hidden, 0, false, around).items or {}
+		local items = group(theme, width, widget.items or {}, NOTHING, 0, false, around).items or {}
 		return { widget = widget, want = own, least = own, grows = false, height = tall, tall = tall, gap = 0, pad = 0, items = items }
 	end
 	local size = type(widget.size) == "number" and theme:px(widget.size --[[@as number]]) or nil
@@ -187,6 +188,8 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		height = theme:type(type(widget.size) == "string" and widget.size --[[@as string]] or "base")
 		local numbers = widget.digits and theme:image("digits") or nil
 		if numbers ~= nil then height = math.floor(numbers.height * numbers.scale + 0.5) end
+		local letters = widget.letters and theme:image("letters") or nil
+		if letters ~= nil then height = math.floor(letters.height / 3 * letters.scale + 0.5) end
 	elseif kind == "progress" then
 		least = theme:px(PROGRESS_LEAST)
 		want, grows = math.max(least, own or 0), own == nil
@@ -227,6 +230,8 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		-- One with nothing to show takes no room.
 		if height <= 0 then return { widget = widget, want = 0, least = 0, grows = false, height = 0, tall = 0, gap = 0, pad = 0, items = {} } end
 		grows = isColumn == true and own == nil
+	elseif kind == "drag" then
+		want, height, grows = own or theme:px(TEXT_LEAST), theme:px(widget.height or 20), own == nil
 	elseif kind == "rating" then
 		height = size or theme:px(STAR)
 		want = height * 5 + theme:px(STAR_GAP) * 4

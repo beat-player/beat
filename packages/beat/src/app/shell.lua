@@ -11,6 +11,7 @@ local onboarding = require("beat.app.components.onboarding")
 local metrics = require("beat.app.components.helpers.metrics")
 local sidebar = require("beat.app.components.chrome.sidebar")
 local topbar = require("beat.app.components.chrome.topbar")
+local windowParts = require("beat.app.components.chrome.window_parts")
 local pageLayout = require("beat.app.components.page_layout")
 require("beat.app.components.chrome.menu_bar")
 require("beat.app.components.chrome.tree")
@@ -348,9 +349,10 @@ end
 ---@param ctx beat.ui.Context
 ---@param bodyHeight number
 ---@param gap number
+---@param head number # What is over the page besides
 ---@return wonderland.StyleBuilder
-local function framedStyle(ctx, bodyHeight, gap)
-	return clipStyle(ctx, bodyHeight):pad(gap, gap, gap, 0)
+local function framedStyle(ctx, bodyHeight, gap, head)
+	return clipStyle(ctx, bodyHeight):pad(gap + head, gap, gap, 0)
 end
 
 --- The frame a skin puts around the page.
@@ -358,19 +360,24 @@ end
 ---@param gap number
 ---@param across number # How wide the page is with it, and how tall
 ---@param tall number
+---@param head number
 ---@return { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }
-local function pageFrame(ctx, gap, across, tall)
+local function pageFrame(ctx, gap, across, tall, head)
 	local theme = ctx.theme --[[@as beat.Theme]]
 	local colour = theme:color(theme.colors.frame ~= nil and "frame" or "sidebar")
 	local look = theme:edge("panels", "sunken")
-	local drawn = theme:image("page")
+	local drawn, title = theme:image("page"), theme:image("pageTitle")
 	return {
 		-- From the corner of the page, which is inside of it.
-		box = sty():w(across):h(tall):offset(0, -gap),
+		box = sty():w(across):h(tall):offset(0, -gap - head),
 		draw = function(canvas)
 			local width, height = canvas.width, canvas.height
 			if drawn ~= nil then
 				picture.nine(canvas, drawn, 0, 0, width, height)
+				if title ~= nil then
+					local wide = math.floor(title.width * title.scale + 0.5)
+					if wide < width - gap * 2 then picture.part(canvas, title, 0, 0, title.width, title.height, math.floor((width - wide) / 2), 0, wide, math.floor(title.height * title.scale + 0.5)) end
+				end
 				return
 			end
 			canvas:rect(0, 0, width, gap, colour)
@@ -441,8 +448,9 @@ end
 ---@param pageHeight number
 ---@param uiCtx beat.ui.Context
 ---@param frame wonderland.Element
+---@param isArranged boolean? # In the skin editor, where nothing in it is pressed
 ---@return wonderland.Element
-local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame)
+local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame, isArranged)
 	-- The layers go straight into the root as they are made, rather than through a list the frame
 	-- would make and throw away.
 	local backdrop = app.services.backdrop
@@ -474,7 +482,8 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		local tooltip = sidebar.tooltip(app, chromeProps --[[@as beat.components.chrome.SidebarTooltipProps]])
 		if tooltip ~= nil then root:children(tooltip) end
 	end
-	if not mobile and not topbar.hasSettings(app) and not sidebar.hasSettings(app) then root:children(wayOut(app, uiCtx, width)) end
+	if not mobile and not app.services.appearance.theme.hasTitleBar then windowParts.edges(app, uiCtx, width, height, root) end
+	if not mobile and not isArranged and not topbar.hasSettings(app) and not sidebar.hasSettings(app) then root:children(wayOut(app, uiCtx, width)) end
 	return root
 end
 
@@ -562,7 +571,8 @@ function shell.view(app, window, isArranged)
 	local topbarHeight = metrics.topbarHeight(app, width)
 	local bodyHeight = pageHeight - topbarHeight
 	local gap = metrics.frame(app, width)
-	local pageRoom = bodyHeight - gap * 2
+	local head = metrics.head(app, width)
+	local pageRoom = bodyHeight - gap * 2 - head
 	local pad = metrics.pad(app, width)
 	local scroll = pageScroll:offset(pageKey)
 
@@ -609,11 +619,12 @@ function shell.view(app, window, isArranged)
 	local mainBox = cache.of(uiCtx, mainStyle, "shellMain", pageHeight, rightWidth, topInset) --[[@as wonderland.StyleBuilder]]
 	local main = div():style(mainBox)
 	if not mobile then main:onMouseMove(send.leavePlaylist) end
-	local inner = cache.of(uiCtx, framedStyle, "shellBody", bodyHeight, gap) --[[@as wonderland.StyleBuilder]]
+	local inner = cache.of(uiCtx, framedStyle, "shellBody", bodyHeight, gap, head) --[[@as wonderland.StyleBuilder]]
 	local body = div():style(inner):children(pageClip)
 	if gap > 0 then
-		local around = cache.of(uiCtx, pageFrame, "shellPageFrame", gap, rightWidth, bodyHeight) --[[@as { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }]]
+		local around = cache.of(uiCtx, pageFrame, "shellPageFrame", gap, rightWidth, bodyHeight, head) --[[@as { box: wonderland.StyleBuilder, draw: fun(canvas: wonderland.Canvas) }]]
 		body:children(div():style(around.box):canvas(around.draw))
+		if head > 0 and not theme.hasTitleBar then body:children(windowParts.title(app, uiCtx, rightWidth, gap + head)) end
 	end
 	-- A phone has no top bar: the page begins under the status bar, and the back gesture is the
 	-- system's rather than a chevron's. A desktop keeps the bar with its search field and settings.
@@ -621,8 +632,8 @@ function shell.view(app, window, isArranged)
 		main:children(body)
 	else
 		chromeProps.width, chromeProps.ui, chromeProps.side, chromeProps.isArranged = width, uiCtx, side, isArranged == true
-		main:children(topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]]))
-		main:children(body)
+		local titles = topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]])
+		if theme.topbarLayout?.isBelow then main:children(body, titles) else main:children(titles, body) end
 	end
 
 	local frameBox = cache.of(uiCtx, frameStyle, "shellFrame", pageHeight) --[[@as wonderland.StyleBuilder]]
@@ -633,7 +644,9 @@ function shell.view(app, window, isArranged)
 	end
 	frame:children(main)
 
-	local root = rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame)
+	-- One of its own is drawn only here: before there is a folder, and in the editor, the desktop's is there.
+	if isArranged ~= true then windowParts.take(app, window, not mobile and not theme.hasTitleBar) end
+	local root = rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame, isArranged)
 
 	-- The performance overlay is a plugin, so the shell draws nothing for it unless it is loaded:
 	-- a switch in Settings takes it out of the app at the next start. It is added under the toasts

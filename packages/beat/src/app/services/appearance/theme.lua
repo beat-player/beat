@@ -29,6 +29,9 @@ local theme = {}
 -- Fonts that a theme asked for and this machine does not have.
 theme.missingFonts = {}
 
+-- It reads this module itself, so it is asked for when it is needed.
+local function widgets() return require("beat.app.services.appearance.widgets") end
+
 local THEMES = {
 	night = {
 		bg = "#0b0c10",
@@ -93,7 +96,7 @@ local THEMES = {
 local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent", buttonText = "text", current = "elevated" }
 
 -- Colors of what is not there unless a theme says one.
-local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, stripe = true, edgeLight = true, edgeDark = true }
+local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, playing = true, stripe = true, edgeLight = true, edgeDark = true }
 
 --- Those of them this theme has.
 ---@param colours table<string, string>
@@ -135,7 +138,7 @@ end
 ---@type table<string, string|true>
 local IMAGES = {
 	buttons = "buttons", primary = "buttons", play = "play", fields = "fields", rows = "rows", cards = "cards", menus = "menus", dialogs = "dialogs",
-	sidebar = "panels", topbar = "panels", bar = "panels", page = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true,
+	sidebar = "panels", topbar = "panels", bar = "panels", page = true, pageTitle = true, letters = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true,
 	volumeTrack = true, volumeThumb = true, scrollTrack = true, scrollThumb = true, scrollUp = true, scrollDown = true
 }
 -- The colors that are under one of those, which is then all there is to see.
@@ -437,6 +440,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field corners number?
 ---@field border number?
 ---@field edge ("raised"|"sunken"|"flat")? # Lines of light and shadow around it, instead of its own
+---@field head number? # How much thicker that is over the page
 ---@field gap number? # How thick the frame around the page is, before the scale
 ---@field width number? # Of a scroll bar, before the scale
 ---@field arrows boolean? # And whether it has one at each end
@@ -523,6 +527,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field press "ripple"|"glow"|"sink"|"none" # What a press looks like
 ---@field topbarLayout beat.PlayerBarLayout? # The same for the top bar
 ---@field sidebarLayout beat.PlayerBarLayout? # And the sidebar
+---@field hasTitleBar boolean # The desktop's, unless a skin has one of its own
 ---@field pages table<string, beat.PlayerBarLayout?>? # And each page that is not as beat has it
 ---@field playerBar beat.PlayerBarLayout? # What is in the player bar, where it is not what beat puts there
 ---@field coverPlay boolean # Whether a cover has a play button on it
@@ -658,6 +663,7 @@ function theme.new(name, accent, scale, look)
 		topbarLayout = file?.topbarLayout,
 		sidebarLayout = file?.sidebarLayout,
 		pages = file?.pages,
+		hasTitleBar = file?.titleBar ~= false or not widgets().canLoseFrame(file?.topbarLayout, file?.sidebarLayout),
 		roundArtists = roundArtists,
 		trackArtists = trackArtists,
 		compactLists = compactLists,
@@ -887,8 +893,9 @@ function Theme:image(name, isPressed)
 	if look ~= nil then return look end
 
 	local size = self.scale * (said.scale or 1)
-	-- Whole pixels are made larger when they are read: stretching them would blur them.
-	local grown = said.pixels and math.max(1, math.floor(size + 0.5)) or 1
+	-- Whole pixels are made larger when they are read: stretching them would blur them. Between two sizes it is the
+	-- larger, drawn smaller, so that it is still as large as what is put on it.
+	local grown = said.pixels and math.max(1, math.ceil(size - 0.01)) or 1
 	local asset = read(file, grown)
 	if asset == nil then return nil end
 	local least = math.floor(math.min(asset.width, asset.height) / grown / 3)
@@ -898,7 +905,7 @@ function Theme:image(name, isPressed)
 		width = asset.width, height = asset.height,
 		left = math.min((slice[1] or 0) * grown, asset.width), top = math.min((slice[2] or 0) * grown, asset.height),
 		right = math.min((slice[3] or 0) * grown, asset.width), bottom = math.min((slice[4] or 0) * grown, asset.height),
-		scale = said.pixels and 1 or size, isHollow = name == "page", isTiled = said.tile, frames = said.frames
+		scale = size / grown, isHollow = name == "page", isTiled = said.tile, frames = said.frames
 	}
 	kept[key] = look
 	return look

@@ -377,6 +377,46 @@ function spectrumBackground.view(app, props)
 	return div():style(style):canvas(meterOf(theme, levels, intensity, reach, bold))
 end
 
+---@param color string
+---@return { r: number, g: number, b: number, a: number }
+local function channelsOf(color)
+	return { r = assert(tonumber(color:sub(2, 3), 16)) / 255, g = assert(tonumber(color:sub(4, 5), 16)) / 255, b = assert(tonumber(color:sub(6, 7), 16)) / 255, a = 1 }
+end
+
+-- How wide a bar is and what is between two, for each of so many lines of color.
+local BLOCK, BLOCK_GAP = 3, 1
+
+--- The bars as old programs had them: of one width, in lines of color from the floor up.
+---@param app beat.App
+---@param colors string[]
+---@return wonderland.Element
+function spectrumBackground.blocks(app, colors)
+	local cache = app.services.appearance.theme:cache()
+	local kept = cache.spectrumBlocks --[[@as { colors: string[], style: wonderland.StyleBuilder, levels: number[], draw: fun(canvas: wonderland.Canvas) }?]]
+	if kept == nil or kept.colors ~= colors then
+		local lines = {} ---@type { r: number, g: number, b: number, a: number }[]
+		for at, color in ipairs(colors) do lines[at] = channelsOf(color) end
+		local made = { colors = colors, style = sty():fill():offset(0, 0), levels = {} } --[[@as { colors: string[], style: wonderland.StyleBuilder, levels: number[], draw: fun(canvas: wonderland.Canvas) }]]
+		made.draw = function(canvas)
+			local levels, tall = made.levels, canvas.height / #lines
+			local wide, gap = math.max(1, math.floor(tall * BLOCK + 0.5)), math.max(1, math.floor(tall * BLOCK_GAP + 0.5))
+			local count = math.max(1, math.floor((canvas.width + gap) / (wide + gap)))
+			local bands = #levels
+			for at = 0, count - 1 do
+				local level = levels[math.floor(at * bands / count) + 1] or 0
+				for line = 1, math.floor(level * #lines + 0.5) do canvas:rect(at * (wide + gap), canvas.height - line * tall, wide, tall, assert(lines[line]), 0) end
+			end
+		end
+		kept = made
+		cache.spectrumBlocks = kept
+	end
+	if not visualiserEnabled(app) then return div():style(kept.style) end
+	spectrumBackground.claim(app)
+	local spectrum = app.services.playback.spectrum
+	kept.levels = spectrum ~= nil and spectrum:values() or {}
+	return div():style(kept.style):canvas(kept.draw)
+end
+
 spectrumBackground.layout = barLayout
 
 return spectrumBackground

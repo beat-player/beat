@@ -288,7 +288,7 @@ function scanStatus.island(app, props)
 	-- Where the card floats is the window's width against the card's, so its box is made once for
 	-- each place it is put: a kept builder is never moved afterwards.
 	local offsetX = width - islandWidth - margin
-	local offsetY = metrics.topbarHeight(app, width) + theme:space(8)
+	local offsetY = metrics.overPage(app, width) + theme:space(8)
 	local box = cache.of(ctx, cardBoxStyle, "scanIslandOffset", islandWidth, islandHeight, pad, radius, offsetX, offsetY) --[[@as wonderland.StyleBuilder]]
 
 	local drawing = drawingOf(app, "island")
@@ -343,7 +343,7 @@ function scanStatus.summary(app, props)
 
 	local card = cache.of(ctx, summaryStyles, "scanSummary") --[[@as beat.components.chrome.SummaryStyles]]
 	local offsetX = width - islandWidth - margin
-	local offsetY = metrics.topbarHeight(app, width) + theme:space(8)
+	local offsetY = metrics.overPage(app, width) + theme:space(8)
 	local box = cache.of(ctx, cardBoxStyle, "scanSummaryOffset", islandWidth, islandHeight, pad, radius, offsetX, offsetY) --[[@as wonderland.StyleBuilder]]
 
 	local drawing = drawingOf(app, "summary")

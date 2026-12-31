@@ -47,6 +47,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field playerBar beat.PlayerBarLayout?
 ---@field topbarLayout beat.PlayerBarLayout?
 ---@field sidebarLayout beat.PlayerBarLayout?
+---@field titleBar boolean? # False for one that draws the window's own title bar
 ---@field pages table<string, beat.PlayerBarLayout?>? # What is on each page it says something of
 ---@field problem string? # The first thing wrong with it
 
@@ -273,6 +274,7 @@ function files.from(id, name, data)
 				if arrows == true then own.arrows = true elseif arrows ~= nil and arrows ~= false and arrows ~= "theme" then wrong('"arrows" should be true or false') end
 			end
 			local edge, gap = said.edge, said.gap
+			if said.head ~= nil then own.head = part.frame and within(said.head, 0, 80) or nil end
 			if edge ~= nil and edge ~= "theme" then
 				if part.edges and (edge == "raised" or edge == "sunken" or edge == "flat") then own.edge = edge else wrong('The edge of "' .. part.key .. '" should be raised, sunken or flat') end
 			end
@@ -296,7 +298,7 @@ function files.from(id, name, data)
 			if made[key] == nil then wrong('"' .. key .. '" should be a number') end
 		end
 	end
-	for _, key in ipairs({ "roundArtists", "trackArtists", "compactLists", "playButtons", "iconTint", "mobile" }) do
+	for _, key in ipairs({ "roundArtists", "trackArtists", "compactLists", "playButtons", "iconTint", "mobile", "titleBar" }) do
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
@@ -539,6 +541,7 @@ function files.create(from, accent, scale, said)
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'
 	}
+	if not from.hasTitleBar then table.insert(lines, #lines - 1, '	"titleBar": false,') end
 	if from.icons ~= nil then table.insert(lines, #lines - 1, '	"icons": ' .. json.encode(from.icons) .. ',\n	"iconTint": ' .. tostring(from.iconTint) .. ",") end
 	if next(from.images) ~= nil then table.insert(lines, #lines - 1, '	"images": ' .. files.writeImages(from.images) .. ",") end
 	for _, area in ipairs(widgets.ORDER) do
@@ -554,6 +557,7 @@ function files.create(from, accent, scale, said)
 			if own.corners ~= nil then says[#says + 1] = '"corners": ' .. own.corners end
 			if own.border ~= nil then says[#says + 1] = '"border": ' .. own.border end
 			if own.edge ~= nil then says[#says + 1] = '"edge": "' .. own.edge .. '"' end
+			if own.head ~= nil then says[#says + 1] = '"head": ' .. own.head end
 			if own.gap ~= nil then says[#says + 1] = '"gap": ' .. own.gap end
 			if own.width ~= nil then says[#says + 1] = '"width": ' .. own.width end
 			if own.arrows then says[#says + 1] = '"arrows": true' end

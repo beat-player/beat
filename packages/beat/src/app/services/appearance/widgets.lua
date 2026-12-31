@@ -34,6 +34,9 @@ widgets.MOST = 40
 ---@field slider string?
 ---@field icon boolean? # Whether there is one before the slider of the volume
 ---@field file string?
+---@field letters boolean? # Written with the letters the skin drew
+---@field colors string[]? # Of a visualizer, from its floor up
+---@field isHidden boolean? # Buttons that are in a picture already: only where to press
 ---@field pad number? # In a row or a stack, around what is in it; of links and a tree, at their sides
 ---@field fill string? # And what it is filled with
 ---@field edge string?
@@ -61,6 +64,7 @@ widgets.MOST = 40
 ---@field apart number? # The least there is between two groups
 ---@field align string? # In the sidebar, where what is narrower than it goes
 ---@field isFixed boolean? # A sidebar that is as wide as the skin says, whatever the window is
+---@field isBelow boolean? # A top bar that is under the page
 ---@field isHidden boolean? # There is no player bar: what it has is in the sidebar
 ---@field between boolean? # The middle one is centred between the others rather than in the window
 ---@field behind beat.Widget[]? # Under everything else, each as large as the bar
@@ -133,9 +137,10 @@ widgets.SIDEBAR = {
 ---@field groups string[]
 ---@field rules table<string, beat.WidgetRule>
 
-local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true }
+local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true,
+	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
-local FIELDS = { title = true, artist = true, album = true, position = true, duration = true }
+local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true }
 
 --- What can be said of a thing: a number between two others, one of some words, or a check of its own, which answers
 --- what it comes to and nothing where it is wrong.
@@ -236,6 +241,18 @@ local function file(value) return theme.isPicture(value) and value or nil end
 ---@param value unknown
 local function name(value) return type(value) == "string" and #value <= 80 and value ~= "" and value or nil end
 
+--- The colors of a visualizer from its floor up.
+---@param value unknown
+local function barColors(value)
+	if type(value) ~= "table" then return nil end
+	local list = {} ---@type string[]
+	for at, one in ipairs(value --[[@as unknown[] ]]) do
+		if type(one) ~= "string" or not one:match("^#%x%x%x%x%x%x$") or at > 32 then return nil end
+		list[at] = one
+	end
+	return list[1] ~= nil and list or nil
+end
+
 local EDGE = { raised = true, sunken = true }
 local SIDE = { start = true, center = true, ["end"] = true }
 
@@ -244,15 +261,16 @@ local SIDE = { start = true, center = true, ["end"] = true }
 local RULES = {
 	cover = { size = { 16, 400 } },
 	text = {
-		show = shown, digits = boolean, gap = { 0, 40 }, width = width, align = SIDE, color = colour,
+		show = shown, digits = boolean, letters = boolean, gap = { 0, 40 }, width = width, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
 	progress = { width = width, thickness = { 1, 40 }, thumb = boolean, clocks = boolean, color = colour },
-	controls = { size = { 8, 80 }, playSize = { 8, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 8, 200 }, pictures = pictures },
+	controls = { size = { 6, 80 }, playSize = { 6, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 8, 200 }, pictures = pictures, isHidden = boolean },
 	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, icon = boolean, width = width },
 	open = { size = { 16, 80 } },
-	visualizer = { width = width, height = { 4, 300 } },
+	visualizer = { width = width, height = { 4, 300 }, colors = barColors },
+	drag = { width = width, height = { 1, 1200 }, edge = { corner = true } },
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
 	logo = {},
@@ -275,7 +293,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "rows", "show", "file", "digits", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "rows", "show", "file", "digits", "letters", "colors", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -367,7 +385,7 @@ widgets.AREAS = {
 	playerBar = { label = "player bar", default = widgets.DEFAULT, groups = widgets.GROUPS, rules = BAR },
 	topbarLayout = {
 		label = "top bar", default = widgets.TOPBAR, groups = { "left", "center", "right" },
-		rules = { height = { 40, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean }
+		rules = { height = { 30, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isBelow = boolean }
 	},
 	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE, isFixed = boolean } }
 }
@@ -439,6 +457,24 @@ function widgets.first(layout, is)
 	return nil
 end
 
+--- Whether a skin has in its bars what the desktop's title bar is for: something to move the window by and to close it with.
+---@param topbar beat.PlayerBarLayout?
+---@param sidebar beat.PlayerBarLayout?
+---@return boolean
+function widgets.canLoseFrame(topbar, sidebar)
+	local canDrag, canClose = false, false
+	for _, layout in ipairs({ topbar or {}, sidebar or {} }) do
+		canDrag = canDrag or widgets.first(layout, |widget| -> widget.widget == "drag" and widget.edge == nil) ~= nil
+		canClose = canClose or widgets.first(layout, function(widget)
+			for _, button in ipairs(widget.widget == "controls" and widget.buttons or {}) do
+				if button == "close" then return true end
+			end
+			return false
+		end) ~= nil
+	end
+	return canDrag and canClose
+end
+
 --- What is in the player bar. A skin that has none has the one of beat where there is no room for what it has instead.
 ---@param layout beat.PlayerBarLayout?
 ---@return beat.PlayerBarLayout
@@ -465,6 +501,9 @@ end
 ---@return boolean
 function widgets.isSettings(widget)
 	if widget.widget == "settings" then return true end
+	for _, button in ipairs(widget.widget == "controls" and widget.buttons or {}) do
+		if button == "settings" then return true end
+	end
 	if widget.widget == "menu" then
 		for _, menu in ipairs(widget.menus or widgets.MENUS) do
 			if menu == "tools" then return true end
@@ -545,7 +584,7 @@ end
 ---@return string
 function widgets.write(layout)
 	local fields, lines = layout --[[@as table<string, unknown>]], {} ---@type table<string, unknown>, string[]
-	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden", "visualizer" }) do
+	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden", "isBelow", "visualizer" }) do
 		local value = fields[key]
 		if value ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. (type(value) == "string" and json.encode(value) or tostring(value)) end
 	end

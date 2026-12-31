@@ -157,6 +157,8 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `volumeTrack`, `volumeThumb` | The same for the volume in the bars, if it isn't to look like the others |
 | `scrollTrack`, `scrollThumb`, `scrollUp`, `scrollDown` | What a scrollbar is in, its handle, and its arrows |
 | `digits` | Twelve pictures of the same width in one: `0123456789:-`. Texts with `"digits": true` are written with them. |
+| `letters` | Letters in 31 columns and 3 lines, as in the `text.bmp` of old players. Texts with `"letters": true` are written with them, unless there is a letter in them that the picture has not. |
+| `pageTitle` | A title in the middle over the page. It needs `"panels": { "gap": 12, "head": 8 }`, where `head` is how much thicker the frame is there |
 
 | | |
 |---|---|
@@ -219,17 +221,18 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `cover` | `size` |
 | `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
 | `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
-| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library` and `player` (the full player) in the order you want; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder) and `clear` (empty the queue) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
 | `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `icon`, `false` for the slider alone; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
-| `visualizer` | `width`, `height` |
+| `visualizer` | `width`, `height`, and `colors`: a list from the floor up, for bars in lines of color |
+| `drag` | Where the window is moved by, `width` and `height`. See "A title bar of its own" |
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
 | `spacer` | `width` |
 | `free` | `items`, each at its own `x` and `y` from the corner of the box; `width`, `height`, and a `file` to draw behind them |
 | `row`, `stack` | `items`, side by side or on top of each other; `gap`, `width`, `height`. A stack also has `align`. With a `fill`, an `edge` and some room around it (`pad`) it is a display: `"fill": "display", "edge": "sunken", "pad": 6`. |
 
-`show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}` and
-`{duration}` in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
+`show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}`,
+`{duration}` and `{khz}` in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,
@@ -275,6 +278,15 @@ A sidebar with `"isFixed": true` is always as wide as the skin's `sidebar` says:
 can't be dragged. One that has the `controls` can take the place of the player bar, which `"playerBar": { "isHidden": true }`
 leaves out. Without `controls` in the sidebar the bar stays.
 
+A top bar with `"isBelow": true` is under the page instead of over it.
+
+### A title bar of its own
+
+`"titleBar": false` takes away the title bar of the desktop. The skin then needs a `drag` widget to move the window by (twice
+quickly makes it as large as the screen) and the button `close` in its `controls`; `minimize` and `maximize` are there too. One
+without them keeps the desktop's. `{ "widget": "drag", "edge": "corner" }` is for the corner that makes the window larger. This works on
+Linux; elsewhere the desktop's title bar stays.
+
 ## Pages
 
 `pages` says what is on a page: a list of `items` from its top down. They are the page's own parts and any widget from above,
@@ -299,7 +311,7 @@ A `part` can have a `width`, like `"60%"`; beside each other in a `row` they sha
 
 | Page | Its parts |
 |---|---|
-| `home` | `listened`, `added`, `albums`, `artists`, each with how many `rows` and `"heading": false` for none |
+| `home` | `queue`, which is what plays and what is next as a plain list, and `listened`, `added`, `albums`, `artists`, each with how many `rows` and `"heading": false` for none |
 | `library` | `head`, `list` |
 | `playlists` | `title`, `smart`, `own`, `tags`, with a `heading` |
 | `player` | None: it is the full player, and all of it is widgets. It can have `rating` and the buttons `queue`, `more` and `equalizer` too, and `"visualizer": false`. On a phone it stays as it is. |
@@ -392,6 +404,7 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 | `topbar` | Behind the search field. There is nothing there if you leave it out. |
 | `buttonText` | What is written on buttons. `text` if you leave it out. |
 | `display`, `displayText` | A display in the player bar, and what is written on it. `field` and `accent` if you leave them out. |
+| `playing` | The song that is on, in a `queue` on a page. `accent` if you leave it out. |
 | `stripe` | Every other row of a list. There are no stripes if you leave it out. |
 | `frame` | The frame around the page. `sidebar` if you leave it out. |
 | `edgeLight`, `edgeDark` | The two sides of an `edge` |

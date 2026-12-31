@@ -28,6 +28,7 @@ local ServiceCollection = require("beat.app.service_collection")
 local Navigator = require("beat.app.navigator")
 local Signal = require("beat.app.signal")
 local platform = require("beat.platform")
+local windowFrame = require("beat.app.services.system.window_frame")
 local Theme = require("beat.app.services.appearance.theme")
 local logo = require("beat.app.logo")
 
@@ -745,6 +746,7 @@ end
 local function isRouteMessage(message)
 	local kind = message.type
 	return kind == "navigate"
+		or kind == "windowAction"
 		or kind == "back"
 		or kind == "escape"
 		or kind == "leave"
@@ -823,7 +825,15 @@ end
 ---@param message beat.RouteMessage
 function App:route(message)
 	local navigator = self.navigator
-	if message.type == "navigate" then
+	if message.type == "windowAction" then
+		local window = self.window
+		if window ~= nil then
+			windowFrame.act(window, message.action, message.edge, wonderland.time.now())
+			-- What let go of it is the desktop, so nothing says that it is let go of.
+			local pointer = self.layoutPlugin ~= nil and message.action == "drag" and self.layoutPlugin:pointer(window) or nil
+			if pointer ~= nil then pointer.pressed = false end
+		end
+	elseif message.type == "navigate" then
 		navigator:go(message.page, message.keepFocus == true)
 	elseif message.type == "restartApp" then
 		self:restart()

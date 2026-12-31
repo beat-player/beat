@@ -93,6 +93,7 @@ end
 ---@field shuffle fun(self: beat.ServiceInstance, message: beat.ShuffleMessage)
 ---@field shuffleMode fun(self: beat.ServiceInstance, message: beat.ShuffleModeMessage)
 ---@field skipGroup fun(self: beat.ServiceInstance, message: beat.SkipGroupMessage)
+---@field queueClear fun(self: beat.ServiceInstance)
 ---@field queueRemove fun(self: beat.ServiceInstance, message: beat.QueueRemoveMessage)
 ---@field queueMove fun(self: beat.ServiceInstance, message: beat.QueueMoveMessage)
 ---@field playAlbum fun(self: beat.ServiceInstance, message: beat.PlayAlbumMessage)
@@ -679,6 +680,13 @@ Playback.on = {
 		if message.type ~= "skipGroup" then return end
 		self.player:skipGroup(message.by)
 		end,
+	--- Leaves only the song that is on.
+	---@param self beat.ServiceInstance
+	queueClear = function(self)
+		if not isPlaybackService(self) then return end
+		local queue, current = self.player.queue, self:current()
+		if queue ~= nil and current ~= nil then queue:replace({ current }, 1) end
+	end,
 	---@param self beat.ServiceInstance
 	---@param message beat.QueueRemoveMessage
 	queueRemove = function(self, message)

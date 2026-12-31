@@ -587,11 +587,19 @@ function skinEditor.key(_app, overlay, key, modifiers)
 end
 
 ---@param theme beat.Theme
+---@param style wonderland.StyleBuilder
+---@return wonderland.StyleBuilder
+local function plain(theme, style)
+	return theme:image("sidebar") ~= nil and style:bg(theme:color("sidebar")) or theme:fill(style, "sidebar")
+end
+
+---@param theme beat.Theme
 ---@param width number
 ---@param height number
 ---@return wonderland.StyleBuilder
 local function panelStyle(theme, width, height)
-	return theme:fill(sty():column():w(width):h(height), "sidebar")
+	-- Without the picture of the sidebar, which is made for a sidebar.
+	return plain(theme, sty():column():w(width):h(height))
 end
 
 --- The line along the top: what is edited, going back and forth, and leaving.
@@ -629,7 +637,7 @@ local function menuBar(app, ctx, state, width, height, scenes, picker, tall)
 		text("Skin editor"):style(theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text"))),
 		text(state.name):style(theme:s():text(theme:type("sm")):fg(theme:color("muted")):ellipsis())
 	)
-	return ui.edge(div():style(panelStyle(theme, width, height)), theme:image("sidebar") ~= nil and theme:edge("sidebar") or nil):children(
+	return div():style(panelStyle(theme, width, height)):children(
 		div():style(sty():row():w(width):h(height - line):pad(0, pad, 0, pad):gap(gap):align("center")):children(title):children(buttons),
 		div():style(sty():w(width):h(line):bg(theme:color("border")))
 	)
@@ -660,7 +668,7 @@ local function side(app, key, title, content, contentHeight, width, height, isLe
 		div():style(sty():column():w(own):h(room):pad(0, 0, 0, pad):bar(theme:px(5), theme:px(32), theme:color("faint"))):scroll(offset)
 			:onScroll(|by, to| -> { type = "scroll", key = key, max = most, by = by, to = to }):children(content)
 	)
-	local box = ui.edge(div():style(theme:fill(sty():row():w(width):h(height), "sidebar")), theme:image("sidebar") ~= nil and theme:edge("sidebar") or nil)
+	local box = div():style(plain(theme, sty():row():w(width):h(height)))
 	if isLeft then return box:children(column, rule) end
 	return box:children(rule, column)
 end

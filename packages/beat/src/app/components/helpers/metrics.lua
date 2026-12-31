@@ -212,7 +212,7 @@ end
 ---@param height number
 ---@return number
 function metrics.viewportHeight(app, width, height)
-	return height - metrics.topbarHeight(app, width) - metrics.bottomHeight(app, width) - metrics.frame(app, width) * 2
+	return height - metrics.topbarHeight(app, width) - metrics.bottomHeight(app, width) - metrics.frame(app, width) * 2 - metrics.head(app, width)
 end
 
 --- How thick the frame is that a skin puts around the page, which the page is inside of.
@@ -222,6 +222,23 @@ end
 function metrics.frame(app, width)
 	local theme = app.services.appearance.theme
 	return sizesFor(app, width).mobile and 0 or theme:px(theme.parts.panels?.gap or 0)
+end
+
+--- How much thicker that is over the page, where a skin has a title.
+---@param app beat.App
+---@param width number
+---@return number
+function metrics.head(app, width)
+	local theme = app.services.appearance.theme
+	return sizesFor(app, width).mobile and 0 or theme:px(theme.parts.panels?.head or 0)
+end
+
+--- How much of the top bar is over the page: nothing of one that is under it.
+---@param app beat.App
+---@param width number
+---@return number
+function metrics.overPage(app, width)
+	return not sizesFor(app, width).mobile and app.services.appearance.theme.topbarLayout?.isBelow and metrics.insets() or metrics.topbarHeight(app, width)
 end
 
 --- The margin under a page's content: what lets the last of it come to rest above the player bar

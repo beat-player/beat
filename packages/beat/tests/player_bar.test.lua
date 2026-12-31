@@ -809,3 +809,40 @@ test.it("leaves the bar out only where the sidebar has the player, and keeps tha
 	test.equal(tree.widget.widget .. " " .. tree.x .. " " .. tree.width, "tree 14 247")
 	test.equal(placed.list[1]?.y, 0)
 end)
+
+test.it("gives up the desktop's title bar only for a skin that can be moved and closed", function()
+	local drag, close = '{ "widget": "drag", "width": 200 }', '{ "widget": "controls", "buttons": ["close"], "isHidden": true }'
+	local function titleBar(items)
+		local made = skinOf('"titleBar": false, "topbarLayout": { "left": [' .. items .. "] }")
+		test.equal(made.problem, nil)
+		return made.titleBar ~= false or not widgets.canLoseFrame(made.topbarLayout, made.sidebarLayout)
+	end
+	test.falsy(titleBar(drag .. ", " .. close))
+	test.truthy(titleBar(drag), "it could not be closed")
+	test.truthy(titleBar(close), "it could not be moved")
+	test.truthy(titleBar('{ "widget": "drag", "edge": "corner" }, ' .. close), "an edge moves nothing")
+end)
+
+test.it("keeps all of what is in a box of its own size, however short the window is", function()
+	local made = skinOf('"playerBar": { "isHidden": true }, "sidebar": 275, "sidebarLayout": { "isFixed": true, "padding": 0, "top": [{ "widget": "free", "width": 275, "height": 232, "items": ["controls", { "widget": "text", "show": "title" }] }, "links", "tree"] }')
+	local theme = require("beat.app.services.appearance.theme").new("night", "lime", 1)
+	local placed = require("beat.app.components.chrome.bar_places").column(theme, 275, 300, assert(made.sidebarLayout), {})
+	local hasText = false
+	for _, place in ipairs(placed.list) do hasText = hasText or place.widget.widget == "text" end
+	test.truthy(hasText)
+end)
+
+test.it("clearing the queue leaves the song that is on", function()
+	App:init({ scan = false })
+	local Queue = require("beat.app.services.playback.queue")
+	local playback = App.services.playback
+	local tracks = {} ---@type beat.Track[]
+	for at = 1, 5 do tracks[at] = { id = at, path = "/" .. at, title = "Song " .. at, artist = "", album = "", duration = 60 } --[[@as beat.Track]] end
+	playback.player.queue = Queue.new(tracks, 3)
+	playback.current = function() return tracks[3] end
+	App:act({ type = "queueClear" })
+	playback.current = nil
+	local queue = assert(playback.player.queue)
+	test.equal(#queue.order, 1)
+	test.equal(assert(queue.tracks[assert(queue.order[queue.position])]).title, "Song 3")
+end)

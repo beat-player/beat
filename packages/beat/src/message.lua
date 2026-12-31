@@ -145,6 +145,12 @@
 ---@class beat.SkipGroupMessage: beat.MessageFields
 ---@field const type "skipGroup"
 ---@field by "album"|"artist" # The group the skip leaves behind
+---@class beat.QueueClearMessage: beat.MessageFields
+---@field const type "queueClear"
+---@class beat.WindowActionMessage: beat.MessageFields
+---@field const type "windowAction"
+---@field action "drag"|"close"|"minimize"|"maximize"
+---@field edge ("top"|"right"|"bottom"|"left"|"corner")? # What of it is dragged, for one that isn't moved
 ---@class beat.QueueRemoveMessage: beat.MessageFields
 ---@field const type "queueRemove"
 ---@field index number # 1-based among the upcoming tracks, the overlay's rows; 0 is the current track
@@ -719,6 +725,8 @@
 --- | beat.ShuffleMessage
 --- | beat.ShuffleModeMessage
 --- | beat.SkipGroupMessage
+--- | beat.QueueClearMessage
+--- | beat.WindowActionMessage
 --- | beat.QueueRemoveMessage
 --- | beat.QueueMoveMessage
 --- | beat.RepeatMessage
@@ -901,6 +909,7 @@
 --- The router's own messages: where the app is, not what it is about.
 ---@alias beat.RouteMessage
 --- | beat.NavigateMessage
+--- | beat.WindowActionMessage
 --- | beat.BackMessage
 --- | beat.ForwardMessage
 --- | beat.EscapeMessage

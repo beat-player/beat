@@ -142,7 +142,7 @@ local function placesOf(app, width, height, layouts, page, window)
 		return areas, spots
 	end
 	part("sidebarLayout", 0, 0, side, sidebar.places(app, side, pageHeight, assert(layouts.sidebarLayout)))
-	part("topbarLayout", side, metrics.topbarInset(app, width), width - side, topbar.places(app, width - side, width, assert(layouts.topbarLayout), true))
+	part("topbarLayout", side, layouts.topbarLayout?.isBelow and pageHeight - metrics.topbarHeight(app, width) or metrics.topbarInset(app, width), width - side, topbar.places(app, width - side, width, assert(layouts.topbarLayout), true))
 	if bottom > 0 then
 		local placed = places.of(theme, width, layouts.playerBar)
 		part("playerBar", 0, height - placed.height, width, placed)
@@ -151,12 +151,13 @@ local function placesOf(app, width, height, layouts, page, window)
 	if layout ~= nil and pageLayout.of(app, surface, page.kind) ~= nil then
 		local own = metrics.contentWidth(app, width)
 		local placed = pageLayout.place(app, area, surface, page, window, own, layout, true)
-		local top = metrics.topbarHeight(app, width) + metrics.frame(app, width)
+		local top = metrics.overPage(app, width) + metrics.frame(app, width) + metrics.head(app, width)
+		local low = metrics.topbarHeight(app, width) - metrics.overPage(app, width)
 		local head = surface.header ~= nil and metrics.headerBox(app, select(2, surface.header(app, page, window)) or 0) or theme:space(20)
 		local scrolled = math.min(app.services.scroll:offset(app.navigator:key()), app.services.scroll.limits[app.navigator:key()] or 0)
 		-- What is over the page scrolls away with it.
 		local lead = surface.header ~= nil and head or 0
-		onPage(side + metrics.pad(app, width), top + lead, own, height - bottom - top - lead - metrics.frame(app, width), placed.places, scrolled - (head - lead))
+		onPage(side + metrics.pad(app, width), top + lead, own, height - bottom - top - lead - low - metrics.frame(app, width), placed.places, scrolled - (head - lead))
 	end
 	return areas, spots
 end
