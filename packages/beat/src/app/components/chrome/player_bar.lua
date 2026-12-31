@@ -66,6 +66,7 @@ local SHUFFLE_MENU = { type = "open", overlay = "menu", menu = "shuffle" }
 local SKIP_MENU = { type = "open", overlay = "menu", menu = "skip" }
 ---@type beat.AnyMessage
 local REPEAT = { type = "repeat" }
+---@type beat.AnyMessage
 local OPEN_NOW_PLAYING = { type = "open", overlay = "now_playing" }
 local TOGGLE_BAR_VOLUME = { type = "toggleBarVolume" }
 local MUTE = { type = "mute" }
@@ -438,7 +439,7 @@ local function volumeSlider(app, theme, width)
 	local values = app.services.settings.values
 	local current = sliderProps
 	if current == nil then
-		current = { width = 0, value = 0, min = 0, max = 1, onchange = volumeChanged, trackColour = "", fillColour = "" }
+		current = { width = 0, value = 0, min = 0, max = 1, onchange = volumeChanged, trackColour = "", fillColour = "", drawn = "volume" }
 		sliderProps = current
 	end
 	-- Every volume control shows the one setting, as `beat.components.volume` names it.
@@ -468,6 +469,7 @@ local function volumeControl(app, ctx, theme, styles, at)
 	})
 	icon:onContextMenu(MUTE)
 	local box = div():style(assert(styles.boxes[at]))
+	if isOpen and place.widget.icon == false then return box:children(volumeSlider(app, theme, place.width)) end
 	if isOpen then return box:children(icon, volumeSlider(app, theme, place.width - place.height - theme:px(VOLUME_GAP))) end
 
 	local out = app.services.motion.clock:get(BAR_VOLUME_KEY, 0)
@@ -547,7 +549,12 @@ end
 
 -- What each button sends.
 ---@type table<string, beat.AnyMessage>
-local CLICKS = { shuffle = SHUFFLE, previous = PREVIOUS, play = TOGGLE_PLAY, next = NEXT, ["repeat"] = REPEAT }
+local CLICKS = {
+	shuffle = SHUFFLE, previous = PREVIOUS, play = TOGGLE_PLAY, next = NEXT, ["repeat"] = REPEAT,
+	pause = { type = "pause" }, stop = { type = "stop" }, player = OPEN_NOW_PLAYING, library = { type = "navigate", page = { kind = "library" } }
+}
+-- What those show that are not called what their icon is.
+local ICONS = { stop = "close", player = "chevronUp" } ---@type table<string, string?>
 
 ---@param styles beat.components.chrome.PlayerBarStyles
 ---@param asset wonderland.Asset
@@ -616,7 +623,7 @@ local function controls(at)
 		else
 			local isOn = name == "repeat" and desktopBuild.repeatMode ~= "off"
 			local icon = name == "play" and (desktopBuild.playing and "pause" or "play")
-				or name == "repeat" and desktopBuild.repeatMode == "one" and "repeatOne" or name
+				or name == "repeat" and desktopBuild.repeatMode == "one" and "repeatOne" or ICONS[name] or name
 			button = ui.iconButton(ctx, {
 				name = icon,
 				size = own,
@@ -690,20 +697,31 @@ local DIGITS = "0123456789:-"
 ---@class beat.components.chrome.DrawnDigits
 ---@field said string
 ---@field look beat.ui.Picture
+---@field gap number # Between two numbers, and not beside what is between those
+---@field isEnd boolean # Up to the right of its place
 ---@field draw fun(canvas: wonderland.Canvas)
 
 ---@param look beat.ui.Picture
+---@param gap number
+---@param isEnd boolean
 ---@return beat.components.chrome.DrawnDigits
-local function drawnDigits(look)
-	local made = { said = "", look = look, draw = function(_canvas) end } ---@type beat.components.chrome.DrawnDigits
+local function drawnDigits(look, gap, isEnd)
+	local made = { said = "", look = look, gap = gap, isEnd = isEnd, draw = function(_canvas) end } ---@type beat.components.chrome.DrawnDigits
 	made.draw = function(canvas)
 		local own = look.width / #DIGITS
 		local wide, tall = math.floor(own * look.scale + 0.5), math.floor(look.height * look.scale + 0.5)
+		local said = made.said
+		---@param at number
+		local function after(at) return made.gap > 0 and said:find("^%d%d", at) ~= nil and made.gap or 0 end
 		local x, y = 0, math.floor((canvas.height - tall) / 2)
-		for at = 1, #made.said do
-			local index = DIGITS:find(made.said:sub(at, at), 1, true)
-			if index ~= nil and x + wide <= canvas.width then picture.part(canvas, look, (index - 1) * own, 0, index * own, look.height, x, y, wide, tall) end
-			x = x + (index ~= nil and wide or math.floor(wide / 2))
+		if made.isEnd then
+			x = canvas.width
+			for at = 1, #said do x = x - after(at) - (DIGITS:find(said:sub(at, at), 1, true) ~= nil and wide or math.floor(wide / 2)) end
+		end
+		for at = 1, #said do
+			local index = DIGITS:find(said:sub(at, at), 1, true)
+			if index ~= nil and x >= 0 and x + wide <= canvas.width then picture.part(canvas, look, (index - 1) * own, 0, index * own, look.height, x, y, wide, tall) end
+			x = x + (index ~= nil and wide or math.floor(wide / 2)) + after(at)
 		end
 	end
 	return made
@@ -719,7 +737,7 @@ local function words(at)
 	if numbers ~= nil then
 		local kept = styles.digits[at]
 		if kept == nil then
-			kept = drawnDigits(numbers)
+			kept = drawnDigits(numbers, desktopBuild.theme:px(place.widget.gap or 0), place.widget.align == "end")
 			styles.digits[at] = kept
 		end
 		kept.said = said
@@ -746,6 +764,11 @@ local function buildPlace(at)
 	if kind == "controls" then return controls(at) end
 	if kind == "text" then return words(at) end
 	if kind == "volume" then return volumeControl(app, ctx, theme, styles, at) end
+	if kind == "free" then
+		local asset = widget.file ~= nil and app.services.backdrop:picture(widget.file) or nil
+		if asset == nil then return div():style(assert(styles.boxes[at])) end
+		return div():style(sty():w(place.width):h(place.height):offset(place.x, place.y):image(asset.texture, asset.uv))
+	end
 	if kind == "picture" then
 		local asset = app.services.backdrop:picture(assert(widget.file))
 		if asset ~= nil then return skinPicture(styles, asset, place.x, place.y, place.width, place.height, false) end
@@ -815,7 +838,7 @@ local function picturesReady(app, theme, styles)
 		end
 	end
 	for _, place in ipairs(styles.places) do
-		if place.widget.widget == "picture" and app.services.backdrop:picture(assert(place.widget.file)) ~= nil then ready = ready + 1 end
+		if (place.widget.widget == "picture" or place.widget.widget == "free" and place.widget.file ~= nil) and app.services.backdrop:picture(assert(place.widget.file)) ~= nil then ready = ready + 1 end
 	end
 	local behind = {} ---@type beat.Widget[]
 	if area.name == "playerBar" then behind = theme.playerBar?.behind or behind end
@@ -1309,5 +1332,7 @@ function playerBar.mobile(app, props)
 	spectrumBackground.claim(app)
 	return element
 end
+
+playerBar.CLICKS = CLICKS
 
 return playerBar

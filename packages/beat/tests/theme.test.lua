@@ -573,3 +573,60 @@ test.it("keeps the icons and the lists of a theme, and takes no folder outside o
 	test.equal(metrics.trackRowHeight(current, true), 64)
 	test.truthy(metrics.trackRowHeight(current, false) < 48)
 end)
+
+test.it("keeps what the small preview of the skin editor draws with for as long as the skin it is of", function()
+	local Backdrop = require("beat.app.services.appearance.backdrop")
+	local themes = require("beat.app.services.appearance.theme")
+	local current = themes.new("night", "lime", 1)
+	local released = 0
+	local app = {
+		services = { appearance = { theme = current, screenChanged = function() end } },
+		assets = { upload = function() return {} end, release = function() released = released + 1 end }
+	}
+	local backdrop = Backdrop.new({ app = app --[[@as beat.App]] })
+	backdrop:step(0)
+	local colours = { { r = 1, g = 2, b = 3, a = 255, at = 0 }, { r = 9, g = 9, b = 9, a = 255, at = 1 } } --[[@as beat.GradientColour[] ]]
+	local small = themes.scaled(themes.scaled(current, 0.5), 0.5)
+	assert(backdrop:strip(small, colours, 1))
+	backdrop:step(10)
+	test.equal(released, 0)
+	-- And not longer than that.
+	app.services.appearance.theme = themes.new("day", "lime", 1)
+	backdrop:step(20)
+	backdrop:step(30)
+	test.equal(released, 1)
+	backdrop:close()
+end)
+
+test.it("draws as many bars small as it does large", function()
+	local themes = require("beat.app.services.appearance.theme")
+	local layout = require("beat.app.components.spectrum_background").layout
+	local current = themes.new("night", "lime", 1)
+	for _, factor in ipairs({ 0.4, 0.47, 0.6 }) do
+		local large, small = layout(current, 1400, false, false), layout(themes.scaled(current, factor), 1400 * factor, false, false)
+		test.truthy(math.abs(large - small) <= large * 0.12, factor .. ": " .. large .. " and " .. small)
+	end
+end)
+
+test.it("a skin can be without a layout for phones", function()
+	local files = require("beat.app.services.appearance.files")
+	local themes = require("beat.app.services.appearance.theme")
+	local metrics = require("beat.app.components.helpers.metrics")
+	local platform = require("beat.platform")
+	local Appearance = require("beat.app.services.appearance")
+	local made = files.parse("old.json", '{"mobile": false}')
+	test.equal(made.problem, nil)
+	themes.setFiles({ made })
+	local current, usual = themes.new("file:old", "lime", 1), themes.new("night", "lime", 1)
+	themes.setFiles({})
+	---@param of beat.Theme
+	local function isMobile(of) return metrics.mobile({ services = { appearance = { theme = of }, settings = { values = {} } } } --[[@as beat.App]], 400) end
+	test.equal(isMobile(current), false)
+	test.equal(isMobile(usual), true)
+	test.equal(Appearance.usable(made), true)
+	local real = platform.android
+	platform.android = true
+	test.equal(Appearance.usable(made), false)
+	test.equal(Appearance.usable(files.parse("new.json", "{}")), true)
+	platform.android = real
+end)

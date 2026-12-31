@@ -305,6 +305,7 @@ local icon = require("beat-ui.icon")
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 ---@field compactLists boolean?
+---@field mobile boolean?
 ---@field icons string?
 ---@field iconTint boolean?
 ---@field playButtons boolean?

@@ -15,6 +15,7 @@ local PROGRESS_LEAST, PROGRESS_HEIGHT, PROGRESS_THICKNESS = 120, 12, 3
 local SLIDER_WIDTH = 100
 local METER_WIDTH, METER_HEIGHT = 120, 32
 local SPACER = 16
+local FREE_WIDTH, FREE_HEIGHT = 160, 60
 -- What the app's own are, beside each other in a bar and under each other in the sidebar.
 local LOGO, LOGO_HEIGHT, LOGO_WIDTH = 22, 52, 92
 local LINK, LINK_WIDTH, LINK_ICON, LINK_GAP = 34, 112, 38, 2
@@ -139,6 +140,12 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		if widget.height ~= nil then box.height = theme:px(widget.height) end
 		return box
 	end
+	if kind == "free" then
+		-- As large as it says, and what is in it is where that says, from its corner.
+		local own, tall = said(widget, width, theme) or theme:px(FREE_WIDTH), theme:px(widget.height or FREE_HEIGHT)
+		local items = group(theme, width, widget.items or {}, hidden, 0, false, around).items or {}
+		return { widget = widget, want = own, least = own, grows = false, height = tall, tall = tall, gap = 0, pad = 0, items = items }
+	end
 	local size = type(widget.size) == "number" and theme:px(widget.size --[[@as number]]) or nil
 	local own = said(widget, width, theme)
 	local rows, rowHeight ---@type number?, number?
@@ -170,8 +177,9 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		height = size or theme:px(SIDE_BUTTON)
 		want = height
 		if widget.slider == "open" or around.isPlain then
-			want = height + theme:px(ROW_GAP) + (own or theme:px(SLIDER_WIDTH))
-			least = math.min(want, height + theme:px(ROW_GAP) + theme:px(TEXT_LEAST))
+			local before = widget.icon == false and 0 or height + theme:px(ROW_GAP)
+			want = before + (own or theme:px(SLIDER_WIDTH))
+			least = math.min(want, before + theme:px(TEXT_LEAST))
 		end
 	elseif kind == "open" then
 		want = size or theme:px(SIDE_BUTTON)
@@ -281,6 +289,11 @@ local function put(theme, list, box, x, y, width, spots, parent)
 		return
 	end
 	-- One with a face of its own is drawn under what is in it.
+	if widget.widget == "free" then
+		list[#list + 1] = { widget = widget, x = x, y = y, width = width, height = box.height }
+		for _, item in ipairs(items) do put(theme, list, item, x, y, item.want, spots, parent) end
+		return
+	end
 	if (widget.fill ~= nil or widget.edge ~= nil) and items[1] ~= nil then list[#list + 1] = { widget = widget, x = x, y = y, width = width, height = box.height } end
 	local pad = box.pad
 	local inside = box.height - pad * 2

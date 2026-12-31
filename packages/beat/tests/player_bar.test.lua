@@ -746,3 +746,26 @@ if canRender then
 		themes.setFiles({})
 	end)
 end
+
+test.it("puts what is in a free box where each says, and its buttons pause and stop", function()
+	local made = skinOf('"playerBar": { "height": 116, "padding": 0, "left": [{ "widget": "free", "width": 275, "height": 116, "items": [{ "widget": "controls", "buttons": ["stop"], "size": 18, "keyWidth": 23, "x": 85, "y": 88 }, { "widget": "volume", "slider": "open", "icon": false, "width": 68, "x": 107, "y": 57 }] }] }')
+	test.equal(made.problem, nil)
+	local again = skinOf('"playerBar": ' .. widgets.write(assert(made.playerBar)))
+	test.equal(again.playerBar?.left?.[1]?.items?.[2]?.icon, false)
+	local theme = require("beat.app.services.appearance.theme").new("night", "lime", 1)
+	theme.playerBar = made.playerBar
+	local placed = require("beat.app.components.chrome.bar_places").of(theme, 1200, made.playerBar)
+	local seen = {} ---@type table<string, string>
+	for _, place in ipairs(placed.list) do seen[place.widget.widget] = place.x .. " " .. place.y .. " " .. place.width end
+	test.equal(seen.free, "0 0 275")
+	test.equal(seen.controls, "85 88 23")
+	test.equal(seen.volume, "107 57 68")
+
+	App:init({ scan = false })
+	local player, asked = App.services.playback.player, {}
+	player.pause, player.stop = function() asked[#asked + 1] = "pause" end, function() asked[#asked + 1] = "stop" end
+	-- As a press on each of them does it.
+	local styles = require("beat.app.components.chrome.player_bar")
+	for _, name in ipairs({ "stop", "pause" }) do App:act(assert(styles.CLICKS[name])) end
+	test.equal(table.concat(asked, ", "), "stop, pause")
+end)

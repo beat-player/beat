@@ -389,6 +389,8 @@ local function whole(kit)
 	styles(kit, "Lines", "border", theme.border, LINES)
 	styles(kit, "Spacing", "density", theme.density, SPACING)
 	styles(kit, "Click effect", "press", theme.press, PRESSES)
+	switch(kit, "Play buttons on covers", theme.coverPlay, style("coverPlay", { type = "coverPlay", value = not theme.coverPlay }))
+	switch(kit, "Phone layout", not theme.isDesktop, style("mobile", { type = "skinMobile", value = theme.isDesktop }))
 	background(kit)
 	add(kit, "Parts", div(), 0)
 	for _, name in ipairs(ORDER) do opens(kit, assert(options.PARTS[name]).label, nil, edit("part", { value = name })) end
@@ -459,7 +461,6 @@ local function ofPart(kit, name)
 	if part.style ~= nil then partStyle(kit, part.style) end
 	for _, image in ipairs(part.images or {}) do imageRows(kit, image) end
 	if name == "covers" then
-		switch(kit, "Play buttons on them", theme.coverPlay, style("coverPlay", { type = "coverPlay", value = not theme.coverPlay }))
 		switch(kit, "Round artist pictures", theme.roundArtists, style("roundArtists", { type = "roundArtists", value = not theme.roundArtists }))
 	elseif name == "rows" then
 		switch(kit, "Compact lists", theme.compactLists, style("compactLists", { type = "compactLists", value = not theme.compactLists }))
@@ -584,6 +585,9 @@ function options.fill(kit)
 		add(kit, "Picture", ui.button(kit.ctx, { label = "Choose another", onClick = edit("pick"), height = tall, width = kit.most, key = "skinEditor.picture" }), tall)
 		amount(kit, "Width", "width", wide or widget.height or 40, 8, 600)
 		amount(kit, "Height", "height", widget.height or 40, 8, 160)
+	elseif kind == "free" then
+		amount(kit, "Width", "width", wide or 160, 16, 1200)
+		amount(kit, "Height", "height", widget.height or 60, 16, 300)
 	elseif kind == "spacer" then
 		amount(kit, isColumn and "Height" or "Width", "width", wide or 16, 2, 400)
 	elseif kind == "row" or kind == "stack" then
@@ -597,8 +601,11 @@ function options.fill(kit)
 	end
 	local look = LOOKS[kind]
 	if look ~= nil then opens(kit, "Colors and shape", assert(options.PARTS[look]).label, edit("part", { value = look })) end
-	amount(kit, "Move across", "x", widget.x or 0, -100, 100, function(value) return value ~= 0 and value or nil end)
-	amount(kit, "Move down", "y", widget.y or 0, -60, 60, function(value) return value ~= 0 and value or nil end)
+	-- In a free box that is where it is, and that can be as large as a window of its own.
+	local isPlaced = parent?.widget == "free"
+	local far, low = isPlaced and 1200 or 100, isPlaced and 300 or 60
+	amount(kit, "Move across", "x", widget.x or 0, -far, far, function(value) return value ~= 0 and value or nil end)
+	amount(kit, "Move down", "y", widget.y or 0, -low, low, function(value) return value ~= 0 and value or nil end)
 end
 
 return options

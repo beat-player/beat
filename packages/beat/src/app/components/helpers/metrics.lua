@@ -69,6 +69,12 @@ end
 ---@field topbar number # The top bar with the status bar above it
 ---@field topbarInset number # How much of `topbar` is the status bar
 
+--- Whether something this wide is as narrow as a phone.
+---@param theme beat.Theme
+---@param width number
+---@return boolean
+function metrics.isNarrow(theme, width) return width < theme:px(760) end
+
 ---@type table<beat.App, beat.components.metrics.Sizes>
 local sizes = setmetatable({}, { __mode = "k" })
 
@@ -82,7 +88,7 @@ local function sizesFor(app, width)
 	local theme = app.services.appearance.theme
 	local memo = sizes[app]
 	if memo == nil or memo.window ~= width or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar then
-		local mobile = width ~= nil and width < theme:px(760)
+		local mobile = width ~= nil and not theme.isDesktop and metrics.isNarrow(theme, width)
 		local sidebar = 0
 		if width ~= nil and not mobile then
 			if values.sidebarCollapsed or width < theme:px(1040) then

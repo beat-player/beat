@@ -40,7 +40,7 @@ barEdit.KINDS = {
 	{ label = "Settings", icon = "settings", make = { widget = "settings" } }
 }
 
-local NAMES = { row = "Side by side", stack = "Stacked" }
+local NAMES = { row = "Side by side", stack = "Stacked", free = "Free" }
 for _, kind in ipairs(barEdit.KINDS) do NAMES[kind.make.widget] = kind.label end
 
 ---@param widget beat.Widget

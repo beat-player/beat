@@ -148,7 +148,7 @@ function themePicture.choices(app)
 				corners = file.corners or corners,
 				border = file.border or values.border
 			},
-			note = file.problem,
+			note = file.problem or not appearance.usable(file) and "Not made for phones" or nil,
 			own = file.plugin == nil,
 			tags = file.tags or file.plugin ~= nil and { assert(file.plugin) } or nil
 		}

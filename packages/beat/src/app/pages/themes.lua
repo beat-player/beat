@@ -195,6 +195,13 @@ end
 ---@return boolean
 function themes.update(app, page, message)
 	local state = page.state
+	if message.type == "theme" then
+		local file = app.services.appearance:fileFor(message.name)
+		if file ~= nil and not app.services.appearance.usable(file) then
+			app:act({ type = "toast", text = "That skin isn't made for phones", tone = "error" })
+			return true
+		end
+	end
 	if message.type == "theme" or message.type == "createTheme" then state.naming = nil end
 	if message.type == "themesNaming" then
 		local file = app.services.appearance:fileFor(message.id)

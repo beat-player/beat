@@ -32,6 +32,7 @@ local slider = {}
 ---@field trackHeight number? # Default theme:px(4)
 ---@field thumbSize number? # Default theme:px(14)
 ---@field origin number? # Where the fill starts, as a fraction; default the left end
+---@field drawn string? # What the skin's own pictures for it are called, `slider` by default
 ---@field ticks number? # How many steps there are from one end to the other, each marked; default no marks
 ---@field liveValue (fun(): number)? # Where the slider is when the frame is drawn, for one that follows something moving
 ---@field instance beat.components.SliderInstance? # What tells this slider from another of the same size, kept across frames
@@ -116,8 +117,17 @@ local function drawFor(state)
 
 		local line, filled, nub = state.line, state.filled, state.nub
 		if line ~= nil then
-			local tall = math.min(canvas.height, math.floor(line.height * line.scale + 0.5))
-			picture.nine(canvas, line, 0, math.floor((canvas.height - tall) / 2), canvas.width, tall)
+			local frames = line.frames or 1
+			local own = line.height / frames
+			local tall = math.min(canvas.height, math.floor(own * line.scale + 0.5))
+			local top = math.floor((canvas.height - tall) / 2)
+			if frames > 1 then
+				-- A picture for every step of it.
+				local at = math.floor(showed * (frames - 1) + 0.5)
+				picture.part(canvas, line, 0, at * own, line.width, (at + 1) * own, 0, top, canvas.width, tall)
+			else
+				picture.nine(canvas, line, 0, top, canvas.width, tall)
+			end
 		else
 			canvas:rect(0, y, canvas.width, trackHeight, state.trackColour, radius)
 		end
@@ -170,8 +180,14 @@ function slider.view(app, props)
 	local trackHeight = props.trackHeight or theme:px(4)
 	local thumbSize = props.thumbSize or theme:px(14)
 	-- One the skin draws is as wide as its picture, and none stays none.
-	local nub = thumbSize > 0 and theme:image("sliderThumb") or nil
-	if nub ~= nil then thumbSize = math.floor(nub.width * nub.scale + 0.5) end
+	local drawn = props.drawn or "slider"
+	local line = theme:image(drawn .. "Track") or theme:image("sliderTrack")
+	local nub = thumbSize > 0 and (theme:image(drawn .. "Thumb") or theme:image("sliderThumb")) or nil
+	if nub ~= nil then
+		thumbSize = math.floor(nub.width * nub.scale + 0.5)
+		height = math.max(height, math.floor(nub.height * nub.scale + 0.5))
+	end
+	if line ~= nil then height = math.max(height, math.floor(line.height / (line.frames or 1) * line.scale + 0.5)) end
 	local width = props.width
 	local min = props.min or 0
 	local max = props.max or 1
@@ -237,7 +253,7 @@ function slider.view(app, props)
 	-- not by the track's thickness, so a slider that changes thickness keeps the draw it had but
 	-- must not keep the old line under the nub.
 	record.trackHeight, record.radius = trackHeight, radius
-	record.line, record.filled, record.nub = theme:image("sliderTrack"), theme:image("sliderFill"), nub
+	record.line, record.filled, record.nub = line, theme:image("sliderFill"), nub
 	local hasEdges = theme:edge("controls") ~= nil
 	record.groove = hasEdges and theme:edge("controls", "sunken") or nil
 	record.key = hasEdges and theme:edge("controls", "raised") or nil

@@ -11,7 +11,7 @@ widgets.MOST = 40
 --- One thing in the bar. What it does not say is up to the widget. Sizes are before the scale.
 ---@class beat.Widget
 ---@field widget string
----@field items beat.Widget[]? # In a row or a stack
+---@field items beat.Widget[]? # In a row or a stack, or where each says in a free box
 ---@field gap number?
 ---@field width (number|string)? # A string is a share of the window, as "80%"
 ---@field height number?
@@ -29,6 +29,7 @@ widgets.MOST = 40
 ---@field thumb boolean?
 ---@field clocks boolean?
 ---@field slider string?
+---@field icon boolean? # Whether there is one before the slider of the volume
 ---@field file string?
 ---@field pad number? # In a row or a stack, around what is in it
 ---@field fill string? # And what it is filled with
@@ -122,7 +123,7 @@ widgets.SIDEBAR = {
 ---@field groups string[]
 ---@field rules table<string, beat.WidgetRule>
 
-local BUTTONS = { shuffle = true, previous = true, play = true, next = true, ["repeat"] = true }
+local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
 local FIELDS = { title = true, artist = true, album = true, position = true, duration = true }
 
@@ -203,7 +204,7 @@ local function someOf(known)
 end
 
 -- What a button can look like, besides the names of the buttons.
-local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, next = true, ["repeat"] = true, repeatOn = true }
+local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true }
 
 ---@param value unknown
 local function pictures(value)
@@ -230,13 +231,13 @@ local SIDE = { start = true, center = true, ["end"] = true }
 local RULES = {
 	cover = { size = { 16, 400 } },
 	text = {
-		show = shown, digits = boolean, width = width, align = SIDE, color = colour,
+		show = shown, digits = boolean, gap = { 0, 40 }, width = width, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true },
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
 	progress = { width = width, thickness = { 1, 40 }, thumb = boolean, clocks = boolean, color = colour },
-	controls = { size = { 16, 80 }, playSize = { 16, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 16, 200 }, pictures = pictures },
-	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, width = width },
+	controls = { size = { 8, 80 }, playSize = { 8, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 8, 200 }, pictures = pictures },
+	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, icon = boolean, width = width },
 	open = { size = { 16, 80 } },
 	visualizer = { width = width, height = { 4, 300 } },
 	picture = { file = file, width = width, height = { 4, 300 } },
@@ -253,12 +254,13 @@ local RULES = {
 	tasks = { size = { 16, 80 } },
 	settings = { size = { 16, 80 } },
 	row = { gap = { 0, 200 }, width = width, height = { 1, 300 }, pad = { 0, 40 }, fill = fill, edge = EDGE },
+	free = { file = file, width = { 16, 1200 }, height = { 16, 300 } },
 	stack = { gap = { 0, 200 }, width = width, height = { 1, 300 }, align = SIDE, pad = { 0, 40 }, fill = fill, edge = EDGE }
 }
 -- What is the same for all of them.
-local NUDGE = { -500, 500 }
+local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "show", "file", "digits", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
+local ORDER = { "show", "file", "digits", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -286,6 +288,11 @@ function widgets.template(widget)
 	local show = widget.show or "title"
 	return WORDS[show] or show
 end
+
+--- Whether others are inside of it.
+---@param kind unknown
+---@return boolean
+function widgets.isBox(kind) return kind == "row" or kind == "stack" or kind == "free" end
 
 --- Reads one list of widgets. One that is wrong is left out, or what is wrong of it, and the rest is still there.
 ---@param said unknown
@@ -316,7 +323,7 @@ local function readList(said, where, wrong, count, area)
 			local made = { widget = kind } --[[@as table<string, unknown>]]
 			for key, value in pairs(fields) do
 				local rule = (key == "x" or key == "y") and NUDGE or rules[key]
-				if key == "items" and (kind == "row" or kind == "stack") then
+				if key == "items" and widgets.isBox(kind) then
 					made.items = readList(value, kind --[[@as string]], wrong, count, area)
 				elseif key ~= "widget" then
 					if rule == nil then
@@ -327,7 +334,7 @@ local function readList(said, where, wrong, count, area)
 					end
 				end
 			end
-			if (kind == "row" or kind == "stack") and made.items == nil then made.items = {} end
+			if widgets.isBox(kind) and made.items == nil then made.items = {} end
 			if kind == "picture" and made.file == nil then wrong('A "picture" needs a "file"') else list[#list + 1] = made --[[@as beat.Widget]] end
 		end
 	end

@@ -136,7 +136,7 @@ end
 local IMAGES = {
 	buttons = "buttons", primary = "buttons", play = "play", fields = "fields", rows = "rows", cards = "cards", menus = "menus", dialogs = "dialogs",
 	sidebar = "panels", topbar = "panels", bar = "panels", page = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true,
-	scrollTrack = true, scrollThumb = true, scrollUp = true, scrollDown = true
+	volumeTrack = true, volumeThumb = true, scrollTrack = true, scrollThumb = true, scrollUp = true, scrollDown = true
 }
 -- The colors that are under one of those, which is then all there is to see.
 local COVERED = {
@@ -151,6 +151,8 @@ local COVERED = {
 ---@field pressed string? # The file of it held
 ---@field scale number? # How large it is drawn
 ---@field pixels boolean? # Every pixel of it is a square, however large
+---@field tile (boolean|"across")? # What is between its corners is repeated rather than stretched, or only sideways
+---@field frames number? # How many there are under each other in it, one for each step of a slider
 
 ---@param name string
 ---@return boolean
@@ -525,6 +527,9 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field glassPage number # And how much of that the page is, which is darker for being read
 ---@field glassTint number # How much of the pane that softens the blur there is, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
+---@field isDesktop boolean # It has no layout for a phone, so a narrow window keeps the one there is
+---@field shrunk number? # How much smaller it is than the one it was made from
+---@field root beat.Theme? # And which that is
 ---@field compactLists boolean # Whether a list has a line for each thing in it, and names over its columns
 ---@field images table<string, beat.SkinImage?> # What it draws itself
 ---@field image fun(self: beat.Theme, name: string, isPressed: boolean?): beat.ui.Picture?
@@ -645,6 +650,7 @@ function theme.new(name, accent, scale, look)
 		roundArtists = roundArtists,
 		trackArtists = trackArtists,
 		compactLists = compactLists,
+		isDesktop = file?.mobile == false,
 		icons = file?.icons,
 		images = file?.images or {},
 		iconTint = file?.iconTint ~= false,
@@ -666,6 +672,7 @@ function theme.scaled(of, factor)
 	for name, size in pairs(of.types --[[@as table<string, number>]]) do types[name] = math.max(1, math.floor(size * factor + 0.5)) end
 	made.scale, made.letters, made.types = of.scale * factor, of.letters * factor, types
 	made.pixels, made.spaces, made.styleCache = {}, {}, nil
+	made.shrunk, made.root = factor, of.root or of
 	return setmetatable(made, Theme) --[[@as beat.Theme]]
 end
 
@@ -880,7 +887,7 @@ function Theme:image(name, isPressed)
 		width = asset.width, height = asset.height,
 		left = math.min((slice[1] or 0) * grown, asset.width), top = math.min((slice[2] or 0) * grown, asset.height),
 		right = math.min((slice[3] or 0) * grown, asset.width), bottom = math.min((slice[4] or 0) * grown, asset.height),
-		scale = said.pixels and 1 or size, isHollow = name == "page"
+		scale = said.pixels and 1 or size, isHollow = name == "page", isTiled = said.tile, frames = said.frames
 	}
 	kept[key] = look
 	return look

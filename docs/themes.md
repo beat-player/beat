@@ -53,6 +53,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
 | `compactLists` | `true` for lists with one line for each album or track, no covers, and names over the columns. In the library, press one to sort by it. Phones keep their lists. |
+| `mobile` | `false` for a skin that is only for computers: a narrow window keeps the desktop layout, and phones can't choose the skin. |
 | `icons` | A font or a folder with icons of your own, see below. |
 | `iconTint` | `false` if your icons have colors of their own. Otherwise they are drawn in the color of the text beside them. |
 | `playButtons` | `false` for covers without a play button on them. |
@@ -152,6 +153,7 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `page` | The frame around the page. It needs a `gap`: `"panels": { "gap": 5 }` |
 | `display` | Boxes in the bars with `"fill": "display"` |
 | `sliderTrack`, `sliderFill`, `sliderThumb` | The line of a slider, what is filled of it, and its handle |
+| `volumeTrack`, `volumeThumb` | The same for the volume in the bars, if it isn't to look like the others |
 | `scrollTrack`, `scrollThumb`, `scrollUp`, `scrollDown` | What a scrollbar is in, its handle, and its arrows |
 | `digits` | Twelve pictures of the same width in one: `0123456789:-`. Texts with `"digits": true` are written with them. |
 
@@ -160,6 +162,8 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `slice` | How many pixels at the edges keep their size: one number, or left, top, right and bottom. The rest is stretched. A third if you don't say. |
 | `pressed` | What it is while it is held, for `buttons`, `primary` and `play` |
 | `scale` | How large it is drawn. 0.5 for pictures made at twice the size |
+| `tile` | `true` repeats what is between the edges instead of stretching it, and `"across"` does so only sideways |
+| `frames` | For `volumeTrack`: how many pictures there are under each other in it, from silent to full |
 | `pixels` | `true` keeps every pixel a sharp square at any size, for pixel art |
 
 Pictures can be see-through, and up to 2048 pixels on a side.
@@ -214,20 +218,21 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `cover` | `size` |
 | `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
 | `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
-| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `next` and `repeat` in the order you want; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
-| `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `size`, `width` |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library` and `player` (the full player) in the order you want; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
+| `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `icon`, `false` for the slider alone; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
 | `visualizer` | `width`, `height` |
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
 | `spacer` | `width` |
+| `free` | `items`, each at its own `x` and `y` from the corner of the box; `width`, `height`, and a `file` to draw behind them |
 | `row`, `stack` | `items`, side by side or on top of each other; `gap`, `width`, `height`. A stack also has `align`. With a `fill`, an `edge` and some room around it (`pad`) it is a display: `"fill": "display", "edge": "sunken", "pad": 6`. |
 
 `show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}` and
 `{duration}` in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
-You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `next` and
-`repeat`, `shuffleOn` and `repeatOn` for while those are on, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
+You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,
+`repeat`, `library` and `player`, `shuffleOn` and `repeatOn` for while those are on, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
 (`playSize` for play), and a button without a picture keeps beat's icon.
 
 ```json

@@ -38,6 +38,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
 ---@field compactLists boolean?
+---@field mobile boolean? # False for one that isn't for phones, nor for a window that is as narrow as one
 ---@field icons string? # The folder its icons are in, in the one of the themes
 ---@field images table<string, beat.SkinImage?>? # What it draws itself
 ---@field iconTint boolean? # False for icons in colors of their own
@@ -102,6 +103,11 @@ local function readImages(said, wrong)
 				if own.scale == nil then wrong('The "scale" of "' .. name .. '" should be a number') end
 			end
 			if type(fields.pixels) == "boolean" then own.pixels = fields.pixels end
+			if type(fields.tile) == "boolean" or fields.tile == "across" then own.tile = fields.tile end
+			if fields.frames ~= nil then
+				own.frames = within(fields.frames, 1, 200)
+				if own.frames == nil then wrong('The "frames" of "' .. name .. '" should be a number') end
+			end
 			made[name] = own
 		end
 	end
@@ -123,6 +129,8 @@ function files.writeImages(images)
 		if own.slice ~= nil then parts[#parts + 1] = '"slice": [' .. table.concat(own.slice, ", ") .. "]" end
 		if own.scale ~= nil then parts[#parts + 1] = '"scale": ' .. own.scale end
 		if own.pixels ~= nil then parts[#parts + 1] = '"pixels": ' .. tostring(own.pixels) end
+		if own.tile ~= nil then parts[#parts + 1] = '"tile": ' .. (own.tile == "across" and '"across"' or tostring(own.tile)) end
+		if own.frames ~= nil then parts[#parts + 1] = '"frames": ' .. own.frames end
 		lines[at] = '\t\t"' .. name .. '": { ' .. table.concat(parts, ", ") .. " }"
 	end
 	return lines[1] ~= nil and "{\n" .. table.concat(lines, ",\n") .. "\n\t}" or "{}"
@@ -287,7 +295,7 @@ function files.from(id, name, data)
 			if made[key] == nil then wrong('"' .. key .. '" should be a number') end
 		end
 	end
-	for _, key in ipairs({ "roundArtists", "trackArtists", "compactLists", "playButtons", "iconTint" }) do
+	for _, key in ipairs({ "roundArtists", "trackArtists", "compactLists", "playButtons", "iconTint", "mobile" }) do
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
@@ -522,6 +530,7 @@ function files.create(from, accent, scale, said)
 		'	"trackArtists": ' .. tostring(from.trackArtists) .. ",",
 		'	"compactLists": ' .. tostring(from.compactLists) .. ",",
 		'	"playButtons": ' .. tostring(from.coverPlay) .. ",",
+		'	"mobile": ' .. tostring(not from.isDesktop) .. ",",
 		'	"press": "' .. from.press .. '",',
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'

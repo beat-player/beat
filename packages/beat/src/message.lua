@@ -120,12 +120,12 @@
 ---@field const type "togglePlay"
 ---@class beat.PlayMessage: beat.MessageFields
 ---@field const type "play"
+---@class beat.NextMessage: beat.MessageFields
+---@field const type "next"
 ---@class beat.PauseMessage: beat.MessageFields
 ---@field const type "pause"
 ---@class beat.StopMessage: beat.MessageFields
 ---@field const type "stop"
----@class beat.NextMessage: beat.MessageFields
----@field const type "next"
 ---@class beat.PreviousMessage: beat.MessageFields
 ---@field const type "previous"
 ---@class beat.SeekMessage: beat.MessageFields
@@ -221,6 +221,9 @@
 ---@field value boolean
 ---@class beat.CompactListsMessage: beat.MessageFields
 ---@field const type "compactLists"
+---@field value boolean
+---@class beat.SkinMobileMessage: beat.MessageFields
+---@field const type "skinMobile"
 ---@field value boolean
 ---@class beat.TrackArtistsMessage: beat.MessageFields
 ---@field const type "trackArtists"
@@ -703,9 +706,10 @@
 --- | beat.PlaylistRestoreMessage
 --- | beat.TogglePlayMessage
 --- | beat.PlayMessage
+--- | beat.NextMessage
 --- | beat.PauseMessage
 --- | beat.StopMessage
---- | beat.NextMessage
+--- | beat.SkinMobileMessage
 --- | beat.PreviousMessage
 --- | beat.SeekMessage
 --- | beat.VolumeMessage

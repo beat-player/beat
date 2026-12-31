@@ -50,6 +50,11 @@ local function isDarkNow(values)
 	return not day
 end
 
+--- Whether a skin can be used here. A phone can't have one that says it has no layout for it.
+---@param file beat.ThemeFile
+---@return boolean
+local function usable(file) return file.mobile ~= false or not (platform.android or platform.ios) end
+
 --- The theme a setting means. `auto` is resolved here rather than in the file: a launch at noon and
 --- the same launch at midnight read the same setting and still get the screen they should.
 ---@param values beat.Settings
@@ -64,7 +69,7 @@ local function resolve(values, list)
 		name = dark and values.autoDark or values.autoLight
 	end
 	for _, file in ipairs(list) do
-		if file.id == name then return name, file end
+		if file.id == name and usable(file) then return name, file end
 	end
 	if theme.has(name) then return name, nil end
 	return dark and "night" or "day", nil
@@ -130,6 +135,7 @@ end
 ---@field pressLook fun(self: beat.AppearanceService, message: beat.PressLookMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
 ---@field compactLists fun(self: beat.AppearanceService, message: beat.CompactListsMessage)
+---@field skinMobile fun(self: beat.AppearanceService, message: beat.SkinMobileMessage)
 ---@field trackArtists fun(self: beat.AppearanceService, message: beat.TrackArtistsMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
 ---@field glass fun(self: beat.AppearanceService, message: beat.GlassMessage)
@@ -286,6 +292,8 @@ function Appearance:screenChanged()
 	self.fade = nil
 end
 
+Appearance.usable = usable
+
 --- The accent as it was chosen: a preset's name, a color, or "album".
 ---@return string
 function Appearance:accentChoice()
@@ -311,7 +319,7 @@ function Appearance:set(setting, key, value, quiet)
 		self.settings:changed()
 	else
 		self:edit(file, { within = key == "accent" and "colors" or nil, key = key, value = value })
-		file[key] = value ~= "" and value or nil
+		if value == "" then file[key] = nil else file[key] = value end
 	end
 	if not quiet then self:screenChanged() end
 end
@@ -464,6 +472,13 @@ Appearance.on = {
 	---@param self beat.AppearanceService
 	---@param message beat.CompactListsMessage
 	compactLists = function(self, message) self:set("compactLists", "compactLists", message.value) end,
+
+	--- Only of a skin: beat's own are for phones too.
+	---@param self beat.AppearanceService
+	---@param message beat.SkinMobileMessage
+	skinMobile = function(self, message)
+		if self.file ~= nil and self.file.plugin == nil then self:set("mobile", "mobile", message.value) end
+	end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.TrackArtistsMessage

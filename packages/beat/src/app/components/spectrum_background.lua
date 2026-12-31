@@ -48,14 +48,16 @@ local MOBILE_ALPHA_RANGE = 0.16
 ---@return number barWidth
 local function barLayout(theme, width, mobile, bold)
 	local gap, least, fewest, most
+	-- What is told in pixels of the screen is smaller too where all of the app is drawn small.
+	local shrunk = theme.shrunk or 1
 	if bold then
 		gap, least = theme:px(BOLD_GAP), theme:px(BOLD_BAR_WIDTH)
 		fewest, most = BOLD_MIN_COUNT, BOLD_MAX_COUNT
 	elseif mobile then
-		gap, least = math.max(MOBILE_GAP, theme:px(MOBILE_GAP)), math.max(24, theme:px(MOBILE_BAR_WIDTH))
+		gap, least = math.max(MOBILE_GAP * shrunk, theme:px(MOBILE_GAP)), math.max(24 * shrunk, theme:px(MOBILE_BAR_WIDTH))
 		fewest, most = MOBILE_MIN_COUNT, MAX_COUNT
 	else
-		gap, least = math.max(2, theme:px(2)), math.max(16, theme:px(8))
+		gap, least = math.max(2 * shrunk, theme:px(2)), math.max(16 * shrunk, theme:px(8))
 		fewest, most = MIN_COUNT, MAX_COUNT
 	end
 	local count = math.floor((width + gap) / (least + gap))
@@ -162,14 +164,13 @@ local BAR_LEVELS = {}
 --- drawn, and not when the view was built: the service mutates the table it hands out, so a
 --- repaint of the screen already built draws the meter as it is now. A strip that is silent draws
 --- nothing, which is what the bar looked like before anything played.
----@param app beat.App
 ---@param canvas wonderland.Canvas
 ---@param theme beat.Theme
 ---@param meter beat.components.SpectrumMeter
 ---@param intensity number
 ---@param reach number
 ---@param bold boolean
-local function drawMeter(app, canvas, theme, meter, intensity, reach, bold)
+local function drawMeter(canvas, theme, meter, intensity, reach, bold)
 	local levels = meter.levels
 	-- A flat scan rather than one that breaks: a loop left early is a root trace the compiler
 	-- abandons. The strip is a few dozen bands, so reading them all costs nothing.
@@ -180,8 +181,9 @@ local function drawMeter(app, canvas, theme, meter, intensity, reach, bold)
 	if not active then return end
 
 	-- The phone breakpoint is the window's, read from the strip's own width so the same view is a
-	-- phone or a desktop depending on the window it lands in.
-	local mobile = metrics.mobile(app, canvas.width)
+	-- phone or a desktop depending on the window it lands in. The theme is asked and not the app: in the skin
+	-- editor the small one is drawn by another, and by now the app is back in its own.
+	local mobile = metrics.isNarrow(theme, canvas.width)
 	local palette = paletteFor(theme, meter, mobile, intensity)
 	local washColours, coreColours = palette.wash, palette.core
 	local baseAlpha, levelAlpha, maxAlpha = palette.baseAlpha, palette.levelAlpha, palette.maxAlpha
@@ -250,27 +252,25 @@ end
 --- strip handed different ones keeps the draw it was made with. A function declared in the view
 --- itself is one the trace compiler closes an upvalue on for every frame; this one is made once
 --- for each meter the theme keeps.
----@param app beat.App
 ---@param theme beat.Theme
 ---@param intensity number
 ---@param reach number
 ---@param bold boolean
 ---@param meter beat.components.SpectrumMeter
 ---@return fun(canvas: wonderland.Canvas)
-local function meterDraw(app, theme, intensity, reach, bold, meter)
+local function meterDraw(theme, intensity, reach, bold, meter)
 	return function(canvas)
-		drawMeter(app, canvas, theme, meter, intensity, reach, bold)
+		drawMeter(canvas, theme, meter, intensity, reach, bold)
 	end
 end
 
----@param app beat.App
 ---@param theme beat.Theme
 ---@param levels number[]
 ---@param intensity number
 ---@param reach number
 ---@param bold boolean
 ---@return fun(canvas: wonderland.Canvas)
-local function meterOf(app, theme, levels, intensity, reach, bold)
+local function meterOf(theme, levels, intensity, reach, bold)
 	local cache = theme:cache()
 	local meters
 	if bold then
@@ -312,7 +312,7 @@ local function meterOf(app, theme, levels, intensity, reach, bold)
 	meter.levels = levels
 	local draw = meter.draw
 	if draw == nil then
-		draw = meterDraw(app, theme, intensity, reach, bold, meter)
+		draw = meterDraw(theme, intensity, reach, bold, meter)
 		meter.draw = draw
 	end
 	return draw
@@ -374,7 +374,9 @@ function spectrumBackground.view(app, props)
 	local spectrum = app.services.playback.spectrum
 	local levels = spectrum ~= nil ? (spectrum:values()) : {}
 
-	return div():style(style):canvas(meterOf(app, theme, levels, intensity, reach, bold))
+	return div():style(style):canvas(meterOf(theme, levels, intensity, reach, bold))
 end
+
+spectrumBackground.layout = barLayout
 
 return spectrumBackground

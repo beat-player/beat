@@ -60,6 +60,8 @@ end
 ---@param alpha number
 ---@return wonderland.Asset? # Nil before there is a window
 function Backdrop:strip(owner, colours, alpha)
+	-- A small one in the skin editor is there for as long as the one it was made from.
+	owner = owner.root or owner
 	local assets = self.app.assets
 	if assets == nil then return nil end
 	local isAcross = gradient.isAcross(colours)
@@ -105,6 +107,7 @@ end
 ---@return wonderland.Asset?
 function Backdrop:picture(name)
 	local current = self.app.services.appearance.theme
+	current = current.root or current
 	local known = self.pictures[name]
 	if known == nil then
 		known = { owner = current, handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. name, SMALL_MOST, 0, true), file = name }
