@@ -179,7 +179,7 @@ local function pages(value)
 end
 
 -- What a button can look like, besides the names of the buttons.
-local FACES = { shuffle = true, previous = true, play = true, pause = true, next = true, ["repeat"] = true }
+local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, next = true, ["repeat"] = true, repeatOn = true }
 
 ---@param value unknown
 local function pictures(value)

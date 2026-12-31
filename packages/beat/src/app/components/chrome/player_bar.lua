@@ -576,6 +576,8 @@ local function drawnFace(app, styles, widget, name, width, height)
 	local drawn = widget.pictures
 	if drawn == nil then return nil end
 	local shown = name == "play" and desktopBuild.playing and drawn.pause ~= nil and "pause" or name
+	local isOn = name == "shuffle" and desktopBuild.shuffleMode ~= "off" or name == "repeat" and desktopBuild.repeatMode ~= "off"
+	if isOn and drawn[name .. "On"] ~= nil then shown = name .. "On" end
 	local file = drawn[shown]
 	local asset = file ~= nil and app.services.backdrop:picture(file) or nil
 	if asset == nil then return nil end

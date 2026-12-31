@@ -116,7 +116,7 @@ function themes.dropHint() return THEME_DROP end
 ---@return boolean
 function themes.drop(app, _page, paths)
 	for _, path in ipairs(paths) do
-		if fs.isfile(path) and (path:sub(-5):lower() == ".json" or path:sub(-4):lower() == ".zip") then
+		if fs.isfile(path) and app.services.themeInstall:isSkinFile(path) then
 			app:act({ type = "themeImport", path = path })
 			return true
 		end

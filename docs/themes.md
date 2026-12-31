@@ -224,7 +224,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `next` and
-`repeat`, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
+`repeat`, `shuffleOn` and `repeatOn` for while those are on, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
 (`playSize` for play), and a button without a picture keeps beat's icon.
 
 ```json

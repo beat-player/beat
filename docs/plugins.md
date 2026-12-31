@@ -157,6 +157,29 @@ Service.on = {
 return Service
 ```
 
+### Skins of other apps
+
+A plugin can teach beat to add skins made for something else. It puts a format into the `themeInstall` service, under what
+the names of such files end with. From then on they can be dropped, chosen and pasted as links on the Skins page:
+
+```lua
+handle.service("my-plugin:skins", {
+	needs = { "themeInstall" },
+	new = function(deps)
+		deps.themeInstall.formats.xyz = {
+			-- Comes to the name of the skin's file in `folder`, or nil and why not.
+			open = function(file, folder, name)
+				return threading.spawn(function() ... end)
+			end
+		}
+		return {}
+	end
+})
+```
+
+`beat.app.services.appearance.skin_archive` has what that takes, also in a thread: `open` reads a zip and `save` puts a skin
+and its images in the folder.
+
 ### `handle.page(kind, surfaceOrModule)`
 
 A page's surface has `new(app, page)`, optional `update(app, page, message)`, `leave(app, page)`,

@@ -29,6 +29,10 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field shareSkin fun(self: beat.ThemeInstallService)
 ---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
 
+--- A kind of skin that isn't beat's, and what makes one of beat's from it. A plugin adds it.
+---@class beat.SkinFormat
+---@field open fun(file: string, folder: string, name: string): threading.Handle # Comes to the name of the skin's file, or nothing and why
+
 ---@class beat.ThemeInstallService: beat.Service
 ---@field on beat.ThemeInstallHandlers?
 ---@field app beat.App
@@ -37,6 +41,7 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field toasts beat.ToastsService
 ---@field window fun(): winit.Window?
 ---@field pick beat.FolderPick?
+---@field formats table<string, beat.SkinFormat> # Skins of other apps that are turned into beat's, by how their files end
 ---@field sharing beat.ThemeFile? # The skin a folder is being chosen for
 ---@field worker { handle: threading.Handle, isPacking: boolean, temporary: string? }? # A skin that is being zipped or opened
 ---@field isPicture boolean? # Whether that is for a picture
@@ -53,7 +58,8 @@ function ThemeInstall.new(deps)
 		appearance = deps.appearance,
 		http = deps.http,
 		toasts = deps.toasts,
-		window = deps.window
+		window = deps.window,
+		formats = {}
 	}, ThemeInstall)
 end
 
@@ -85,14 +91,40 @@ function ThemeInstall:add(from, bytes)
 	self.toasts:show("Added " .. made.name, "info")
 end
 
+--- How the name of a file, or of an address, ends.
+---@param from string
+---@return string
+local function kindOf(from) return (from:match("^([^?#]*)"):match("%.(%w+)$") or ""):lower() end
+
+--- What beat can open as a skin, as the ends of the names of files.
+---@return string[]
+function ThemeInstall:extensions()
+	local list = { "zip", "json" }
+	for kind in pairs(self.formats) do list[#list + 1] = kind end
+	return list
+end
+
+--- Whether a file is a skin that can be added, by its name.
+---@param file string
+---@return boolean
+function ThemeInstall:isSkinFile(file)
+	local kind = kindOf(file)
+	return kind == "zip" or kind == "json" or self.formats[kind] ~= nil
+end
+
 --- Opens a skin that is one file, with all it draws with, on a thread.
 ---@param from string # What it is called, which its own file will be
 ---@param file string # Where it is
 ---@param temporary string? # The same, when it is only there for this
 function ThemeInstall:unpack(from, file, temporary)
 	if self.worker ~= nil then return end
-	local name = (files.nameFor((from:gsub("%.[zZ][iI][pP]$", ""))) or "skin.json"):gsub("%.json$", "")
+	local format = self.formats[kindOf(from)]
+	local name = (files.nameFor((from:match("^[^?#]*"):gsub("%.%w+$", ""))) or "skin.json"):gsub("%.json$", "")
 	local folder = files.folder()
+	if format ~= nil then
+		self.worker = { isPacking = false, temporary = temporary, handle = format.open(file, folder, name) }
+		return
+	end
 	self.worker = {
 		isPacking = false, temporary = temporary,
 		handle = threading.spawn(function() return require("beat.app.services.appearance.skin_archive").unpack(file, folder, name) end)
@@ -284,7 +316,7 @@ ThemeInstall.on = {
 		self.isPicture = false
 		self.pick = Picker.startFile(self.window(), {
 			title = "Choose a skin",
-			filters = { { name = "Skins", extensions = { "zip", "json" } } }
+			filters = { { name = "Skins", extensions = self:extensions() } }
 		})
 	end,
 	---@param self beat.ThemeInstallService

@@ -149,3 +149,18 @@ test.it("cuts a picture in nine and stays inside of the box and the canvas", fun
 	picture.nine(canvas, look, 0, 0, 10, 8)
 	for _, box in ipairs(drawn) do test.truthy(box.right <= 20.01 and box.bottom <= 28.01) end
 end)
+
+test.it("hands a skin of another app to the plugin that knows it", function()
+	local ThemeInstall = require("beat.app.services.appearance.theme_install")
+	local install = ThemeInstall.new({} --[[@as { app: beat.App, appearance: beat.AppearanceService, http: beat.HttpService, toasts: beat.ToastsService, window: fun(): winit.Window? }]])
+	test.falsy(install:isSkinFile("/a/Some Skin.WSZ"))
+	local opened ---@type string?
+	install.formats.wsz = { open = function(_file, _folder, name) opened = name return {} --[[@as threading.Handle]] end }
+	test.truthy(install:isSkinFile("/a/Some Skin.WSZ"))
+	test.truthy(install:isSkinFile("/a/skin.zip"))
+	test.falsy(install:isSkinFile("/a/song.mp3"))
+	test.equal(table.concat(install:extensions(), " "), "zip json wsz")
+	install:unpack("https://example.com/Some%20Skin.wsz?raw=1", "/nowhere/Some.wsz")
+	test.equal(opened, "Some Skin")
+	test.truthy(install.worker)
+end)
