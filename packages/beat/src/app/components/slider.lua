@@ -144,7 +144,7 @@ local function drawFor(state)
 		local groove, key = state.groove, state.key
 		if nub ~= nil and thumbSize > 0 then
 			local tall = math.floor(nub.height * nub.scale + 0.5)
-			picture.part(canvas, nub, 0, 0, nub.width, nub.height, math.floor(showed * travel + 0.5), math.floor((canvas.height - tall) / 2 + 0.5), thumbSize, tall, picture.WHITE)
+			picture.part(canvas, nub, 0, 0, nub.width, nub.height, math.floor(showed * travel + 0.5), math.floor((canvas.height - tall) / 2 + 0.5), thumbSize, tall)
 			return
 		end
 		if groove ~= nil and line == nil then edge.box(canvas, groove, 0, y - 1, canvas.width, trackHeight + 2, 0, true) end

@@ -11,7 +11,7 @@ local edge = {}
 ---@field width number # Of the lines, in pixels
 ---@field picture beat.ui.Picture? # What the box is drawn with instead
 ---@field pressed beat.ui.Picture? # And while it is held
----@field tint number? # The color those are drawn through
+---@field tint wonderland.Color? # The color those are drawn through
 ---@field draw fun(canvas: wonderland.Canvas): unknown? # Draws it around the element that is given it
 
 local mixed = { r = 0, g = 0, b = 0, a = 0 }

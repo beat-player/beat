@@ -700,7 +700,7 @@ local function drawnDigits(look)
 		local x, y = 0, math.floor((canvas.height - tall) / 2)
 		for at = 1, #made.said do
 			local index = DIGITS:find(made.said:sub(at, at), 1, true)
-			if index ~= nil and x + wide <= canvas.width then picture.part(canvas, look, (index - 1) * own, 0, index * own, look.height, x, y, wide, tall, picture.WHITE) end
+			if index ~= nil and x + wide <= canvas.width then picture.part(canvas, look, (index - 1) * own, 0, index * own, look.height, x, y, wide, tall) end
 			x = x + (index ~= nil and wide or math.floor(wide / 2))
 		end
 	end

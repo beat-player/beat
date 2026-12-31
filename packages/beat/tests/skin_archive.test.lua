@@ -1,6 +1,8 @@
 -- A skin with pictures: what its file may say of them, that they are drawn, and that it goes into one file and out of it.
 require("tests.support.sandbox")
 local test = require("lde-test")
+local Canvas = require("wonderland.canvas")
+local QuadBatch = require("wonderland.util.quad_batch")
 local fs = require("fs")
 local Archive = require("archive")
 local wonderland = require("wonderland")
@@ -114,23 +116,16 @@ end)
 test.it("cuts a picture in nine and stays inside of the box and the canvas", function()
 	---@type { left: number, right: number, top: number, bottom: number, u0: number, u1: number }[]
 	local drawn = {}
-	local request = {}
-	local canvas = {
-		width = 100, height = 50,
-		store = {
-			clip = { left = 0, top = 0, right = 200, bottom = 200 }, left = 10, top = 20, halfWidth = 100, halfHeight = 100, z = 0,
-			batch = {
-				request = request,
-				quadFrom = function()
-					drawn[#drawn + 1] = {
-						left = (request.left + 1) * 100, right = (request.right + 1) * 100, top = (1 - request.top) * 100, bottom = (1 - request.bottom) * 100,
-						u0 = request.uv0 % 65536 / 65535, u1 = request.uv1 % 65536 / 65535
-					}
-				end
-			}
+	local batch = QuadBatch.new(16)
+	local request = batch.request
+	batch.quadFrom = function()
+		drawn[#drawn + 1] = {
+			left = (request.left + 1) * 100, right = (request.right + 1) * 100, top = (1 - request.top) * 100, bottom = (1 - request.bottom) * 100,
+			u0 = request.uv0 % 65536 / 65535, u1 = request.uv1 % 65536 / 65535
 		}
-	} --[[@as wonderland.Canvas]]
-	local look = { texture = 1, u0 = 0, v0 = 0, u1 = 1, v1 = 1, width = 20, height = 20, left = 5, top = 5, right = 5, bottom = 5, scale = 2 } ---@type beat.ui.Picture
+	end
+	local canvas = Canvas.new():draw(batch, { left = 0, top = 0, right = 200, bottom = 200 }, 200, 200, 10, 20, 100, 50, 0, 0)
+	local look = { texture = 1, uv = { u0 = 0, v0 = 0, u1 = 1, v1 = 1 }, width = 20, height = 20, left = 5, top = 5, right = 5, bottom = 5, scale = 2 } ---@type beat.ui.Picture
 	picture.nine(canvas, look, 0, 0, 100, 50)
 	test.equal(#drawn, 9)
 	local area = 0

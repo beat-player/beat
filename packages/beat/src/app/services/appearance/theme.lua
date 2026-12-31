@@ -7,7 +7,6 @@
 local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
 local edge = require("beat-ui.edge")
-local pictures = require("beat-ui.picture")
 local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
 
@@ -869,11 +868,10 @@ function Theme:image(name, isPressed)
 	local grown = said.pixels and math.max(1, math.floor(size + 0.5)) or 1
 	local asset = read(file, grown)
 	if asset == nil then return nil end
-	local uv = asset.uv
 	local least = math.floor(math.min(asset.width, asset.height) / grown / 3)
 	local slice = said.slice or { least, least, least, least }
 	look = {
-		texture = asset.texture, u0 = uv?.u0 or 0, v0 = uv?.v0 or 0, u1 = uv?.u1 or 1, v1 = uv?.v1 or 1,
+		texture = asset.texture, uv = asset.uv,
 		width = asset.width, height = asset.height,
 		left = math.min((slice[1] or 0) * grown, asset.width), top = math.min((slice[2] or 0) * grown, asset.height),
 		right = math.min((slice[3] or 0) * grown, asset.width), bottom = math.min((slice[4] or 0) * grown, asset.height),
@@ -904,7 +902,7 @@ function Theme:drawn(part)
 		known.picture, known.pressed = look, self:image(isTinted and "buttons" or part, true)
 		if isTinted then
 			local accent = channels(self.accentColour)
-			known.tint = pictures.tint(accent.r, accent.g, accent.b, 1)
+			known.tint = { r = accent.r, g = accent.g, b = accent.b, a = 1 }
 		end
 		edges[part] = known
 	end

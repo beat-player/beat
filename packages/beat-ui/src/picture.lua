@@ -1,19 +1,10 @@
 -- A picture drawn on a canvas, for what a skin draws itself: whole, or in nine pieces so that its corners stay as they
--- are however large the box is. A canvas of wonderland has shapes of one color only, but what it writes them with takes
--- a picture as well. Each is one texture however many boxes and sizes it is drawn at, and nothing is made in a frame.
-local Quads = require("wonderland.util.quad_batch")
-
+-- are however large the box is. Each is one texture however many boxes and sizes it is drawn at, and nothing is made in
+-- a frame.
 local picture = {}
 
---- A picture and how it is cut.
----@class beat.ui.Picture
----@field texture number
----@field u0 number # Which part of the texture it is
----@field v0 number
----@field u1 number
----@field v1 number
----@field width number # In its own pixels
----@field height number
+--- A picture and how it is cut. Its size is in its own pixels.
+---@class beat.ui.Picture: wonderland.Asset
 ---@field left number # How much of each side keeps its size
 ---@field top number
 ---@field right number
@@ -21,32 +12,11 @@ local picture = {}
 ---@field scale number # How many pixels of the screen one of its own is
 ---@field isHollow boolean? # Only its sides are drawn: a frame
 
-local WHITE = Quads.colour(1, 1, 1, 1)
---- As it is.
-picture.WHITE = WHITE
+-- Which part is drawn, written again for each.
+---@type wonderland.UV
+local piece = { u0 = 0, v0 = 0, u1 = 1, v1 = 1 }
 
---- The color a picture is drawn through, as a canvas keeps it.
----@param r number
----@param g number
----@param b number
----@param a number
----@return number
-function picture.tint(r, g, b, a) return Quads.colour(r, g, b, a) end
-
---- A piece of which nothing shows. It is written all the same, outside of the screen: a frame in which only a canvas is
---- drawn again keeps which quads are of which picture, so how many a picture is may not change.
----@param store wonderland.Canvas.Store
----@param look beat.ui.Picture
-local function hidden(store, look)
-	local batch = store.batch
-	local r = batch.request
-	r.left, r.top, r.right, r.bottom = -2, 2, -2, 2
-	r.z, r.colour, r.texture, r.uv0, r.uv1 = store.z, 0, look.texture, 0, 0
-	r.own, r.blur, r.border, r.spread = 0, 0, 0, 0
-	batch:quadFrom()
-end
-
---- Draws a part of a picture over a box, cut off where the canvas is.
+--- Draws a part of a picture over a box.
 ---@param canvas wonderland.Canvas
 ---@param look beat.ui.Picture
 ---@param fromX number # Which part, in its own pixels
@@ -57,34 +27,17 @@ end
 ---@param y number
 ---@param width number
 ---@param height number
----@param tint number
+---@param tint wonderland.Color? # Default as it is
 ---@param most number? # How far to the right it is drawn at most
 local function part(canvas, look, fromX, fromY, toX, toY, x, y, width, height, tint, most)
-	local store = canvas.store
-	if width <= 0 or height <= 0 then return hidden(store, look) end
-	local clip = store.clip
-	local left, top = store.left + x, store.top + y
-	local right, bottom = left + width, top + height
-	local limit = clip.right
-	if most ~= nil and store.left + most < limit then limit = store.left + most end
-	local drawnLeft, drawnTop = math.max(left, clip.left), math.max(top, clip.top)
-	local drawnRight, drawnBottom = math.min(right, limit), math.min(bottom, clip.bottom)
-	if drawnRight <= drawnLeft or drawnBottom <= drawnTop then return hidden(store, look) end
-
-	local perX, perY = (toX - fromX) / width, (toY - fromY) / height
-	local wide, tall = (look.u1 - look.u0) / look.width, (look.v1 - look.v0) / look.height
-	local u0, v0 = look.u0 + (fromX + (drawnLeft - left) * perX) * wide, look.v0 + (fromY + (drawnTop - top) * perY) * tall
-	local u1, v1 = look.u0 + (toX - (right - drawnRight) * perX) * wide, look.v0 + (toY - (bottom - drawnBottom) * perY) * tall
-
-	local batch = store.batch
-	local r = batch.request
-	r.left, r.top = drawnLeft / store.halfWidth - 1, 1 - drawnTop / store.halfHeight
-	r.right, r.bottom = drawnRight / store.halfWidth - 1, 1 - drawnBottom / store.halfHeight
-	r.z, r.colour, r.texture = store.z, tint, look.texture
-	r.uv0 = math.floor(u0 * 65535 + 0.5) + math.floor(v0 * 65535 + 0.5) * 65536
-	r.uv1 = math.floor(u1 * 65535 + 0.5) + math.floor(v1 * 65535 + 0.5) * 65536
-	r.own, r.blur, r.border, r.spread = 0, 0, 0, 0
-	batch:quadFrom()
+	if most ~= nil and x + width > most then
+		local seen = most - x
+		if seen <= 0 then return end
+		toX, width = fromX + (toX - fromX) * seen / width, seen
+	end
+	piece.u0, piece.v0 = fromX / look.width, fromY / look.height
+	piece.u1, piece.v1 = toX / look.width, toY / look.height
+	canvas:image(look, x, y, width, height, piece, tint)
 end
 picture.part = part
 
@@ -96,10 +49,9 @@ picture.part = part
 ---@param y number
 ---@param width number
 ---@param height number
----@param tint number? # Default as it is
+---@param tint wonderland.Color? # Default as it is
 ---@param most number? # How far to the right it is drawn at most: what is filled of a slider
 function picture.nine(canvas, look, x, y, width, height, tint, most)
-	tint = tint or WHITE
 	local scale = look.scale
 	local left, right, top, bottom = look.left * scale, look.right * scale, look.top * scale, look.bottom * scale
 	-- A box smaller than its corners has smaller ones.
