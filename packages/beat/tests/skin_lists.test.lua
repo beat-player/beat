@@ -125,68 +125,66 @@ local function textAt(screen, value)
 	return found
 end
 
-if canRender then
-	test.it("sorts a compact library by the name of a column that is pressed", function()
-		local screen = open(1280, 720)
-		local values = App.services.settings.values
-		values.view, values.sort = "list", "title"
-		screen:draw()
-		test.equal(textAt(screen, "Length"), nil, "there are no columns to name otherwise")
+test.skipIf(not canRender)("sorts a compact library by the name of a column that is pressed", function()
+	local screen = open(1280, 720)
+	local values = App.services.settings.values
+	values.view, values.sort = "list", "title"
+	screen:draw()
+	test.equal(textAt(screen, "Length"), nil, "there are no columns to name otherwise")
 
-		App:act({ type = "compactLists", value = true })
-		screen:draw()
-		local year = assert(textAt(screen, "Year"))
-		local first, second = assert(textAt(screen, "Album 1")), assert(textAt(screen, "Album 10"))
-		test.truthy(first.y > year.y, "the names are above the rows")
-		test.equal(second.y - first.y, require("beat.app.components.helpers.metrics").compactRowHeight(App.services.appearance.theme))
-		screen:click(year.x, year.y)
-		test.equal(values.sort, "year")
-		screen:draw()
-		local length = assert(textAt(screen, "Length"))
-		screen:click(length.x, length.y)
-		test.equal(values.sort, "year", "what it can't be sorted by does nothing")
-		screen:close()
-	end)
+	App:act({ type = "compactLists", value = true })
+	screen:draw()
+	local year = assert(textAt(screen, "Year"))
+	local first, second = assert(textAt(screen, "Album 1")), assert(textAt(screen, "Album 10"))
+	test.truthy(first.y > year.y, "the names are above the rows")
+	test.equal(second.y - first.y, require("beat.app.components.helpers.metrics").compactRowHeight(App.services.appearance.theme))
+	screen:click(year.x, year.y)
+	test.equal(values.sort, "year")
+	screen:draw()
+	local length = assert(textAt(screen, "Length"))
+	screen:click(length.x, length.y)
+	test.equal(values.sort, "year", "what it can't be sorted by does nothing")
+	screen:close()
+end)
 
-	test.it("draws an icon the skin has, beat's own where it has none, and gives them back", function()
-		local screen = open(1280, 720)
-		local icon = require("beat-ui.icon")
-		local folder = configDirectory .. "/themes/pixels"
-		fs.mkdirAll(folder)
-		assert(fs.write(folder .. "/home.png", assert(fs.read("tests/fixtures/cover.png"))))
-		fs.write(folder .. "/search.png", "not a picture")
-		fs.write(configDirectory .. "/themes/pix.json", '{ "icons": "pixels" }')
-		local service = App.services.appearance
-		service:readFiles()
-		App:act({ type = "theme", name = "file:pix" })
-		pass(screen, 0.1)
-		local drawn = assert(icon.drawn)
-		test.equal(drawn("library", 20, "#ffffff"), nil)
-		local icons = App.services.skinIcons
-		for _ = 1, 200 do
-			pass(screen, 0.02)
-			if icons.reading == nil and icons.wanted[1] == nil then break end
-			require("threading").sleep(5)
-		end
-		drawn = assert(icon.drawn)
-		local size = assert(next(assert(icons.known.home)))
-		test.truthy(assert(icons.known.home[size]).asset ~= nil)
-		test.truthy(drawn("home", size, "#ffffff") ~= nil)
-		test.equal(drawn("search", assert(next(assert(icons.known.search))), "#ffffff"), nil, "one that can't be read is beat's own")
+test.skipIf(not canRender)("draws an icon the skin has, beat's own where it has none, and gives them back", function()
+	local screen = open(1280, 720)
+	local icon = require("beat-ui.icon")
+	local folder = configDirectory .. "/themes/pixels"
+	fs.mkdirAll(folder)
+	assert(fs.write(folder .. "/home.png", assert(fs.read("tests/fixtures/cover.png"))))
+	fs.write(folder .. "/search.png", "not a picture")
+	fs.write(configDirectory .. "/themes/pix.json", '{ "icons": "pixels" }')
+	local service = App.services.appearance
+	service:readFiles()
+	App:act({ type = "theme", name = "file:pix" })
+	pass(screen, 0.1)
+	local drawn = assert(icon.drawn)
+	test.equal(drawn("library", 20, "#ffffff"), nil)
+	local icons = App.services.skinIcons
+	for _ = 1, 200 do
+		pass(screen, 0.02)
+		if icons.reading == nil and icons.wanted[1] == nil then break end
+		require("threading").sleep(5)
+	end
+	drawn = assert(icon.drawn)
+	local size = assert(next(assert(icons.known.home)))
+	test.truthy(assert(icons.known.home[size]).asset ~= nil)
+	test.truthy(drawn("home", size, "#ffffff") ~= nil)
+	test.equal(drawn("search", assert(next(assert(icons.known.search))), "#ffffff"), nil, "one that can't be read is beat's own")
 
-		App:act({ type = "theme", name = "night" })
-		pass(screen, 0.1)
-		test.equal(icon.drawn, nil)
-		pass(screen, 1.5)
-		test.equal(#icons.old, 0)
-		screen:close()
-	end)
+	App:act({ type = "theme", name = "night" })
+	pass(screen, 0.1)
+	test.equal(icon.drawn, nil)
+	pass(screen, 1.5)
+	test.equal(#icons.old, 0)
+	screen:close()
+end)
 
-	test.it("draws the icons a skin's font has, and says when it is not one", function()
-		local icon = require("beat-ui.icon")
-		local ours = assert(fs.read("../beat-ui/src/assets/fonts/Icons.ttf"))
-		test.equal(icon.setFace("ours", ours), true)
-		test.equal(icon.setFace("broken", "not a font"), false)
-		test.equal(icon.setFace(nil), true)
-	end)
-end
+test.skipIf(not canRender)("draws the icons a skin's font has, and says when it is not one", function()
+	local icon = require("beat-ui.icon")
+	local ours = assert(fs.read("../beat-ui/src/assets/fonts/Icons.ttf"))
+	test.equal(icon.setFace("ours", ours), true)
+	test.equal(icon.setFace("broken", "not a font"), false)
+	test.equal(icon.setFace(nil), true)
+end)

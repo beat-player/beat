@@ -4,6 +4,7 @@ local test = require("lde-test")
 local Canvas = require("wonderland.canvas")
 local QuadBatch = require("wonderland.util.quad_batch")
 local fs = require("fs")
+local path = require("path")
 local Archive = require("archive")
 local wonderland = require("wonderland")
 local picture = require("beat-ui.picture")
@@ -57,8 +58,8 @@ test.it("goes into one file with all it draws with, and comes out the same somew
 	"playerBar": { "left": [{ "widget": "picture", "file": "pictures\/button.png" }] }
 }]])
 	local target = assert(skinArchive.pack(folder, "mine.json", out, "Mine / é"))
-	test.equal(target, out .. "/Mine.zip")
-	test.equal(skinArchive.pack(folder, "mine.json", out, "Mine"), out .. "/Mine 2.zip", "nothing is written over")
+	test.equal(target, path.join(out, "Mine.zip"))
+	test.equal(skinArchive.pack(folder, "mine.json", out, "Mine"), path.join(out, "Mine 2.zip"), "nothing is written over")
 
 	local entries = assert(Archive.new(assert(fs.read(target))):_decode())
 	local count = 0
