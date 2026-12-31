@@ -93,10 +93,11 @@ local function themeFor(values, list)
 		coverPlay = values.coverPlay,
 		press = values.press,
 		roundArtists = values.roundArtists,
-		trackArtists = values.trackArtists
+		trackArtists = values.trackArtists,
+		compactLists = values.compactLists
 	})
 	-- A finger needs its room.
-	if platform.android or platform.ios then made.density = math.max(0.9, made.density) end
+	if platform.android or platform.ios then made.density, made.compactLists = math.max(0.9, made.density), false end
 	return made, file
 end
 
@@ -126,6 +127,7 @@ end
 ---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
 ---@field pressLook fun(self: beat.AppearanceService, message: beat.PressLookMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
+---@field compactLists fun(self: beat.AppearanceService, message: beat.CompactListsMessage)
 ---@field trackArtists fun(self: beat.AppearanceService, message: beat.TrackArtistsMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
 ---@field glass fun(self: beat.AppearanceService, message: beat.GlassMessage)
@@ -421,6 +423,10 @@ Appearance.on = {
 	---@param self beat.AppearanceService
 	---@param message beat.RoundArtistsMessage
 	roundArtists = function(self, message) self:set("roundArtists", "roundArtists", message.value) end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.CompactListsMessage
+	compactLists = function(self, message) self:set("compactLists", "compactLists", message.value) end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.TrackArtistsMessage

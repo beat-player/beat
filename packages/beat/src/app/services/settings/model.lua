@@ -41,6 +41,7 @@ local settings = {}
 ---@field autoFrom number # When day starts, in minutes past midnight
 ---@field autoTo number # And ends
 ---@field roundArtists boolean # Artists' pictures are circles
+---@field compactLists boolean # Lists have one line for each thing and names over their columns
 ---@field trackArtists boolean # Lists of tracks say who each one is by
 ---@field reduceMotion boolean
 ---@field minimizeToTray boolean # Minimizing sends the window to the tray instead of the taskbar
@@ -100,6 +101,7 @@ local DEFAULTS = {
 	autoTo = 1140,
 	roundArtists = true,
 	trackArtists = false,
+	compactLists = false,
 	reduceMotion = false,
 	minimizeToTray = false,
 	-- Nothing is chosen at first, so a build follows its own line: a nightly keeps getting
@@ -296,6 +298,7 @@ function settings.load(dir)
 		autoTo = math.max(0, math.min(1439, number(data.autoTo, DEFAULTS.autoTo))),
 		roundArtists = data.roundArtists ~= false,
 		trackArtists = data.trackArtists == true,
+		compactLists = data.compactLists == true,
 		reduceMotion = data.reduceMotion == true,
 		minimizeToTray = data.minimizeToTray == true,
 		-- Only the two names mean anything; a file holding something else follows the build.

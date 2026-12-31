@@ -228,7 +228,7 @@ function searchAll.view(app, page, window)
 	else
 		-- A phone's track rows are the collection table's taller ones, and each one is its own
 		-- slice of the list, so the slice step is the row's height.
-		rowHeight = mobile and theme:space(64) or theme:space(54)
+		rowHeight = (mobile or theme.compactLists) and metrics.trackRowHeight(theme, mobile) or theme:space(54)
 		perRow = 1
 	end
 

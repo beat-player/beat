@@ -219,6 +219,9 @@
 ---@class beat.RoundArtistsMessage: beat.MessageFields
 ---@field const type "roundArtists"
 ---@field value boolean
+---@class beat.CompactListsMessage: beat.MessageFields
+---@field const type "compactLists"
+---@field value boolean
 ---@class beat.TrackArtistsMessage: beat.MessageFields
 ---@field const type "trackArtists"
 ---@field value boolean
@@ -711,6 +714,7 @@
 --- | beat.RoundnessMessage
 --- | beat.RoundArtistsMessage
 --- | beat.TrackArtistsMessage
+--- | beat.CompactListsMessage
 --- | beat.BorderMessage
 --- | beat.DensityMessage
 --- | beat.PictureBlurMessage

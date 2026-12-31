@@ -4,6 +4,7 @@
 -- `build.lua` from `src/assets` and written as a Lua module, so a compiled binary carries it too.
 local utf8 = require("utf8")
 local wonderland = require("wonderland")
+local reader = require("wonderland.font.reader")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -150,13 +151,48 @@ local function glyphElement(glyph, style)
 	return text(glyph):style(style)
 end
 
+---@class beat.ui.IconModule
+---@field view fun(ctx: beat.ui.Context, props: beat.ui.IconProps): wonderland.Element
+---@field glyph fun(ctx: beat.ui.Context, name: string, size: number, colour: string): wonderland.Element
+---@field add fun(name: string, face: string, codepoint: integer): fun()
+---@field setFace fun(name: string?, face: string?): boolean
+---@field drawn (fun(name: string, size: number, colour: string): wonderland.StyleBuilder?)? # How an icon is drawn where a theme has a picture for it
+local exported = {} --[[@as beat.ui.IconModule]]
+
+--- Which of beat's own icons a theme's font has, by name, and what that font is called.
+---@type { font: string, covers: table<string, true> }?
+local themed = nil
+
+--- Draws beat's icons from a font a theme brought, where it has them at the same places as beat's own.
+---@param name string? # What the font is kept under; nothing for beat's own again
+---@param face string? # Its bytes
+---@return boolean # Whether it is a font that can be read
+function exported.setFace(name, face)
+	themed = nil
+	if name == nil or face == nil then return true end
+	local opened = reader.isValid(face) and reader.openBytes(face, 0) or nil
+	if opened == nil then return false end
+	local covers = {} ---@type table<string, true>
+	for known, codepoint in pairs(GLYPHS) do
+		if opened:hasGlyph(codepoint) then covers[known] = true end
+	end
+	themed = { font = wonderland.embedFont("beat-ui.icons." .. name, face), covers = covers }
+	return true
+end
+
 ---@param ctx beat.ui.Context
 ---@param name string # A glyph name from the face, or one added with `icon.add`
 ---@param size number # The square the glyph is drawn in
 ---@param colour string # The glyph's foreground
 ---@return wonderland.Element
 function icon.glyph(ctx, name, size, colour)
+	local drawn = exported.drawn
+	if drawn ~= nil then
+		local style = drawn(name, size, colour)
+		if style ~= nil then return div():style(style) end
+	end
 	local glyph, font = UTF8_GLYPHS[name], ICON_FONT
+	if themed ~= nil and themed.covers[name] then font = themed.font end
 	if glyph == nil then
 		local entry = added[name]
 		if entry ~= nil then
@@ -176,4 +212,5 @@ function icon.view(ctx, props)
 	return icon.glyph(ctx, props.name, props.size, props.colour)
 end
 
-return { view = icon.view, glyph = icon.glyph, add = icon.add }
+exported.view, exported.glyph, exported.add = icon.view, icon.glyph, icon.add
+return exported

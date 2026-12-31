@@ -7,6 +7,7 @@ local iconGlyph = require("beat-ui.icon").glyph
 local trackRow = require("beat.app.components.track_row")
 local spinner = require("beat.app.components.spinner")
 local metrics = require("beat.app.components.helpers.metrics")
+local columnHead = require("beat.app.components.column_head")
 local measure = require("beat.app.components.helpers.measure")
 local names = require("beat.music.names")
 local styles = require("beat.app.components.helpers.styles")
@@ -48,17 +49,6 @@ local collection = {}
 ---@field titleWidth number?
 ---@field metaWidth number?
 ---@field subtitleWidth number?
-
---- The table's header cells, kept for the columns the table has room for.
----@class beat.components.CollectionHeader
----@field ratingWidth number?
----@field mobile boolean
----@field hash wonderland.StyleBuilder
----@field title wonderland.StyleBuilder
----@field rating wonderland.StyleBuilder?
----@field time wonderland.StyleBuilder
----@field more wonderland.StyleBuilder?
----@field row wonderland.StyleBuilder
 
 --- The lines under the header, kept with the words they were measured for.
 ---@class beat.components.CollectionLines
@@ -296,7 +286,7 @@ function collection.view(app, props)
 		heroHeight = coverSize + (theme:space(mobile ? 70 : 90))
 	end
 	local hasTracks = #props.tracks > 0
-	local rowHeight = mobile and theme:space(64) or theme:space(48)
+	local rowHeight = metrics.trackRowHeight(theme, mobile)
 	local rowsHeight = hasTracks and #props.tracks * rowHeight or (props.empty ~= nil and theme:px(120) or 0)
 	-- The table's own parts, in the order the page stacks them: the gap above the table, its
 	-- header, its rows and the gap below. The slice's start offset and the page's height both use
@@ -481,23 +471,18 @@ function collection.view(app, props)
 
 	local rows = {}
 	local ratingWidth = props.ratings and ratings and trackRow.ratingWidth(app, content, mobile) or nil
-	if hasTracks then
-		local head = styles.of(theme, "collectionHeader", content) --[[@as beat.components.CollectionHeader]]
-		if head.ratingWidth ~= ratingWidth or head.mobile ~= mobile then
-			head.ratingWidth, head.mobile = ratingWidth, mobile
-			local moreColumn = mobile and theme:px(44) + theme:px(12) or 0
-			head.hash = theme:s():w(theme:px(24)):text(theme:type("xs")):weight("bold"):fg(theme:color("faint"))
-			head.title = theme:s()
-				:w(content - theme:px(122) - moreColumn - (ratingWidth ~= nil and ratingWidth + theme:px(12) or 0))
-				:text(theme:type("xs")):weight("bold"):fg(theme:color("faint"))
-			head.rating = ratingWidth ~= nil
-				and (theme:s():w(ratingWidth):text(theme:type("xs")):weight("bold"):fg(theme:color("faint")))
-				or nil
-			head.time = theme:s():w(theme:px(54)):text(theme:type("xs")):weight("bold"):fg(theme:color("faint"))
-			head.more = mobile and sty():w(theme:px(44)) or nil
-			head.row = sty():row():w(content):h(tableHeaderHeight):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(12))
-				:align("center")
-		end
+	if hasTracks and theme.compactLists and not mobile then
+		local artistWidth = trackRow.artistWidth(theme, content)
+		local timeWidth, numberWidth, gap = theme:px(54), theme:px(24), theme:px(12)
+		local taken = theme:px(20) + numberWidth + timeWidth + gap * 2
+		if artistWidth ~= nil then taken += artistWidth + gap end
+		if ratingWidth ~= nil then taken += ratingWidth + gap end
+		local columns = { { label = "#", width = numberWidth }, { label = "Title", width = content - taken } } ---@type beat.components.Column[]
+		if artistWidth ~= nil then columns[#columns + 1] = { label = "Artist", width = artistWidth } end
+		if ratingWidth ~= nil then columns[#columns + 1] = { label = "Rating", width = ratingWidth } end
+		columns[#columns + 1] = { label = "Time", width = timeWidth }
+		local room = tableHeaderHeight - columnHead.height(theme)
+		rows[1] = div():style(sty():column():w(content):h(tableHeaderHeight):pad(room, 0, 0, 0)):children(columnHead.view(app, ctx, columns, content))
 	end
 
 	local viewport = metrics.viewportHeight(app, window.width, window.height)

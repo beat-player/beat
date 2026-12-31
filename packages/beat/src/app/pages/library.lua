@@ -4,6 +4,7 @@ local ui = require("beat-ui")
 local ripple = require("beat-ui.ripple")
 local format = require("beat.app.components.helpers.format")
 local albumCard = require("beat.app.components.album_card")
+local columnHead = require("beat.app.components.column_head")
 local cover = require("beat.app.components.cover")
 local libraryEmpty = require("beat.app.components.library_empty")
 local metrics = require("beat.app.components.helpers.metrics")
@@ -72,6 +73,8 @@ local memo = wonderland.memo
 ---@field year number?
 ---@field subtitle string
 ---@field count string
+---@field number string
+---@field released string
 ---@field duration string
 
 ---@type table<beat.Album, beat.pages.LibraryRowText>
@@ -102,6 +105,8 @@ local function rowText(album)
 			year = album.year,
 			subtitle = album.artist .. (album.year and (" · " .. album.year) or ""),
 			count = format.count(trackCount, "track"),
+			number = tostring(trackCount),
+			released = album.year ~= nil and tostring(album.year) or "",
 			duration = format.duration(album.duration)
 		}
 		rowTexts[album] = known
@@ -162,6 +167,61 @@ local SORT_LABELS = {
 	recent = "Recently added",
 	modified = "File modified"
 }
+
+-- What pressing the name of a column sends.
+local SORTS = { title = { type = "sort", value = "title" }, artist = { type = "sort", value = "artist" }, year = { type = "sort", value = "year" } } ---@type table<string, beat.AnyMessage>
+
+--- How wide the columns of a list with one line for each album are.
+---@class beat.LibraryColumns
+---@field title number
+---@field artist number
+---@field year number
+---@field count number
+---@field duration number
+
+---@param theme beat.Theme
+---@param width number
+---@return beat.LibraryColumns
+local function columnsOf(theme, width)
+	local year, count, duration = theme:px(50), theme:px(56), theme:px(84)
+	local names = width - theme:px(20) - theme:px(12) * 4 - year - count - duration
+	local artist = math.floor(names * 0.42)
+	return { title = names - artist, artist = artist, year = year, count = count, duration = duration }
+end
+
+---@class beat.LibraryLineStyles
+---@field columns beat.LibraryColumns
+---@field row wonderland.StyleBuilder
+---@field striped wonderland.StyleBuilder
+---@field hover wonderland.StyleBuilder
+---@field title wonderland.StyleBuilder
+---@field artist wonderland.StyleBuilder
+---@field year wonderland.StyleBuilder
+---@field count wonderland.StyleBuilder
+---@field duration wonderland.StyleBuilder
+
+---@param theme beat.Theme
+---@param width number
+---@param height number
+---@return beat.LibraryLineStyles
+local function lineStyles(theme, width, height)
+	local s = styles.of(theme, "libraryLines", width) --[[@as beat.LibraryLineStyles]]
+	if s.row ~= nil then return s end
+	local columns = columnsOf(theme, width)
+	local function box()
+		return sty():row():w(width):h(height):pad(0, theme:px(10), 0, theme:px(10)):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows"))
+	end
+	---@param room number
+	---@param token string
+	local function ink(room, token) return theme:s():w(room):text(theme:type("sm")):fg(theme:color(token)):ellipsis() end
+	s.columns = columns
+	s.row, s.hover = box(), box():bg(theme:color("hover"))
+	s.striped = theme.colors.stripe ~= nil and box():bg(theme:color("stripe")) or s.row
+	s.title = ink(columns.title, "text"):weight("medium")
+	s.artist, s.year = ink(columns.artist, "muted"), ink(columns.year, "muted")
+	s.count, s.duration = ink(columns.count, "muted"), ink(columns.duration, "muted")
+	return s
+end
 
 -- The messages the header's controls send, made once rather than once per frame.
 local TOGGLE_VIEW = { type = "toggleView" }
@@ -226,6 +286,10 @@ end
 function libraryPage.update(app, page, message)
 	if message.type == "toggleView" then
 		app.services.settings.values.view = app.services.settings.values.view == "list" ? "grid" : "list"
+		app.services.settings:changed()
+		return true
+	elseif message.type == "sort" then
+		app.services.settings.values.sort = message.value or "title"
 		app.services.settings:changed()
 		return true
 	end
@@ -367,13 +431,16 @@ function libraryPage.view(app, page, window)
 	local header = memo("library.header", version, buildHeader)
 
 	local cardHeight = albumCard.height(app, cardWidth)
-	local rowHeight = list ? (theme:space(64)) : cardHeight + (theme:space(12))
+	-- One line for each, under the names of the columns.
+	local isCompact = list and theme.compactLists and not mobile
+	local headHeight = isCompact and columnHead.height(theme) + theme:px(4) or 0
+	local rowHeight = isCompact and metrics.compactRowHeight(theme) or list and theme:space(64) or cardHeight + theme:space(12)
 	local totalRows = list and #albums or math.ceil(#albums / columns)
-	local contentHeight = headerHeight + theme:space(18) + totalRows * rowHeight
+	local contentHeight = headerHeight + theme:space(18) + headHeight + totalRows * rowHeight
 	local viewport = metrics.viewportHeight(app, window.width, window.height)
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight))
 	local scroll = app.services.scroll:offset(app.navigator:key())
-	local listStart = headerHeight + theme:space(18)
+	local listStart = headerHeight + theme:space(18) + headHeight
 	local first, last, top = app.services.scroll.slices(
 		#albums,
 		list ? 1 : columns,
@@ -385,12 +452,23 @@ function libraryPage.view(app, page, window)
 	-- frames: kept rather than made again. The column is as tall as every row, so nothing is needed
 	-- below the drawn ones; the space above them is padded in whole rows.
 	local frameStyles = styles.of(theme, "libraryFrame") --[[@as beat.LibraryFrameStyles]]
-	local columnHeight = totalRows * rowHeight
+	local columnHeight = headHeight + totalRows * rowHeight
 	if frameStyles.columnHeight ~= columnHeight then
 		frameStyles.columnHeight = columnHeight
 		frameStyles.column = sty():column():wrel(1.0):h(columnHeight):gap(0)
 	end
 	local column = div():style(frameStyles.column)
+	local lines = isCompact and lineStyles(theme, content, rowHeight) or nil
+	if lines ~= nil then
+		local widths = lines.columns
+		column:children(div():style(sty():h(headHeight)):children(columnHead.view(app, ctx, {
+			{ label = "Album", width = widths.title, message = SORTS.title, sorted = sort == "title" },
+			{ label = "Artist", width = widths.artist, message = SORTS.artist, sorted = sort == "artist" },
+			{ label = "Year", width = widths.year, message = SORTS.year, sorted = sort == "year" },
+			{ label = "Tracks", width = widths.count },
+			{ label = "Length", width = widths.duration }
+		}, content)))
+	end
 	if top > 0 then
 		local rowsAbove = math.floor(top / rowHeight + 0.5)
 		local rest = rowsAbove % PAD_ROWS
@@ -400,7 +478,23 @@ function libraryPage.view(app, page, window)
 		if rest > 0 then column:children(div():style(padStyle(frameStyles, rest, rowHeight))) end
 	end
 
-	if list then
+	if lines ~= nil then
+		for at = first, last do
+			local album = albums[at]
+			if album ~= nil then
+				local actions, words = albumCard.actions(album), rowText(album)
+				column:children(
+					div():style(at % 2 == 0 and lines.striped or lines.row):hover(lines.hover):onClick(actions.open):onContextMenu(actions.menu):children(
+						text(album.title):style(lines.title),
+						text(album.artist):style(lines.artist),
+						text(words.released):style(lines.year),
+						text(words.number):style(lines.count),
+						text(words.duration):style(lines.duration)
+					)
+				)
+			end
+		end
+	elseif list then
 		local s = styles.of(theme, mobile and "libraryRowsMobile" or "libraryRows", content) --[[@as beat.LibraryRowStyles]]
 		if s.row == nil then
 			-- As far from the cover to the end of the highlight as from the cover to its top.

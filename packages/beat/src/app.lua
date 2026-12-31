@@ -106,6 +106,7 @@ end
 ---@field backdrop beat.BackdropService
 ---@field appearance beat.AppearanceService
 ---@field backup beat.BackupService
+---@field skinIcons beat.SkinIconsService
 ---@field collections beat.CollectionsService
 ---@field covers beat.CoversService
 ---@field debug beat.DebugService? # The performance overlay, when its plugin is on

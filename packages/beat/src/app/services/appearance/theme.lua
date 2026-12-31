@@ -421,6 +421,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
+---@field compactLists boolean?
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
 ---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
@@ -487,6 +488,9 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field glassPage number # And how much of that the page is, which is darker for being read
 ---@field glassTint number # How much of the pane that softens the blur there is, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
+---@field compactLists boolean # Whether a list has a line for each thing in it, and names over its columns
+---@field icons string? # The folder of its own icons, in the themes folder
+---@field iconTint boolean # Whether those are drawn in the color of what is written beside them
 ---@field trackArtists boolean # Whether a list of tracks says who each one is by
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
@@ -520,6 +524,8 @@ function theme.new(name, accent, scale, look)
 	if file?.playButtons ~= nil then coverPlay = file?.playButtons == true end
 	if file?.roundArtists ~= nil then roundArtists = file?.roundArtists == true end
 	local trackArtists = look?.trackArtists == true
+	local compactLists = look?.compactLists == true
+	if file?.compactLists ~= nil then compactLists = file?.compactLists == true end
 	if file?.trackArtists ~= nil then trackArtists = file?.trackArtists == true end
 	local drawn = visibleAccent(palette, chosen)
 	local colours = {}
@@ -597,6 +603,9 @@ function theme.new(name, accent, scale, look)
 		playerBar = file?.playerBar,
 		roundArtists = roundArtists,
 		trackArtists = trackArtists,
+		compactLists = compactLists,
+		icons = file?.icons,
+		iconTint = file?.iconTint ~= false,
 		scale = ratio,
 		pixels = pixels,
 		types = types,

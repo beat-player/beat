@@ -6,6 +6,7 @@ local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local playingBars = require("beat.app.components.playing_bars")
 local spinner = require("beat.app.components.spinner")
+local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
 local cover = require("beat.app.components.cover")
 
@@ -143,6 +144,8 @@ local buttonProps = {}
 ---@field info wonderland.StyleBuilder
 ---@field title wonderland.StyleBuilder
 ---@field artist wonderland.StyleBuilder
+---@field artistBox wonderland.StyleBuilder? # A column of its own, in a list of one line each
+---@field artistBeside wonderland.StyleBuilder?
 ---@field albumBox wonderland.StyleBuilder
 ---@field album wonderland.StyleBuilder
 ---@field timeBox wonderland.StyleBuilder
@@ -178,6 +181,14 @@ function trackRow.ratingWidth(app, width, mobile)
 	local theme = app.services.appearance.theme
 	if width < theme:px(mobile and 416 or 360) then return nil end
 	return theme:px(14) * 5 + theme:px(2) * 4
+end
+
+--- The artist's column in a list of one line each, where there is room for it.
+---@param theme beat.Theme
+---@param width number
+---@return number?
+function trackRow.artistWidth(theme, width)
+	return width >= theme:px(480) and math.min(theme:px(220), math.floor(width * 0.24)) or nil
 end
 
 --- The row's own box: one width and height, and the padding and gap every column sits in. It is
@@ -220,8 +231,11 @@ function trackRow.view(app, props)
 		(current and "trackRowCurrent" or "trackRow") .. (mobile and "Phone" or ""),
 		width
 	)
-	local showCover = props.showCover == true
-	local shape = (albumColumn and 1 or 0) + (ratingWidth ~= nil and 2 or 0) + (showCover and 4 or 0)
+	-- One line has no room for a picture and says who a track is by beside it.
+	local isCompact = theme.compactLists and not mobile
+	local showCover = props.showCover == true and not isCompact
+	local artistWidth = isCompact and trackRow.artistWidth(theme, width) or nil
+	local shape = (albumColumn and 1 or 0) + (ratingWidth ~= nil and 2 or 0) + (showCover and 4 or 0) + (artistWidth ~= nil and 8 or 0)
 	local s = byWidth[shape] --[[@as beat.components.TrackRowStyles?]]
 	if s == nil then
 		local titleColour = current ? (theme:color("accent")) : (theme:color("text"))
@@ -231,8 +245,9 @@ function trackRow.view(app, props)
 		local moreWidth = mobile and theme:px(44) or 0
 		-- Every width and height here is a length in the theme's units: a row is the same shape
 		-- at the listener's scale, and its columns add up to the width it is given.
-		local rowHeight = mobile and theme:space(64) or theme:space(48)
+		local rowHeight = metrics.trackRowHeight(theme, mobile)
 		local fixedWidth = albumColumn and theme:px(324) or theme:px(122)
+		if artistWidth ~= nil then fixedWidth += artistWidth + theme:px(12) end
 		if mobile then fixedWidth += moreWidth + theme:px(12) end
 		-- A cover is wider than the number it replaces, and the title gives up the difference.
 		local coverSize = math.min(theme:px(mobile and 44 or 36), rowHeight - theme:px(6))
@@ -253,6 +268,8 @@ function trackRow.view(app, props)
 			title = theme:s():w(infoWidth):text(theme:type("base")):weight(mobile and "semibold" or "medium")
 				:fg(titleColour):ellipsis(),
 			artist = theme:s():w(infoWidth):text(theme:type("sm")):fg(muted):ellipsis(),
+			artistBox = artistWidth ~= nil and sty():w(artistWidth):h(rowHeight):column():justify("center") or nil,
+			artistBeside = artistWidth ~= nil and theme:s():w(artistWidth):text(theme:type("sm")):fg(muted):ellipsis() or nil,
 			albumBox = sty():w(theme:px(190)):h(rowHeight):column():justify("center"),
 			album = theme:s():w(theme:px(190)):text(theme:type("sm")):fg(muted):ellipsis(),
 			timeBox = sty():w(theme:px(54)):h(rowHeight):column():align("start"):justify("center"),
@@ -296,10 +313,13 @@ function trackRow.view(app, props)
 	local row = div():style(index % 2 == 0 and s.striped or s.row):hover(s.rowHover):onClick(onClick):onContextMenu(moreFor(track))
 
 	local info = div():style(s.info):children(text(track.title):style(s.title))
-	if theme.trackArtists then info:children(text(track.artist):style(s.artist)) end
+	if theme.trackArtists and not isCompact then info:children(text(track.artist):style(s.artist)) end
 	row:children(div():style(s.markerBox):children(marker))
 	row:children(info)
 
+	if s.artistBox ~= nil then
+		row:children(div():style(s.artistBox):children(text(track.artist):style(assert(s.artistBeside))))
+	end
 	if albumColumn then
 		row:children(div():style(s.albumBox):children(text(track.album):style(s.album)))
 	end

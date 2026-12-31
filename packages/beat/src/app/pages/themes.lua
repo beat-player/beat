@@ -676,6 +676,7 @@ local function customize(kit)
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
 	if not kit.ctx.mobile then rows[#rows + 1] = chooseRow(kit, "Sidebar", WIDTHS, theme.sidebar) end
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
+	if not kit.ctx.mobile then rows[#rows + 1] = switchRow(kit, "Compact lists", theme.compactLists, { type = "compactLists", value = not theme.compactLists }) end
 	rows[#rows + 1] = switchRow(kit, "Artist under each track", theme.trackArtists, { type = "trackArtists", value = not theme.trackArtists })
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)

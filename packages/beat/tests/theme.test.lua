@@ -549,3 +549,27 @@ test.it("gives a part light and shadow instead of its lines", function()
 	test.equal(files.parse("a.json", '{"buttons": {"gap": 2}}').problem, '"buttons" has no gap')
 	test.equal(files.parse("a.json", '{"covers": {"edge": "raised"}}').problem, 'The edge of "covers" should be raised, sunken or flat')
 end)
+
+test.it("keeps the icons and the lists of a theme, and takes no folder outside of its own", function()
+	local files = require("beat.app.services.appearance.files")
+	local themes = require("beat.app.services.appearance.theme")
+	local made = files.parse("i.json", '{"icons": "pixels", "iconTint": false, "compactLists": true}')
+	test.equal(made.problem, nil)
+	themes.setFiles({ made })
+	local current = themes.new("file:i", "lime", 1)
+	themes.setFiles({})
+	test.equal(current.icons, "pixels")
+	test.equal(current.iconTint, false)
+	test.equal(current.compactLists, true)
+	test.equal(themes.new("night", "lime", 1).compactLists, false)
+	for _, folder in ipairs({ "../elsewhere", "/etc", "a/b" }) do
+		local wrong = files.parse("i.json", '{"icons": "' .. folder .. '"}')
+		test.equal(wrong.icons, nil)
+		test.equal(wrong.problem, '"icons" should be the name of a folder or a font in the themes folder')
+	end
+
+	-- A finger has as much room as before.
+	local metrics = require("beat.app.components.helpers.metrics")
+	test.equal(metrics.trackRowHeight(current, true), 64)
+	test.truthy(metrics.trackRowHeight(current, false) < 48)
+end)

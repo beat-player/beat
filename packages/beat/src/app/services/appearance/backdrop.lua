@@ -5,6 +5,7 @@ local threading = require("threading")
 local paths = require("beat.paths")
 local platform = require("beat.platform")
 local coverPixels = require("beat.music.cover_pixels")
+local pictures = require("beat.app.services.appearance.pictures")
 local gradient = require("beat.app.services.appearance.gradient")
 local theme = require("beat.app.services.appearance.theme")
 local quicksand = require("beat-ui.font")
@@ -78,76 +79,6 @@ function Backdrop:strip(owner, colours, alpha)
 	return known.asset
 end
 
---- Reads a picture and makes it as small as it may be, which for one that is blurred is very small: stretching it is
---- most of the blur. For a thread.
----@param path string
----@param most number
----@param blur number # From 0 to 1
----@param isClear boolean # Keep what can be seen through
----@return number? width
----@return number? height
----@return string? address
-local function decode(path, most, blur, isClear)
-	local ffi = require("ffi")
-	local pixels = require("beat.music.cover_pixels")
-	local ok, source = pcall(require("image").load, path, { channels = 4 })
-	if not ok or source == nil then return nil end
-	local from = source.pixels
-	if from == nil then return nil end
-	if source.channels ~= 4 then
-		source = source:convert(4)
-		from = assert(source.pixels)
-	end
-	local size = math.min(most, math.max(source.width, source.height)) / (1 + blur * 48)
-	local share = math.min(1, size / math.max(source.width, source.height))
-	local width, height = math.max(2, math.floor(source.width * share + 0.5)), math.max(2, math.floor(source.height * share + 0.5))
-	local address = pixels.alloc(width * height * 4)
-	if address == nil then return nil end
-	local into = pixels.pointer(address)
-	for y = 0, height - 1 do
-		local top = math.floor(y * source.height / height)
-		local bottom = math.max(top + 1, math.floor((y + 1) * source.height / height))
-		for x = 0, width - 1 do
-			local left = math.floor(x * source.width / width)
-			local right = math.max(left + 1, math.floor((x + 1) * source.width / width))
-			local r, g, b, seen = 0, 0, 0, 0
-			for row = top, bottom - 1 do
-				local at = (row * source.width + left) * 4
-				for _ = left, right - 1 do
-					-- What can't be seen has a color too, which is not to show at the edges.
-					local share = isClear and from[at + 3] / 255 or 1
-					r, g, b, seen = r + from[at] * share, g + from[at + 1] * share, b + from[at + 2] * share, seen + share
-					at = at + 4
-				end
-			end
-			local count, at = (bottom - top) * (right - left), (y * width + x) * 4
-			local of = math.max(seen, 1e-6)
-			into[at], into[at + 1], into[at + 2], into[at + 3] = r / of + 0.5, g / of + 0.5, b / of + 0.5, seen / count * 255 + 0.5
-		end
-	end
-	source:close()
-	if blur > 0 then
-		-- What is left are steps from one pixel to the next, which three rounds take away.
-		local copy = ffi.new("uint8_t[?]", width * height * 4)
-		for _ = 1, 3 do
-			ffi.copy(copy, into, width * height * 4)
-			for y = 0, height - 1 do
-				for x = 0, width - 1 do
-					for channel = 0, 2 do
-						local sum = 0
-						for down = -1, 1 do
-							local row = math.max(0, math.min(height - 1, y + down)) * width
-							for right = -1, 1 do sum = sum + copy[(row + math.max(0, math.min(width - 1, x + right))) * 4 + channel] end
-						end
-						into[(y * width + x) * 4 + channel] = sum / 9 + 0.5
-					end
-				end
-			end
-		end
-	end
-	return width, height, address
-end
-
 --- The part of the picture that fills a window without being stretched.
 ---@param imageWidth number
 ---@param imageHeight number
@@ -171,7 +102,7 @@ function Backdrop:picture(name)
 	local current = self.app.services.appearance.theme
 	local known = self.pictures[name]
 	if known == nil then
-		known = { owner = current, handle = threading.spawn(decode, paths.file("themes") .. "/" .. name, SMALL_MOST, 0, true) }
+		known = { owner = current, handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. name, SMALL_MOST, 0, true) }
 		self.pictures[name] = known
 	end
 	known.owner = current
@@ -281,7 +212,7 @@ function Backdrop:step(now)
 			self.key = nil
 			self:release()
 		else
-			self.loading = { key = wanted, handle = threading.spawn(decode, paths.file("themes") .. "/" .. assert(current.picture), MOST, current.pictureBlur, false) }
+			self.loading = { key = wanted, handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. assert(current.picture), MOST, current.pictureBlur, false) }
 		end
 	end
 	local hasPicture = self.asset ~= nil and wanted ~= nil

@@ -30,6 +30,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("themeInstall", themeInstall)
 	handle.service("albumAccent", albumAccent)
 	handle.service("backdrop", require("beat.app.services.appearance.backdrop"))
+	handle.service("skinIcons", require("beat.app.services.appearance.skin_icons"))
 	handle.service("toasts", toasts)
 	handle.service("scroll", scroll)
 

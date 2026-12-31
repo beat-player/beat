@@ -294,6 +294,9 @@ local icon = require("beat-ui.icon")
 ---@field sidebar number?
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
+---@field compactLists boolean?
+---@field icons string?
+---@field iconTint boolean?
 ---@field playButtons boolean?
 ---@field press "ripple"|"glow"|"sink"|"none"?
 ---@field playerBar table<string, unknown>?

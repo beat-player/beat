@@ -25,7 +25,7 @@ local function settingsValues(root)
 		sidebarCollapsed = false,
 		uiScale = 1,
 		roundness = "soft",
-		roundArtists = true, trackArtists = false, coverPlay = true, press = "ripple", border = 2, fontSize = 1, density = 1, glass = 0, glassPage = 60, glassTint = 100, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
+		roundArtists = true, trackArtists = false, compactLists = false, coverPlay = true, press = "ripple", border = 2, fontSize = 1, density = 1, glass = 0, glassPage = 60, glassTint = 100, autoBy = "time", autoLight = "day", autoDark = "night", autoFrom = 420, autoTo = 1140,
 		reduceMotion = false,
 		minimizeToTray = false,
 		checkUpdates = false,

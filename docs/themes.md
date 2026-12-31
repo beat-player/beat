@@ -52,6 +52,9 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `sidebar` | How wide the sidebar is, from 200 to 360. |
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
+| `compactLists` | `true` for lists with one line for each album or track, no covers, and names over the columns. In the library, press one to sort by it. Phones keep their lists. |
+| `icons` | A font or a folder with icons of your own, see below. |
+| `iconTint` | `false` if your icons have colors of their own. Otherwise they are drawn in the color of the text beside them. |
 | `playButtons` | `false` for covers without a play button on them. |
 | `press` | What a click looks like: `ripple`, `glow`, `sink`, which pushes a button in for as long as it is held, or `none`. |
 | `playerBar` | What is in the player bar and where. See below. |
@@ -95,6 +98,33 @@ For buttons that look like keys use it with `"press": "sink"`.
 
 `corners` takes what it takes for the whole skin. `border` is how thick the lines are; `play`, `covers` and `rows`
 have none.
+
+## Icons
+
+`icons` names a font or a folder of pictures in the skins folder. Either can have only some of the icons: beat's own are
+used for the rest. beat reads them when the skin is turned on.
+
+A **font**, like `"icons": "pixels.ttf"`, is one file and sharp at any size, and is what to use for icons of one color. It
+has each icon where beat's own font does, at the codes below. That font is `packages/beat-ui/src/assets/fonts/Icons.ttf`,
+which a font editor can open to start from.
+
+A **folder**, like `"icons": "my-icons"`, is for icons with shading or colors. Put a square `.png` in it for each, called
+what beat calls the icon: `play.png`, `settings.png`. Draw them in white, or shades of gray, on nothing: they get the color
+of the text beside them, which is how one that is chosen or under the pointer looks different. With `"iconTint": false`
+they stay as they are. 64 to 128 pixels is plenty.
+
+| | | | |
+|---|---|---|---|
+| `play` E000 | `pause` E001 | `previous` E002 | `next` E003 |
+| `shuffle` E004 | `repeat` E005 | `repeatOne` E006 | `volume` E007 |
+| `mute` E008 | `search` E009 | `home` E00A | `library` E00B |
+| `folder` E00C | `chevronLeft` E00D | `chevronRight` E00E | `chevronDown` E00F |
+| `chevronUp` E010 | `close` E011 | `check` E012 | `settings` E013 |
+| `github` E015 | `tag` E016 | `playlists` E017 | `hand` E018 |
+| `edit` E019 | `add` E01A | `star` E01B | `starOutline` E01C |
+| `queue` E01D | `person` E01E | `people` E01F | `disc` E020 |
+| `calendar` E021 | `musicalNote` E022 | `listNumber` E023 | `youtube` E024 |
+| `viewList` E025 | `viewGrid` E026 | `microphone` E027 |
 
 ## The player bar
 

@@ -198,7 +198,8 @@ local function settleCovers()
 		local _, busy = App.services.covers:step(wonderland.time.now())
 		App.services.albumAccent:step(wonderland.time.now())
 		local _, isLoading = App.services.backdrop:step(wonderland.time.now())
-		busy = busy or isLoading == 0.03
+		local _, isReading = App.services.skinIcons:step(wonderland.time.now())
+		busy = busy or isLoading == 0.03 or isReading == 0.03
 		if not busy then break end
 	end
 end

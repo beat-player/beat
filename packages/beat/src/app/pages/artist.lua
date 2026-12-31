@@ -187,7 +187,7 @@ function artistPage.view(app, page, window)
 	local cardWidth = math.max(120, math.floor((content - gap * (columns - 1)) / columns))
 	local cardHeight = albumCard.height(app, cardWidth)
 	local topCount = math.min(6, #artist.tracks)
-	local topHeight = theme:px(24) + topCount * theme:px(48)
+	local topHeight = theme:px(24) + topCount * (theme.compactLists and metrics.trackRowHeight(theme) + 2 or theme:px(48))
 	local albumRows = math.ceil(#artist.albums / columns)
 	local rowHeight = cardHeight + gap
 	local albumsHeight = theme:px(24) + albumRows * rowHeight

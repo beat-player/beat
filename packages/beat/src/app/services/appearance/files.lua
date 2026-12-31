@@ -36,6 +36,9 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field glassTint number? # How soft the blur is, in percent
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
+---@field compactLists boolean?
+---@field icons string? # The folder its icons are in, in the one of the themes
+---@field iconTint boolean? # False for icons in colors of their own
 ---@field playButtons boolean?
 ---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field playerBar beat.PlayerBarLayout?
@@ -204,7 +207,7 @@ function files.from(id, name, data)
 			if made[key] == nil then wrong('"' .. key .. '" should be a number') end
 		end
 	end
-	for _, key in ipairs({ "roundArtists", "trackArtists", "playButtons" }) do
+	for _, key in ipairs({ "roundArtists", "trackArtists", "compactLists", "playButtons", "iconTint" }) do
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
@@ -212,6 +215,9 @@ function files.from(id, name, data)
 		made.press = data.press
 	elseif data.press ~= nil then
 		wrong('"press" should be ripple, glow, sink or none')
+	end
+	if data.icons ~= nil and data.icons ~= "" then
+		if theme.isPicture(data.icons) then made.icons = data.icons --[[@as string]] else wrong('"icons" should be the name of a folder or a font in the themes folder') end
 	end
 	if data.playerBar ~= nil then made.playerBar = widgets.parse(data.playerBar, wrong) end
 	return made
@@ -391,11 +397,13 @@ function files.create(from, accent, scale, said)
 		'	"sidebar": ' .. from.sidebar .. ",",
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",
 		'	"trackArtists": ' .. tostring(from.trackArtists) .. ",",
+		'	"compactLists": ' .. tostring(from.compactLists) .. ",",
 		'	"playButtons": ' .. tostring(from.coverPlay) .. ",",
 		'	"press": "' .. from.press .. '",',
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'
 	}
+	if from.icons ~= nil then table.insert(lines, #lines - 1, '	"icons": ' .. json.encode(from.icons) .. ',\n	"iconTint": ' .. tostring(from.iconTint) .. ",") end
 	if from.playerBar ~= nil then table.insert(lines, #lines - 1, '	"playerBar": ' .. widgets.write(from.playerBar) .. ",") end
 	-- Before the colors: what the parts of the one that is on have for themselves.
 	for _, part in ipairs(theme.parts()) do

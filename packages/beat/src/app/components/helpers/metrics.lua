@@ -17,6 +17,20 @@ function metrics.playerBarHeight(theme)
 	return own ~= nil and theme:px(own) or math.max(theme:px(74), theme:space(96))
 end
 
+--- How tall a track in a list is. A finger needs its room whatever the theme says.
+---@param theme beat.Theme
+---@param mobile boolean?
+---@return number
+function metrics.trackRowHeight(theme, mobile)
+	if mobile then return theme:space(64) end
+	return theme.compactLists and metrics.compactRowHeight(theme) or theme:space(48)
+end
+
+--- And of anything in a list with one line for each.
+---@param theme beat.Theme
+---@return number
+function metrics.compactRowHeight(theme) return math.max(theme:type("base") + theme:px(7), theme:space(30)) end
+
 --- A length in the theme's own units: what a window `px` wide is at the listener's scale and the
 --- screen's density. Breakpoints are written in these, so a phone at 2.6 pixels a point is a
 --- phone and not a 1080-wide desktop.

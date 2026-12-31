@@ -518,7 +518,7 @@ function searchPage.view(app, page, window)
 	local trackLimit = math.min(#tracks, 100)
 	-- The phone's rows are the collection table's taller two-line rows, so the page's own content
 	-- is that much taller too.
-	local trackRowHeight = theme:space(ctx.mobile and 64 or 48)
+	local trackRowHeight = metrics.trackRowHeight(theme, ctx.mobile)
 	local artistRowHeight = theme:space(56)
 	local albumRows = math.ceil(albumLimit / columns)
 	local rowGap = theme:space(16)
