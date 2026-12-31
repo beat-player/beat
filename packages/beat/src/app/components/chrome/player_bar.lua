@@ -213,6 +213,7 @@ local sliderProps
 --- frame.
 ---@class beat.components.chrome.PlayerBarStyles
 ---@field width number
+---@field placed beat.BarPlaces
 ---@field places beat.BarPlace[]
 ---@field boxes wonderland.StyleBuilder[] # Where each of those is
 ---@field inks table<number, wonderland.StyleBuilder> # And how the texts among them are written
@@ -286,17 +287,21 @@ end
 
 ---@param theme beat.Theme
 ---@param width number
+---@param name beat.WidgetArea? # Default the player bar
+---@param placed beat.BarPlaces? # Where the widgets of another part of the window are
 ---@return beat.components.chrome.PlayerBarStyles
-local function barStyles(theme, width)
+local function barStyles(theme, width, name, placed)
 	local cache = theme:cache()
-	local styles = cache.playerBar
-	if isPlayerBarStyles(styles) and styles.width == width then return styles end
+	name = name or "playerBar"
+	local styles = cache[name]
+	if isPlayerBarStyles(styles) and styles.width == width and (placed == nil or styles.placed == placed) then return styles end
 
-	local placed = places.of(theme, width)
+	placed = placed or places.of(theme, width)
 	local empty = cache.playerBarEmpty
 	if not isStyleBuilder(empty) then empty = sty():h(0) end
 	styles = {
 		width = width,
+		placed = placed,
 		places = placed.list,
 		boxes = {},
 		inks = {},
@@ -316,20 +321,20 @@ local function barStyles(theme, width)
 		bar = theme:fill(sty():row():wrel(1.0):h(placed.height), "bar", true),
 		layer = sty():w(width):h(placed.height):offset(0, 0)
 	}
-	for _, widget in ipairs((theme.playerBar or widgets.DEFAULT).behind or {}) do
+	for _, widget in ipairs(name == "playerBar" and (theme.playerBar or widgets.DEFAULT).behind or {}) do
 		if widget.widget == "visualizer" then styles.hasMeter = true end
 	end
 	for at, place in ipairs(placed.list) do
 		local widget = place.widget
 		if widget.widget == "visualizer" then styles.hasMeter = true end
 		local box = sty():w(place.width):h(place.height):offset(place.x, place.y):row():align("center")
-		styles.keys[at] = "playerBar.place" .. at
+		styles.keys[at] = name .. ".place" .. at
 		if widget.widget == "controls" then
 			box:gap(theme:px(widget.gap or 10)):justify("center")
 			local own = theme:px(widget.playSize or 38)
 			styles.play[at] = theme:fill(sty():size(own, own):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
 			local keys = {} ---@type string[]
-			for index, name in ipairs(widget.buttons or places.BUTTONS) do keys[index] = "playerBar." .. name .. at .. ":" .. index end
+			for index, button in ipairs(widget.buttons or places.BUTTONS) do keys[index] = name .. "." .. button .. at .. ":" .. index end
 			styles.buttonKeys[at] = keys
 		elseif widget.widget == "volume" then
 			box:gap(theme:px(VOLUME_GAP))
@@ -352,9 +357,46 @@ local function barStyles(theme, width)
 		styles.boxes[at] = box
 	end
 	cache.playerBarEmpty = empty
-	cache.playerBar = styles
+	cache[name] = styles
 	return styles
 end
+
+--- A part of the window that has widgets, and what those were last built for and from.
+---@class beat.components.chrome.WidgetArea
+---@field name beat.WidgetArea
+---@field build beat.components.chrome.PlayerBarDesktopBuild
+---@field base table?
+---@field controls table?
+---@field track table?
+---@field volume table?
+---@field open table?
+---@field meter table?
+
+---@param name beat.WidgetArea
+---@return beat.components.chrome.WidgetArea
+local function newArea(name) return { name = name, build = {} --[[@as beat.components.chrome.PlayerBarDesktopBuild]] } end
+
+---@type table<beat.WidgetArea, beat.components.chrome.WidgetArea>
+local areas = { playerBar = newArea("playerBar"), topbarLayout = newArea("topbarLayout"), sidebarLayout = newArea("sidebarLayout") }
+
+-- The one that is being built. A memo's builder is run where it is asked for, so there is only ever one.
+local area = areas.playerBar
+
+--- What draws the widgets that are not about what is playing, by their kind: the top bar and the sidebar bring their own.
+---@alias beat.components.chrome.WidgetDraw fun(app: beat.App, ctx: beat.ui.Context, place: beat.BarPlace, key: string): wonderland.Element?
+---@type table<string, beat.components.chrome.WidgetDraw?>
+local others = {}
+
+---@param kind string
+---@param draw beat.components.chrome.WidgetDraw
+function playerBar.draws(kind, draw) others[kind] = draw end
+
+-- Nothing is playing: what the parts that are there all the same are drawn for.
+---@type beat.Track
+local NO_TRACK = {
+	id = -1, title = "", artist = "", album = "", path = "", albumId = -1, duration = 0, artistId = -1, albumArtist = "", disc = 1, format = "", sampleRate = 0, channels = 0,
+	modified = 0, size = 0, hasPicture = false
+}
 
 --- The pill the volume slider sits in at one step of sliding out: a window as wide as how far it has come, held
 --- against the icon, with the full-width content sliding through it so the icon stays put and the slider is uncovered
@@ -414,12 +456,12 @@ end
 ---@return wonderland.Element
 local function volumeControl(app, ctx, theme, styles, at)
 	local place = assert(styles.places[at])
-	local isOpen = place.widget.slider == "open"
+	local isOpen = place.widget.slider == "open" or area.name ~= "playerBar"
 	local icon = ui.iconButton(ctx, {
 		name = app.services.settings.values.isMuted and "mute" or "volume",
 		size = place.height,
 		onClick = isOpen and MUTE or TOGGLE_BAR_VOLUME,
-		key = "playerBar.volume" .. at
+		key = area.name .. ".volume" .. at
 	})
 	icon:onContextMenu(MUTE)
 	local box = div():style(assert(styles.boxes[at]))
@@ -467,22 +509,11 @@ end
 ---@field loading boolean
 ---@field shuffleMode string
 ---@field repeatMode string
-local desktopBuild = {} --[[@as beat.components.chrome.PlayerBarDesktopBuild]]
+local desktopBuild = area.build
 
 -- What the pieces of the bar were last built for. Each of them is kept by itself, so a press on one of the controls
 -- builds those again and nothing else: the bar is under the pointer when it changes, where a late frame is felt.
----@type table?
-local baseVersion
----@type table?
-local controlsVersion
----@type table?
-local trackVersion
----@type table?
-local volumeVersion
----@type table?
-local openVersion
----@type table?
-local meterVersion
+-- They are kept with the part of the window they are in.
 
 --- The shuffle button, which says which kind of shuffle is on.
 ---@param theme beat.Theme
@@ -691,7 +722,7 @@ local function buildPlace(at)
 		end
 		return box:children(art)
 	elseif kind == "open" then
-		return box:children(ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = "playerBar.nowPlaying" .. at }))
+		return box:children(ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = area.name .. ".nowPlaying" .. at }))
 	elseif kind == "visualizer" then
 		return box:children(spectrumBackground.view(app))
 	end
@@ -736,7 +767,6 @@ end
 ---@return number
 local function picturesReady(app, theme, styles)
 	local ready = 0
-	if theme.playerBar == nil then return ready end
 	for _, place in ipairs(styles.places) do
 		for _, file in pairs(place.widget.pictures or {}) do
 			if app.services.backdrop:picture(file) ~= nil then ready = ready + 1 end
@@ -745,25 +775,28 @@ local function picturesReady(app, theme, styles)
 	for _, place in ipairs(styles.places) do
 		if place.widget.widget == "picture" and app.services.backdrop:picture(assert(place.widget.file)) ~= nil then ready = ready + 1 end
 	end
-	for _, widget in ipairs(theme.playerBar.behind or {}) do
+	local behind = {} ---@type beat.Widget[]
+	if area.name == "playerBar" then behind = theme.playerBar?.behind or behind end
+	for _, widget in ipairs(behind) do
 		if widget.widget == "picture" and app.services.backdrop:picture(assert(widget.file)) ~= nil then ready = ready + 1 end
 	end
 	return ready
 end
 
+--- Draws the widgets of a part of the window into it.
 ---@param app beat.App
----@param props beat.components.chrome.PlayerBarProps
----@return wonderland.Element
-function playerBar.view(app, props)
-	local width = props.width
-	local ctx = props.ui
+---@param ctx beat.ui.Context
+---@param name beat.WidgetArea
+---@param styles beat.components.chrome.PlayerBarStyles
+---@param bar wonderland.Element
+local function drawPlaces(app, ctx, name, styles, bar)
+	area = areas[name]
+	desktopBuild = area.build
 	local theme = app.services.appearance.theme
-	local styles = barStyles(theme, width)
 	local playback = app.services.playback
-	local track = playback:current()
 	local player = playback.player
-	if track == nil then return div():style(styles.empty) end
-
+	local track = playback:current() or NO_TRACK
+	local isIdle = track == NO_TRACK
 	local album = albumOf(app, track)
 	local isPlaying = player:isPlaying()
 	local loading = player:isLoading()
@@ -780,17 +813,17 @@ function playerBar.view(app, props)
 
 	-- The cover is still asked for every frame, outside the memo, so its texture stays marked on
 	-- screen for the cover sweep; the asset is part of the version.
-	local coverAsset = styles.coverSize > 0 and app.services.covers:request(album, styles.coverSize) or nil
+	local coverAsset = styles.coverSize > 0 and not isIdle and app.services.covers:request(album, styles.coverSize) or nil
 
 	-- The styles are others for another theme, a step of a crossfade or another width.
-	local base = baseVersion
+	local base = area.base
 	if base == nil or base.app ~= app or base.styles ~= styles or base.assets ~= app.assets or base.pictures ~= pictures then
 		base = { app = app, styles = styles, assets = app.assets, pictures = pictures }
-		baseVersion = base
+		area.base = base
 	end
 
 	local rippleGeneration = ripple.generation
-	local controlsDraw = controlsVersion
+	local controlsDraw = area.controls
 	if
 		controlsDraw == nil
 		or controlsDraw.base ~= base
@@ -808,10 +841,10 @@ function playerBar.view(app, props)
 			shuffleMode = shuffleMode,
 			repeatMode = repeatMode
 		}
-		controlsVersion = controlsDraw
+		area.controls = controlsDraw
 	end
 
-	local trackDraw = trackVersion
+	local trackDraw = area.track
 	if
 		trackDraw == nil
 		or trackDraw.base ~= base
@@ -835,10 +868,10 @@ function playerBar.view(app, props)
 			albumTitle = album.title,
 			coverAsset = coverAsset
 		}
-		trackVersion = trackDraw
+		area.track = trackDraw
 	end
 
-	local volumeDraw = volumeVersion
+	local volumeDraw = area.volume
 	if
 		volumeDraw == nil
 		or volumeDraw.base ~= base
@@ -848,19 +881,19 @@ function playerBar.view(app, props)
 		or volumeDraw.volumeStep ~= volumeStep
 	then
 		volumeDraw = { base = base, rippleGeneration = rippleGeneration, muted = isMuted, volume = volume, volumeStep = volumeStep }
-		volumeVersion = volumeDraw
+		area.volume = volumeDraw
 	end
 
-	local openDraw = openVersion
+	local openDraw = area.open
 	if openDraw == nil or openDraw.base ~= base or openDraw.rippleGeneration ~= rippleGeneration then
 		openDraw = { base = base, rippleGeneration = rippleGeneration }
-		openVersion = openDraw
+		area.open = openDraw
 	end
 
-	local meterDraw = meterVersion
+	local meterDraw = area.meter
 	if meterDraw == nil or meterDraw.base ~= base or meterDraw.spectrum ~= spectrum or meterDraw.visualiser ~= visualiser then
 		meterDraw = { base = base, spectrum = spectrum, visualiser = visualiser }
-		meterVersion = meterDraw
+		area.meter = meterDraw
 	end
 
 	desktopBuild.app, desktopBuild.ctx, desktopBuild.theme, desktopBuild.styles = app, ctx, theme, styles
@@ -868,11 +901,16 @@ function playerBar.view(app, props)
 	desktopBuild.playing, desktopBuild.loading = isPlaying, loading
 	desktopBuild.shuffleMode, desktopBuild.repeatMode = shuffleMode, repeatMode
 
-	local bar = ui.edge(div():style(styles.bar), theme:edge("panels")):onMouseMove(hoverClearFor(app))
-	bar:children(memo("playerBar.behind", meterDraw, buildBehind))
+	if name == "playerBar" then bar:children(memo("playerBar.behind", meterDraw, buildBehind)) end
 	for at, place in ipairs(styles.places) do
 		local kind = place.widget.widget
-		if kind ~= "progress" and not styles.clocks[at] then
+		local other = others[kind]
+		if other ~= nil then
+			local made = other(app, ctx, place, assert(styles.keys[at]))
+			if made ~= nil then bar:children(div():style(assert(styles.boxes[at])):children(made)) end
+		elseif isIdle and (kind == "text" or kind == "cover") then
+			-- There is nothing to say.
+		elseif kind ~= "progress" and not styles.clocks[at] then
 			local version = kind == "controls" and controlsDraw
 				or (kind == "text" or kind == "cover") and trackDraw
 				or kind == "volume" and volumeDraw
@@ -883,7 +921,7 @@ function playerBar.view(app, props)
 		end
 	end
 	-- What follows the track while it plays is over the rest, and made again every frame.
-	for _, at in ipairs(styles.live) do
+	for _, at in ipairs(isIdle and {} or styles.live) do
 		if styles.clocks[at] then
 			playback:markClock()
 			bar:children(words(at))
@@ -911,7 +949,29 @@ function playerBar.view(app, props)
 	-- The memo may have restored the strip without running its builder; the mark still has to say
 	-- the frame draws the meter.
 	if styles.hasMeter then spectrumBackground.claim(app) end
+end
+
+---@param app beat.App
+---@param props beat.components.chrome.PlayerBarProps
+---@return wonderland.Element
+function playerBar.view(app, props)
+	local theme = app.services.appearance.theme
+	local styles = barStyles(theme, props.width)
+	if app.services.playback:current() == nil then return div():style(styles.empty) end
+	local bar = ui.edge(div():style(styles.bar), theme:edge("panels")):onMouseMove(hoverClearFor(app))
+	drawPlaces(app, props.ui, "playerBar", styles, bar)
 	return bar
+end
+
+--- Draws the widgets a skin has in the top bar or the sidebar.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param name beat.WidgetArea
+---@param placed beat.BarPlaces # The same table for as long as they are where they are
+---@param width number
+---@param into wonderland.Element
+function playerBar.widgets(app, ctx, name, placed, width, into)
+	drawPlaces(app, ctx, name, barStyles(app.services.appearance.theme, width, name, placed), into)
 end
 
 --- Where the cover is in the bar, from the bar's own corner: where the full player's grows out of.

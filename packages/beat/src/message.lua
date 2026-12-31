@@ -252,8 +252,9 @@
 ---@field part string
 ---@field key "corners"|"border"|"edge"
 ---@field value (number|string)? # Nil for the theme's own
----@class beat.PlayerBarMessage: beat.MessageFields
----@field const type "playerBar"
+---@class beat.SkinLayoutMessage: beat.MessageFields
+---@field const type "skinLayout"
+---@field area beat.WidgetArea
 ---@field value beat.PlayerBarLayout
 ---@class beat.GlassMessage: beat.MessageFields
 ---@field const type "glass"
@@ -727,7 +728,7 @@
 --- | beat.PictureImportMessage
 --- | beat.ThemeFontMessage
 --- | beat.ThemePartMessage
---- | beat.PlayerBarMessage
+--- | beat.SkinLayoutMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage

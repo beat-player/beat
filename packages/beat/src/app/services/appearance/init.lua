@@ -140,7 +140,7 @@ end
 ---@field pictureBlur fun(self: beat.AppearanceService, message: beat.PictureBlurMessage)
 ---@field themePicture fun(self: beat.AppearanceService, message: beat.ThemePictureMessage)
 ---@field themePart fun(self: beat.AppearanceService, message: beat.ThemePartMessage)
----@field playerBar fun(self: beat.AppearanceService, message: beat.PlayerBarMessage)
+---@field skinLayout fun(self: beat.AppearanceService, message: beat.SkinLayoutMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
 ---@field themeAuto fun(self: beat.AppearanceService, message: beat.ThemeAutoMessage)
@@ -348,6 +348,25 @@ function Appearance:flush()
 	self:readFiles()
 end
 
+--- The file of the theme that is on as it is now, with every change in it.
+---@return string? # Nothing for one that has none to change
+function Appearance:snapshot()
+	self:flush()
+	local file = self.file
+	return file ~= nil and file.plugin == nil and files.bytes(file.file) or nil
+end
+
+--- Makes that file what it was at one of those, and the screen with it.
+---@param bytes string
+function Appearance:restore(bytes)
+	self:flush()
+	local file = self.file
+	if file == nil or file.plugin ~= nil then return end
+	files.restore(file.file, bytes)
+	self:readFiles()
+	self:screenChanged()
+end
+
 local CORNER_SIZES = { square = 0, soft = 1, round = 2 }
 
 --- What the themes page asks for. Each changes the theme that is on and the screen with it.
@@ -475,14 +494,14 @@ Appearance.on = {
 		self:screenChanged()
 	end,
 
-	--- What is in the player bar, in a theme a person made.
+	--- What is in one part of the window, in a theme a person made.
 	---@param self beat.AppearanceService
-	---@param message beat.PlayerBarMessage
-	playerBar = function(self, message)
+	---@param message beat.SkinLayoutMessage
+	skinLayout = function(self, message)
 		local file = self.file
 		if file == nil or file.plugin ~= nil then return end
-		file.playerBar = message.value
-		self:edit(file, { key = "playerBar", value = widgets.write(message.value), isRaw = true })
+		file[message.area] = message.value
+		self:edit(file, { key = message.area, value = widgets.write(message.value), isRaw = true })
 		self:screenChanged()
 	end,
 

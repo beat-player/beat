@@ -58,6 +58,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `playButtons` | `false` for covers without a play button on them. |
 | `press` | What a click looks like: `ripple`, `glow`, `sink`, which pushes a button in for as long as it is held, or `none`. |
 | `playerBar` | What is in the player bar and where. See below. |
+| `topbarLayout`, `sidebarLayout` | The same for the top bar and the sidebar. See below. |
 | `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
 | `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
@@ -188,12 +189,50 @@ You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, 
 { "widget": "controls", "size": 36, "playSize": 36, "keyWidth": 46, "pictures": { "play": "pictures/play.png", "playPressed": "pictures/play-down.png" } }
 ```
 
-You don't have to write any of this: the **skin editor**, next to **Player bar** on the Skins page, changes it by hand. Drag
-widgets from the left into the bar, around in it, or out of it to remove them, and click one to change it on the right. The
-arrow keys move what you clicked by a pixel (ten with Shift), Delete removes it, and Ctrl+Z undoes.
+You don't have to write any of this: the **skin editor**, on the Skins page, changes it by hand. Drag widgets from the left
+into the sidebar and the bars, around in them, or out of them to remove them. Click a widget or a part of the window to
+change it, its colors and its corners on the right. The arrow keys move what you clicked by a pixel (ten with Shift), Delete
+removes it, and Ctrl+Z undoes.
 
 When the window is too narrow, texts and the progress bar get shorter first. Then widgets are left out, the least
 important ones first, and never the controls.
+
+## The top bar and the sidebar
+
+`topbarLayout` and `sidebarLayout` are lists of the same widgets, and like `playerBar` they replace all of what is there.
+Leave them out to keep beat's own.
+
+```json
+{
+	"topbarLayout": {
+		"height": 56,
+		"left": ["logo", { "widget": "links", "pages": ["home", "library", "playlists"] }],
+		"right": ["search", "back", "forward", "settings"]
+	},
+	"sidebarLayout": {
+		"top": ["cover", { "widget": "text", "show": "title" }, "controls", "progress", { "widget": "playlists", "count": 6 }],
+		"bottom": ["volume"]
+	}
+}
+```
+
+The top bar has `left`, `center` and `right`, and can have a `height` (40 to 160), `padding`, `gap`, `apart` and `between`. The
+sidebar has a `top` and a `bottom`, each a list from top to bottom, and can have a `padding`, a `gap` and an `align`: where
+what is narrower than it goes. How wide it is stays `sidebar`.
+
+These widgets are for the app rather than for what is playing. They can be in the player bar too, except for `playlists`.
+
+| Widget | What it can be told |
+|---|---|
+| `logo` | |
+| `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons. Under each other in the sidebar, and side by side anywhere else. |
+| `playlists` | The ones played last: `count` (up to 12), `heading` and `create`, `false` to leave out the name over them or the button for a new one. Only in the sidebar. |
+| `search` | `width`. It takes all the room there is without one. |
+| `back`, `forward`, `tasks`, `settings` | `size`. Tasks shows only while there are some. |
+| `divider` | A line |
+
+A skin can't leave out the settings: without a way to them in the top bar or the sidebar, their button is put in the top bar.
+When the sidebar is folded in or too low, what matters least in it is left out.
 
 ## Saying a color
 

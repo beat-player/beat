@@ -1,5 +1,5 @@
--- What a skin puts in the player bar: a list of widgets for each part of it, read from the skin's file and written
--- back to one. Where each of them ends up is worked out in `components/chrome/bar_places.lua`.
+-- What a skin puts in the player bar, the top bar and the sidebar: a list of widgets for each part of them, read from
+-- the skin's file and written back to one. Where each of them ends up is worked out in `components/chrome/bar_places.lua`.
 local json = require("json")
 local theme = require("beat.app.services.appearance.theme")
 
@@ -35,12 +35,21 @@ widgets.MOST = 40
 ---@field keys boolean? # Controls with a face of their own
 ---@field keyWidth number?
 ---@field pictures table<string, string>? # And the ones drawn by the skin, by the button
+---@field pages string[]? # Which pages links go to
+---@field labels boolean? # Whether those say so
+---@field count number? # How many playlists
+---@field heading boolean?
+---@field create boolean? # Whether there is a button for a new one under them
+
+--- Which of the window's parts a list of widgets is for.
+---@alias beat.WidgetArea "playerBar"|"topbarLayout"|"sidebarLayout"
 
 ---@class beat.PlayerBarLayout
 ---@field height number?
 ---@field padding number? # Left of the first widget and right of the last
 ---@field gap number? # Between the widgets of a group
 ---@field apart number? # The least there is between two groups
+---@field align string? # In the sidebar, where what is narrower than it goes
 ---@field between boolean? # The middle one is centred between the others rather than in the window
 ---@field behind beat.Widget[]? # Under everything else, each as large as the bar
 ---@field top beat.Widget[]? # Along the edges, across the whole window
@@ -88,6 +97,28 @@ widgets.DEFAULT = {
 	gap = 8
 }
 
+--- The top bar and the sidebar as they are without a skin. Those are not drawn from this, but the same comes out.
+---@type beat.PlayerBarLayout
+widgets.TOPBAR = {
+	padding = 32,
+	gap = 10,
+	apart = 18,
+	left = { { widget = "back" }, { widget = "forward" }, { widget = "search" } },
+	right = { { widget = "tasks" }, { widget = "settings" } }
+}
+---@type beat.PlayerBarLayout
+widgets.SIDEBAR = {
+	padding = 16,
+	gap = 4,
+	top = { { widget = "logo" }, { widget = "divider" }, { widget = "links" }, { widget = "divider" }, { widget = "spacer", width = 16 }, { widget = "playlists" } }
+}
+
+---@class beat.WidgetAreaKind
+---@field label string
+---@field default beat.PlayerBarLayout
+---@field groups string[]
+---@field rules table<string, beat.WidgetRule>
+
 local BUTTONS = { shuffle = true, previous = true, play = true, next = true, ["repeat"] = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
 local FIELDS = { title = true, artist = true, album = true, position = true, duration = true }
@@ -134,6 +165,18 @@ local function buttons(value)
 	return list[1] ~= nil and list or nil
 end
 
+--- Pages by the name each is known by, a plugin's among them.
+---@param value unknown
+local function pages(value)
+	if type(value) ~= "table" then return nil end
+	local list = {} ---@type string[]
+	for at, name in ipairs(value --[[@as unknown[] ]]) do
+		if type(name) ~= "string" or #name > 80 or at > 20 then return nil end
+		list[at] = name
+	end
+	return list[1] ~= nil and list or nil
+end
+
 -- What a button can look like, besides the names of the buttons.
 local FACES = { shuffle = true, previous = true, play = true, pause = true, next = true, ["repeat"] = true }
 
@@ -160,7 +203,7 @@ local SIDE = { start = true, center = true, ["end"] = true }
 -- What each widget can be told, besides where it is.
 ---@type table<string, table<string, beat.WidgetRule>>
 local RULES = {
-	cover = { size = { 16, 200 } },
+	cover = { size = { 16, 400 } },
 	text = {
 		show = shown, width = width, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true },
@@ -173,13 +216,22 @@ local RULES = {
 	visualizer = { width = width, height = { 4, 300 } },
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
+	logo = {},
+	links = { pages = pages, labels = boolean },
+	playlists = { count = { 0, 12 }, heading = boolean, create = boolean },
+	divider = {},
+	back = { size = { 16, 80 } },
+	forward = { size = { 16, 80 } },
+	search = { width = width },
+	tasks = { size = { 16, 80 } },
+	settings = { size = { 16, 80 } },
 	row = { gap = { 0, 200 }, width = width, height = { 1, 300 }, pad = { 0, 40 }, fill = fill, edge = EDGE },
 	stack = { gap = { 0, 200 }, width = width, height = { 1, 300 }, align = SIDE, pad = { 0, 40 }, fill = fill, edge = EDGE }
 }
 -- What is the same for all of them.
 local NUDGE = { -500, 500 }
 -- In what order they are written.
-local ORDER = { "show", "file", "buttons", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
+local ORDER = { "show", "file", "buttons", "pages", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -213,11 +265,12 @@ end
 ---@param where string
 ---@param wrong fun(text: string)
 ---@param count { left: number }
+---@param area beat.WidgetArea
 ---@return beat.Widget[]
-local function readList(said, where, wrong, count)
+local function readList(said, where, wrong, count, area)
 	local list = {} ---@type beat.Widget[]
 	if type(said) ~= "table" or said[1] == nil and next(said) ~= nil then
-		wrong('"' .. where .. '" of the player bar should be a list of widgets')
+		wrong('"' .. where .. '" of the ' .. widgets.AREAS[area].label .. ' should be a list of widgets')
 		return list
 	end
 	for _, entry in ipairs(said --[[@as unknown[] ]]) do
@@ -227,15 +280,17 @@ local function readList(said, where, wrong, count)
 		if rules == nil then
 			wrong('No widget called "' .. tostring(kind) .. '"')
 		elseif count.left == 0 then
-			wrong("Too many widgets in the player bar")
+			wrong("Too many widgets in the " .. widgets.AREAS[area].label)
 			return list
+		elseif not widgets.fits(area, kind --[[@as string]]) then
+			wrong('"' .. kind .. '" can only be in the sidebar')
 		else
 			count.left = count.left - 1
 			local made = { widget = kind } --[[@as table<string, unknown>]]
 			for key, value in pairs(fields) do
 				local rule = (key == "x" or key == "y") and NUDGE or rules[key]
 				if key == "items" and (kind == "row" or kind == "stack") then
-					made.items = readList(value, kind --[[@as string]], wrong, count)
+					made.items = readList(value, kind --[[@as string]], wrong, count, area)
 				elseif key ~= "widget" then
 					if rule == nil then
 						wrong('A "' .. kind .. '" has no "' .. tostring(key) .. '"')
@@ -255,25 +310,82 @@ end
 ---@type table<string, beat.WidgetRule>
 local BAR = { height = { 40, 240 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean }
 
+---@type table<beat.WidgetArea, beat.WidgetAreaKind>
+widgets.AREAS = {
+	playerBar = { label = "player bar", default = widgets.DEFAULT, groups = widgets.GROUPS, rules = BAR },
+	topbarLayout = {
+		label = "top bar", default = widgets.TOPBAR, groups = { "left", "center", "right" },
+		rules = { height = { 40, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean }
+	},
+	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE } }
+}
+---@type beat.WidgetArea[]
+widgets.ORDER = { "topbarLayout", "sidebarLayout", "playerBar" }
+
+--- Whether a widget can be in a part of the window. A list of playlists is as tall as there is room for.
+---@param area beat.WidgetArea
+---@param kind string
+---@return boolean
+function widgets.fits(area, kind) return kind ~= "playlists" or area == "sidebarLayout" end
+
+---@param list beat.Widget[]
+---@param is fun(widget: beat.Widget): boolean
+---@return beat.Widget?
+local function firstIn(list, is)
+	for _, widget in ipairs(list) do
+		if is(widget) then return widget end
+		local inside = widget.items ~= nil and firstIn(widget.items, is) or nil
+		if inside ~= nil then return inside end
+	end
+	return nil
+end
+
+--- The first widget of a layout that is one of some.
+---@param layout beat.PlayerBarLayout
+---@param is fun(widget: beat.Widget): boolean
+---@return beat.Widget?
+function widgets.first(layout, is)
+	for _, group in ipairs(widgets.GROUPS) do
+		local found = firstIn(layout[group] --[[@as beat.Widget[]?]] or {}, is)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+
+--- Whether a widget is a way into the settings.
+---@param widget beat.Widget
+---@return boolean
+function widgets.isSettings(widget)
+	if widget.widget == "settings" then return true end
+	for _, page in ipairs(widget.widget == "links" and widget.pages or {}) do
+		if page == "settings" then return true end
+	end
+	return false
+end
+
 --- The bar a skin's file describes.
 ---@param said unknown
 ---@param wrong fun(text: string)
+---@param area beat.WidgetArea? # Default the player bar
 ---@return beat.PlayerBarLayout?
-function widgets.parse(said, wrong)
+function widgets.parse(said, wrong, area)
+	area = area or "playerBar"
+	local kind = widgets.AREAS[area]
 	if type(said) ~= "table" then
-		wrong('"playerBar" should be a list like { "left": ["cover"] }')
+		wrong('"' .. area .. '" should be a list like { "' .. (area == "sidebarLayout" and "top" or "left") .. '": ["cover"] }')
 		return nil
 	end
 	local made, count = {}, { left = widgets.MOST } ---@type table<string, unknown>, { left: number }
-	for _, group in ipairs(widgets.GROUPS) do
-		if said[group] ~= nil then made[group] = readList(said[group], group, wrong, count) end
+	for _, group in ipairs(kind.groups) do
+		if said[group] ~= nil then made[group] = readList(said[group], group, wrong, count, area) end
 	end
 	for key, value in pairs(said --[[@as table<string, unknown>]]) do
-		if BAR[key] ~= nil then
-			made[key] = checked(BAR[key], value)
-			if made[key] == nil then wrong('The "' .. key .. '" of the player bar is not right') end
+		local rule = kind.rules[key]
+		if rule ~= nil then
+			made[key] = checked(rule, value)
+			if made[key] == nil then wrong('The "' .. key .. '" of the ' .. kind.label .. ' is not right') end
 		elseif made[key] == nil then
-			wrong('The player bar has no "' .. tostring(key) .. '"')
+			wrong('The ' .. kind.label .. ' has no "' .. tostring(key) .. '"')
 		end
 	end
 	return made --[[@as beat.PlayerBarLayout]]
@@ -287,10 +399,10 @@ local function written(widget, indent)
 	local parts = { '"widget": ' .. json.encode(widget.widget) }
 	for _, key in ipairs(ORDER) do
 		local value = fields[key]
-		if key == "buttons" and type(value) == "table" then
+		if (key == "buttons" or key == "pages") and type(value) == "table" then
 			local names = {}
 			for at, name in ipairs(value --[[@as string[] ]]) do names[at] = json.encode(name) end
-			parts[#parts + 1] = '"buttons": [' .. table.concat(names, ", ") .. "]"
+			parts[#parts + 1] = '"' .. key .. '": [' .. table.concat(names, ", ") .. "]"
 		elseif value ~= nil then
 			parts[#parts + 1] = json.encode(key) .. ": " .. (type(value) == "string" and json.encode(value) or tostring(value))
 		end
@@ -320,8 +432,9 @@ end
 ---@return string
 function widgets.write(layout)
 	local fields, lines = layout --[[@as table<string, unknown>]], {} ---@type table<string, unknown>, string[]
-	for _, key in ipairs({ "height", "padding", "gap", "apart", "between" }) do
-		if fields[key] ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. tostring(fields[key]) end
+	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align" }) do
+		local value = fields[key]
+		if value ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. (type(value) == "string" and json.encode(value) or tostring(value)) end
 	end
 	for _, group in ipairs(widgets.GROUPS) do
 		local list = layout[group] --[[@as beat.Widget[]?]]

@@ -1,6 +1,6 @@
 -- The skin editor: a page of its own with what a skin can have on the left, the app as it looks in it in the middle, and
--- what can be changed on the right. Widgets are dragged into the player bar there and around in it, and every change is
--- on it as it is made. It is all kept in the skin's file.
+-- what can be changed on the right. Widgets are dragged into the sidebar and the bars there and around in them, and every
+-- change is on it as it is made. It is all kept in the skin's file.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local measure = require("beat.app.components.helpers.measure")
@@ -8,6 +8,7 @@ local options = require("beat.app.components.skin_editor.options")
 local preview = require("beat.app.components.skin_editor.preview")
 local toolbox = require("beat.app.components.skin_editor.toolbox")
 local places = require("beat.app.components.chrome.bar_places")
+local sidebar = require("beat.app.components.chrome.sidebar")
 local barEdit = require("beat.app.services.appearance.bar_edit")
 local widgets = require("beat.app.services.appearance.widgets")
 
@@ -25,6 +26,7 @@ local UNDO, REDO, RESET, CANCEL = edit("undo"), edit("redo"), edit("reset"), edi
 ---@type beat.DismissMessage
 local DONE = { type = "dismiss" }
 local REMOVE, WRAP, UNWRAP, OUTER, UP = edit("remove"), edit("wrap"), edit("unwrap"), edit("outer"), edit("up")
+local WHOLE = edit("part", { value = "skin" })
 
 ---@class beat.SkinEditorDrag
 ---@field widget beat.Widget
@@ -35,63 +37,78 @@ local REMOVE, WRAP, UNWRAP, OUTER, UP = edit("remove"), edit("wrap"), edit("unwr
 ---@field isOff boolean # Off the bar
 
 ---@class beat.SkinEditorState: beat.OverlayState
----@field layout beat.PlayerBarLayout
+---@field layouts beat.SkinLayouts # What is in each part of the window
+---@field written table<beat.WidgetArea, string> # As the skin has them, to tell which have changed
 ---@field name string # The skin's
----@field original beat.PlayerBarLayout?
----@field steps beat.PlayerBarLayout[] # What undoing goes back to
----@field undone beat.PlayerBarLayout[] # And what doing it again goes to
+---@field original string # Its file as it was
+---@field steps string[] # What undoing goes back to
+---@field undone string[] # And what doing it again goes to
 ---@field lastKey string? # What was changed last, and when
 ---@field lastAt number
 ---@field chosen beat.Widget?
+---@field part string # What is changed while no widget is chosen: "skin" for all of it
 ---@field over beat.Widget? # Under the pointer
 ---@field press { widget: beat.Widget?, kind: number?, x: number?, y: number? }?
 ---@field drag beat.SkinEditorDrag?
 ---@field waiting beat.BarSlot? # Where the picture that is being picked goes
----@field barX number # Where the bar is in the window, as the last frame drew it
----@field barY number
+---@field sceneX number # Where the small window is, as the last frame drew it
+---@field sceneY number
 ---@field preview beat.components.SkinPreview
----@field spots beat.BarSpot[] # Of the last frame
+---@field areas beat.components.SkinArea[] # Of the last frame, from the small window's corner
+---@field spots beat.BarSpot[]
 ---@field draft string? # What is typed, while it is not something a text can say
 
 ---@class beat.SkinEditorOverlay: beat.OverlaySurface
 local skinEditor = { fullscreen = true }
 
---- Has a list for every part, so that something can be put in it.
----@param layout beat.PlayerBarLayout
----@return beat.PlayerBarLayout
-local function opened(layout)
-	for _, group in ipairs(widgets.GROUPS) do
-		if layout[group] == nil then layout[group] = {} end
+--- What the skin has in each part of the window, with a list for all of theirs, so that something can be put in it.
+---@param app beat.App
+---@return beat.SkinLayouts
+---@return table<beat.WidgetArea, string>
+local function read(app)
+	local file = app.services.appearance.file
+	local layouts, written = {}, {} ---@type beat.SkinLayouts, table<beat.WidgetArea, string>
+	for _, area in ipairs(widgets.ORDER) do
+		local kind = widgets.AREAS[area]
+		local layout = barEdit.copy(file?.[area] --[[@as beat.PlayerBarLayout?]] or kind.default)
+		written[area] = widgets.write(layout)
+		for _, group in ipairs(kind.groups) do
+			if layout[group] == nil then layout[group] = {} end
+		end
+		layouts[area] = layout
 	end
-	return layout
+	return layouts, written
 end
 
 ---@param app beat.App
 ---@param _params beat.OverlayParams
 ---@return beat.SkinEditorState?
 function skinEditor.new(app, _params)
-	local file = app.services.appearance.file
-	if file == nil or file.plugin ~= nil then return nil end
+	local bytes, file = app.services.appearance:snapshot(), app.services.appearance.file
+	if bytes == nil or file == nil then return nil end
 	if app.services.playback:current() == nil then
 		app.services.toasts:show("Play something first, so the player bar is there", "info")
 		return nil
 	end
 	app.services.scroll:reset(OPTIONS_KEY)
 	app.services.scroll:reset(TOOLBOX_KEY)
+	local layouts, written = read(app)
 	---@type beat.SkinEditorState
-	local state = {
-		layout = opened(barEdit.copy(file.playerBar or widgets.DEFAULT)),
-		original = file.playerBar,
+	return {
+		layouts = layouts,
+		written = written,
+		original = bytes,
 		name = file.name,
 		steps = {},
 		undone = {},
 		lastAt = 0,
+		part = "skin",
+		areas = {},
 		spots = {},
-		barX = 0,
-		barY = 0,
+		sceneX = 0,
+		sceneY = 0,
 		preview = preview.new(app)
 	}
-	return state
 end
 
 ---@param app beat.App
@@ -100,45 +117,119 @@ function skinEditor.close(app, _overlay)
 	app:focusField(nil)
 end
 
+--- Puts what was changed of the layouts into the skin.
 ---@param app beat.App
 ---@param state beat.SkinEditorState
 local function show(app, state)
-	app:act({ type = "playerBar", value = state.layout })
+	for _, area in ipairs(widgets.ORDER) do
+		local layout = assert(state.layouts[area])
+		local text_ = widgets.write(layout)
+		if text_ ~= state.written[area] then
+			state.written[area] = text_
+			app:act({ type = "skinLayout", area = area, value = layout })
+		end
+	end
 	app:refresh()
 end
 
---- Keeps what there is now, to go back to, before it is changed.
+--- Keeps the skin as it is now, to go back to, before it is changed.
+---@param app beat.App
 ---@param state beat.SkinEditorState
 ---@param key string? # What is about to change: the same again at once is the same step
-local function remember(state, key)
+local function remember(app, state, key)
 	local now = wonderland.time.now()
 	local isSame = key ~= nil and key == state.lastKey and now - state.lastAt < STEP_SECONDS
 	state.lastKey, state.lastAt = key, now
 	state.undone = {}
 	if isSame then return end
-	state.steps[#state.steps + 1] = barEdit.copy(state.layout)
+	local bytes = app.services.appearance:snapshot()
+	if bytes == nil or bytes == state.steps[#state.steps] then return end
+	state.steps[#state.steps + 1] = bytes
 	if #state.steps > MOST_STEPS then table.remove(state.steps, 1) end
 end
 
 ---@param app beat.App
 ---@param state beat.SkinEditorState
 ---@param widget beat.Widget?
-local function choose(app, state, widget)
-	if state.chosen ~= widget then
+---@param part string? # What is there instead of one
+local function choose(app, state, widget, part)
+	if state.chosen ~= widget or part ~= nil and part ~= state.part then
 		state.chosen, state.draft, state.lastKey = widget, nil, nil
+		state.part = part or state.part
 		app.services.scroll:reset(OPTIONS_KEY)
 		app:focusField(nil)
 	end
+end
+
+--- Makes the skin what it was, or was again.
+---@param app beat.App
+---@param state beat.SkinEditorState
+---@param bytes string
+local function goTo(app, state, bytes)
+	app.services.appearance:restore(bytes)
+	state.layouts, state.written = read(app)
+	state.lastKey = nil
+	choose(app, state, nil)
+	app:refresh()
+end
+
+--- Changes the layouts, unless there would be no way into the settings any more.
+---@param app beat.App
+---@param state beat.SkinEditorState
+---@param change fun()
+---@return boolean changed
+local function arrange(app, state, change)
+	remember(app, state)
+	local before = barEdit.copy(state.layouts)
+	change()
+	if widgets.first(assert(state.layouts.topbarLayout), widgets.isSettings) == nil and widgets.first(assert(state.layouts.sidebarLayout), widgets.isSettings) == nil then
+		state.layouts = before
+		choose(app, state, nil)
+		app.services.toasts:show("Settings has to stay in the top bar or the sidebar", "info")
+		app:refresh()
+		return false
+	end
+	show(app, state)
+	return true
 end
 
 ---@param app beat.App
 ---@param state beat.SkinEditorState
 ---@param widget beat.Widget
 local function remove(app, state, widget)
-	remember(state)
-	barEdit.remove(state.layout, widget)
-	choose(app, state, nil)
-	show(app, state)
+	if arrange(app, state, function() barEdit.remove(state.layouts, widget) end) then choose(app, state, nil) end
+end
+
+---@param widget beat.Widget
+---@return boolean
+local function isSearch(widget) return widget.widget == "search" end
+
+--- Whether there can be one more of these, and says so when not.
+---@param app beat.App
+---@param state beat.SkinEditorState
+---@param area beat.WidgetArea
+---@param widget beat.Widget
+---@return boolean
+local function hasRoom(app, state, area, widget)
+	local said ---@type string?
+	if barEdit.count(assert(state.layouts[area])) >= widgets.MOST then said = "There is no room for more in the " .. widgets.AREAS[area].label end
+	if isSearch(widget) then
+		for _, layout in pairs(state.layouts) do
+			if layout ~= nil and widgets.first(layout, isSearch) ~= nil then said = "There is a search box already" end
+		end
+	end
+	if said ~= nil then app.services.toasts:show(said, "info") end
+	return said == nil
+end
+
+---@param state beat.SkinEditorState
+---@param list beat.Widget[]
+---@return beat.WidgetArea?
+local function areaOf(state, list)
+	for _, spot in ipairs(state.spots) do
+		if spot.items == list then return spot.area end
+	end
+	return nil
 end
 
 --- Puts a new one where it was let go of.
@@ -147,17 +238,30 @@ end
 ---@param widget beat.Widget
 ---@param slot beat.BarSlot
 local function put(app, state, widget, slot)
-	if barEdit.count(state.layout) >= widgets.MOST then
-		app.services.toasts:show("There is no room for more in the player bar", "info")
-	elseif widget.widget == "picture" and widget.file == nil then
+	local area = areaOf(state, slot.list)
+	if area == nil or not hasRoom(app, state, area, widget) then return end
+	if widget.widget == "picture" and widget.file == nil then
 		state.waiting = slot
 		app:act({ type = "picturePick", target = "bar" })
-	else
-		remember(state)
-		barEdit.move(state.layout, widget, slot)
-		choose(app, state, widget)
-		show(app, state)
+		return
 	end
+	if arrange(app, state, function() barEdit.move(state.layouts, widget, slot) end) then choose(app, state, widget) end
+end
+
+--- Adds a new one beside what is chosen, or to the part of the window that is.
+---@param app beat.App
+---@param state beat.SkinEditorState
+---@param widget beat.Widget
+local function add(app, state, widget)
+	local chosen, area = state.chosen, options.PARTS[state.part]?.area
+	if chosen ~= nil then
+		local _, _, _, own = barEdit.find(state.layouts, chosen)
+		area = own or area
+	end
+	local into = area or "playerBar" ---@type beat.WidgetArea
+	if not barEdit.fits(widget, into) then into, chosen = "sidebarLayout", nil end
+	if not hasRoom(app, state, into, widget) then return end
+	if arrange(app, state, function() barEdit.add(state.layouts, widget, chosen, into) end) then choose(app, state, widget) end
 end
 
 ---@param app beat.App
@@ -168,10 +272,10 @@ function skinEditor.update(app, overlay, message)
 	if message.type == "openSearch" or message.type == "navigate" or message.type == "chooseFolder" then return true end
 	if message.type ~= "barEdit" then return false end
 	local state = overlay.state
-	local action, chosen, layout = message.action, state.chosen, state.layout
+	local action, chosen = message.action, state.chosen
 	if action == "down" then
 		local widget = message.widget --[[@as beat.Widget?]]
-		choose(app, state, widget)
+		choose(app, state, widget, message.part --[[@as string]])
 		state.press = { widget = widget, x = message.x --[[@as number]], y = message.y --[[@as number]] }
 		app:refresh()
 	elseif action == "take" then
@@ -189,26 +293,53 @@ function skinEditor.update(app, overlay, message)
 		elseif drag ~= nil and drag.isOff then
 			remove(app, state, drag.widget)
 		elseif drag ~= nil and drag.slot ~= nil then
-			remember(state)
-			barEdit.move(layout, drag.widget, drag.slot)
-			show(app, state)
+			local slot = drag.slot
+			local area = areaOf(state, slot.list)
+			local _, _, _, from = barEdit.find(state.layouts, drag.widget)
+			if area == from or area ~= nil and barEdit.count(assert(state.layouts[area])) < widgets.MOST then
+				arrange(app, state, function() barEdit.move(state.layouts, drag.widget, slot) end)
+			end
 		end
 		app:refresh()
 	elseif action == "scene" then
 		preview.show(app, state.preview, message.value --[[@as string]])
 		app:refresh()
+	elseif action == "style" then
+		remember(app, state, message.key --[[@as string]])
+		app:act(message.message --[[@as beat.AnyMessage]])
+		app:refresh()
+	elseif action == "color" or action == "font" then
+		remember(app, state)
+		app:act(action == "font" and { type = "open", overlay = "theme_font" } or { type = "open", overlay = "accent_picker", token = message.token, label = message.label })
+	elseif action == "part" then
+		choose(app, state, nil, message.value --[[@as string]])
+		app:refresh()
+	elseif action == "page" and chosen ~= nil then
+		-- They stay in the order the app has them in.
+		local has, name = {}, message.name --[[@as string]] ---@type table<string, true?>, string
+		for _, page in ipairs(sidebar.pages(app)) do
+			if chosen.pages == nil and page.name ~= "settings" then has[page.name] = true end
+		end
+		for _, page in ipairs(chosen.pages or {}) do has[page] = true end
+		has[name] = message.value == true and true or nil
+		local list = {} ---@type string[]
+		for _, page in ipairs(sidebar.pages(app)) do
+			if has[page.name] then list[#list + 1] = page.name end
+		end
+		if #list > 0 then arrange(app, state, function() chosen.pages = list end) end
 	elseif action == "nudge" and chosen ~= nil then
 		local key = message.key --[[@as "x"|"y"]]
-		remember(state, key)
+		remember(app, state, key)
 		local by = message.by --[[@as number]]
 		local to = math.max(-500, math.min(500, (key == "x" and chosen.x or key == "y" and chosen.y or 0) + by))
 		chosen[key] = to ~= 0 and to or nil
 		show(app, state)
 	elseif action == "set" then
 		local key = message.key --[[@as string]]
-		local of = (chosen or layout) --[[@as table<string, unknown>]]
-		if of[key] == message.value then return true end
-		remember(state, key)
+		local area = options.PARTS[state.part]?.area
+		local of = (chosen or area ~= nil and state.layouts[area] or nil) --[[@as table<string, unknown>?]]
+		if of == nil or of[key] == message.value then return true end
+		remember(app, state, key)
 		of[key] = message.value
 		-- Only what is stacked has a side to be at.
 		if key == "widget" and message.value == "row" then of.align = nil end
@@ -230,11 +361,12 @@ function skinEditor.update(app, overlay, message)
 			end
 			table.insert(list, before, name)
 		end
-		remember(state)
+		remember(app, state)
 		chosen.buttons = list
 		show(app, state)
 	elseif action == "behind" then
-		remember(state)
+		remember(app, state)
+		local layout = assert(state.layouts.playerBar)
 		local list, isOn = layout.behind or {}, message.value == true
 		for at = #list, 1, -1 do
 			if assert(list[at]).widget == "visualizer" then table.remove(list, at) end
@@ -242,38 +374,26 @@ function skinEditor.update(app, overlay, message)
 		if isOn then list[#list + 1] = { widget = "visualizer" } end
 		layout.behind = list
 		show(app, state)
-	elseif (action == "add" or action == "wrap" or action == "picture") and barEdit.count(layout) >= widgets.MOST then
-		app.services.toasts:show("There is no room for more in the player bar", "info")
 	elseif action == "add" then
 		local kind = assert(barEdit.KINDS[message.kind --[[@as number]]])
 		if kind.make.widget == "picture" then
 			state.waiting = nil
 			app:act({ type = "picturePick", target = "bar" })
-			return true
+		else
+			add(app, state, barEdit.copy(kind.make))
 		end
-		remember(state)
-		local made = barEdit.copy(kind.make)
-		barEdit.add(layout, made, chosen)
-		choose(app, state, made)
-		show(app, state)
 	elseif action == "picture" then
 		local slot = state.waiting
 		state.waiting = nil
 		if slot == nil and chosen ~= nil and chosen.widget == "picture" then
-			remember(state)
+			remember(app, state)
 			chosen.file = message.name --[[@as string]]
 			show(app, state)
 			return true
 		end
 		local made = { widget = "picture", file = message.name --[[@as string]] } ---@type beat.Widget
 		-- What was undone while it was picked can have taken the place with it.
-		local isThere = false
-		for _, spot in ipairs(state.spots) do isThere = isThere or slot ~= nil and spot.items == slot.list end
-		if slot ~= nil and isThere then return put(app, state, made, slot) or true end
-		remember(state)
-		barEdit.add(layout, made, chosen)
-		choose(app, state, made)
-		show(app, state)
+		if slot ~= nil and areaOf(state, slot.list) ~= nil then put(app, state, made, slot) else add(app, state, made) end
 	elseif action == "pick" then
 		state.waiting = nil
 		app:act({ type = "picturePick", target = "bar" })
@@ -281,13 +401,13 @@ function skinEditor.update(app, overlay, message)
 		local value = message.value --[[@as string]]
 		state.draft = value
 		if widgets.canShow(value) then
-			remember(state, "show")
+			remember(app, state, "show")
 			chosen.show = value
 			show(app, state)
 		end
 		app:refresh()
 	elseif action == "own" and chosen ~= nil then
-		remember(state)
+		remember(app, state)
 		chosen.show = "{artist} - {title}"
 		state.draft = nil
 		app:focusField(options.FIELD, #chosen.show)
@@ -295,39 +415,40 @@ function skinEditor.update(app, overlay, message)
 	elseif action == "remove" and chosen ~= nil then
 		remove(app, state, chosen)
 	elseif action == "wrap" and chosen ~= nil then
-		remember(state)
-		choose(app, state, barEdit.wrap(layout, chosen))
+		remember(app, state)
+		choose(app, state, barEdit.wrap(state.layouts, chosen))
 		show(app, state)
 	elseif action == "unwrap" and chosen ~= nil then
-		remember(state)
-		barEdit.unwrap(layout, chosen)
+		remember(app, state)
+		barEdit.unwrap(state.layouts, chosen)
 		choose(app, state, nil)
 		show(app, state)
 	elseif action == "outer" and chosen ~= nil then
-		local _, _, parent = barEdit.find(layout, chosen)
+		local _, _, parent = barEdit.find(state.layouts, chosen)
 		if parent ~= nil then choose(app, state, parent) end
 		app:refresh()
 	elseif action == "undo" or action == "redo" then
 		local from, into = state.steps, state.undone
 		if action == "redo" then from, into = into, from end
+		local now = app.services.appearance:snapshot()
 		local last = table.remove(from)
-		if last ~= nil then
-			into[#into + 1] = layout
-			state.layout = last
-			choose(app, state, nil)
-			state.lastKey = nil
-			show(app, state)
+		-- One where nothing came of it is no step.
+		while last ~= nil and last == now do last = table.remove(from) end
+		if last ~= nil and now ~= nil then
+			into[#into + 1] = now
+			goTo(app, state, last)
 		end
 	elseif action == "reset" then
-		remember(state)
-		state.layout = opened(barEdit.copy(widgets.DEFAULT))
+		remember(app, state)
+		for _, area in ipairs(widgets.ORDER) do
+			local layout = barEdit.copy(widgets.AREAS[area].default)
+			for _, group in ipairs(widgets.AREAS[area].groups) do layout[group] = layout[group] or {} end
+			state.layouts[area] = layout
+		end
 		choose(app, state, nil)
 		show(app, state)
 	elseif action == "cancel" then
-		if #state.steps > 0 or #state.undone > 0 then
-			state.layout = barEdit.copy(state.original or widgets.DEFAULT)
-			show(app, state)
-		end
+		if #state.steps > 0 or #state.undone > 0 then app.services.appearance:restore(state.original) end
 		app:close(overlay)
 	end
 	return true
@@ -389,7 +510,7 @@ local function menuBar(app, ctx, state, width, height)
 	buttons[1] = div():style(sty():w(scenes):h(tall)):children(picker)
 	button("Undo", UNDO, 62, #state.steps == 0 and "quiet" or nil)
 	button("Redo", REDO, 62, #state.undone == 0 and "quiet" or nil)
-	button("Start over", RESET, 98)
+	button("Reset layout", RESET, 108)
 	button("Cancel", CANCEL, 78)
 	button("Done", DONE, 74, "primary")
 	local line = theme:stroke("panels")
@@ -443,30 +564,37 @@ end
 local function changes(app, ctx, state, width)
 	local theme, chosen = app.services.appearance.theme, state.chosen
 	local kit = { app = app, ctx = ctx, theme = theme, state = state, list = {}, most = width } ---@type beat.components.SkinEditorKit
-	local gap, high = theme:px(12), theme:px(32)
+	local gap, close, high = theme:px(12), theme:px(5), theme:px(32)
+	local half = math.floor((width - theme:px(6)) / 2)
+	---@param label string
+	---@param message beat.AnyMessage
+	---@param own number
+	local function button(label, message, own)
+		return ui.button(ctx, { label = label, onClick = message, height = high, width = own, key = "skinEditor." .. label })
+	end
 	if chosen ~= nil then
-		local half = math.floor((width - theme:px(6)) / 2)
-		---@param label string
-		---@param message beat.AnyMessage
-		---@param own number
-		local function button(label, message, own)
-			return ui.button(ctx, { label = label, onClick = message, height = high, width = own, key = "skinEditor." .. label })
-		end
 		kit.list[1] = { height = high, element = div():style(sty():row():w(width):h(high):gap(theme:px(6))):children(
 			button("Remove", REMOVE, half),
 			chosen.items ~= nil and button("Take box away", UNWRAP, half) or button("Put in a box", WRAP, half)
 		) }
-		local _, _, parent = barEdit.find(state.layout, chosen)
+		local _, _, parent = barEdit.find(state.layouts, chosen)
 		if parent ~= nil then kit.list[2] = { height = high, element = button("Select the box it is in", OUTER, width) } end
+	elseif state.part ~= "skin" then
+		kit.list[1] = { height = high, element = button("Whole skin", WHOLE, width) }
 	end
 	options.fill(kit)
-	local height = -gap
-	local elements = {} ---@type wonderland.Element[]
+	-- Lines that open something are a list, and the rest stand apart.
+	local height, elements = 0, {} ---@type number, wonderland.Element[]
 	for at, option in ipairs(kit.list) do
-		elements[at] = option.element
-		height = height + option.height + gap
+		if at > 1 then
+			local between = option.isLine and assert(kit.list[at - 1]).isLine and close or gap
+			elements[#elements + 1] = div():style(sty():w(width):h(between))
+			height = height + between
+		end
+		elements[#elements + 1] = option.element
+		height = height + option.height
 	end
-	return div():style(sty():column():w(width):h(height):gap(gap)):children(elements), height
+	return div():style(sty():column():w(width):h(height)):children(elements), height
 end
 
 ---@param app beat.App
@@ -476,7 +604,8 @@ function skinEditor.view(app, overlay, window)
 	local state, theme, ctx = overlay.state, app.services.appearance.theme, app:ui(window)
 	local width, height = window.width, window.height
 	local top = theme:px(52)
-	local leftWidth, rightWidth = theme:px(width < theme:px(1100) and 168 or 212), theme:px(width < theme:px(1100) and 232 or 288)
+	local isSmall = width < theme:px(1100)
+	local leftWidth, rightWidth = theme:px(isSmall and 176 or 212), theme:px(isSmall and 232 or 288)
 	local tall, pad, line = height - top, theme:px(14), theme:stroke("panels")
 
 	-- The app is as large as fits between them.
@@ -486,40 +615,41 @@ function skinEditor.view(app, overlay, window)
 	local ownWidth, ownHeight = math.floor(width * factor), math.floor(height * factor)
 	local atX = leftWidth + margin + math.floor((roomWidth - ownWidth) / 2)
 	local atY = top + margin + math.floor((roomHeight - ownHeight) / 2)
-	local scene, small = preview.view(app, state.preview, window, ownWidth, ownHeight, factor)
-	local bar = places.of(small, ownWidth, state.layout)
-	state.spots = bar.spots
-	local barY = atY + ownHeight - bar.height
-	state.barX, state.barY = atX, barY
+	local scene, areas, spots = preview.view(app, state.preview, window, ownWidth, ownHeight, factor, state.layouts)
+	state.areas, state.spots, state.sceneX, state.sceneY = areas, spots, atX, atY
 
 	-- What is around each, what is chosen, and where the one that is dragged would go.
 	local soft, strong, danger = theme:color("accent", 0.4), theme:color("accent"), theme:color("danger")
 	local thin = math.max(1, theme:px(1))
 	---@param canvas wonderland.Canvas
 	local function draw(canvas)
-		---@param spot beat.BarSpot
+		---@param spot { x: number, y: number, width: number, height: number }
 		---@param colour string
 		---@param thick number
-		local function around(spot, colour, thick)
-			local x, y = math.max(0, spot.x - 2), math.max(0, spot.y - 2)
-			local w, h = math.min(ownWidth, spot.x + spot.width + 2) - x, math.min(bar.height, spot.y + spot.height + 2) - y
+		---@param out number
+		local function around(spot, colour, thick, out)
+			local x, y = math.max(0, spot.x - out), math.max(0, spot.y - out)
+			local w, h = math.min(ownWidth, spot.x + spot.width + out) - x, math.min(ownHeight, spot.y + spot.height + out) - y
 			canvas:rect(x, y, w, thick, colour, 0)
 			canvas:rect(x, y + h - thick, w, thick, colour, 0)
 			canvas:rect(x, y + thick, thick, h - thick * 2, colour, 0)
 			canvas:rect(x + w - thick, y + thick, thick, h - thick * 2, colour, 0)
 		end
 		local drag = state.drag
-		for _, spot in ipairs(state.spots) do
+		for _, area in ipairs(areas) do
+			if drag == nil and state.chosen == nil and state.part == area.name then around(area, strong, thin * 2, 0) end
+		end
+		for _, spot in ipairs(spots) do
 			local widget = spot.widget
 			if widget ~= nil then
 				if drag ~= nil and drag.widget == widget then
-					around(spot, drag.isOff and danger or soft, thin)
+					around(spot, drag.isOff and danger or soft, thin, 2)
 				elseif widget == state.chosen then
-					around(spot, strong, thin * 2)
+					around(spot, strong, thin * 2, 2)
 				elseif widget == state.over then
-					around(spot, strong, thin)
+					around(spot, strong, thin, 2)
 				elseif widget.items == nil or widget.fill ~= nil then
-					around(spot, soft, thin)
+					around(spot, soft, thin, 2)
 				end
 			end
 		end
@@ -530,15 +660,34 @@ function skinEditor.view(app, overlay, window)
 		end
 	end
 
-	-- What is over the bar is told in the bar's own places. While something is held the layer is over everything.
+	---@param x number # In the small window
+	---@param y number
+	---@param spare number
+	---@return beat.components.SkinArea?
+	local function areaAt(x, y, spare)
+		local found, least = nil, math.huge ---@type beat.components.SkinArea?, number
+		for _, area in ipairs(areas) do
+			local away = math.max(area.x - x, x - area.x - area.width, area.y - y, y - area.y - area.height)
+			if away <= spare and away < least then found, least = area, away end
+		end
+		return found
+	end
+
+	-- What is over the app is told in its own places. While something is held the layer is over everything.
 	local isHeld = state.press ~= nil
 	local layerX, layerY = isHeld and 0 or leftWidth, isHeld and 0 or top
 	local function down(x, y)
-		local barX, at = x + layerX - atX, y + layerY - barY
-		return edit("down", { x = barX, y = at, widget = barEdit.widgetAt(state.spots, barX, at) })
+		local sceneX, sceneY = x + layerX - atX, y + layerY - atY
+		local isInside = sceneX >= 0 and sceneY >= 0 and sceneX <= ownWidth and sceneY <= ownHeight
+		local area = areaAt(sceneX, sceneY, 0)
+		return edit("down", {
+			x = sceneX, y = sceneY,
+			widget = barEdit.widgetAt(spots, sceneX, sceneY),
+			part = area ~= nil and area.name or isInside and "page" or "skin"
+		})
 	end
 	local function move(x, y)
-		local barX, at = x + layerX - atX, y + layerY - barY
+		local sceneX, sceneY = x + layerX - atX, y + layerY - atY
 		local press, drag = state.press, state.drag
 		if press ~= nil and app.layoutPlugin ~= nil and app.layoutPlugin:pointer(window)?.pressed == false then
 			-- It was let go of outside of the window.
@@ -546,44 +695,58 @@ function skinEditor.view(app, overlay, window)
 			return edit("moved")
 		end
 		if drag == nil and press ~= nil and (press.widget ~= nil or press.kind ~= nil) then
-			if press.x == nil or press.y == nil then press.x, press.y = barX, at end
-			if math.abs(barX - assert(press.x)) + math.abs(at - assert(press.y)) > theme:px(SLOP) then
+			if press.x == nil or press.y == nil then press.x, press.y = sceneX, sceneY end
+			if math.abs(sceneX - assert(press.x)) + math.abs(sceneY - assert(press.y)) > theme:px(SLOP) then
 				local widget = press.widget or barEdit.copy(assert(barEdit.KINDS[press.kind]).make)
-				drag = { widget = widget, isNew = press.widget == nil, x = barX, y = at, isOff = false }
+				drag = { widget = widget, isNew = press.widget == nil, x = sceneX, y = sceneY, isOff = false }
 				state.drag = drag
 			end
 		end
 		if drag ~= nil then
-			local spare = theme:px(24)
-			drag.x, drag.y = barX, at
-			drag.isOff = at < -spare or at > bar.height + spare or barX < -spare or barX > ownWidth + spare
-			drag.slot = not drag.isOff and barEdit.slotAt(state.spots, barX, at, drag.widget) or nil
+			drag.x, drag.y = sceneX, sceneY
+			local area = areaAt(sceneX, sceneY, theme:px(20))
+			drag.isOff = area == nil
+			-- Only what is in the part under it is near.
+			local near = {} ---@type beat.BarSpot[]
+			for _, spot in ipairs(spots) do
+				if area ~= nil and spot.area == area.name then near[#near + 1] = spot end
+			end
+			drag.slot = barEdit.slotAt(near, sceneX, sceneY, drag.widget)
 			return edit("moved")
 		end
-		local over = barEdit.widgetAt(state.spots, barX, at)
+		local over = barEdit.widgetAt(spots, sceneX, sceneY)
 		if over == state.over then return nil end
 		state.over = over
 		return edit("moved")
 	end
-	local layer = div():style(sty():w(isHeld and width or width - leftWidth - rightWidth):h(isHeld and height or tall):offset(layerX, layerY):z(isHeld and 700 or 600))
+	local layer = div():style(sty():w(isHeld and width or width - leftWidth - rightWidth):h(isHeld and height or tall):offset(layerX, layerY):z(isHeld and 360 or 310))
 		:blockPointer():onMouseDown(down):onMouseMove(move):onMouseUp(function() return state.press ~= nil and UP or nil end)
 
 	local cards, cardsHeight = toolbox.view(app, ctx, leftWidth - line - pad * 2)
 	local changing, changingHeight = changes(app, ctx, state, rightWidth - line - pad * 2)
 	local drag = state.drag
-	local hint = drag ~= nil and (drag.isOff and (drag.isNew and "Drop it on the player bar" or "Let go to remove it") or "Let go to put it there")
-		or state.chosen == nil and "Drag something into the player bar, or click what is in it" or nil
+	local hint ---@type string?
+	local isBad = false
+	if drag ~= nil then
+		isBad = drag.isOff and not drag.isNew
+		if drag.isOff then
+			hint = drag.isNew and "Drop it on the sidebar, the top bar or the player bar" or "Let go to remove it"
+		else
+			hint = drag.slot ~= nil and "Let go to put it there" or "It only fits in the sidebar"
+		end
+	elseif state.chosen == nil and state.part == "skin" then
+		hint = "Click anything to change it, or drag widgets in from the left"
+	end
+	local title = state.chosen ~= nil and barEdit.name(state.chosen) or state.part == "skin" and "Skin" or assert(options.PARTS[state.part]).label
 	local root = div():style(sty():fill():bg(theme:color("bg")):fg(theme:color("text")):font(theme.fontFamily)):children(
 		div():style(sty():w(width - leftWidth - rightWidth):h(tall):offset(leftWidth, top):bg(theme:color("text", 0.05))),
 		div():style(sty():w(ownWidth + thin * 2):h(ownHeight + thin * 2):offset(atX - thin, atY - thin):bg(theme:color("text", 0.2))),
 		div():style(sty():w(ownWidth):h(ownHeight):offset(atX, atY)):clip():children(scene),
-		div():style(sty():w(ownWidth):h(bar.height):offset(atX, barY):z(590)):canvas(draw),
+		div():style(sty():w(ownWidth):h(ownHeight):offset(atX, atY):z(300)):canvas(draw),
 		layer,
-		div():style(sty():w(width):h(top):offset(0, 0):z(620)):children(menuBar(app, ctx, state, width, top)),
-		div():style(sty():w(leftWidth):h(tall):offset(0, top):z(620)):children(side(app, TOOLBOX_KEY, "Widgets", cards, cardsHeight, leftWidth, tall, true)),
-		div():style(sty():w(rightWidth):h(tall):offset(width - rightWidth, top):z(620)):children(
-			side(app, OPTIONS_KEY, state.chosen ~= nil and barEdit.name(state.chosen) or "Player bar", changing, changingHeight, rightWidth, tall, false)
-		)
+		div():style(sty():w(width):h(top):offset(0, 0):z(320)):children(menuBar(app, ctx, state, width, top)),
+		div():style(sty():w(leftWidth):h(tall):offset(0, top):z(320)):children(side(app, TOOLBOX_KEY, "Widgets", cards, cardsHeight, leftWidth, tall, true)),
+		div():style(sty():w(rightWidth):h(tall):offset(width - rightWidth, top):z(320)):children(side(app, OPTIONS_KEY, title, changing, changingHeight, rightWidth, tall, false))
 	)
 
 	---@param label string
@@ -601,11 +764,13 @@ function skinEditor.view(app, overlay, window)
 			:bg(colour):offset(math.floor(from), math.floor(y)):z(z)):children(text(label):style(style)))
 	end
 	if hint ~= nil then
-		tag(hint, atX + ownWidth / 2, barY - theme:px(42), true, drag ~= nil and drag.isOff and not drag.isNew and danger or theme:color("elevated"),
-			drag ~= nil and drag.isOff and not drag.isNew and theme.accentInk or theme:color("text"), 595)
+		-- Under the app where there is room for it, and over its lower end where there isn't.
+		local under = atY + ownHeight + theme:px(12)
+		local y = under + theme:px(28) <= height and under or height - theme:px(30)
+		tag(hint, atX + ownWidth / 2, y, true, isBad and danger or theme:color("elevated"), isBad and "#ffffff" or theme:color("text"), 305)
 	end
 	if drag ~= nil then
-		tag(barEdit.name(drag.widget), atX + drag.x + theme:px(14), barY + drag.y + theme:px(10), false, strong, theme.accentInk, 710)
+		tag(barEdit.name(drag.widget), atX + drag.x + theme:px(14), atY + drag.y + theme:px(10), false, strong, theme.accentInk, 370)
 	end
 	return root
 end

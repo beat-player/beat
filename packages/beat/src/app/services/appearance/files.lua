@@ -42,6 +42,8 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field playButtons boolean?
 ---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field playerBar beat.PlayerBarLayout?
+---@field topbarLayout beat.PlayerBarLayout?
+---@field sidebarLayout beat.PlayerBarLayout?
 ---@field problem string? # The first thing wrong with it
 
 local files = {}
@@ -219,7 +221,14 @@ function files.from(id, name, data)
 	if data.icons ~= nil and data.icons ~= "" then
 		if theme.isPicture(data.icons) then made.icons = data.icons --[[@as string]] else wrong('"icons" should be the name of a folder or a font in the themes folder') end
 	end
-	if data.playerBar ~= nil then made.playerBar = widgets.parse(data.playerBar, wrong) end
+	for _, area in ipairs(widgets.ORDER) do
+		if data[area] ~= nil then made[area] = widgets.parse(data[area], wrong, area) end
+	end
+	-- Whatever a skin takes out, the settings can be reached: that is where another one is chosen.
+	if made.topbarLayout ~= nil and widgets.first(made.topbarLayout, widgets.isSettings) == nil and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, widgets.isSettings) == nil) then
+		made.topbarLayout.right = made.topbarLayout.right or {}
+		table.insert(made.topbarLayout.right, { widget = "settings" })
+	end
 	return made
 end
 
@@ -334,6 +343,17 @@ function files.change(file, edits)
 	return fs.write(at, bytes) == true
 end
 
+--- What a theme's file has in it.
+---@param file string
+---@return string?
+function files.bytes(file) return fs.read(path.join(files.folder(), file)) end
+
+--- Puts back what one had in it.
+---@param file string
+---@param bytes string
+---@return boolean written
+function files.restore(file, bytes) return fs.write(path.join(files.folder(), file), bytes) == true end
+
 --- The name a theme is kept under when it comes from somewhere else: the one it came with, without
 --- anything that is not a file's name.
 ---@param from string # A path or an address
@@ -428,7 +448,10 @@ function files.create(from, accent, scale, said)
 		'		"accent": "' .. accent .. '",'
 	}
 	if from.icons ~= nil then table.insert(lines, #lines - 1, '	"icons": ' .. json.encode(from.icons) .. ',\n	"iconTint": ' .. tostring(from.iconTint) .. ",") end
-	if from.playerBar ~= nil then table.insert(lines, #lines - 1, '	"playerBar": ' .. widgets.write(from.playerBar) .. ",") end
+	for _, area in ipairs(widgets.ORDER) do
+		local layout = from[area] --[[@as beat.PlayerBarLayout?]]
+		if layout ~= nil then table.insert(lines, #lines - 1, '	"' .. area .. '": ' .. widgets.write(layout) .. ",") end
+	end
 	-- Before the colors: what the parts of the one that is on have for themselves.
 	for _, part in ipairs(theme.parts()) do
 		local own = from.parts[part.key]

@@ -1,13 +1,18 @@
--- What the skin editor has on its right: everything that can be changed of the widget that is chosen, or of the bar.
+-- What the skin editor has on its right: everything that can be changed of the widget that is chosen, of a part of the
+-- window, or of the whole skin.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local iconGlyph = require("beat-ui.icon").glyph
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
+local themeColors = require("beat.app.components.theme_colors")
+local themeParts = require("beat.app.components.theme_parts")
 local settingsList = require("beat.app.components.settings_list")
 local slider = require("beat.app.components.slider")
 local places = require("beat.app.components.chrome.bar_places")
 local widgets = require("beat.app.services.appearance.widgets")
+local barEdit = require("beat.app.services.appearance.bar_edit")
+local sidebar = require("beat.app.components.chrome.sidebar")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -36,7 +41,7 @@ local edit = options.edit
 ---@field ctx beat.ui.Context
 ---@field theme beat.Theme
 ---@field state beat.SkinEditorState
----@field list { element: wonderland.Element, height: number }[]
+---@field list { element: wonderland.Element, height: number, isLine: boolean? }[] # A line is close to the one under it
 ---@field most number # How wide each is
 
 --- One of several, in as many lines as their names need.
@@ -159,27 +164,210 @@ local function orNothing(value) return value > 0 and value or nil end
 local COLOURS = { { "Text", nil }, { "Soft", "muted" }, { "Accent", "accent" }, { "Display", "displayText" } }
 local SIDES = { { "Left", nil }, { "Center", "center" }, { "Right", "end" } }
 
---- What can be changed of the widget that is chosen, or of the bar.
+--- A part of the skin: which of its colors are for it, and what else can be said of it.
+---@class beat.components.SkinPart
+---@field label string
+---@field colors string[]
+---@field style string? # Its corners and lines, by what the theme calls them
+---@field area beat.WidgetArea?
+
+---@type table<string, beat.components.SkinPart>
+options.PARTS = {
+	page = { label = "Page", colors = { "bg", "text", "muted", "faint", "border" } },
+	sidebarLayout = { label = "Sidebar", colors = { "sidebar", "current" }, area = "sidebarLayout" },
+	topbarLayout = { label = "Top bar", colors = { "topbar" }, area = "topbarLayout" },
+	playerBar = { label = "Player bar", colors = { "bar" }, area = "playerBar" },
+	buttons = { label = "Buttons", colors = { "button", "buttonHover", "buttonText" }, style = "buttons" },
+	play = { label = "Play buttons", colors = { "play" }, style = "play" },
+	fields = { label = "Text boxes", colors = { "field" }, style = "fields" },
+	covers = { label = "Covers", colors = {}, style = "covers" },
+	rows = { label = "Rows and links", colors = { "current", "hover", "active", "stripe" }, style = "rows" },
+	cards = { label = "Cards", colors = { "surface" }, style = "cards" },
+	menus = { label = "Menus", colors = { "menu" }, style = "menus" },
+	dialogs = { label = "Dialogs", colors = { "elevated" }, style = "dialogs" },
+	controls = { label = "Switches and choices", colors = {}, style = "controls" },
+	displays = { label = "Displays", colors = { "display", "displayText" } },
+	panels = { label = "Panels and edges", colors = { "frame", "edgeLight", "edgeDark" }, style = "panels" },
+	messages = { label = "Warnings", colors = { "danger", "warning", "success" } }
+}
+local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "controls", "displays", "panels", "messages" }
+-- Which of those says how a widget looks.
+local LOOKS = { controls = "play", links = "rows", playlists = "rows", search = "fields" }
+
+--- Something the skin has a message for already, as one step to undo.
+---@param key string
+---@param message beat.AnyMessage
+---@return beat.CustomMessage
+local function style(key, message) return edit("style", { key = key, message = message }) end
+
+--- A line that opens something.
 ---@param kit beat.components.SkinEditorKit
-function options.fill(kit)
-	local app, theme, state = kit.app, kit.theme, kit.state
-	local widget, layout = state.chosen, state.layout
-	if widget == nil then
-		local tall = metrics.playerBarHeight(theme) / theme.scale
-		amount(kit, "Height", "height", tall, 48, 180)
+---@param label string
+---@param value string?
+---@param message beat.CustomMessage
+---@param swatch string? # A color, before the label
+local function opens(kit, label, value, message, swatch)
+	local theme, app = kit.theme, kit.app
+	local height, size, pad = theme:px(34), theme:px(20), theme:px(8)
+	---@param fill string?
+	local function face(fill)
+		local made = sty():row():w(kit.most):h(height):pad(0, pad, 0, pad):gap(pad):align("center"):radius(theme:radius("sm", "controls"))
+		if fill ~= nil then made:bg(fill) end
+		return made
+	end
+	local small = theme:s():text(theme:type("sm")):fg(theme:color("text"))
+	local room = kit.most - pad * 2 - (swatch ~= nil and size + pad or 0)
+	local line = div():style(face(theme:color("text", 0.05))):hover(face(theme:color("text", 0.12))):onClick(message)
+	if swatch ~= nil then line:children(div():style(sty():size(size, size):radius(theme:radius("circle")):bg(swatch):border(math.max(1, theme:px(1)), theme:color("text", 0.25)))) end
+	local own = math.min(room, math.ceil(measure.width(app, label, small) or measure.estimate(label, theme:type("sm"), 0.55)) + 1)
+	line:children(text(label):style(theme:s():w(own):text(theme:type("sm")):fg(theme:color("text")):ellipsis()))
+	local rest = room - own - pad
+	if value ~= nil and rest > theme:px(24) then
+		line:children(div():style(sty():row():w(rest):h(height):align("center"):justify("end")):children(
+			text(value):style(theme:s():text(theme:type("xs")):fg(theme:color("muted")):ellipsis())
+		))
+	end
+	kit.list[#kit.list + 1] = { element = line, height = height, isLine = true }
+end
+
+--- The colors of a part, each opening the picker on itself.
+---@param kit beat.components.SkinEditorKit
+---@param tokens string[]
+local function colourRows(kit, tokens)
+	local theme, file = kit.theme, kit.app.services.appearance.file
+	if file == nil then return end
+	for _, token in ipairs(tokens) do
+		opens(kit, themeColors.name(token), themeColors.describe(file, token), edit("color", { token = token, label = themeColors.name(token) }), theme:color(theme.colors[token] ~= nil and token or "bg"))
+	end
+end
+
+---@param kit beat.components.SkinEditorKit
+---@param label string
+---@param key string
+---@param value unknown
+---@param choices { label: string, value: (number|string)?, message: beat.AnyMessage }[]
+local function styles(kit, label, key, value, choices)
+	local list = {} ---@type beat.components.SkinEditorChoice[]
+	for at, choice in ipairs(choices) do list[at] = { label = choice.label, message = style(key, choice.message), selected = value == choice.value } end
+	add(kit, label, options.choices(kit.app, list, kit.most))
+end
+
+--- The corners, lines and edges of one part, which are the skin's until it says others.
+---@param kit beat.components.SkinEditorKit
+---@param name string
+local function partStyle(kit, name)
+	local part = themeParts.named(name)
+	if part == nil then return end
+	local own = kit.theme.parts[name] or {}
+	---@param label string
+	---@param key "corners"|"border"|"edge"
+	---@param choices { label: string, value: (number|string)? }[]
+	local function choose(label, key, choices)
+		local made = {} ---@type { label: string, value: (number|string)?, message: beat.AnyMessage }[]
+		for at, choice in ipairs(choices) do made[at] = { label = choice.label, value = choice.value, message = { type = "themePart", part = name, key = key, value = choice.value } } end
+		styles(kit, label, name .. key, own[key], made)
+	end
+	if part.corners then choose("Corners", "corners", themeParts.CORNERS) end
+	if part.lines then choose("Lines", "border", themeParts.LINES) end
+	if part.edges then choose("Edges", "edge", themeParts.EDGES) end
+end
+
+---@type { label: string, value: number, message: beat.AnyMessage }[]
+local CORNERS = {
+	{ label = "Square", value = 0, message = { type = "roundness", value = "square" } },
+	{ label = "Soft", value = 1, message = { type = "roundness", value = "soft" } },
+	{ label = "Round", value = 2, message = { type = "roundness", value = "round" } }
+}
+local LINES, SPACING = {}, {} ---@type { label: string, value: number, message: beat.AnyMessage }[], { label: string, value: number, message: beat.AnyMessage }[]
+for at, line in ipairs({ { "None", 0 }, { "Thin", 1 }, { "Normal", 2 }, { "Thick", 4 } }) do
+	LINES[at] = { label = line[1] --[[@as string]], value = line[2] --[[@as number]], message = { type = "border", value = line[2] --[[@as number]] } }
+end
+for at, room in ipairs({ { "Compact", 0.8 }, { "Normal", 1 }, { "Roomy", 1.2 } }) do
+	SPACING[at] = { label = room[1] --[[@as string]], value = room[2] --[[@as number]], message = { type = "density", value = room[2] --[[@as number]] } }
+end
+
+--- What is the same for all of the skin, and the way to each of its parts.
+---@param kit beat.components.SkinEditorKit
+local function whole(kit)
+	local app, theme = kit.app, kit.theme
+	local appearance = app.services.appearance
+	local chosen, names = appearance:accentChoice(), appearance:accents()
+	local tall, gap = theme:px(34), theme:px(6)
+	local size = math.min(theme:px(26), math.floor((kit.most - gap * (#names - 1)) / #names))
+	local swatches = {} ---@type wonderland.Element[]
+	for at, name in ipairs(names) do
+		local isOn = chosen == name or chosen == appearance:pickedColour(name)
+		swatches[at] = div():style(sty():size(size, size):radius(theme:radius("circle")):bg(appearance:accentColour(name)):align("center"):justify("center"))
+			:onClick(style("accent", { type = "accent", name = name }))
+		if isOn then swatches[at]:children(ui.icon(kit.ctx, { name = "check", size = theme:px(14), colour = appearance:accentInk(name) })) end
+	end
+	add(kit, "Accent", div():style(sty():row():w(kit.most):h(tall):gap(gap):align("center")):children(swatches), tall)
+	opens(kit, "From the cover", chosen == "album" and "On" or nil, style("accent", { type = "accent", name = "album" }))
+	opens(kit, "Any other color", nil, edit("color"), theme:color("accent"))
+	opens(kit, "Font", theme.fontFamily, edit("font"))
+	styles(kit, "Corners", "corners", theme.corners, CORNERS)
+	styles(kit, "Lines", "border", theme.border, LINES)
+	styles(kit, "Spacing", "density", theme.density, SPACING)
+	add(kit, "Parts", div(), 0)
+	for _, name in ipairs(ORDER) do opens(kit, assert(options.PARTS[name]).label, nil, edit("part", { value = name })) end
+end
+
+--- One part of the skin.
+---@param kit beat.components.SkinEditorKit
+---@param name string
+local function ofPart(kit, name)
+	local theme, part = kit.theme, assert(options.PARTS[name])
+	local layout = part.area ~= nil and kit.state.layouts[part.area] or nil
+	colourRows(kit, part.colors)
+	if layout ~= nil and part.area == "playerBar" then
+		amount(kit, "Height", "height", metrics.playerBarHeight(theme) / theme.scale, 48, 180)
 		amount(kit, "Space at the ends", "padding", layout.padding or 24, 0, 80)
 		amount(kit, "Space between", "gap", layout.gap or 10, 0, 50)
 		pick(kit, "Middle", "between", layout.between == true, { { "Of the window", false }, { "Between the sides", true } })
 		local isOn = false
 		for _, behind in ipairs(layout.behind or {}) do isOn = isOn or behind.widget == "visualizer" end
 		switch(kit, "Visualizer behind", isOn, edit("behind", { value = not isOn }))
+	elseif layout ~= nil and part.area == "topbarLayout" then
+		amount(kit, "Height", "height", layout.height or 64, 40, 120)
+		amount(kit, "Space at the ends", "padding", layout.padding or 32, 0, 80)
+		amount(kit, "Space between", "gap", layout.gap or 10, 0, 50)
+		pick(kit, "Middle", "between", layout.between == true, { { "Of the bar", false }, { "Between the sides", true } })
+	elseif layout ~= nil then
+		add(kit, "Width", slider.view(kit.app, {
+			width = kit.most, height = theme:px(26), value = theme.sidebar, min = 200, max = 360, instance = "skinEditor.sidebar",
+			onchange = function(to) return style("sidebar", { type = "sidebarWidth", width = to }) end,
+			trackColour = theme:color("text", 0.16), fillColour = theme:color("accent"), thumbColour = theme:color("text")
+		}), theme:px(26), tostring(theme.sidebar))
+		amount(kit, "Space at the sides", "padding", layout.padding or 16, 0, 40)
+		amount(kit, "Space between", "gap", layout.gap or 4, 0, 40)
+		pick(kit, "Side", "align", layout.align or "center", { { "Left", "start" }, { "Center", "center" }, { "Right", "end" } })
+	end
+	if part.style ~= nil then partStyle(kit, part.style) end
+	if name == "covers" then
+		switch(kit, "Play buttons on them", theme.coverPlay, style("coverPlay", { type = "coverPlay", value = not theme.coverPlay }))
+		switch(kit, "Round artist pictures", theme.roundArtists, style("roundArtists", { type = "roundArtists", value = not theme.roundArtists }))
+	elseif name == "rows" then
+		switch(kit, "Compact lists", theme.compactLists, style("compactLists", { type = "compactLists", value = not theme.compactLists }))
+		switch(kit, "Artist under each track", theme.trackArtists, style("trackArtists", { type = "trackArtists", value = not theme.trackArtists }))
+	end
+end
+
+--- What can be changed of the widget that is chosen, of the part of the skin that is, or of all of it.
+---@param kit beat.components.SkinEditorKit
+function options.fill(kit)
+	local app, theme, state = kit.app, kit.theme, kit.state
+	local widget = state.chosen
+	if widget == nil then
+		if state.part == "skin" then whole(kit) else ofPart(kit, state.part) end
 		return
 	end
+	local _, _, parent, area = barEdit.find(state.layouts, widget)
+	local isColumn = area == "sidebarLayout" and parent?.widget ~= "row"
 	local kind = widget.widget
 	local size = type(widget.size) == "number" and widget.size --[[@as number]] or nil
 	local wide = type(widget.width) == "number" and widget.width --[[@as number]] or nil
 	if kind == "cover" then
-		amount(kit, "Size", "size", size or 40, 20, 120)
+		amount(kit, "Size", "size", size or isColumn and theme.sidebar - 32 or 40, 20, isColumn and 330 or 120)
 	elseif kind == "text" then
 		local own = state.draft ~= nil or widget.show ~= nil and widgets.template(widget) == widget.show
 		local list = {} ---@type beat.components.SkinEditorChoice[]
@@ -204,7 +392,7 @@ function options.fill(kit)
 		pick(kit, "Weight", "weight", widget.weight, { { "Normal", nil }, { "Medium", "semibold" }, { "Bold", "bold" } })
 		pick(kit, "Color", "color", widget.color ~= "text" and widget.color or nil, COLOURS)
 		pick(kit, "Side", "align", widget.align ~= "start" and widget.align or nil, SIDES)
-		amount(kit, "Width", "width", wide or 210, 40, 600)
+		amount(kit, "Width", "width", wide or isColumn and theme.sidebar - 32 or 210, 40, 600)
 	elseif kind == "progress" then
 		local share = type(widget.width) == "string" and tonumber((widget.width --[[@as string]]):match("^[%d%.]+")) or nil
 		local isFixed = wide ~= nil
@@ -237,13 +425,29 @@ function options.fill(kit)
 		switch(kit, "With faces", widget.keys == true, edit("set", { key = "keys", value = widget.keys ~= true or nil }))
 		if widget.keys then amount(kit, "Width", "keyWidth", widget.keyWidth or size or 28, 16, 100) end
 	elseif kind == "volume" then
-		pick(kit, "Slider", "slider", widget.slider == "open" and "open" or nil, { { "Comes out", nil }, { "Always there", "open" } })
+		if area == "playerBar" then pick(kit, "Slider", "slider", widget.slider == "open" and "open" or nil, { { "Comes out", nil }, { "Always there", "open" } }) end
 		amount(kit, "Size", "size", size or 30, 16, 60)
-		if widget.slider == "open" then amount(kit, "Width", "width", wide or 100, 40, 300) end
+		if widget.slider == "open" or area ~= "playerBar" then amount(kit, "Width", "width", wide or 100, 40, 300) end
 	elseif kind == "open" then
 		amount(kit, "Size", "size", size or 30, 16, 60)
+	elseif kind == "back" or kind == "forward" or kind == "tasks" or kind == "settings" then
+		amount(kit, "Size", "size", size or 32, 16, 60)
+	elseif kind == "search" then
+		amount(kit, "Width", "width", wide or 0, 0, 800, function(value) return value >= 120 and value or nil end, wide == nil and "all there is" or nil)
+	elseif kind == "links" then
+		local has, isAll = {}, widget.pages == nil ---@type table<string, true>, boolean
+		for _, name in ipairs(widget.pages or {}) do has[name] = true end
+		for _, page in ipairs(sidebar.pages(app)) do
+			local isOn = has[page.name] == true or isAll and page.name ~= "settings"
+			switch(kit, page.label, isOn, edit("page", { name = page.name, value = not isOn }))
+		end
+		if not isColumn then switch(kit, "Names", widget.labels ~= false, edit("set", { key = "labels", value = widget.labels == false })) end
+	elseif kind == "playlists" then
+		amount(kit, "How many", "count", widget.count or 3, 0, 12)
+		switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false }))
+		switch(kit, "New playlist button", widget.create ~= false, edit("set", { key = "create", value = widget.create == false }))
 	elseif kind == "visualizer" then
-		amount(kit, "Width", "width", wide or 120, 40, 600)
+		amount(kit, "Width", "width", wide or isColumn and theme.sidebar - 32 or 120, 40, 600)
 		amount(kit, "Height", "height", widget.height or 32, 8, 160)
 	elseif kind == "picture" then
 		local tall = theme:px(34)
@@ -251,7 +455,7 @@ function options.fill(kit)
 		amount(kit, "Width", "width", wide or widget.height or 40, 8, 600)
 		amount(kit, "Height", "height", widget.height or 40, 8, 160)
 	elseif kind == "spacer" then
-		amount(kit, "Width", "width", wide or 16, 2, 400)
+		amount(kit, isColumn and "Height" or "Width", "width", wide or 16, 2, 400)
 	elseif kind == "row" or kind == "stack" then
 		pick(kit, "What is in it", "widget", kind, { { "Side by side", "row" }, { "Stacked", "stack" } })
 		pick(kit, "Filled", "fill", widget.fill, { { "No", nil }, { "Display", "display" }, { "Button", "button" }, { "Card", "surface" } })
@@ -261,6 +465,8 @@ function options.fill(kit)
 		amount(kit, "Width", "width", wide or 0, 0, 800, function(value) return value >= 20 and value or nil end, wide == nil and "as needed" or nil)
 		if kind == "stack" then pick(kit, "Side", "align", widget.align ~= "start" and widget.align or nil, SIDES) end
 	end
+	local look = LOOKS[kind]
+	if look ~= nil then opens(kit, "Colors and shape", assert(options.PARTS[look]).label, edit("part", { value = look })) end
 	amount(kit, "Move across", "x", widget.x or 0, -100, 100, function(value) return value ~= 0 and value or nil end)
 	amount(kit, "Move down", "y", widget.y or 0, -60, 60, function(value) return value ~= 0 and value or nil end)
 end

@@ -11,6 +11,9 @@ local format = require("beat.app.components.helpers.format")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local PlaylistArt = require("beat.app.components.playlist_art")
+local playerBar = require("beat.app.components.chrome.player_bar")
+local places = require("beat.app.components.chrome.bar_places")
+local widgets = require("beat.app.services.appearance.widgets")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local memo = wonderland.memo
@@ -95,6 +98,9 @@ local BUILTIN_NAV = {
 
 ---@type table<beat.NavEntry, beat.components.chrome.NavItem>
 local pluginNav = setmetatable({}, { __mode = "k" })
+
+---@type beat.Playlist[]
+local NONE = {}
 
 -- How many playlists the rail shows under its header.
 local RECENT_PLAYLISTS = 3
@@ -418,6 +424,7 @@ end
 ---@field recent beat.Playlist[]? # The playlists under the header, until the taxonomy changes
 ---@field recentTaxonomy beat.Taxonomy? # The taxonomy that list was asked of
 ---@field unnamed boolean[] # Which rows do not show the whole of their playlist's name, and so have a tooltip
+---@field recentCount number? # How many it was asked for
 ---@field recentRevision number? # The taxonomy revision they were asked at
 ---@field hover (fun(x: number?, relY: number): beat.Message?)?
 ---@field resize (fun(size: number): beat.Message)?
@@ -477,21 +484,28 @@ end
 --- asks once.
 ---@param app beat.App
 ---@param state beat.components.chrome.SidebarGeometry
+---@param count number? # Default as many as there are without a skin
 ---@return beat.Playlist[]
-local function recentPlaylists(app, state)
+local function recentPlaylists(app, state, count)
+	count = count or RECENT_PLAYLISTS
 	local taxonomy = app.services.collections.taxonomy
 	if
 		state.recent ~= nil
 		and state.recentTaxonomy == taxonomy
 		and state.recentRevision == taxonomy.revision
+		and state.recentCount == count
 	then
 		return state.recent
 	end
 
-	local list = app.services.collections:recentPlaylists(RECENT_PLAYLISTS)
-	state.recent, state.recentTaxonomy, state.recentRevision = list, taxonomy, taxonomy.revision
+	local list = app.services.collections:recentPlaylists(count)
+	state.recent, state.recentTaxonomy, state.recentRevision, state.recentCount = list, taxonomy, taxonomy.revision, count
 	return list
 end
+
+---@param widget beat.Widget
+---@return boolean
+local function isPlaylists(widget) return widget.widget == "playlists" end
 
 ---@param app beat.App
 ---@param relY number
@@ -640,6 +654,10 @@ end
 ---@field side number
 ---@field open number
 ---@field height number
+---@field playlists beat.Playlist[]
+---@field playlistCount number # As many of them as are shown
+---@field rowHeight number # A playlist's
+---@field hasCreate boolean
 ---@field railPad number
 ---@field rowPad number
 ---@field inner number
@@ -658,21 +676,19 @@ local playlistTracksScratch = {}
 ---@type unknown[]
 local playlistCellsScratch = {}
 
+--- The pages the app has, one under the other.
+---@param nav beat.components.chrome.NavItem[]
+---@param navHeight number
 ---@return wonderland.Element
-local function buildSidebar()
+local function buildNav(nav, navHeight)
 	local app, ctx, theme, types = viewBuild.app, viewBuild.ctx, viewBuild.theme, viewBuild.types
 	local current = viewBuild.current
-	local state = stateOf(app)
-	local side, open, height = viewBuild.side, viewBuild.open, viewBuild.height
-	local collapsedWidth = theme:px(76)
-	local nav = viewBuild.nav
-	local railPad, rowPad, inner = viewBuild.railPad, viewBuild.rowPad, viewBuild.inner
+	local open = viewBuild.open
 	local navIcon, navGap, navPad, navRoom = viewBuild.navIcon, viewBuild.navGap, viewBuild.navPad, viewBuild.navRoom
 	local baseInk = types.base
-	local smallInk = types.sm
 	local smallLatin = 0.52
 	local navMeasure = cache.of(ctx, navMeasureStyle, "sidebarNavMeasure") --[[@as wonderland.StyleBuilder]]
-	local navRowHeight, navHeight = viewBuild.navRowHeight, viewBuild.navHeight
+	local navRowHeight = viewBuild.navRowHeight
 	local navChildren = {}
 	local navCount = #nav
 	for at = 1, navCount do
@@ -721,6 +737,16 @@ local function buildSidebar()
 		navChildren[#navChildren + 1] = ui.listRow(ctx, rowProps)
 	end
 
+	local navArea = cache.of(ctx, navAreaStyle, "sidebarNavArea", navHeight) --[[@as wonderland.StyleBuilder]]
+	return div():style(navArea):children(navChildren)
+end
+
+--- The app's name, which folds the sidebar in and out.
+---@return wonderland.Element
+local function buildBrand()
+	local app, ctx, theme, types = viewBuild.app, viewBuild.ctx, viewBuild.theme, viewBuild.types
+	local side, railPad, inner, open = viewBuild.side, viewBuild.railPad, viewBuild.inner, viewBuild.open
+	local smallLatin = 0.52
 	local brandMark = theme:px(22)
 	local brandGap = theme:px(10)
 	local brandPad = rowInset(side, railPad, brandMark, 0, open)
@@ -735,44 +761,42 @@ local function buildSidebar()
 		brandChildren[#brandChildren + 1] = text("beat"):style(brandText)
 	end
 	local brandStyle = cache.of(ctx, brandBoxStyle, "sidebarBrand", brandPad) --[[@as wonderland.StyleBuilder]]
-
-	local rowGap = theme:px(3)
-	local sectionGap = theme:px(4)
-	local playlists = recentPlaylists(app, state)
-	local rowCount = #playlists + 1
-	local headerHeight = theme:px(24)
-	-- The sidebar gaps and the header are style values, so the hover hit test can be the rows'
-	-- own geometry without asking the layout that has not run yet. The header keeps its room even
-	-- while its label is hidden, so a label fading in does not move the rows under it.
-	local sectionTop = theme:px(52) + theme:px(1) + theme:px(16) + theme:px(1) + navHeight + theme:px(4) * 5
-	local sectionInset = headerHeight + sectionGap
-	local available = height - sectionTop - sectionInset
-	local baseRowHeight = theme:space(52)
-	local rowHeight = math.min(
-		baseRowHeight,
-		math.max(theme:px(36), math.floor((available - (rowCount - 1) * rowGap) / rowCount))
+	return ui.ripple(
+		div():style(brandStyle):onClick(TOGGLE_SIDEBAR):children(brandChildren),
+		"sidebar.brand",
+		theme:color("text")
 	)
-	-- The expanded rail's artwork, and the smaller square the narrow rail has room for: its hover box
-	-- is 44 px wide there, so the art keeps the same 6 px of background around it that a navigation
-	-- row's glyph has. Between the two forms it grows with the rail's own eased progress, a whole
-	-- pixel at a time, so a frame asks for one of a handful of artwork sizes.
+end
+
+--- What is over the playlists, and them with the button for a new one.
+---@return wonderland.Element head
+---@return wonderland.Element list
+local function buildPlaylists()
+	local app, ctx, theme, types = viewBuild.app, viewBuild.ctx, viewBuild.theme, viewBuild.types
+	local current = viewBuild.current
+	local state = stateOf(app)
+	local side, open = viewBuild.side, viewBuild.open
+	local collapsedWidth = theme:px(76)
+	local railPad, rowPad, inner = viewBuild.railPad, viewBuild.rowPad, viewBuild.inner
+	local smallInk = types.sm
+	local smallLatin = 0.52
+	local rowGap = theme:px(3)
+	local playlists = viewBuild.playlists
+	local rowHeight = viewBuild.rowHeight
 	local expandedArt = math.min(theme:px(40), rowHeight - theme:px(8))
 	local collapsedArt = math.min(expandedArt, collapsedWidth - railPad * 2 - theme:px(12))
 	local artSize = math.floor(collapsedArt + (expandedArt - collapsedArt) * open + 0.5)
 	local playGap = theme:px(10)
 	local playPad = rowInset(side, railPad, artSize, rowPad, open)
 	local playRoom = inner - playPad * 2
-	local rowStep = rowHeight + rowGap
-	local listTop = sectionTop + sectionInset
 	local rows = {}
 	local countMeasure = cache.of(ctx, countMeasureStyle, "sidebarCountMeasure") --[[@as wonderland.StyleBuilder]]
 
 	local createMeasure = cache.of(ctx, createMeasureStyle, "sidebarCreateMeasure") --[[@as wonderland.StyleBuilder]]
 	local unnamed = state.unnamed
 
-	local playlistCount = #playlists
-	for at = 1, playlistCount do
-		local playlist = playlists[at]
+	for at = 1, viewBuild.playlistCount do
+		local playlist = assert(playlists[at])
 		local kept = playlistRows[playlist]
 		if kept == nil then
 			kept = { children = {} }
@@ -822,49 +846,40 @@ local function buildSidebar()
 		rows[#rows + 1] = row
 	end
 
-	-- The create row's geometry is the playlist rows' height and artwork, so the two read as one
-	-- list: one record of builders per size and label opacity the rail comes to.
-	local createInk = inkWidth(app, "New playlist", createMeasure, types.sm, smallLatin)
-	local createAlpha = labelAlpha(playRoom, artSize + playGap + createInk)
-	local createWidth = math.min(playRoom - artSize - playGap, createInk)
-	local createSet = cache.of(
-		ctx,
-		createStyles,
-		"sidebarCreate",
-		rowHeight,
-		artSize,
-		createAlpha,
-		playPad,
-		math.max(0, createWidth)
-	) --[[@as beat.components.chrome.SidebarCreateStyles]]
+	if viewBuild.hasCreate then
+		-- The create row's geometry is the playlist rows' height and artwork, so the two read as one
+		-- list: one record of builders per size and label opacity the rail comes to.
+		local createInk = inkWidth(app, "New playlist", createMeasure, types.sm, smallLatin)
+		local createAlpha = labelAlpha(playRoom, artSize + playGap + createInk)
+		local createWidth = math.min(playRoom - artSize - playGap, createInk)
+		local createSet = cache.of(
+			ctx,
+			createStyles,
+			"sidebarCreate",
+			rowHeight,
+			artSize,
+			createAlpha,
+			playPad,
+			math.max(0, createWidth)
+		) --[[@as beat.components.chrome.SidebarCreateStyles]]
 
-	local createChildren = {
-		div()
-			:style(createSet.iconBox)
-			:children(iconGlyph(ctx, "add", theme:px(18), theme:color(theme:edge("buttons") ~= nil and "buttonText" or "accent")))
-	}
-	if createAlpha > 0 then createChildren[#createChildren + 1] = text("New playlist"):style(createSet.label) end
-	local create = ui.ripple(
-		div():style(createSet.base):hover(createSet.hover):onClick(NEW_PLAYLIST):children(createChildren),
-		"sidebar.create",
-		theme:color("text"),
-		theme:edge("buttons")
-	)
-	rows[#rows + 1] = create
+		local createChildren = {
+			div()
+				:style(createSet.iconBox)
+				:children(iconGlyph(ctx, "add", theme:px(18), theme:color(theme:edge("buttons") ~= nil and "buttonText" or "accent")))
+		}
+		if createAlpha > 0 then createChildren[#createChildren + 1] = text("New playlist"):style(createSet.label) end
+		local create = ui.ripple(
+			div():style(createSet.base):hover(createSet.hover):onClick(NEW_PLAYLIST):children(createChildren),
+			"sidebar.create",
+			theme:color("text"),
+			theme:edge("buttons")
+		)
+		rows[#rows + 1] = create
+	end
 
 	local listHeight = #rows * rowHeight + math.max(0, #rows - 1) * rowGap
 
-	local handlerState = handlersOf(app)
-	handlerState.listTop, handlerState.rowStep, handlerState.rowHeight = listTop, rowStep, rowHeight
-	handlerState.playlists, handlerState.artSize = playlists, artSize
-	handlerState.artX = railPad + playPad + artSize / 2
-
-	-- The rail and the dividers are one size per theme: the width the rail is the only thing that
-	-- changes with the window.
-	local rail = cache.of(ctx, railStyle, "sidebarRoot", side) --[[@as wonderland.StyleBuilder]]
-	local separator = cache.of(ctx, separatorStyle, "sidebarSeparator") --[[@as wonderland.StyleBuilder]]
-	local navArea = cache.of(ctx, navAreaStyle, "sidebarNavArea", navHeight) --[[@as wonderland.StyleBuilder]]
-	local spacer = cache.of(ctx, spacerStyle, "sidebarSpacer") --[[@as wonderland.StyleBuilder]]
 	local head = cache.of(ctx, headBoxStyle, "sidebarHead") --[[@as wonderland.StyleBuilder]]
 	-- The heading's run: the rail's own inset on both sides, then the ink.
 	local headerAlpha = labelAlpha(inner, measure.estimate("Playlists", smallInk, smallLatin))
@@ -872,26 +887,185 @@ local function buildSidebar()
 	local header = div():style(headers.row)
 	if headerAlpha > 0 then header:children({ text("Playlists"):style(headers.text) }) end
 	local listBox = cache.of(ctx, listBoxStyle, "sidebarList", listHeight, rowGap) --[[@as wonderland.StyleBuilder]]
+	return div():style(head):children({ header }), div():style(listBox):children(rows)
+end
 
+---@return wonderland.Element
+local function buildSidebar()
+	local app, ctx, theme = viewBuild.app, viewBuild.ctx, viewBuild.theme
+	local handlerState = handlersOf(app)
+	-- The rail and the dividers are one size per theme: the width the rail is the only thing that
+	-- changes with the window.
+	local rail = cache.of(ctx, railStyle, "sidebarRoot", viewBuild.side) --[[@as wonderland.StyleBuilder]]
+	local separator = cache.of(ctx, separatorStyle, "sidebarSeparator") --[[@as wonderland.StyleBuilder]]
+	local spacer = cache.of(ctx, spacerStyle, "sidebarSpacer") --[[@as wonderland.StyleBuilder]]
+	local brand = buildBrand()
+	local nav = buildNav(viewBuild.nav, viewBuild.navHeight)
+	local head, list = buildPlaylists()
 	return ui.edge(div():style(rail), ctx:edge("panels"))
 		:resize(
 			{ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }
 		):onMouseMove(handlerState.hover)
-		:children(
-			{
-				ui.ripple(
-					div():style(brandStyle):onClick(TOGGLE_SIDEBAR):children(brandChildren),
-					"sidebar.brand",
-					theme:color("text")
-				),
-				div():style(separator),
-				div():style(navArea):children(navChildren),
-				div():style(separator),
-				div():style(spacer),
-				div():style(head):children({ header }),
-				div():style(listBox):children(rows)
-			}
-		)
+		:children({ brand, div():style(separator), nav, div():style(separator), div():style(spacer), head, list })
+end
+
+-- Where a skin has put things of its own in the sidebar.
+
+---@type beat.components.chrome.NavItem
+local SETTINGS_ITEM = { route = { kind = "settings" }, icon = "settings", label = "Settings", message = { type = "navigate", page = { kind = "settings" } } }
+
+---@type table<beat.Widget, { source: beat.components.chrome.NavItem[], pages: string[]?, list: beat.components.chrome.NavItem[] }>
+local chosenPages = setmetatable({}, { __mode = "k" })
+
+--- What each page is known by in a skin.
+---@param item beat.components.chrome.NavItem
+---@return string
+local function pageName(item) return item.route.kind end
+
+--- The pages a widget has links to: every one there is, unless it says which.
+---@param app beat.App
+---@param widget beat.Widget
+---@return beat.components.chrome.NavItem[]
+local function pagesOf(app, widget)
+	local nav = navOf(app, stateOf(app))
+	if widget.pages == nil then return nav end
+	local kept = chosenPages[widget]
+	if kept ~= nil and kept.source == nav and kept.pages == widget.pages then return kept.list end
+	local list = {} ---@type beat.components.chrome.NavItem[]
+	for _, name in ipairs(widget.pages) do
+		if name == "settings" then list[#list + 1] = SETTINGS_ITEM end
+		for _, item in ipairs(nav) do
+			if pageName(item) == name then list[#list + 1] = item end
+		end
+	end
+	chosenPages[widget] = { source = nav, pages = widget.pages, list = list }
+	return list
+end
+
+--- Every page a link can go to, by what a skin calls it, and what the app does.
+---@param app beat.App
+---@return { name: string, label: string }[]
+function sidebar.pages(app)
+	local list = {} ---@type { name: string, label: string }[]
+	for at, item in ipairs(navOf(app, stateOf(app))) do list[at] = { name = pageName(item), label = item.label } end
+	list[#list + 1] = { name = "settings", label = "Settings" }
+	return list
+end
+
+--- Where a skin has everything in the sidebar.
+---@param app beat.App
+---@param side number
+---@param height number
+---@param layout beat.PlayerBarLayout
+---@return beat.BarPlaces
+function sidebar.places(app, side, height, layout)
+	local wanted = widgets.first(layout, isPlaylists)
+	local count = wanted ~= nil and #recentPlaylists(app, stateOf(app), wanted.count) or 0
+	return places.column(app.services.appearance.theme, side, height, layout, { links = |widget| -> #pagesOf(app, widget), playlists = count })
+end
+
+--- The same, kept for as long as it is right.
+---@param app beat.App
+---@param side number
+---@param height number
+---@param layout beat.PlayerBarLayout
+---@return beat.BarPlaces
+local function keptPlaces(app, side, height, layout)
+	local cached = app.services.appearance.theme:cache()
+	local nav, revision = navOf(app, stateOf(app)), app.services.collections.taxonomy.revision
+	local kept = cached.sidebarPlaces --[[@as { side: number, height: number, nav: unknown, revision: number, placed: beat.BarPlaces }?]]
+	if kept == nil or kept.side ~= side or kept.height ~= height or kept.nav ~= nav or kept.revision ~= revision then
+		kept = { side = side, height = height, nav = nav, revision = revision, placed = sidebar.places(app, side, height, layout) }
+		cached.sidebarPlaces = kept
+	end
+	return kept.placed
+end
+
+---@param ctx beat.ui.Context
+---@param side number
+---@return wonderland.StyleBuilder
+local function ownRailStyle(ctx, side) return ctx:fill(sty():w(side):hrel(1.0), "sidebar", true) end
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function pieceStyle(ctx, width, height) return sty():column():w(width):h(height):gap(ctx:px(4)) end
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function dividerStyle(ctx, width, height) return sty():w(width):h(height):bg(ctx:color("border")) end
+
+playerBar.draws("divider", function(_, ctx, place) return div():style(cache.of(ctx, dividerStyle, "widgetDivider", place.width, place.height) --[[@as wonderland.StyleBuilder]]) end)
+
+playerBar.draws("logo", function(app, ctx, place, key)
+	local version = sidebarVersion
+	if place.isColumn and version ~= nil then
+		return div():style(cache.of(ctx, pieceStyle, "widgetPiece", place.width, place.height) --[[@as wonderland.StyleBuilder]]):children(memo(key, version, buildBrand))
+	end
+	local theme = app.services.appearance.theme
+	local size, gap = theme:px(22), theme:px(10)
+	local parts = { logo.view(app, { size = size, colour = theme:color("accent") }) }
+	-- All of the name or none of it.
+	local ink = inkWidth(app, "beat", cache.of(ctx, brandMeasureStyle, "sidebarBrandMeasure") --[[@as wonderland.StyleBuilder]], theme:type("xl"), 0.52)
+	if place.width >= size + gap + ink then parts[2] = text("beat"):style(cache.of(ctx, brandTextStyle, "sidebarBrandText", 1, place.width - size - gap) --[[@as wonderland.StyleBuilder]]) end
+	return div():style(sty():row():w(place.width):h(place.height):gap(gap):align("center")):onClick(GO_HOME):children(parts)
+end)
+
+playerBar.draws("links", function(app, ctx, place, key)
+	local version = sidebarVersion
+	local list = pagesOf(app, place.widget)
+	if place.isColumn and version ~= nil then
+		return div():style(cache.of(ctx, pieceStyle, "widgetPiece", place.width, place.height) --[[@as wonderland.StyleBuilder]]):children(memo(key, version, function() return buildNav(list, place.height) end))
+	end
+	-- Beside each other, as tabs are.
+	local theme, current = app.services.appearance.theme, app.navigator.page
+	local gap, iconSize = theme:px(2), theme:px(18)
+	-- There are as many as there is room made for: a plugin's page is in it when the skin says so.
+	local count = math.min(#list, place.widget.pages ~= nil and #place.widget.pages or 3)
+	local width = math.floor((place.width - gap * (count - 1)) / math.max(1, count))
+	local rows = {} ---@type wonderland.Element[]
+	for at = 1, count do
+		local item = assert(list[at])
+		local isOn = current.kind == item.route.kind and (item.route.id == nil or current.id == item.route.id)
+		local children = { ui.icon(ctx, { name = item.icon, size = iconSize, colour = theme:color(isOn and theme.gradients.current == nil and "accent" or isOn and "text" or "muted") }) }
+		local hasLabel = place.widget.labels ~= false
+		if hasLabel then
+			children[2] = text(item.label):style(theme:s():w(width - iconSize - theme:px(26)):text(theme:type("sm")):weight("semibold"):fg(theme:color(isOn and "text" or "muted")):ellipsis())
+		end
+		rows[at] = ui.listRow(ctx, {
+			height = place.height, width = width, gap = theme:px(6), padding = hasLabel and theme:px(10) or 0, justify = not hasLabel and "center" or nil,
+			active = isOn, key = key .. "." .. at, onClick = item.message, children = children
+		})
+	end
+	return div():style(sty():row():w(place.width):h(place.height):gap(gap)):children(rows)
+end)
+
+playerBar.draws("playlists", function(_, ctx, place, key)
+	local version = sidebarVersion
+	if version == nil then return nil end
+	return memo(key, version, function()
+		local head, list = buildPlaylists()
+		local box = div():style(cache.of(ctx, pieceStyle, "widgetPiece", place.width, place.height) --[[@as wonderland.StyleBuilder]])
+		if place.widget.heading ~= false then box:children(head) end
+		return box:children(list)
+	end)
+end)
+
+--- The sidebar with what a skin puts in it.
+---@param placed beat.BarPlaces
+---@return wonderland.Element
+local function laidOut(placed)
+	local app, ctx, theme = viewBuild.app, viewBuild.ctx, viewBuild.theme
+	local handlerState = handlersOf(app)
+	local box = cache.of(ctx, ownRailStyle, "sidebarOwnRoot", viewBuild.side) --[[@as wonderland.StyleBuilder]]
+	local rail = ui.edge(div():style(box), ctx:edge("panels"))
+		:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize })
+		:onMouseMove(handlerState.hover)
+	playerBar.widgets(app, ctx, "sidebarLayout", placed, viewBuild.side, rail)
+	return rail
 end
 
 ---@param app beat.App
@@ -920,7 +1094,13 @@ function sidebar.view(app, props)
 	-- The rail's own inset and the width it has to draw in. `open` is how far it is from the narrow
 	-- form, read from the width the animation is already at, so every row's inset moves with the
 	-- same eased steps as the rail itself.
-	local railPad = theme:px(16)
+	local layout = theme.sidebarLayout
+	local placed = layout ~= nil and keptPlaces(app, side, height, layout) or nil
+	local listPlace ---@type beat.BarPlace?
+	for _, place in ipairs(placed ~= nil and placed.list or {}) do
+		if place.widget.widget == "playlists" then listPlace = place end
+	end
+	local railPad = theme:px(layout?.padding or 16)
 	local rowPad = theme:px(10)
 	local collapsedWidth = theme:px(76)
 	local expandedWidth = theme:px(theme.sidebar)
@@ -935,15 +1115,13 @@ function sidebar.view(app, props)
 	local navRowHeight = theme:space(42)
 	local navHeight = navRowHeight * #nav + math.max(0, #nav - 1) * theme:px(2) + theme:px(20)
 
-	local brandMark = theme:px(22)
-	local brandGap = theme:px(10)
-	local brandPad = rowInset(side, railPad, brandMark, 0, open)
-	local brandRoom = inner - brandPad * 2
-
 	local rowGap = theme:px(3)
 	local sectionGap = theme:px(4)
-	local playlists = recentPlaylists(app, state)
+	local playlists = placed == nil and recentPlaylists(app, state) or listPlace ~= nil and recentPlaylists(app, state, listPlace.widget.count) or NONE
+	local hasCreate = listPlace == nil or listPlace.widget.create ~= false and (listPlace.rows or 0) > 0
 	local playlistCount = #playlists
+	-- A sidebar that is low has fewer than there are.
+	if listPlace ~= nil then playlistCount = math.max(0, math.min(playlistCount, (listPlace.rows or 0) - (hasCreate and 1 or 0))) end
 	local rowCount = playlistCount + 1
 	local headerHeight = theme:px(24)
 	-- The sidebar gaps and the header are style values, so the hover hit test can be the rows'
@@ -957,6 +1135,7 @@ function sidebar.view(app, props)
 		baseRowHeight,
 		math.max(theme:px(36), math.floor((available - (rowCount - 1) * rowGap) / rowCount))
 	)
+	if listPlace ~= nil then rowHeight = assert(listPlace.rowHeight) end
 	-- The expanded rail's artwork, and the smaller square the narrow rail has room for: its hover box
 	-- is 44 px wide there, so the art keeps the same 6 px of background around it that a navigation
 	-- row's glyph has. Between the two forms it grows with the rail's own eased progress, a whole
@@ -969,6 +1148,7 @@ function sidebar.view(app, props)
 	local playRoom = inner - playPad * 2
 	local rowStep = rowHeight + rowGap
 	local listTop = sectionTop + sectionInset
+	if listPlace ~= nil then listTop = listPlace.y + (listPlace.widget.heading ~= false and theme:px(32) or 0) end
 
 	-- The playlist mosaics' covers are asked for here, outside the memo, every frame: the cover
 	-- service marks what was asked for as on screen and releases the rest on sweep. The albums
@@ -977,7 +1157,7 @@ function sidebar.view(app, props)
 	local cellCount = 0
 	local covers = app.services.covers
 	for at = 1, playlistCount do
-		local playlist = playlists[at]
+		local playlist = assert(playlists[at])
 		local tracks = PlaylistArt.tracks(app, playlist)
 		playlistTracksScratch[at] = tracks
 		local picked = PlaylistArt.mosaicTracks(tracks)
@@ -1010,6 +1190,7 @@ function sidebar.view(app, props)
 	local handlerState = handlersOf(app)
 	handlerState.listTop, handlerState.rowStep, handlerState.rowHeight = listTop, rowStep, rowHeight
 	handlerState.playlists, handlerState.artSize = playlists, artSize
+	for at = playlistCount + 1, #handlerState.unnamed do handlerState.unnamed[at] = nil end
 	handlerState.artX = railPad + playPad + artSize / 2
 
 	local version = sidebarVersion
@@ -1042,7 +1223,7 @@ function sidebar.view(app, props)
 	if same then
 		local ids, names, tracks, cells = version.ids, version.names, version.tracks, version.cells
 		for at = 1, playlistCount do
-			local playlist = playlists[at]
+			local playlist = assert(playlists[at])
 			if ids[at] ~= playlist.id or names[at] ~= playlist.name or tracks[at] ~= playlistTracksScratch[at] then
 				same = false
 				break
@@ -1061,7 +1242,7 @@ function sidebar.view(app, props)
 	if not same then
 		local ids, names, tracks, cells = {}, {}, {}, {}
 		for at = 1, playlistCount do
-			local playlist = playlists[at]
+			local playlist = assert(playlists[at])
 			ids[at], names[at], tracks[at] = playlist.id, playlist.name, playlistTracksScratch[at]
 		end
 		local cellsLength = cellCount * 3
@@ -1104,6 +1285,9 @@ function sidebar.view(app, props)
 	viewBuild.navIcon, viewBuild.navGap, viewBuild.navPad, viewBuild.navRoom = navIcon, navGap, navPad, navRoom
 	viewBuild.navRowHeight, viewBuild.navHeight = navRowHeight, navHeight
 
+	viewBuild.playlists, viewBuild.playlistCount, viewBuild.rowHeight, viewBuild.hasCreate = playlists, playlistCount, rowHeight, hasCreate
+
+	if placed ~= nil then return laidOut(placed) end
 	return memo("sidebar", version, buildSidebar)
 end
 

@@ -106,7 +106,7 @@ local function sizesFor(app, width)
 			content = width ~= nil and (width - sidebar - pad * 2 - theme:px(8)) or 0,
 			-- A phone has no top bar: its page begins under the status bar. A desktop keeps the
 			-- bar that holds the search field and settings.
-			topbar = mobile and (metrics.insets()) or (theme:px(64) + (metrics.insets())),
+			topbar = mobile and (metrics.insets()) or (theme:px(theme.topbarLayout?.height or 64) + (metrics.insets())),
 			topbarInset = (metrics.insets())
 		}
 		sizes[app] = memo

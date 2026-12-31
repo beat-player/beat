@@ -1,6 +1,7 @@
--- What the skin editor has on its left: every widget there is, to be dragged into the bar.
+-- What the skin editor has on its left: every widget there is, to be dragged into the window.
 local wonderland = require("wonderland")
 local iconGlyph = require("beat-ui.icon").glyph
+local logo = require("beat.app.components.logo")
 local barEdit = require("beat.app.services.appearance.bar_edit")
 local options = require("beat.app.components.skin_editor.options")
 
@@ -40,6 +41,11 @@ local function drawing(theme, kind)
 				canvas:rect(from + (at - 1) * (wide + gap), canvas.height - theme:px(7) - most * level, wide, most * level, theme:color("accent"), 1)
 			end
 		end
+	elseif kind == "divider" then
+		return function(canvas)
+			local thick = math.max(1, theme:px(2))
+			canvas:rect(theme:px(10), canvas.height / 2 - thick / 2, canvas.width - theme:px(20), thick, strong, 0)
+		end
 	elseif kind == "spacer" then
 		return function(canvas)
 			local from, thick, tall = theme:px(12), math.max(1, theme:px(2)), theme:px(16)
@@ -59,26 +65,37 @@ end
 ---@return number height
 function toolbox.view(app, ctx, width)
 	local theme = app.services.appearance.theme
-	local tall, gap, face = theme:px(48), theme:px(6), theme:px(56)
-	local label = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("text"))
-	local cards = {} ---@type wonderland.Element[]
+	local gap, words = theme:px(6), theme:px(20)
+	local columns = 2
+	local own = math.floor((width - gap * (columns - 1)) / columns)
+	local tall, face = theme:px(66), theme:px(38)
+	local label = theme:s():text(theme:type("xs")):weight("semibold"):fg(theme:color("text"))
+	---@param alpha number
+	local function card(alpha) return sty():column():w(own):h(tall):pad(theme:px(4), 0, 0, 0):align("center"):radius(theme:radius("md", "controls")):bg(theme:color("text", alpha)) end
+	local rows, row = {}, nil ---@type wonderland.Element[], wonderland.Element?
 	for at, kind in ipairs(barEdit.KINDS) do
 		local name = kind.make.widget
-		local picture = div():style(sty():row():size(face, tall):align("center"):justify("center"))
+		local picture = div():style(sty():row():size(theme:px(56), face):align("center"):justify("center"))
 		local draw = drawing(theme, name)
 		if draw ~= nil then
 			picture:canvas(draw)
 		elseif name == "text" then
 			picture:children(text("Aa"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text"))))
+		elseif name == "logo" then
+			picture:children(logo.view(app, { size = theme:px(22), colour = theme:color("accent") }))
 		else
-			picture:children(iconGlyph(ctx, kind.icon, theme:px(22), theme:color("text")))
+			picture:children(iconGlyph(ctx, kind.icon, theme:px(20), theme:color("text")))
 		end
-		---@param alpha number
-		local function card(alpha) return sty():row():w(width):h(tall):align("center"):radius(theme:radius("md", "controls")):bg(theme:color("text", alpha)) end
-		cards[at] = div():style(card(0.06)):hover(card(0.12)):onMouseDown(assert(takes[at])):onMouseUp(up):children(picture, text(kind.label):style(label))
+		if row == nil or (at - 1) % columns == 0 then
+			row = div():style(sty():row():w(width):h(tall):gap(gap))
+			rows[#rows + 1] = row
+		end
+		row:children(div():style(card(0.06)):hover(card(0.12)):onMouseDown(assert(takes[at])):onMouseUp(up):children(
+			picture, div():style(sty():row():w(own):h(words):align("center"):justify("center")):children(text(kind.label):style(label))
+		))
 	end
-	local height = #cards * (tall + gap) - gap
-	return div():style(sty():column():w(width):h(height):gap(gap)):children(cards), height
+	local height = #rows * (tall + gap) - gap
+	return div():style(sty():column():w(width):h(height):gap(gap)):children(rows), height
 end
 
 return toolbox

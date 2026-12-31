@@ -287,17 +287,17 @@ test.it("moves a widget within a list, into another and out of a box", function(
 	local layout = assert(skin('{ "left": ["cover", "text", "open"], "center": [{ "widget": "row", "items": ["controls"] }], "right": [] }').playerBar)
 	local left = assert(layout.left)
 	local cover = assert(left[1])
-	barEdit.move(layout, cover, { list = left, index = 3, x = 0, y = 0, width = 0, height = 0 })
+	barEdit.move({ playerBar = layout }, cover, { list = left, index = 3, x = 0, y = 0, width = 0, height = 0 })
 	test.equal(named(left), "text cover open", "before the third, which is second once it is out")
-	barEdit.move(layout, cover, { list = left, index = 2, x = 0, y = 0, width = 0, height = 0 })
+	barEdit.move({ playerBar = layout }, cover, { list = left, index = 2, x = 0, y = 0, width = 0, height = 0 })
 	test.equal(named(left), "text cover open", "where it is already")
 	local controls = assert(layout.center?.[1]?.items?.[1])
-	barEdit.move(layout, controls, { list = left, index = 1, x = 0, y = 0, width = 0, height = 0 })
+	barEdit.move({ playerBar = layout }, controls, { list = left, index = 1, x = 0, y = 0, width = 0, height = 0 })
 	test.equal(named(left), "controls text cover open")
 	test.equal(named(layout.center), "", "a box with nothing in it is gone")
-	local box = assert(barEdit.wrap(layout, cover))
+	local box = assert(barEdit.wrap({ playerBar = layout }, cover))
 	test.equal(named(left), "controls text row(cover) open")
-	barEdit.unwrap(layout, box)
+	barEdit.unwrap({ playerBar = layout }, box)
 	test.equal(named(left), "controls text cover open")
 end)
 
@@ -355,7 +355,7 @@ if canRender then
 	---@return number y
 	local function at(state, kind)
 		for _, spot in ipairs(state.spots) do
-			if spot.widget?.widget == kind then return math.floor(state.barX + spot.x + spot.width / 2), math.floor(state.barY + spot.y + spot.height / 2) end
+			if spot.widget?.widget == kind and spot.area == "playerBar" then return math.floor(state.sceneX + spot.x + spot.width / 2), math.floor(state.sceneY + spot.y + spot.height / 2) end
 		end
 		error("no " .. kind)
 	end
@@ -366,14 +366,14 @@ if canRender then
 		local toX, toY = at(state, "open")
 		screen:drag(x, y, toX + 15, toY)
 		screen:draw()
-		test.equal(named(state.layout.left), "text")
-		test.equal(named(state.layout.right), "open cover")
+		test.equal(named(state.layouts.playerBar?.left), "text")
+		test.equal(named(state.layouts.playerBar?.right), "open cover")
 		x, y = at(state, "cover")
-		screen:drag(x, y, 640, 300)
+		screen:drag(x, y, 700, 350)
 		screen:draw()
-		test.equal(named(state.layout.right), "open", "letting go off the bar removes it")
+		test.equal(named(state.layouts.playerBar?.right), "open", "letting go off the bar removes it")
 		App:act({ type = "barEdit", custom = true, action = "undo" })
-		test.equal(named(state.layout.right), "open cover")
+		test.equal(named(state.layouts.playerBar?.right), "open cover")
 		App:act({ type = "dismiss" })
 		App.services.appearance:flush()
 		local saved = files.parse("bar.json", assert(fs.read(file)))
@@ -388,26 +388,26 @@ if canRender then
 		local screen, state = editing()
 		local toX, toY = at(state, "open")
 		-- The second is the text; a press is drawn before the pointer has gone anywhere.
-		screen:event({ name = "mousePress", window = screen.window, x = 60, y = 180, button = 1 })
+		screen:event({ name = "mousePress", window = screen.window, x = 150, y = 130, button = 1 })
 		screen:draw()
 		for step = 0, 4 do
-			screen:event({ name = "mouseMove", window = screen.window, x = 60 + (toX + 15 - 60) * step / 4, y = 180 + (toY - 180) * step / 4 })
+			screen:event({ name = "mouseMove", window = screen.window, x = 150 + (toX + 15 - 150) * step / 4, y = 130 + (toY - 130) * step / 4 })
 			screen:draw()
 		end
 		screen:event({ name = "mouseRelease", window = screen.window, x = toX + 15, y = toY, button = 1 })
 		screen:draw()
-		test.equal(named(state.layout.right), "open text")
-		test.equal(state.chosen, state.layout.right?.[2])
-		screen:event({ name = "mousePress", window = screen.window, x = 60, y = 180, button = 1 })
+		test.equal(named(state.layouts.playerBar?.right), "open text")
+		test.equal(state.chosen, state.layouts.playerBar?.right?.[2])
+		screen:event({ name = "mousePress", window = screen.window, x = 150, y = 130, button = 1 })
 		screen:draw()
-		screen:event({ name = "mouseMove", window = screen.window, x = 60, y = 180 })
-		screen:event({ name = "mouseMove", window = screen.window, x = 500, y = 200 })
+		screen:event({ name = "mouseMove", window = screen.window, x = 150, y = 130 })
+		screen:event({ name = "mouseMove", window = screen.window, x = 700, y = 350 })
 		screen:draw()
-		screen:event({ name = "mouseRelease", window = screen.window, x = 500, y = 200, button = 1 })
+		screen:event({ name = "mouseRelease", window = screen.window, x = 700, y = 350, button = 1 })
 		screen:draw()
-		test.equal(named(state.layout.right), "open text", "one let go of beside the bar is not added")
-		screen:click(60, 180)
-		test.equal(named(state.layout.right), "open text text")
+		test.equal(named(state.layouts.playerBar?.right), "open text", "one let go of beside the bar is not added")
+		screen:click(150, 130)
+		test.equal(named(state.layouts.playerBar?.right), "open text text")
 		App:act({ type = "barEdit", custom = true, action = "cancel" })
 		screen:close()
 		themes.setFiles({})
@@ -424,11 +424,11 @@ if canRender then
 		test.equal(state.chosen?.x, -1)
 		test.equal(state.chosen?.y, 10)
 		press("delete")
-		test.equal(named(state.layout.left), "cover")
+		test.equal(named(state.layouts.playerBar?.left), "cover")
 		press("z", { ctrl = true })
-		test.equal(named(state.layout.left), "cover text")
+		test.equal(named(state.layouts.playerBar?.left), "cover text")
 		press("y", { ctrl = true })
-		test.equal(named(state.layout.left), "cover")
+		test.equal(named(state.layouts.playerBar?.left), "cover")
 		press("f", { ctrl = true })
 		test.equal(#App.overlays, 1, "nothing is opened under it")
 		test.equal(App.navigator.page.kind, "library")
@@ -459,7 +459,7 @@ if canRender then
 			state.chosen = spot.widget
 			screen:draw()
 		end
-		test.equal(files.parse("a.json", '{ "playerBar": ' .. widgets.write(state.layout) .. " }").problem, nil)
+		test.equal(files.parse("a.json", '{ "playerBar": ' .. widgets.write(assert(state.layouts.playerBar)) .. " }").problem, nil)
 		App:act({ type = "barEdit", custom = true, action = "cancel" })
 		test.equal(named(App.services.appearance.theme.playerBar?.left), "cover text")
 		test.equal(App.services.appearance.theme.playerBar?.left?.[2]?.width, 120)
@@ -467,6 +467,188 @@ if canRender then
 		screen:close()
 		App.services.appearance:flush()
 		fs.delete(files.folder() .. "/bar.json")
+		themes.setFiles({})
+	end)
+end
+
+---@param text string # The fields of a skin
+---@return beat.ThemeFile
+local function skinOf(text) return files.parse("own.json", "{ " .. text .. " }") end
+
+test.it("reads a top bar and a sidebar, and writes them as they were read", function()
+	local made = skinOf('"topbarLayout": { "height": 56, "left": ["logo", { "widget": "links", "pages": ["home", "settings"], "labels": false }] }, "sidebarLayout": { "align": "start", "top": [{ "widget": "playlists", "count": 5, "create": false }], "bottom": ["cover"] }')
+	test.equal(made.problem, nil)
+	local again = skinOf('"topbarLayout": ' .. widgets.write(assert(made.topbarLayout)) .. ', "sidebarLayout": ' .. widgets.write(assert(made.sidebarLayout)))
+	test.equal(again.problem, nil)
+	test.equal(again.topbarLayout?.left?.[2]?.pages?.[2], "settings")
+	test.equal(again.topbarLayout?.left?.[2]?.labels, false)
+	test.equal(again.sidebarLayout?.align, "start")
+	test.equal(again.sidebarLayout?.top?.[1]?.count, 5)
+	test.equal(skinOf('"topbarLayout": { "left": ["playlists", "settings"] }').problem, '"playlists" can only be in the sidebar')
+	test.equal(skinOf('"sidebarLayout": { "left": ["cover"] }').problem, 'The sidebar has no "left"')
+end)
+
+test.it("a skin that takes the settings out still has them", function()
+	test.equal(named(skinOf('"topbarLayout": { "left": ["search"] }').topbarLayout?.right), "settings")
+	test.equal(skinOf('"topbarLayout": { "left": ["search"] }, "sidebarLayout": { "top": [{ "widget": "links", "pages": ["settings"] }] }').topbarLayout?.right, nil)
+end)
+
+test.it("keeps the sidebar in itself however low or narrow it is", function()
+	local layout = assert(skinOf('"sidebarLayout": { "top": ["logo", "links", "cover", { "widget": "row", "items": ["controls", "volume"] }, { "widget": "text", "width": 400 }, "playlists"], "bottom": ["visualizer", "settings"] }').sidebarLayout)
+	local theme = themed(nil)
+	for _, width in ipairs({ 76, 200, 264, 360 }) do
+		for height = 420, 1000, 20 do
+			local placed = places.column(theme, width, height, layout, { playlists = 3 })
+			local hasSettings, below = false, 0
+			local list = placed.list
+			table.sort(list, |a, b| -> a.y < b.y)
+			for _, place in ipairs(list) do
+				local kind = place.widget.widget
+				test.truthy(place.x >= 0 and place.x + place.width <= width, kind .. " is wider than " .. width)
+				test.truthy(place.y >= 0 and place.y + place.height <= height, kind .. " is lower than " .. height)
+				if kind ~= "volume" and kind ~= "controls" then
+					test.truthy(place.y >= below, kind .. " is over another at " .. width .. " by " .. height)
+					below = place.y + place.height
+				end
+				if kind == "settings" then hasSettings = true end
+			end
+			test.truthy(hasSettings, "the settings are never what goes")
+		end
+	end
+end)
+
+if canRender then
+	--- Opens the editor on a skin that says nothing, as the one above does on a bar.
+	---@return wonderland.Headless
+	---@return beat.SkinEditorState
+	local function editingPlain()
+		local screen = open(1280, 720)
+		local service = App.services.appearance
+		fs.mkdirAll(files.folder())
+		fs.write(files.folder() .. "/whole.json", '{ "name": "Whole" }')
+		service:readFiles()
+		App:act({ type = "theme", name = "file:whole" })
+		App:act({ type = "open", overlay = "skin_editor" })
+		screen:draw()
+		screen:draw()
+		return screen, assert(App.overlays[1]).state --[[@as beat.SkinEditorState]]
+	end
+
+	---@param screen wonderland.Headless
+	local function done(screen)
+		App.services.appearance:flush()
+		screen:close()
+		fs.delete(files.folder() .. "/whole.json")
+		themes.setFiles({})
+	end
+
+	---@param state beat.SkinEditorState
+	---@param area beat.WidgetArea
+	---@param kind string
+	---@return number x
+	---@return number y
+	local function middle(state, area, kind)
+		for _, spot in ipairs(state.spots) do
+			if spot.area == area and spot.widget?.widget == kind then return math.floor(state.sceneX + spot.x + spot.width / 2), math.floor(state.sceneY + spot.y + spot.height / 2) end
+		end
+		error("no " .. kind .. " in the " .. area)
+	end
+
+	test.it("a widget goes from one part of the window to another, and only what changed is written", function()
+		local screen, state = editingPlain()
+		local x, y = middle(state, "playerBar", "cover")
+		local toX, toY = middle(state, "sidebarLayout", "logo")
+		screen:drag(x, y, toX, toY + 12)
+		screen:draw()
+		test.equal(state.layouts.sidebarLayout?.top?.[2]?.widget, "cover")
+		App.services.appearance:flush()
+		local file = assert(App.services.appearance.file)
+		test.equal(file.problem, nil)
+		test.equal(file.sidebarLayout?.top?.[2]?.widget, "cover")
+		test.equal(file.topbarLayout, nil)
+		-- The playlists stay where there is room for them.
+		x, y = middle(state, "sidebarLayout", "playlists")
+		toX, toY = middle(state, "topbarLayout", "search")
+		screen:drag(x, y, toX, toY)
+		screen:draw()
+		test.equal(state.layouts.sidebarLayout?.top?.[7]?.widget, "playlists")
+		done(screen)
+	end)
+
+	test.it("the settings can't be taken out, and there is only one search box", function()
+		local screen, state = editingPlain()
+		local x, y = middle(state, "topbarLayout", "settings")
+		screen:drag(x, y, 640, 330)
+		screen:draw()
+		test.equal(named(state.layouts.topbarLayout?.right), "tasks settings")
+		for at, kind in ipairs(barEdit.KINDS) do
+			if kind.make.widget == "search" then App:act({ type = "barEdit", custom = true, action = "add", kind = at }) end
+		end
+		test.equal(#(state.layouts.playerBar?.center or {}), 1)
+		x, y = middle(state, "topbarLayout", "search")
+		screen:drag(x, y, 640, 330)
+		screen:draw()
+		test.equal(named(state.layouts.topbarLayout?.left), "back forward")
+		done(screen)
+	end)
+
+	test.it("a color and the corners are changed and undone like everything else", function()
+		local screen, state = editingPlain()
+		local service = App.services.appearance
+		screen:click(state.sceneX + 30, state.sceneY + math.floor(screen.window.height * 0.45))
+		test.equal(state.part, "sidebarLayout", "what is under a click is what is changed")
+		local before = service.theme.colors.sidebar
+		App:act({ type = "barEdit", custom = true, action = "color", token = "sidebar", label = "Sidebar" })
+		test.equal(#App.overlays, 2)
+		App:act({ type = "themeColor", token = "sidebar", value = "#123456" })
+		App:act({ type = "dismiss" })
+		test.equal(#App.overlays, 1)
+		App:act({ type = "barEdit", custom = true, action = "style", key = "corners", message = { type = "roundness", value = "square" } })
+		screen:draw()
+		test.equal(service.theme.corners, 0)
+		App:act({ type = "barEdit", custom = true, action = "undo" })
+		test.equal(service.theme.corners, 1)
+		test.equal(service.theme.colors.sidebar, "#123456")
+		App:act({ type = "barEdit", custom = true, action = "undo" })
+		test.equal(service.theme.colors.sidebar, before)
+		App:act({ type = "barEdit", custom = true, action = "redo" })
+		test.equal(service.theme.colors.sidebar, "#123456")
+		-- Every panel there is can be drawn.
+		for name in pairs(require("beat.app.components.skin_editor.options").PARTS) do
+			App:act({ type = "barEdit", custom = true, action = "part", value = name })
+			screen:draw()
+		end
+		App:act({ type = "barEdit", custom = true, action = "cancel" })
+		test.equal(service.theme.colors.sidebar, before)
+		test.equal(fs.read(files.folder() .. "/whole.json"), '{ "name": "Whole" }')
+		done(screen)
+	end)
+
+	test.it("what a skin has in the sidebar and the top bar works, with nothing playing as well", function()
+		local screen = open(1280, 720)
+		local service = App.services.appearance
+		service.files = { files.parse("bar.json", '{ "sidebarLayout": { "top": ["logo", "cover", "text", "progress", "controls", "playlists"], "bottom": [{ "widget": "links", "pages": ["settings"] }] }, "topbarLayout": { "left": [{ "widget": "links", "pages": ["home", "library"] }], "right": ["search", "back"] } }') }
+		themes.setFiles(service.files)
+		service.settings.values.theme = "file:bar"
+		service:screenChanged()
+		service.filesAt = math.huge
+		screen:draw()
+		screen:draw()
+		local found = {} ---@type table<string, { x: number, y: number }>
+		boxes(screen, function(element, x, y, width, height)
+			local message = elements.messages[element.onclick]
+			local kind = type(message) == "table" and message.page?.kind
+			if kind and width > 0 then found[kind] = { x = x + width / 2, y = y + height / 2 } end
+		end)
+		local home, settings = assert(found.home), assert(found.settings)
+		test.truthy(home.y < 64, "the pages are in the top bar")
+		test.truthy(settings.x < 264 and settings.y > 500, "and the settings at the end of the sidebar")
+		screen:click(settings.x, settings.y)
+		test.equal(App.navigator.page.kind, "settings")
+		App.services.playback.player.queue = nil
+		screen:draw()
+		screen:draw()
+		screen:close()
 		themes.setFiles({})
 	end)
 end

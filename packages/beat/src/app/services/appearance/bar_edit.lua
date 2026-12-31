@@ -1,8 +1,11 @@
--- What can be done to a player bar while it is arranged by hand: finding a widget in it, taking one out, putting one in,
--- and where one that is held over the bar would go. Only the layout is changed; nothing here draws.
+-- What can be done to the bars and the sidebar while they are arranged by hand: finding a widget in them, taking one out,
+-- putting one in, and where one that is held over them would go. Only the layout is changed; nothing here draws.
 local widgets = require("beat.app.services.appearance.widgets")
 
 local barEdit = {}
+
+--- What is in each part of the window that can be arranged.
+---@alias beat.SkinLayouts table<beat.WidgetArea, beat.PlayerBarLayout?>
 
 ---@class beat.BarSlot
 ---@field list beat.Widget[] # Where it would go
@@ -23,7 +26,16 @@ barEdit.KINDS = {
 	{ label = "Visualizer", icon = "musicalNote", make = { widget = "visualizer" } },
 	{ label = "Arrow", icon = "chevronUp", make = { widget = "open" } },
 	{ label = "Picture", icon = "library", make = { widget = "picture" } },
-	{ label = "Space", icon = "add", make = { widget = "spacer" } }
+	{ label = "Space", icon = "add", make = { widget = "spacer" } },
+	{ label = "Line", icon = "add", make = { widget = "divider" } },
+	{ label = "Logo", icon = "disc", make = { widget = "logo" } },
+	{ label = "Pages", icon = "home", make = { widget = "links" } },
+	{ label = "Playlists", icon = "playlists", make = { widget = "playlists" } },
+	{ label = "Search", icon = "search", make = { widget = "search" } },
+	{ label = "Back", icon = "chevronLeft", make = { widget = "back" } },
+	{ label = "Forward", icon = "chevronRight", make = { widget = "forward" } },
+	{ label = "Tasks", icon = "queue", make = { widget = "tasks" } },
+	{ label = "Settings", icon = "settings", make = { widget = "settings" } }
 }
 
 local NAMES = { row = "Side by side", stack = "Stacked" }
@@ -61,20 +73,23 @@ local function findIn(list, wanted, parent)
 end
 
 --- The list a widget is in, where in it, and the row or stack whose list that is.
----@param layout beat.PlayerBarLayout
+---@param layouts beat.SkinLayouts
 ---@param wanted beat.Widget
 ---@return beat.Widget[]? list
 ---@return number? index
 ---@return beat.Widget? parent
-function barEdit.find(layout, wanted)
-	for _, group in ipairs(widgets.GROUPS) do
-		local list = layout[group] --[[@as beat.Widget[]?]]
-		if list ~= nil then
-			local found, index, parent = findIn(list, wanted, nil)
-			if found ~= nil then return found, index, parent end
+---@return beat.WidgetArea? area
+function barEdit.find(layouts, wanted)
+	for _, area in ipairs(widgets.ORDER) do
+		for _, group in ipairs(widgets.GROUPS) do
+			local list = layouts[area]?.[group] --[[@as beat.Widget[]?]]
+			if list ~= nil then
+				local found, index, parent = findIn(list, wanted, nil)
+				if found ~= nil then return found, index, parent, area end
+			end
 		end
 	end
-	return nil, nil, nil
+	return nil, nil, nil, nil
 end
 
 ---@param list beat.Widget[]
@@ -98,67 +113,77 @@ end
 
 --- Takes out the rows and stacks that have nothing in them any more and nothing to show without it.
 ---@param list beat.Widget[]
----@param keep beat.Widget[]? # One that something is about to be put in
-local function tidy(list, keep)
+local function tidy(list)
 	for at = #list, 1, -1 do
 		local widget = assert(list[at])
 		if widget.items ~= nil then
-			tidy(widget.items, keep)
-			if widget.items[1] == nil and widget.items ~= keep then table.remove(list, at) end
+			tidy(widget.items)
+			if widget.items[1] == nil then table.remove(list, at) end
 		end
 	end
 end
 
----@param layout beat.PlayerBarLayout
+---@param layouts beat.SkinLayouts
+local function tidyAll(layouts)
+	for _, area in ipairs(widgets.ORDER) do
+		for _, group in ipairs(widgets.GROUPS) do
+			local layout = layouts[area]
+			local list = layout ~= nil and layout[group] --[[@as beat.Widget[]?]] or nil
+			if list ~= nil then tidy(list) end
+		end
+	end
+end
+
+---@param layouts beat.SkinLayouts
 ---@param widget beat.Widget
 ---@return boolean removed
-function barEdit.remove(layout, widget)
-	local list, index = barEdit.find(layout, widget)
+function barEdit.remove(layouts, widget)
+	local list, index = barEdit.find(layouts, widget)
 	if list == nil or index == nil then return false end
 	table.remove(list, index)
-	for _, group in ipairs(widgets.GROUPS) do
-		if layout[group] ~= nil then tidy(layout[group] --[[@as beat.Widget[] ]]) end
-	end
+	tidyAll(layouts)
 	return true
 end
 
 --- Puts a widget where a slot says, out of where it was if it was anywhere.
----@param layout beat.PlayerBarLayout
+---@param layouts beat.SkinLayouts
 ---@param widget beat.Widget
 ---@param slot beat.BarSlot
-function barEdit.move(layout, widget, slot)
+function barEdit.move(layouts, widget, slot)
 	local index = slot.index
-	local list, from = barEdit.find(layout, widget)
+	local list, from = barEdit.find(layouts, widget)
 	if list ~= nil and from ~= nil then
 		table.remove(list, from)
 		if list == slot.list and from < index then index = index - 1 end
 	end
 	table.insert(slot.list, math.min(index, #slot.list + 1), widget)
-	for _, group in ipairs(widgets.GROUPS) do
-		if layout[group] ~= nil then tidy(layout[group] --[[@as beat.Widget[] ]]) end
-	end
+	tidyAll(layouts)
 end
 
---- Adds a new one beside another, or at the end of the middle.
----@param layout beat.PlayerBarLayout
+--- Adds a new one beside another, or where there is most room for one in a part of the window.
+---@param layouts beat.SkinLayouts
 ---@param widget beat.Widget
 ---@param beside beat.Widget?
-function barEdit.add(layout, widget, beside)
+---@param area beat.WidgetArea
+function barEdit.add(layouts, widget, beside, area)
+	local layout = assert(layouts[area])
 	local list, index
-	if beside ~= nil then list, index = barEdit.find(layout, beside) end
-	if list == nil or index == nil or list == layout.behind then
-		if layout.center == nil then layout.center = {} end
-		list, index = layout.center, #layout.center
+	if beside ~= nil then list, index = barEdit.find(layouts, beside) end
+	if list == nil or index == nil or list == layouts.playerBar?.behind then
+		local group = area == "sidebarLayout" and "top" or "center"
+		local own = layout[group] --[[@as beat.Widget[]?]] or {}
+		layout[group] = own
+		list, index = own, #own
 	end
 	table.insert(list, index + 1, widget)
 end
 
 --- Puts a box around a widget, which others can then be put in.
----@param layout beat.PlayerBarLayout
+---@param layouts beat.SkinLayouts
 ---@param widget beat.Widget
 ---@return beat.Widget? box
-function barEdit.wrap(layout, widget)
-	local list, index = barEdit.find(layout, widget)
+function barEdit.wrap(layouts, widget)
+	local list, index = barEdit.find(layouts, widget)
 	if list == nil or index == nil then return nil end
 	local box = { widget = "row", pad = 6, fill = "display", edge = "sunken", items = { widget } } ---@type beat.Widget
 	list[index] = box
@@ -166,10 +191,10 @@ function barEdit.wrap(layout, widget)
 end
 
 --- Takes a box away and leaves what is in it where it is.
----@param layout beat.PlayerBarLayout
+---@param layouts beat.SkinLayouts
 ---@param box beat.Widget
-function barEdit.unwrap(layout, box)
-	local list, index = barEdit.find(layout, box)
+function barEdit.unwrap(layouts, box)
+	local list, index = barEdit.find(layouts, box)
 	if list == nil or index == nil or box.items == nil then return end
 	table.remove(list, index)
 	for at, widget in ipairs(box.items) do table.insert(list, index + at - 1, widget) end
@@ -187,6 +212,19 @@ local function holds(widget, wanted)
 	return false
 end
 
+---@param widget beat.Widget
+---@param area beat.WidgetArea?
+---@return boolean
+local function fits(widget, area)
+	if area == nil then return true end
+	if not widgets.fits(area, widget.widget) then return false end
+	for _, item in ipairs(widget.items or {}) do
+		if not fits(item, area) then return false end
+	end
+	return true
+end
+barEdit.fits = fits
+
 --- How far a point is from a line.
 ---@param slot beat.BarSlot
 ---@param x number
@@ -202,7 +240,7 @@ end
 ---@param boxes beat.BarSpot[]
 ---@param x number
 ---@param y number
----@param held beat.Widget? # One that is being moved, which can't go into itself
+---@param held beat.Widget? # What it is, which can't go into itself
 ---@return beat.BarSlot?
 function barEdit.slotAt(boxes, x, y, held)
 	local best, least = nil, math.huge ---@type beat.BarSlot?, number
@@ -217,7 +255,7 @@ function barEdit.slotAt(boxes, x, y, held)
 	end
 	for _, spot in ipairs(boxes) do
 		local list = spot.items
-		if list ~= nil and (held == nil or not holds(held, list)) then
+		if list ~= nil and (held == nil or not holds(held, list) and fits(held, spot.area)) then
 			local size = spot.width * spot.height
 			local last ---@type beat.BarSpot?
 			local index = 1

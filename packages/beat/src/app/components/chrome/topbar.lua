@@ -7,6 +7,8 @@ local iconGlyph = require("beat-ui.icon").glyph
 local cache = require("beat-ui.cache")
 local metrics = require("beat.app.components.helpers.metrics")
 local searchField = require("beat.app.components.search_field")
+local playerBar = require("beat.app.components.chrome.player_bar")
+local places = require("beat.app.components.chrome.bar_places")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local memo = wonderland.memo
@@ -154,6 +156,8 @@ end
 ---@class beat.components.chrome.TopbarProps
 ---@field width number # The window's width
 ---@field ui beat.ui.Context
+---@field side number? # The sidebar's
+---@field isArranged boolean?
 
 -- The inputs the top bar's memoized buttons are built from. The search field between them makes
 -- the input element, so it stays fresh; the static controls around it are kept across frames.
@@ -220,12 +224,69 @@ local function buildTasks()
 end
 
 ---@param app beat.App
+---@param ctx beat.ui.Context
+---@param width number
+---@param short boolean
+---@return wonderland.Element
+local function searchView(app, ctx, width, short)
+	return searchField.view(ctx, searchFieldOf(app.services.search.query, width, short and "Search" or "Search artists, albums, tracks", app.registry:searchButton()))
+end
+
+-- The same things where a skin has put them, in the top bar or anywhere else.
+playerBar.draws("search", function(app, ctx, place) return searchView(app, ctx, place.width, place.width < app.services.appearance.theme:px(250)) end)
+playerBar.draws("back", function(app, ctx, place, key) return navButton(ctx, place.width, "chevronLeft", BACK, #app.navigator.history > 0, key) end)
+playerBar.draws("forward", function(app, ctx, place, key) return navButton(ctx, place.width, "chevronRight", FORWARD, #app.navigator.future > 0, key) end)
+playerBar.draws("settings", function(_, ctx, place, key) return ui.iconButton(ctx, { name = "settings", size = place.width, onClick = OPEN_SETTINGS, key = key }) end)
+playerBar.draws("tasks", function(app, ctx, place)
+	if #app.services.tasks:tasks() == 0 then return nil end
+	return tasksButton(app, ctx, place.width)
+end)
+
+--- Where a skin has everything in the top bar.
+---@param app beat.App
+---@param width number # The bar's own
+---@param windowWidth number
+---@param layout beat.PlayerBarLayout
+---@param hasTasks boolean
+---@return beat.BarPlaces
+function topbar.places(app, width, windowWidth, layout, hasTasks)
+	local inset = metrics.topbarInset(app, windowWidth)
+	return places.of(app.services.appearance.theme, width, layout, { height = metrics.topbarHeight(app, windowWidth) - inset, padding = metrics.pad(app, windowWidth), isPlain = true, noTasks = not hasTasks })
+end
+
+--- The bar with what a skin puts in it.
+---@param app beat.App
+---@param props beat.components.chrome.TopbarProps
+---@param layout beat.PlayerBarLayout
+---@return wonderland.Element
+local function laidOut(app, props, layout)
+	local ctx, theme = props.ui, app.services.appearance.theme
+	local width = props.width - (props.side or metrics.sidebarWidth(app, props.width))
+	-- While it is arranged by hand everything in it is there to be taken hold of.
+	local hasTasks = props.isArranged == true or #app.services.tasks:tasks() > 0
+	local cache_ = theme:cache()
+	local kept = cache_.topbarPlaces --[[@as { width: number, window: number, hasTasks: boolean, placed: beat.BarPlaces, box: wonderland.StyleBuilder }?]]
+	if kept == nil or kept.width ~= width or kept.window ~= props.width or kept.hasTasks ~= hasTasks then
+		local placed = topbar.places(app, width, props.width, layout, hasTasks)
+		local box = sty():w(width):h(placed.height)
+		if theme.colors.topbar ~= nil then theme:fill(box, "topbar", true) end
+		kept = { width = width, window = props.width, hasTasks = hasTasks, placed = placed, box = box }
+		cache_.topbarPlaces = kept
+	end
+	local bar = div():style(kept.box)
+	if theme.colors.topbar ~= nil then ui.edge(bar, ctx:edge("panels")) end
+	playerBar.widgets(app, ctx, "topbarLayout", kept.placed, width, bar)
+	return bar
+end
+
+---@param app beat.App
 ---@param props beat.components.chrome.TopbarProps
 ---@return wonderland.Element
 function topbar.view(app, props)
 	local width = props.width
 	local ctx = props.ui
 	local theme = app.services.appearance.theme
+	if theme.topbarLayout ~= nil then return laidOut(app, props, theme.topbarLayout) end
 	local available = metrics.contentWidth(app, width)
 	local tasks = app.services.tasks:tasks()
 	local hasTasks = #tasks > 0
@@ -353,13 +414,11 @@ function topbar.view(app, props)
 	local settingsButton = memo("topbar.settings", settingsRecord, buildSettings)
 	local tasksButtonElement = hasTasks and memo("topbar.tasks", tasksRecord, buildTasks) or nil
 
-	local search = app.services.search.query
-	local placeholder = metrics.units(app, width) < 480 and "Search" or "Search artists, albums, tracks"
 	local leftBox = cache.of(ctx, leftStyle, "topbarLeft", leftWidth, pillHeight) --[[@as wonderland.StyleBuilder]]
 	local left = div():style(leftBox):children(
 		backButton,
 		forwardButton,
-		searchField.view(ctx, searchFieldOf(search, searchWidth, placeholder, app.registry:searchButton()))
+		searchView(app, ctx, searchWidth, metrics.units(app, width) < 480)
 	)
 
 	local rightBox = cache.of(ctx, rightStyle, "topbarRight", rightWidth, pillHeight) --[[@as wonderland.StyleBuilder]]

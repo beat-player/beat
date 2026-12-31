@@ -444,8 +444,9 @@ end
 
 ---@param app beat.App
 ---@param window wonderland.RenderWindow
+---@param isArranged boolean? # It is the one in the middle of the skin editor
 ---@return wonderland.Element
-function shell.view(app, window)
+function shell.view(app, window, isArranged)
 	local theme = app.services.appearance.theme
 	local assets = app.assets
 	if assets ~= nil then app.services.covers:use(assets) end
@@ -581,7 +582,7 @@ function shell.view(app, window)
 	if mobile then
 		main:children(body)
 	else
-		chromeProps.width, chromeProps.ui = width, uiCtx
+		chromeProps.width, chromeProps.ui, chromeProps.side, chromeProps.isArranged = width, uiCtx, side, isArranged == true
 		main:children(topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]]))
 		main:children(body)
 	end

@@ -8,9 +8,9 @@ local settingsList = require("beat.app.components.settings_list")
 local slider = require("beat.app.components.slider")
 local themePicture = require("beat.app.components.theme_picture")
 local themeParts = require("beat.app.components.theme_parts")
+local themeColors = require("beat.app.components.theme_colors")
 local systemTheme = require("beat.app.services.appearance.system")
 local themeModule = require("beat.app.services.appearance.theme")
-local tone = require("beat.app.services.appearance.tone")
 local ThemeInstall = require("beat.app.services.appearance.theme_install")
 local platform = require("beat.platform")
 local pointerOff = require("beat.app.components.helpers.pointer_off")
@@ -93,38 +93,6 @@ local TURNS = {
 if systemTheme.supported then
 	TURNS[3] = { label = "With the system", value = "system", message = { type = "themeAuto", by = "system" } }
 end
-
--- What a theme is made of, in the words for where it is seen.
-local TOKENS = {
-	{ "bg", "Page" },
-	{ "sidebar", "Sidebar" },
-	{ "topbar", "Top bar" },
-	{ "buttonText", "Button text" },
-	{ "current", "Current page" },
-	{ "frame", "Frame" },
-	{ "display", "Display" },
-	{ "displayText", "Display text" },
-	{ "stripe", "Every other row" },
-	{ "edgeLight", "Light edge" },
-	{ "edgeDark", "Dark edge" },
-	{ "bar", "Player bar" },
-	{ "surface", "Cards" },
-	{ "elevated", "Dialogs" },
-	{ "menu", "Menus" },
-	{ "button", "Buttons" },
-	{ "buttonHover", "Buttons, hovered" },
-	{ "play", "Play buttons" },
-	{ "field", "Text boxes" },
-	{ "hover", "Hovered" },
-	{ "active", "Selected" },
-	{ "text", "Text" },
-	{ "muted", "Soft text" },
-	{ "faint", "Faint text" },
-	{ "border", "Lines" },
-	{ "danger", "Errors" },
-	{ "success", "Success" },
-	{ "warning", "Warnings" }
-}
 
 -- The field a theme's name is typed in, in the place of the name.
 local NAME_FIELD = "themeName"
@@ -497,26 +465,6 @@ local function accentRow(kit)
 	})
 end
 
--- What each color is called, to say which one another is the same as.
----@type table<string, string>
-local TOKEN_NAMES = {}
-for _, token in ipairs(TOKENS) do TOKEN_NAMES[assert(token[1])] = assert(token[2]) end
-
---- What a color is made of, in words.
----@param file beat.ThemeFile
----@param token string
----@return string
-local function madeOf(file, token)
-	local stops = file.gradients[token]
-	if stops ~= nil then return "Gradient, " .. #stops .. " colors" end
-	local made = file.tones[token]
-	if made ~= nil then return tone.describe(made) end
-	local colour = file.palette[token]
-	if colour ~= nil then return colour:sub(1, 7) end
-	if themeModule.follows(token) == nil then return token == "topbar" and "Same as page" or "Not used" end
-	return "Same as " .. (TOKEN_NAMES[themeModule.follows(token) or ""] or ""):lower()
-end
-
 --- Every color of a theme someone made, each opening the picker on itself.
 ---@param kit beat.pages.ThemesKit
 ---@param file beat.ThemeFile
@@ -541,10 +489,10 @@ local function colorsItem(kit, file)
 	local nameStyle = theme:s():w(words):h(nameHeight):text(theme:type("sm")):weight("medium"):fg(theme:color("text")):ellipsis()
 	local madeStyle = theme:s():w(words):h(madeHeight):text(theme:type("xs")):fg(theme:color("muted")):ellipsis()
 	local rows, height = {}, padY * 2
-	for first = 1, #TOKENS, columns do
+	for first = 1, #themeColors.list, columns do
 		local cells = {}
-		for at = first, math.min(first + columns - 1, #TOKENS) do
-			local token = assert(TOKENS[at])
+		for at = first, math.min(first + columns - 1, #themeColors.list) do
+			local token = assert(themeColors.list[at])
 			local name, label = assert(token[1]), assert(token[2])
 			cells[#cells + 1] = div()
 				:style(cell()):hover(cell(theme:color("hover", 0.6)))
@@ -556,7 +504,7 @@ local function colorsItem(kit, file)
 					),
 					div():style(sty():column():w(words):h(nameHeight + madeHeight)):children(
 						text(label):style(nameStyle),
-						text(madeOf(file, name)):style(madeStyle)
+						text(themeColors.describe(file, name)):style(madeStyle)
 					)
 				)
 		end
@@ -683,7 +631,7 @@ local function customize(kit)
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)
 	if file ~= nil then
-		if not kit.ctx.mobile then rows[#rows + 1] = buttonRow(kit, "Player bar", "Skin editor", EDIT_BAR, "Drag what you want in it into place") end
+		if not kit.ctx.mobile then rows[#rows + 1] = buttonRow(kit, "Skin editor", "Open", EDIT_BAR, "Move what is in the window around, and color it as you see it") end
 		rows[#rows + 1] = colorsItem(kit, file)
 	else
 		rows[#rows + 1] = buttonRow(kit, "Colors", "Make a copy", CREATE, "The built-in skins keep theirs. Copy this one to change them, the player bar and the style of each part.")
