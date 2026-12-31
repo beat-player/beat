@@ -148,6 +148,8 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		want = own or isColumn and around.inner or theme:px(TEXT_WIDTH)
 		least = math.min(want, theme:px(TEXT_LEAST))
 		height = theme:type(type(widget.size) == "string" and widget.size --[[@as string]] or "base")
+		local numbers = widget.digits and theme:image("digits") or nil
+		if numbers ~= nil then height = math.floor(numbers.height * numbers.scale + 0.5) end
 	elseif kind == "progress" then
 		least = theme:px(PROGRESS_LEAST)
 		want, grows = math.max(least, own or 0), own == nil

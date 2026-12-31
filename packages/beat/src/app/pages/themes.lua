@@ -26,6 +26,8 @@ local PICK = { type = "themePick" }
 local CREATE = { type = "createTheme" }
 ---@type beat.EditSkinMessage
 local EDIT = { type = "editSkin" }
+---@type beat.ShareSkinMessage
+local SHARE = { type = "shareSkin" }
 ---@type beat.EditSkinMessage
 local NEW = { type = "editSkin", isNew = true }
 ---@type beat.AnyMessage
@@ -114,7 +116,7 @@ function themes.dropHint() return THEME_DROP end
 ---@return boolean
 function themes.drop(app, _page, paths)
 	for _, path in ipairs(paths) do
-		if fs.isfile(path) and path:sub(-5):lower() == ".json" then
+		if fs.isfile(path) and (path:sub(-5):lower() == ".json" or path:sub(-4):lower() == ".zip") then
 			app:act({ type = "themeImport", path = path })
 			return true
 		end
@@ -123,7 +125,7 @@ function themes.drop(app, _page, paths)
 			return true
 		end
 	end
-	app:act({ type = "toast", text = "Drop a .json skin file or a picture", tone = "error" })
+	app:act({ type = "toast", text = "Drop a skin, a .zip or a .json, or a picture", tone = "error" })
 	return true
 end
 
@@ -294,11 +296,14 @@ local function current(kit, card)
 		buttons:children(ui.button(ctx, { label = isOwn and "New skin" or "Make a copy", onClick = CREATE, height = high, width = math.min(words - (isOwn and theme:px(92) or 0), theme:px(150)) }))
 	else
 		buttons:children(ui.button(ctx, { label = isOwn and "Edit skin" or "Copy and edit", icon = "edit", variant = "primary", onClick = EDIT, height = high, width = theme:px(170), key = "themes.edit" }))
-		if words > theme:px(430) then
+		if words > theme:px(isOwn and 520 or 430) then
 			buttons:children(text(isOwn and "Ctrl+Shift+S, from anywhere" or "beat's own stay as they are"):style(theme:s():text(theme:type("sm")):fg(theme:color("faint"))))
 		end
 	end
 	if isOwn then
+		if not ctx.mobile and not platform.web then
+			buttons:children(ui.button(ctx, { label = "Share", onClick = SHARE, height = high, width = theme:px(84), key = "themes.share" }))
+		end
 		buttons:children(ui.button(ctx, { label = "Remove", variant = "quiet", onClick = { type = "open", overlay = "theme_delete", theme = card.id }, height = high, width = theme:px(84), key = "themes.remove" }))
 	end
 	local line = math.ceil(theme:type("sm") * 1.4)
@@ -905,7 +910,7 @@ local function adding(kit, page)
 				ui.field(kit.ctx, {
 					name = "themeUrl",
 					value = page.state.url or "",
-					placeholder = "https://example.com/theme.json",
+					placeholder = "https://example.com/skin.zip",
 					oninput = handler.url,
 					onsubmit = handler.install,
 					width = fieldWidth

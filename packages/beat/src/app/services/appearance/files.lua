@@ -38,6 +38,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field trackArtists boolean?
 ---@field compactLists boolean?
 ---@field icons string? # The folder its icons are in, in the one of the themes
+---@field images table<string, beat.SkinImage?>? # What it draws itself
 ---@field iconTint boolean? # False for icons in colors of their own
 ---@field playButtons boolean?
 ---@field press ("ripple"|"glow"|"sink"|"none")?
@@ -63,6 +64,65 @@ end
 local function within(value, least, most)
 	if type(value) ~= "number" or value ~= value then return nil end
 	return math.max(least, math.min(most, value))
+end
+
+--- What a skin says of the pictures it draws the app with.
+---@param said unknown
+---@param wrong fun(text: string)
+---@return table<string, beat.SkinImage?>?
+local function readImages(said, wrong)
+	if type(said) ~= "table" then
+		wrong('"images" should be a list like { "buttons": "button.png" }')
+		return nil
+	end
+	local made = {} ---@type table<string, beat.SkinImage?>
+	for name, entry in pairs(said --[[@as table<unknown, unknown>]]) do
+		local fields = (type(entry) == "table" and entry or { file = entry }) --[[@as table<string, unknown>]]
+		if type(name) ~= "string" or not theme.isImage(name) then
+			wrong('Nothing called "' .. tostring(name) .. '" can have an image')
+		elseif not theme.isPicture(fields.file) then
+			wrong('The image of "' .. name .. '" should be the name of a file in the skins folder')
+		else
+			local own = { file = fields.file } ---@type beat.SkinImage
+			local slice = fields.slice
+			if type(slice) == "number" then slice = { slice, slice, slice, slice } end
+			if slice ~= nil then
+				local sides = {} ---@type number[]
+				for at = 1, 4 do sides[at] = type(slice) == "table" and within(slice[at], 0, 1024) or nil end
+				if #sides == 4 then own.slice = sides else wrong('The "slice" of "' .. name .. '" should be a number, or four: left, top, right and bottom') end
+			end
+			if fields.pressed ~= nil then
+				if theme.isPicture(fields.pressed) then own.pressed = fields.pressed --[[@as string]] else wrong('The "pressed" of "' .. name .. '" should be the name of a file in the skins folder') end
+			end
+			if fields.scale ~= nil then
+				own.scale = within(fields.scale, 0.1, 8)
+				if own.scale == nil then wrong('The "scale" of "' .. name .. '" should be a number') end
+			end
+			if type(fields.pixels) == "boolean" then own.pixels = fields.pixels end
+			made[name] = own
+		end
+	end
+	return made
+end
+
+--- The pictures a skin draws with, as its file says them.
+---@param images table<string, beat.SkinImage?>
+---@return string
+function files.writeImages(images)
+	local names = {} ---@type string[]
+	for name in pairs(images) do names[#names + 1] = name end
+	table.sort(names)
+	local lines = {} ---@type string[]
+	for at, name in ipairs(names) do
+		local own = assert(images[name])
+		local parts = { '"file": ' .. json.encode(own.file) }
+		if own.pressed ~= nil then parts[#parts + 1] = '"pressed": ' .. json.encode(own.pressed) end
+		if own.slice ~= nil then parts[#parts + 1] = '"slice": [' .. table.concat(own.slice, ", ") .. "]" end
+		if own.scale ~= nil then parts[#parts + 1] = '"scale": ' .. own.scale end
+		if own.pixels ~= nil then parts[#parts + 1] = '"pixels": ' .. tostring(own.pixels) end
+		lines[at] = '\t\t"' .. name .. '": { ' .. table.concat(parts, ", ") .. " }"
+	end
+	return lines[1] ~= nil and "{\n" .. table.concat(lines, ",\n") .. "\n\t}" or "{}"
 end
 
 --- One theme from what its file holds.
@@ -221,6 +281,7 @@ function files.from(id, name, data)
 	if data.icons ~= nil and data.icons ~= "" then
 		if theme.isPicture(data.icons) then made.icons = data.icons --[[@as string]] else wrong('"icons" should be the name of a folder or a font in the themes folder') end
 	end
+	if data.images ~= nil then made.images = readImages(data.images, wrong) end
 	for _, area in ipairs(widgets.ORDER) do
 		if data[area] ~= nil then made[area] = widgets.parse(data[area], wrong, area) end
 	end
@@ -448,6 +509,7 @@ function files.create(from, accent, scale, said)
 		'		"accent": "' .. accent .. '",'
 	}
 	if from.icons ~= nil then table.insert(lines, #lines - 1, '	"icons": ' .. json.encode(from.icons) .. ',\n	"iconTint": ' .. tostring(from.iconTint) .. ",") end
+	if next(from.images) ~= nil then table.insert(lines, #lines - 1, '	"images": ' .. files.writeImages(from.images) .. ",") end
 	for _, area in ipairs(widgets.ORDER) do
 		local layout = from[area] --[[@as beat.PlayerBarLayout?]]
 		if layout ~= nil then table.insert(lines, #lines - 1, '	"' .. area .. '": ' .. widgets.write(layout) .. ",") end

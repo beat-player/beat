@@ -203,27 +203,29 @@ local SIDES = { { "Left", nil }, { "Center", "center" }, { "Right", "end" } }
 ---@field colors string[]
 ---@field style string? # Its corners and lines, by what the theme calls them
 ---@field area beat.WidgetArea?
+---@field images string[]? # And what of it can be drawn
 
 ---@type table<string, beat.components.SkinPart>
 options.PARTS = {
-	page = { label = "Page", colors = { "bg", "text", "muted", "faint", "border" } },
-	sidebarLayout = { label = "Sidebar", colors = { "sidebar", "current" }, area = "sidebarLayout" },
-	topbarLayout = { label = "Top bar", colors = { "topbar" }, area = "topbarLayout" },
-	playerBar = { label = "Player bar", colors = { "bar" }, area = "playerBar" },
-	buttons = { label = "Buttons", colors = { "button", "buttonHover", "buttonText" }, style = "buttons" },
-	play = { label = "Play buttons", colors = { "play" }, style = "play" },
-	fields = { label = "Text boxes", colors = { "field" }, style = "fields" },
+	page = { label = "Page", colors = { "bg", "text", "muted", "faint", "border" }, images = { "page" } },
+	sidebarLayout = { label = "Sidebar", colors = { "sidebar", "current" }, images = { "sidebar" }, area = "sidebarLayout" },
+	topbarLayout = { label = "Top bar", colors = { "topbar" }, images = { "topbar" }, area = "topbarLayout" },
+	playerBar = { label = "Player bar", colors = { "bar" }, images = { "bar" }, area = "playerBar" },
+	buttons = { label = "Buttons", colors = { "button", "buttonHover", "buttonText" }, images = { "buttons", "primary" }, style = "buttons" },
+	play = { label = "Play buttons", colors = { "play" }, images = { "play" }, style = "play" },
+	fields = { label = "Text boxes", colors = { "field" }, images = { "fields" }, style = "fields" },
 	covers = { label = "Covers", colors = {}, style = "covers" },
-	rows = { label = "Rows and links", colors = { "current", "hover", "active", "stripe" }, style = "rows" },
-	cards = { label = "Cards", colors = { "surface" }, style = "cards" },
-	menus = { label = "Menus", colors = { "menu" }, style = "menus" },
-	dialogs = { label = "Dialogs", colors = { "elevated" }, style = "dialogs" },
+	rows = { label = "Rows and links", colors = { "current", "hover", "active", "stripe" }, images = { "rows" }, style = "rows" },
+	cards = { label = "Cards", colors = { "surface" }, images = { "cards" }, style = "cards" },
+	menus = { label = "Menus", colors = { "menu" }, images = { "menus" }, style = "menus" },
+	dialogs = { label = "Dialogs", colors = { "elevated" }, images = { "dialogs" }, style = "dialogs" },
 	controls = { label = "Switches and choices", colors = {}, style = "controls" },
-	displays = { label = "Displays", colors = { "display", "displayText" } },
+	displays = { label = "Displays", colors = { "display", "displayText" }, images = { "display", "digits" } },
+	sliders = { label = "Sliders", colors = {}, images = { "sliderTrack", "sliderFill", "sliderThumb" } },
 	panels = { label = "Panels and edges", colors = { "frame", "edgeLight", "edgeDark" }, style = "panels" },
 	messages = { label = "Warnings", colors = { "danger", "warning", "success" } }
 }
-local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "controls", "displays", "panels", "messages" }
+local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "controls", "displays", "panels", "messages" }
 -- Which of those says how a widget looks.
 local LOOKS = { controls = "play", links = "rows", playlists = "rows", search = "fields" }
 
@@ -384,6 +386,33 @@ local function whole(kit)
 	for _, name in ipairs(ORDER) do opens(kit, assert(options.PARTS[name]).label, nil, edit("part", { value = name })) end
 end
 
+-- What each of the pictures a skin can draw with is called.
+---@type table<string, string>
+local IMAGE_NAMES = {
+	buttons = "Image", primary = "Main button image", sliderTrack = "Line image", sliderFill = "Filled image", sliderThumb = "Handle image", digits = "Numbers image",
+	page = "Frame image"
+}
+local HAS_PRESSED = { buttons = true, primary = true, play = true }
+
+--- What something is drawn with, and how that is cut.
+---@param kit beat.components.SkinEditorKit
+---@param name string
+local function imageRows(kit, name)
+	local own = kit.app.services.appearance.file?.images?.[name]
+	local label = IMAGE_NAMES[name] or "Image"
+	opens(kit, label, own ~= nil and own.file:match("([^/]+)$") or "None", edit("image", { name = name, key = "file" }))
+	if own == nil then return end
+	if HAS_PRESSED[name] then opens(kit, "While pressed", own.pressed ~= nil and own.pressed:match("([^/]+)$") or "The same", edit("image", { name = name, key = "pressed" })) end
+	if name ~= "sliderThumb" and name ~= "digits" then
+		slide(kit, "Corners that keep their size", name .. "slice", own.slice?.[1] or 0, 0, 64, function(to) return edit("imageSet", { name = name, key = "slice", value = to > 0 and { to, to, to, to } or nil }) end,
+			own.slice == nil and "a third" or nil)
+	end
+	slide(kit, "Size", name .. "scale", math.floor((own.scale or 1) * 100 + 0.5), 25, 400, function(to) return edit("imageSet", { name = name, key = "scale", value = to ~= 100 and to / 100 or nil }) end,
+		math.floor((own.scale or 1) * 100 + 0.5) .. "%", 25)
+	switch(kit, "Sharp pixels", own.pixels == true, edit("imageSet", { name = name, key = "pixels", value = own.pixels ~= true or nil }))
+	opens(kit, "Remove the image", nil, edit("imageSet", { name = name }))
+end
+
 --- One part of the skin.
 ---@param kit beat.components.SkinEditorKit
 ---@param name string
@@ -411,6 +440,7 @@ local function ofPart(kit, name)
 		pick(kit, "Side", "align", layout.align or "center", { { "Left", "start" }, { "Center", "center" }, { "Right", "end" } })
 	end
 	if part.style ~= nil then partStyle(kit, part.style) end
+	for _, image in ipairs(part.images or {}) do imageRows(kit, image) end
 	if name == "covers" then
 		switch(kit, "Play buttons on them", theme.coverPlay, style("coverPlay", { type = "coverPlay", value = not theme.coverPlay }))
 		switch(kit, "Round artist pictures", theme.roundArtists, style("roundArtists", { type = "roundArtists", value = not theme.roundArtists }))
@@ -457,6 +487,7 @@ function options.fill(kit)
 				onsubmit = function() return edit("moved") end
 			}), tall)
 		end
+		if theme.images.digits ~= nil then switch(kit, "Numbers from the skin", widget.digits == true, edit("set", { key = "digits", value = widget.digits ~= true or nil })) end
 		pick(kit, "Letters", "size", widget.size or "base", { { "XS", "xs" }, { "S", "sm" }, { "M", "base" }, { "L", "lg" }, { "XL", "xl" }, { "XXL", "xxl" } })
 		pick(kit, "Weight", "weight", widget.weight, { { "Normal", nil }, { "Medium", "semibold" }, { "Bold", "bold" } })
 		pick(kit, "Color", "color", widget.color ~= "text" and widget.color or nil, COLOURS)

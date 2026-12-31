@@ -1,6 +1,7 @@
 -- Bringing a theme in from somewhere else -- a link, a file on this device -- and taking one out. The
 -- appearance service has the themes; this has what it takes to fetch one.
 local fs = require("fs")
+local threading = require("threading")
 local path = require("path")
 local trash = require("beat.trash")
 local files = require("beat.app.services.appearance.files")
@@ -9,6 +10,8 @@ local metrics = require("beat.app.components.helpers.metrics")
 
 -- How often an open file dialog is checked for an answer.
 local PICK_INTERVAL = 0.25
+-- And a thread that is on a zip.
+local WORK_INTERVAL = 0.05
 
 -- A theme is a page of text. Anything this long is something else.
 local MOST_BYTES = 256 * 1024
@@ -23,6 +26,7 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field picturePick fun(self: beat.ThemeInstallService, message: beat.PicturePickMessage)
 ---@field pictureImport fun(self: beat.ThemeInstallService, message: beat.PictureImportMessage)
 ---@field editSkin fun(self: beat.ThemeInstallService, message: beat.EditSkinMessage)
+---@field shareSkin fun(self: beat.ThemeInstallService)
 ---@field themeRemove fun(self: beat.ThemeInstallService, message: beat.ThemeRemoveMessage)
 
 ---@class beat.ThemeInstallService: beat.Service
@@ -33,6 +37,8 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field toasts beat.ToastsService
 ---@field window fun(): winit.Window?
 ---@field pick beat.FolderPick?
+---@field sharing beat.ThemeFile? # The skin a folder is being chosen for
+---@field worker { handle: threading.Handle, isPacking: boolean, temporary: string? }? # A skin that is being zipped or opened
 ---@field isPicture boolean? # Whether that is for a picture
 ---@field isForBar boolean? # Which is for the player bar, rather than behind the window
 local ThemeInstall = {}
@@ -79,11 +85,62 @@ function ThemeInstall:add(from, bytes)
 	self.toasts:show("Added " .. made.name, "info")
 end
 
+--- Opens a skin that is one file, with all it draws with, on a thread.
+---@param from string # What it is called, which its own file will be
+---@param file string # Where it is
+---@param temporary string? # The same, when it is only there for this
+function ThemeInstall:unpack(from, file, temporary)
+	if self.worker ~= nil then return end
+	local name = (files.nameFor((from:gsub("%.[zZ][iI][pP]$", ""))) or "skin.json"):gsub("%.json$", "")
+	local folder = files.folder()
+	self.worker = {
+		isPacking = false, temporary = temporary,
+		handle = threading.spawn(function() return require("beat.app.services.appearance.skin_archive").unpack(file, folder, name) end)
+	}
+end
+
+--- Makes one file of a skin.
+---@param skin beat.ThemeFile
+---@param into string
+function ThemeInstall:pack(skin, into)
+	if self.worker ~= nil then return end
+	-- What was changed a moment ago is in it too.
+	self.appearance:flush()
+	local folder, file, name = files.folder(), skin.file, skin.name
+	self.worker = {
+		isPacking = true,
+		handle = threading.spawn(function() return require("beat.app.services.appearance.skin_archive").pack(folder, file, into, name) end)
+	}
+end
+
+--- Takes what the thread came to.
+---@return boolean changed
+function ThemeInstall:finish()
+	local worker = assert(self.worker)
+	if not worker.handle:done() then return false end
+	self.worker = nil
+	local ok, made, problem = pcall(worker.handle.join, worker.handle)
+	if worker.temporary ~= nil then fs.delete(worker.temporary) end
+	if not ok or type(made) ~= "string" then
+		self.toasts:show(ok and type(problem) == "string" and problem or worker.isPacking and "Couldn't save the skin" or "Couldn't add that skin", "error")
+	elseif worker.isPacking then
+		self.toasts:show("Saved " .. path.basename(made), "info")
+	else
+		self.appearance:readFiles()
+		local file = self.appearance:fileFor("file:" .. made:gsub("%.json$", ""))
+		if file ~= nil then
+			self.app:act({ type = "theme", name = file.id })
+			self.toasts:show("Added " .. file.name, "info")
+		end
+	end
+	return true
+end
+
 ---@param url string
 function ThemeInstall:install(url)
 	local address = rawAddress(url:match("^%s*(.-)%s*$") or "")
 	if not address:match("^https?://[^/]+/.") then
-		self.toasts:show("Paste a link to a .json skin file", "error")
+		self.toasts:show("Paste a link to a skin, a .zip or a .json", "error")
 		return
 	end
 	self.http:request({
@@ -91,6 +148,12 @@ function ThemeInstall:install(url)
 		onDone = function(response)
 			if response.status ~= 200 or response.body == nil then
 				self.toasts:show("Couldn't download that skin", "error")
+				return
+			end
+			if response.body:sub(1, 2) == "PK" then
+				local temporary = os.tmpname() .. "-beat-skin.zip"
+				fs.write(temporary, response.body)
+				self:unpack(address, temporary, temporary)
 				return
 			end
 			self:add(address, response.body)
@@ -105,6 +168,7 @@ function ThemeInstall:importFile(file)
 		self.toasts:show("Couldn't read " .. path.basename(file), "error")
 		return
 	end
+	if bytes:sub(1, 2) == "PK" then return self:unpack(file, file) end
 	self:add(file, bytes)
 end
 
@@ -158,6 +222,17 @@ function ThemeInstall:remove(id)
 		self.toasts:show("Couldn't remove " .. file.name, "error")
 		return
 	end
+	-- What it brought with it goes too, unless a copy of it still draws with that.
+	local stem = file.file:gsub("%.json$", "")
+	local folder = path.join(files.folder(), stem)
+	if fs.isdir(folder) then
+		local isUsed = false
+		for _, other in ipairs(self.appearance.files) do
+			local bytes = other.plugin == nil and other.id ~= id and files.bytes(other.file) or nil
+			isUsed = isUsed or bytes ~= nil and bytes:find('"' .. stem .. "/", 1, true) ~= nil
+		end
+		if not isUsed then trash.delete(folder) end
+	end
 	if self.appearance.settings.values.theme == id then
 		self.app:act({ type = "theme", name = self.appearance.theme.isDark and "night" or "day" })
 	end
@@ -168,25 +243,35 @@ end
 ---@return boolean changed
 ---@return boolean|number busy
 function ThemeInstall:step()
+	local isChanged, isBusy = false, false
+	if self.worker ~= nil then
+		isChanged = self:finish()
+		isBusy = self.worker ~= nil
+	end
 	local pick = self.pick
-	if pick == nil then return false, false end
+	if pick == nil then return isChanged, isBusy and WORK_INTERVAL end
 	local chosen, status = Picker.poll(pick)
-	if chosen == nil and status == nil then return false, PICK_INTERVAL end
+	if chosen == nil and status == nil then return isChanged, isBusy and WORK_INTERVAL or PICK_INTERVAL end
 	self.pick = nil
+	local sharing = self.sharing
+	self.sharing = nil
 	if chosen ~= nil then
-		if self.isPicture then self:importPicture(chosen) else self:importFile(chosen) end
+		if sharing ~= nil then self:pack(sharing, chosen) elseif self.isPicture then self:importPicture(chosen) else self:importFile(chosen) end
 	elseif status == "no-picker" then
 		self.toasts:show("No file picker is available on this device", "error")
 	elseif status == "failed" then
 		self.toasts:show("Could not read that file", "error")
 	end
-	return true, false
+	return true, self.worker ~= nil and WORK_INTERVAL or false
 end
 
 function ThemeInstall:close()
 	local pick = self.pick
 	self.pick = nil
 	if pick ~= nil then Picker.cancel(pick) end
+	local worker = self.worker
+	self.worker = nil
+	if worker ~= nil then pcall(worker.handle.join, worker.handle) end
 end
 
 ThemeInstall.on = {
@@ -199,7 +284,7 @@ ThemeInstall.on = {
 		self.isPicture = false
 		self.pick = Picker.startFile(self.window(), {
 			title = "Choose a skin",
-			filters = { { name = "Skins", extensions = { "json" } } }
+			filters = { { name = "Skins", extensions = { "zip", "json" } } }
 		})
 	end,
 	---@param self beat.ThemeInstallService
@@ -217,6 +302,14 @@ ThemeInstall.on = {
 	pictureImport = function(self, message)
 		self.isForBar = false
 		self:importPicture(message.path)
+	end,
+	--- Makes one file of the skin that is on, to send to someone, where the person says.
+	---@param self beat.ThemeInstallService
+	shareSkin = function(self)
+		local file = self.appearance.file
+		if self.pick ~= nil or self.worker ~= nil or file == nil or file.plugin ~= nil then return end
+		self.sharing = file
+		self.pick = Picker.start(self.window(), { title = "Choose where to save " .. file.name })
 	end,
 	--- Opens the editor on the skin that is on, or on another. One that is not anyone's own is copied first, and the
 	--- copy is what is edited.

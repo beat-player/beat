@@ -22,6 +22,7 @@ widgets.MOST = 40
 ---@field align string?
 ---@field show string?
 ---@field weight string?
+---@field digits boolean? # Written with the numbers the skin drew
 ---@field color string?
 ---@field buttons string[]?
 ---@field thickness number?
@@ -205,7 +206,7 @@ local SIDE = { start = true, center = true, ["end"] = true }
 local RULES = {
 	cover = { size = { 16, 400 } },
 	text = {
-		show = shown, width = width, align = SIDE, color = colour,
+		show = shown, digits = boolean, width = width, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true },
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
@@ -231,7 +232,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -500, 500 }
 -- In what order they are written.
-local ORDER = { "show", "file", "buttons", "pages", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
+local ORDER = { "show", "file", "digits", "buttons", "pages", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown

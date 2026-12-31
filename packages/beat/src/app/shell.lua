@@ -11,6 +11,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local sidebar = require("beat.app.components.chrome.sidebar")
 local topbar = require("beat.app.components.chrome.topbar")
 local edge = require("beat-ui.edge")
+local picture = require("beat-ui.picture")
 local Backdrop = require("beat.app.services.appearance.backdrop")
 local playerBar = require("beat.app.components.chrome.player_bar")
 local mobileNav = require("beat.app.components.chrome.mobile_nav")
@@ -354,10 +355,15 @@ local function pageFrame(ctx, gap)
 	local theme = ctx.theme --[[@as beat.Theme]]
 	local colour = theme:color(theme.colors.frame ~= nil and "frame" or "sidebar")
 	local look = theme:edge("panels", "sunken")
+	local drawn = theme:image("page")
 	return {
 		box = sty():fill():offset(0, 0),
 		draw = function(canvas)
 			local width, height = canvas.width, canvas.height
+			if drawn ~= nil then
+				picture.nine(canvas, drawn, 0, 0, width, height)
+				return
+			end
 			canvas:rect(0, 0, width, gap, colour)
 			canvas:rect(0, height - gap, width, gap, colour)
 			canvas:rect(0, gap, gap, height - gap * 2, colour)

@@ -280,3 +280,54 @@ test.skipIf(not canRender)("the skins are in one line that is turned through, ho
 	screen:close()
 	for at = 1, 12 do fs.delete(configDirectory .. "/themes/zed" .. at .. ".json") end
 end)
+
+test.skipIf(not canRender)("a skin with pictures is made one file, removed, and added again from it", function()
+	local screen = themesScreen()
+	local service, appearance = App.services.themeInstall, App.services.appearance
+	---@param isDone fun(): boolean
+	local function untilDone(isDone)
+		for _ = 1, 400 do
+			service:step()
+			App.services.backdrop:step(wonderland.time.now())
+			screen:draw()
+			if isDone() then return end
+			require("threading").sleep(5)
+		end
+		error("it took too long")
+	end
+	local pictures = files.folder() .. "/pictures"
+	fs.mkdirAll(pictures)
+	fs.write(pictures .. "/dot.png", assert(fs.read("src/assets/beat-icon-256.png")))
+	App:act({ type = "theme", name = "file:reef" })
+	App:act({ type = "skinImage", name = "buttons", value = { file = "pictures/dot.png", slice = { 4, 4, 4, 4 } } })
+	screen:draw()
+	untilDone(function() return appearance.theme:image("buttons") ~= nil end)
+	test.truthy(appearance.theme:edge("buttons")?.picture)
+	test.truthy(appearance.theme:edge("primary")?.tint, "the main one is that in the accent")
+	test.equal(appearance.theme:edge("cards"), nil)
+	screen:draw()
+
+	service:pack(assert(appearance.file), configDirectory)
+	untilDone(function() return service.worker == nil end)
+	local made = configDirectory .. "/Reef.zip"
+	test.truthy(fs.isfile(made))
+	service:remove("file:reef")
+	App:act({ type = "themeImport", path = made })
+	untilDone(function() return service.worker == nil end)
+	screen:draw()
+	local file = assert(appearance.file)
+	test.equal(file.name, "Reef")
+	test.equal(file.images?.buttons?.file, "Reef/dot.png")
+	test.truthy(fs.isfile(files.folder() .. "/Reef/dot.png"))
+	-- A copy draws with the same pictures, so they stay for as long as there is one.
+	App:act({ type = "createTheme" })
+	service:remove("file:Reef")
+	test.truthy(fs.isfile(files.folder() .. "/Reef/dot.png"))
+	local copy = assert(appearance.file)
+	test.equal(copy.images?.buttons?.file, "Reef/dot.png")
+	service:remove(copy.id)
+	App:act({ type = "theme", name = "night" })
+	screen:draw()
+	test.equal(appearance.theme:image("buttons"), nil)
+	screen:close()
+end)

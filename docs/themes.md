@@ -12,7 +12,7 @@ You don't have to write one by hand. **Edit skin** on the Skins page, or Ctrl+Sh
 skin's file as you go. The skins beat comes with stay as they are: editing one makes a copy. A phone has no editor, and
 has its own list of what can be changed on that page.
 
-To add one someone else made, paste a link to its `.json` file on that page (a GitHub link to the file
+To add one someone else made, paste a link to its `.zip` or `.json` file on the Skins page (a GitHub link to the file
 works), choose a file, or drop one on the page. beat puts it in the folder above and switches to it.
 
 beat reads the folder again every second, so a change you make in an editor shows as soon as you save. If
@@ -125,6 +125,49 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `queue` E01D | `person` E01E | `people` E01F | `disc` E020 |
 | `calendar` E021 | `musicalNote` E022 | `listNumber` E023 | `youtube` E024 |
 | `viewList` E025 | `viewGrid` E026 | `microphone` E027 |
+
+## Images of your own
+
+`images` draws parts of the app with pictures from the skins folder, by themselves or in one folder there:
+
+```json
+{
+	"images": {
+		"buttons": { "file": "pictures/button.png", "pressed": "pictures/button-down.png", "slice": 4 },
+		"sidebar": { "file": "pictures/panel.png", "slice": [6, 6, 6, 6] },
+		"sliderThumb": "pictures/knob.png",
+		"digits": { "file": "pictures/numbers.png", "scale": 3, "pixels": true }
+	}
+}
+```
+
+| Image | |
+|---|---|
+| `buttons`, `primary` | Buttons, and the main one of a page, which is `buttons` in the accent if it has none of its own |
+| `play` | Play buttons |
+| `fields`, `rows`, `cards`, `menus`, `dialogs` | Text boxes, the current page or row, cards, menus and dialogs |
+| `sidebar`, `topbar`, `bar` | The sidebar, the top bar and the player bar |
+| `page` | The frame around the page. It needs a `gap`: `"panels": { "gap": 5 }` |
+| `display` | Boxes in the bars with `"fill": "display"` |
+| `sliderTrack`, `sliderFill`, `sliderThumb` | The line of a slider, what is filled of it, and its handle |
+| `digits` | Twelve pictures of the same width in one: `0123456789:-`. Texts with `"digits": true` are written with them. |
+
+| | |
+|---|---|
+| `slice` | How many pixels at the edges keep their size: one number, or left, top, right and bottom. The rest is stretched. A third if you don't say. |
+| `pressed` | What it is while it is held, for `buttons`, `primary` and `play` |
+| `scale` | How large it is drawn. 0.5 for pictures made at twice the size |
+| `pixels` | `true` keeps every pixel a sharp square at any size, for pixel art |
+
+Pictures can be see-through, and up to 2048 pixels on a side.
+
+## Sharing a skin
+
+**Share** on the Skins page puts a skin and every image and icon it uses in one `.zip`. To add one, drop it on that page,
+choose it there, or paste a link to it.
+
+You can also make one yourself: any zip with a `skin.json` in it, which is a skin's file as described here, with its images
+beside it or in folders. Only what `skin.json` names is taken out of it. Fonts are not included, only their names.
 
 ## The player bar
 

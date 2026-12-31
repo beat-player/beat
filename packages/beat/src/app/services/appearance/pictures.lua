@@ -7,10 +7,11 @@ local pictures = {}
 ---@param most number
 ---@param blur number # From 0 to 1
 ---@param isClear boolean # Keep what can be seen through
+---@param grown number? # How many pixels each of what is left is made, a square of them
 ---@return number? width
 ---@return number? height
 ---@return string? address
-function pictures.decode(path, most, blur, isClear)
+function pictures.decode(path, most, blur, isClear, grown)
 	local ffi = require("ffi")
 	local pixels = require("beat.music.cover_pixels")
 	local ok, source = pcall(require("image").load, path, { channels = 4 })
@@ -66,6 +67,19 @@ function pictures.decode(path, most, blur, isClear)
 					end
 				end
 			end
+		end
+	end
+	if grown ~= nil and grown > 1 and math.max(width, height) * grown <= 4096 then
+		local large = pixels.alloc(width * height * grown * grown * 4)
+		if large ~= nil then
+			local from32 = ffi.cast("uint32_t *", into) --[[@as table<number, number>]]
+			local to32 = ffi.cast("uint32_t *", pixels.pointer(large)) --[[@as table<number, number>]]
+			for y = 0, height * grown - 1 do
+				local row = math.floor(y / grown) * width
+				for x = 0, width * grown - 1 do to32[y * width * grown + x] = from32[row + math.floor(x / grown)] end
+			end
+			pixels.free(address)
+			return width * grown, height * grown, large
 		end
 	end
 	return width, height, address

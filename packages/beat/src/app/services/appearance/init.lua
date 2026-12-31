@@ -141,6 +141,7 @@ end
 ---@field pictureBlur fun(self: beat.AppearanceService, message: beat.PictureBlurMessage)
 ---@field themePicture fun(self: beat.AppearanceService, message: beat.ThemePictureMessage)
 ---@field themePart fun(self: beat.AppearanceService, message: beat.ThemePartMessage)
+---@field skinImage fun(self: beat.AppearanceService, message: beat.SkinImageMessage)
 ---@field skinLayout fun(self: beat.AppearanceService, message: beat.SkinLayoutMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
 ---@field themeName fun(self: beat.AppearanceService, message: beat.ThemeNameMessage)
@@ -506,6 +507,19 @@ Appearance.on = {
 		own[message.key] = message.value
 		file.parts[message.part] = next(own) ~= nil and own or nil
 		self:edit(file, { within = message.part, key = message.key, value = message.value or "theme" })
+		self:screenChanged()
+	end,
+
+	--- What a theme a person made draws a part of the app with, or nothing for as beat does.
+	---@param self beat.AppearanceService
+	---@param message beat.SkinImageMessage
+	skinImage = function(self, message)
+		local file = self.file
+		if file == nil or file.plugin ~= nil or not theme.isImage(message.name) then return end
+		local images = file.images or {}
+		images[message.name] = message.value
+		file.images = images
+		self:edit(file, { key = "images", value = files.writeImages(images), isRaw = true })
 		self:screenChanged()
 	end,
 

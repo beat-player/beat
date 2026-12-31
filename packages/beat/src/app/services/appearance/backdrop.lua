@@ -14,6 +14,8 @@ local quicksand = require("beat-ui.font")
 local MOST = platform.web and 1280 or 2048
 -- And one that is a part of the player bar.
 local SMALL_MOST = 512
+-- One the skin draws the app with is cut in its own pixels, so it is never made smaller than this.
+local IMAGE_MOST = 2048
 local STRIP_LENGTH, STRIP_THICKNESS = 256, 2
 -- How long what no theme asks for any more is kept: a frame that shows it may still be on its way.
 local KEEP_SECONDS = 1
@@ -22,6 +24,8 @@ local KEEP_SECONDS = 1
 ---@class beat.SkinPicture
 ---@field asset wonderland.Asset? # Nil while it is read, and where it can't be
 ---@field handle threading.Handle?
+---@field file string
+---@field isPart boolean? # Of what the skin draws itself, which is kept for as long as that skin is on
 ---@field owner beat.Theme
 
 ---@class beat.BackdropService: beat.Service
@@ -45,6 +49,7 @@ function Backdrop.new(deps)
 	---@param colours beat.GradientColour[]
 	---@param alpha number
 	theme.strip = function(owner, colours, alpha) return self:strip(owner, colours, alpha) end
+	theme.readImage = function(file, grown) return self:image(file, grown) end
 	theme.hasPicture = false
 	return self
 end
@@ -102,11 +107,39 @@ function Backdrop:picture(name)
 	local current = self.app.services.appearance.theme
 	local known = self.pictures[name]
 	if known == nil then
-		known = { owner = current, handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. name, SMALL_MOST, 0, true) }
+		known = { owner = current, handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. name, SMALL_MOST, 0, true), file = name }
 		self.pictures[name] = known
 	end
 	known.owner = current
 	return known.asset
+end
+
+--- One the skin draws a part of the app with. It is the same texture at every size that is drawn.
+---@param name string
+---@param grown number # How many pixels each of its own is made
+---@return wonderland.Asset?
+function Backdrop:image(name, grown)
+	local key = name .. "\0" .. grown
+	local known = self.pictures[key]
+	if known == nil then
+		known = {
+			owner = self.app.services.appearance.theme, file = name, isPart = true,
+			handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. name, IMAGE_MOST, 0, true, grown)
+		}
+		self.pictures[key] = known
+	end
+	return known.asset
+end
+
+--- Whether a skin still draws with a file.
+---@param of beat.Theme
+---@param file string
+---@return boolean
+local function draws(of, file)
+	for _, said in pairs(of.images) do
+		if said?.file == file or said?.pressed == file then return true end
+	end
+	return false
 end
 
 --- Takes what the threads have read, and gives back what no skin asks for any more.
@@ -115,13 +148,15 @@ end
 ---@return boolean busy # Still reading one
 ---@return boolean stale # Has one to give back later
 function Backdrop:stepPictures(now)
-	local isChanged, isBusy, isStale = false, false, false
+	local isChanged, isBusy, isStale, isPart = false, false, false, false
 	local current, assets = self.app.services.appearance.theme, self.app.assets
 	for name, known in pairs(self.pictures) do
 		local handle = known.handle
 		if handle ~= nil then
 			if handle:done() then
 				known.handle, isChanged = nil, true
+				-- What was built without it is built again.
+				isPart = isPart or known.isPart == true
 				local ok, width, height, address = pcall(handle.join, handle)
 				if ok and type(width) == "number" and type(height) == "number" and type(address) == "string" then
 					local picture = { width = width, height = height, channels = 4, pixels = coverPixels.pointer(address) } --[[@as unknown]]
@@ -133,7 +168,7 @@ function Backdrop:stepPictures(now)
 			else
 				isBusy = true
 			end
-		elseif known.owner ~= current then
+		elseif known.owner ~= current and not (known.isPart and draws(current, known.file)) then
 			if now - self.changedAt > KEEP_SECONDS then
 				if known.asset ~= nil and assets ~= nil then assets:release(known.asset) end
 				self.pictures[name] = nil
@@ -142,6 +177,7 @@ function Backdrop:stepPictures(now)
 			end
 		end
 	end
+	if isPart then self.app.services.appearance:screenChanged() end
 	return isChanged, isBusy, isStale
 end
 
@@ -240,7 +276,7 @@ function Backdrop:close()
 	end
 	self.pictures = {}
 	self:release()
-	theme.strip, theme.hasPicture = nil, false
+	theme.strip, theme.readImage, theme.hasPicture = nil, nil, false
 end
 
 return Backdrop

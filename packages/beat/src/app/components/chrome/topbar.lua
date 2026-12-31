@@ -269,12 +269,12 @@ local function laidOut(app, props, layout)
 	if kept == nil or kept.width ~= width or kept.window ~= props.width or kept.hasTasks ~= hasTasks then
 		local placed = topbar.places(app, width, props.width, layout, hasTasks)
 		local box = sty():w(width):h(placed.height)
-		if theme.colors.topbar ~= nil then theme:fill(box, "topbar", true) end
+		if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then theme:fill(box, "topbar", true) end
 		kept = { width = width, window = props.width, hasTasks = hasTasks, placed = placed, box = box }
 		cache_.topbarPlaces = kept
 	end
 	local bar = div():style(kept.box)
-	if theme.colors.topbar ~= nil then ui.edge(bar, ctx:edge("panels")) end
+	if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then ui.edge(bar, ctx:edge("topbar")) end
 	playerBar.widgets(app, ctx, "topbarLayout", kept.placed, width, bar)
 	return bar
 end
@@ -429,7 +429,7 @@ function topbar.view(app, props)
 	local top = cache.of(ctx, barStyle, "topbar", metrics.topbarHeight(app, width), metrics.pad(app, width), metrics.topbarInset(app, width)) --[[@as wonderland.StyleBuilder]]
 
 	local bar = div():style(top)
-	if app.services.appearance.theme.colors.topbar ~= nil then ui.edge(bar, ctx:edge("panels")) end
+	if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then ui.edge(bar, ctx:edge("topbar")) end
 	return bar:children(left, right)
 end
 

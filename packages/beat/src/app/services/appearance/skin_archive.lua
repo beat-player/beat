@@ -1,0 +1,222 @@
+-- A skin as one file: a zip with its `skin.json` and every picture that names, which is what is sent to someone. It is
+-- opened once, when it is added, into the skins folder, and from then on it is a skin like any other. For threads:
+-- nothing here is of the app's.
+local fs = require("fs")
+local path = require("path")
+local json = require("json")
+local Archive = require("archive")
+
+local skinArchive = {}
+
+local MANIFEST = "skin.json"
+-- What a skin can bring. A zip from somewhere else is not to put anything else in the folder.
+local KINDS = { png = true, jpg = true, jpeg = true, bmp = true, gif = true, tga = true, ttf = true, otf = true }
+local MOST_FILES, MOST_BYTES, MOST_UNPACKED = 600, 64 * 1024 * 1024, 192 * 1024 * 1024
+
+---@param name string
+---@return boolean
+local function isKnownKind(name)
+	local kind = name:match("%.(%w+)$")
+	return kind ~= nil and KINDS[kind:lower()] == true
+end
+
+--- Every value that could be the name of a file, and what it is the value of.
+---@param value unknown
+---@param key unknown
+---@param each fun(value: string, key: unknown)
+local function strings(value, key, each)
+	if type(value) == "string" then
+		each(value, key)
+	elseif type(value) == "table" then
+		for name, field in pairs(value --[[@as table<unknown, unknown>]]) do strings(field, name, each) end
+	end
+end
+
+---@param text string
+---@return table<string, unknown>?
+local function decode(text)
+	local ok, made = pcall(function() return json.decode(text):unpack() end)
+	return ok and type(made) == "table" and made --[[@as table<string, unknown>]] or nil
+end
+
+--- The same file with other names in it, and everything else as whoever wrote it left it.
+---@param text string
+---@param names table<string, string> # What each becomes
+---@return string
+local function renamed(text, names)
+	local parts, at = {}, 1 ---@type string[], number
+	while true do
+		local first = text:find('"', at, true)
+		if first == nil then break end
+		local last = first + 1
+		while last <= #text and text:sub(last, last) ~= '"' do last = last + (text:sub(last, last) == "\\" and 2 or 1) end
+		local said = text:sub(first + 1, last - 1)
+		-- What is followed by a colon is the name of something and not what it is.
+		local to = not text:match("^%s*:", last + 1) and (names[said] or names[(said:gsub("\\/", "/"))]) or nil
+		parts[#parts + 1] = text:sub(at, first - 1) .. (to ~= nil and json.encode(to) or text:sub(first, last))
+		at = last + 1
+	end
+	parts[#parts + 1] = text:sub(at)
+	return table.concat(parts)
+end
+
+---@param name string
+---@param taken table<string, true>
+---@return string
+local function free(name, taken)
+	local stem, kind = name:match("^(.*)(%.[^.]*)$")
+	local made, number = name, 1
+	while taken[made:lower()] do
+		number = number + 1
+		made = (stem or name) .. "-" .. number .. (kind or "")
+	end
+	taken[made:lower()] = true
+	return made
+end
+
+--- Writes a skin and all it draws with to one file.
+---@param folder string # The skins folder
+---@param file string # The name of the skin's file there
+---@param into string # The folder it goes to
+---@param title string # What the skin is called
+---@return string? written
+---@return string? err
+function skinArchive.pack(folder, file, into, title)
+	local text = fs.read(path.join(folder, file))
+	local data = text ~= nil and decode(text) or nil
+	if text == nil or data == nil then return nil, "The skin could not be read" end
+	local contents, names = {}, {} ---@type table<string, string>, table<string, string>
+	local taken = { [MANIFEST] = true } ---@type table<string, true>
+	strings(data, nil, function(value, key)
+		if names[value] ~= nil or value == "" or value:find("..", 1, true) or value:find("[\\:]") or value:sub(1, 1) == "/" then return end
+		local from = path.join(folder, value)
+		if key == "icons" and fs.isdir(from) then
+			local entries = fs.readdir(from)
+			local own = free("icons", taken)
+			names[value] = own
+			if entries ~= nil then
+				for entry in entries do
+					local bytes = isKnownKind(entry.name) and fs.read(path.join(from, entry.name)) or nil
+					if bytes ~= nil then contents[own .. "/" .. entry.name] = bytes end
+				end
+			end
+		elseif isKnownKind(value) and fs.isfile(from) then
+			local bytes = fs.read(from)
+			if bytes == nil then return end
+			local own = free(path.basename(value), taken)
+			names[value], contents[own] = own, bytes
+		end
+	end)
+	contents[MANIFEST] = renamed(text, names)
+
+	local stem = (title:gsub("[^%w%-_ ]", ""):match("^%s*(.-)%s*$") or "")
+	if stem == "" then stem = "skin" end
+	local target, number = path.join(into, stem .. ".zip"), 1
+	while fs.exists(target) do
+		number = number + 1
+		target = path.join(into, stem .. " " .. number .. ".zip")
+	end
+	-- Under another name until it is whole, so that a write that fails leaves nothing that looks like a skin.
+	local part = path.join(into, "." .. stem .. ".partial.zip")
+	local saved, problem = Archive.new(contents):save(part)
+	if not saved or not fs.move(part, target) then
+		fs.delete(part)
+		return nil, problem or "The file could not be written"
+	end
+	return target, nil
+end
+
+--- How much a zip says it comes to, before any of it is opened.
+---@param bytes string
+---@return number files
+---@return number total
+local function sizeOf(bytes)
+	---@param at number
+	---@param length number
+	local function number(at, length)
+		local value = 0
+		for index = length - 1, 0, -1 do value = value * 256 + (bytes:byte(at + index) or 0) end
+		return value
+	end
+	-- The list of what is in it is at its end, and what says where that begins comes after it.
+	local last = #bytes - 21
+	while last > 0 and bytes:sub(last, last + 3) ~= "PK\5\6" do last = last - 1 end
+	local count, total, at = 0, 0, last > 0 and number(last + 16, 4) + 1 or #bytes
+	while bytes:sub(at, at + 3) == "PK\1\2" do
+		count, total = count + 1, total + number(at + 24, 4)
+		at = at + 46 + number(at + 28, 2) + number(at + 30, 2) + number(at + 32, 2)
+	end
+	return count, total
+end
+
+--- Opens a skin into the skins folder.
+---@param from string # The zip
+---@param folder string
+---@param name string # What its file would be called, without `.json`
+---@return string? file # The name of the skin's file
+---@return string? err
+function skinArchive.unpack(from, folder, name)
+	local bytes = fs.read(from)
+	if bytes == nil then return nil, "Couldn't read that file" end
+	if bytes:sub(1, 2) ~= "PK" then return nil, "That isn't a skin file" end
+	local count, total = sizeOf(bytes)
+	if #bytes > MOST_BYTES or count > MOST_FILES or total > MOST_UNPACKED then return nil, "That skin is too large" end
+	local opened, entries = pcall(function() return Archive.new(bytes):_decode() end)
+	if not opened or entries == nil then return nil, "That skin file is damaged" end
+
+	-- Zipped with the folder it was in, it is all one deeper.
+	local base ---@type string?
+	for entry in pairs(entries) do
+		local under = entry:match("^(.-)skin%.json$")
+		if under ~= nil and (under == "" or under:match("^[^/]+/$")) and (base == nil or #under < #base) then base = under end
+	end
+	if base == nil then return nil, "There is no skin.json in that file" end
+	local text = entries[base .. MANIFEST]?.content
+	local data = text ~= nil and decode(text) or nil
+	if text == nil or data == nil then return nil, "The skin.json in that file isn't valid" end
+
+	fs.mkdirAll(folder)
+	local own, number = name, 1
+	while fs.exists(path.join(folder, own .. ".json")) or fs.exists(path.join(folder, own)) do
+		number = number + 1
+		own = name .. "-" .. number
+	end
+	local place = path.join(folder, own)
+	local names, taken = {}, {} ---@type table<string, string>, table<string, true>
+	local problem ---@type string?
+	---@param into string
+	---@param content string
+	local function write(into, content)
+		fs.mkdirAll(path.dirname(into))
+		if not fs.write(into, content) then problem = "Couldn't write to the skins folder" end
+	end
+	-- Only what the skin draws with is taken out, whatever else is in there.
+	strings(data, nil, function(value, key)
+		if names[value] ~= nil or value == "" or value:find("..", 1, true) or value:find("[\\:]") or value:sub(1, 1) == "/" then return end
+		local entry = entries[base .. value]
+		if entry ~= nil and entry.content ~= nil and isKnownKind(value) then
+			local file = free(assert(value:match("([^/]+)$")), taken)
+			names[value] = own .. "/" .. file
+			write(path.join(place, file), entry.content)
+		elseif key == "icons" then
+			local isThere, under = false, base .. value .. "/"
+			local into = free(value:match("([^/]+)/?$") or "icons", taken)
+			for other, icon in pairs(entries) do
+				local file = other:sub(1, #under) == under and other:sub(#under + 1) or nil
+				if file ~= nil and icon.content ~= nil and file:match("^[^/\\:]+$") and isKnownKind(file) then
+					isThere = true
+					write(path.join(place, into, file), icon.content)
+				end
+			end
+			if isThere then names[value] = own .. "/" .. into end
+		end
+	end)
+	if problem == nil then write(path.join(folder, own .. ".json"), renamed(text, names)) end
+	if problem ~= nil then
+		fs.rmdir(place)
+		return nil, problem
+	end
+	return own .. ".json", nil
+end
+
+return skinArchive

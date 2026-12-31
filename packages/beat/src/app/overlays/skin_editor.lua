@@ -63,6 +63,7 @@ local WHOLE = edit("part", { value = "skin" })
 ---@field over beat.Widget? # Under the pointer
 ---@field press { widget: beat.Widget?, kind: number?, x: number?, y: number? }?
 ---@field drag beat.SkinEditorDrag?
+---@field imageFor { name: string, key: "file"|"pressed" }? # What the picture that is being picked is for, when it is a part of the skin
 ---@field waiting beat.BarSlot? # Where the picture that is being picked goes
 ---@field sceneX number # Where the small window is, as the last frame drew it
 ---@field sceneY number
@@ -256,7 +257,7 @@ local function put(app, state, widget, slot)
 	local area = areaOf(state, slot.list)
 	if area == nil or not hasRoom(app, state, area, widget) then return end
 	if widget.widget == "picture" and widget.file == nil then
-		state.waiting = slot
+		state.waiting, state.imageFor = slot, nil
 		app:act({ type = "picturePick", target = "bar" })
 		return
 	end
@@ -288,7 +289,7 @@ function skinEditor.update(app, overlay, message)
 	if message.type ~= "barEdit" then return false end
 	local state = overlay.state
 	local action, chosen = message.action, state.chosen
-	if message.slider ~= nil then state.slider = message.slider --[[@as string]] elseif action == "set" or action == "style" or action == "down" then state.slider = nil end
+	if message.slider ~= nil then state.slider = message.slider --[[@as string]] elseif action == "set" or action == "style" or action == "down" or action == "imageSet" then state.slider = nil end
 	if action == "down" then
 		local widget = message.widget --[[@as beat.Widget?]]
 		choose(app, state, widget, message.part --[[@as string]])
@@ -397,11 +398,28 @@ function skinEditor.update(app, overlay, message)
 	elseif action == "add" then
 		local kind = assert(barEdit.KINDS[message.kind --[[@as number]]])
 		if kind.make.widget == "picture" then
-			state.waiting = nil
+			state.waiting, state.imageFor = nil, nil
 			app:act({ type = "picturePick", target = "bar" })
 		else
 			add(app, state, barEdit.copy(kind.make))
 		end
+	elseif action == "image" then
+		state.imageFor = { name = message.name --[[@as string]], key = message.key --[[@as "file"|"pressed"]] }
+		app:act({ type = "picturePick", target = "bar" })
+	elseif action == "imageSet" then
+		remember(app, state, message.name --[[@as string]] .. tostring(message.key))
+		local own = barEdit.copy(app.services.appearance.file?.images?.[message.name --[[@as string]]]) --[[@as table<string, unknown>?]]
+		if own ~= nil and message.key ~= nil then own[message.key --[[@as string]]] = message.value else own = nil end
+		app:act({ type = "skinImage", name = message.name --[[@as string]], value = own --[[@as beat.SkinImage?]] })
+		app:refresh()
+	elseif action == "picture" and state.imageFor ~= nil then
+		local wanted = state.imageFor
+		state.imageFor = nil
+		remember(app, state)
+		local own = barEdit.copy(app.services.appearance.file?.images?.[wanted.name]) or { file = "" } --[[@as beat.SkinImage]]
+		own[wanted.key] = message.name --[[@as string]]
+		app:act({ type = "skinImage", name = wanted.name, value = own })
+		app:refresh()
 	elseif action == "picture" then
 		local slot = state.waiting
 		state.waiting = nil
@@ -415,7 +433,7 @@ function skinEditor.update(app, overlay, message)
 		-- What was undone while it was picked can have taken the place with it.
 		if slot ~= nil and areaOf(state, slot.list) ~= nil then put(app, state, made, slot) else add(app, state, made) end
 	elseif action == "pick" then
-		state.waiting = nil
+		state.waiting, state.imageFor = nil, nil
 		app:act({ type = "picturePick", target = "bar" })
 	elseif action == "typed" and chosen ~= nil then
 		local value = message.value --[[@as string]]
@@ -545,7 +563,7 @@ local function menuBar(app, ctx, state, width, height)
 		text("Skin editor"):style(theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text"))),
 		text(state.name):style(theme:s():text(theme:type("sm")):fg(theme:color("muted")):ellipsis())
 	)
-	return div():style(panelStyle(theme, width, height)):children(
+	return ui.edge(div():style(panelStyle(theme, width, height)), theme:image("sidebar") ~= nil and theme:edge("sidebar") or nil):children(
 		div():style(sty():row():w(width):h(height - line):pad(0, pad, 0, pad):gap(gap):align("center")):children(title):children(buttons),
 		div():style(sty():w(width):h(line):bg(theme:color("border")))
 	)
@@ -576,7 +594,7 @@ local function side(app, key, title, content, contentHeight, width, height, isLe
 		div():style(sty():column():w(own):h(room):pad(0, 0, 0, pad):bar(theme:px(5), theme:px(32), theme:color("faint"))):scroll(offset)
 			:onScroll(|by, to| -> { type = "scroll", key = key, max = most, by = by, to = to }):children(content)
 	)
-	local box = div():style(theme:fill(sty():row():w(width):h(height), "sidebar"))
+	local box = ui.edge(div():style(theme:fill(sty():row():w(width):h(height), "sidebar")), theme:image("sidebar") ~= nil and theme:edge("sidebar") or nil)
 	if isLeft then return box:children(column, rule) end
 	return box:children(rule, column)
 end

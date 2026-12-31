@@ -1,5 +1,7 @@
 -- The light and the dark side of a box that stands out of what is around it, or is set into it: a line along each
--- side, which goes around the corners of a round one.
+-- side, which goes around the corners of a round one. A skin can have a picture there instead, which is the whole box.
+local picture = require("beat-ui.picture")
+
 local edge = {}
 
 ---@class beat.ui.Edge
@@ -7,6 +9,9 @@ local edge = {}
 ---@field dark wonderland.Color
 ---@field isSunken boolean
 ---@field width number # Of the lines, in pixels
+---@field picture beat.ui.Picture? # What the box is drawn with instead
+---@field pressed beat.ui.Picture? # And while it is held
+---@field tint number? # The color those are drawn through
 ---@field draw fun(canvas: wonderland.Canvas): unknown? # Draws it around the element that is given it
 
 local mixed = { r = 0, g = 0, b = 0, a = 0 }
@@ -21,6 +26,11 @@ local mixed = { r = 0, g = 0, b = 0, a = 0 }
 ---@param radius number
 ---@param isSunken boolean
 function edge.box(canvas, look, x, y, width, height, radius, isSunken)
+	local drawn = look.picture
+	if drawn ~= nil then
+		picture.nine(canvas, isSunken and look.pressed or drawn, x, y, width, height, look.tint)
+		return
+	end
 	local first, last = look.light, look.dark
 	if isSunken then first, last = last, first end
 	local line = look.width

@@ -3,6 +3,7 @@
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local ripple = require("beat-ui.ripple")
+local picture = require("beat-ui.picture")
 local iconGlyph = require("beat-ui.icon").glyph
 local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
@@ -223,6 +224,7 @@ local sliderProps
 ---@field keys string[] # What each place is kept by from one frame to the next
 ---@field words table<number, string[]> # What a text says, in pieces: every other one is a field of the track
 ---@field clocks table<number, true?> # The texts that are another one every second
+---@field digits table<number, beat.components.chrome.DrawnDigits> # The texts in a skin's own numbers
 ---@field live number[] # The places that follow the track while it plays, which are drawn over the rest
 ---@field play table<number, wonderland.StyleBuilder>
 ---@field buttonKeys table<number, string[]>
@@ -311,6 +313,7 @@ local function barStyles(theme, width, name, placed)
 		keys = {},
 		words = {},
 		clocks = {},
+		digits = {},
 		live = {},
 		play = {},
 		buttonKeys = {},
@@ -637,7 +640,7 @@ end
 ---@param height number
 ---@param isFilled boolean
 ---@return wonderland.Element
-local function picture(styles, asset, x, y, width, height, isFilled)
+local function skinPicture(styles, asset, x, y, width, height, isFilled)
 	local key = ("%s:%d:%d:%d:%d"):format(tostring(asset.texture), x, y, width, height)
 	local style = styles.pictures[key]
 	if style == nil then
@@ -678,12 +681,48 @@ local function filled(pieces, app, track)
 	return said
 end
 
+-- What there is of a skin's own numbers, one beside the other in its picture.
+local DIGITS = "0123456789:-"
+
+--- A text in the numbers a skin drew, kept with its place: what it says changes every second and how it is drawn doesn't.
+---@class beat.components.chrome.DrawnDigits
+---@field said string
+---@field look beat.ui.Picture
+---@field draw fun(canvas: wonderland.Canvas)
+
+---@param look beat.ui.Picture
+---@return beat.components.chrome.DrawnDigits
+local function drawnDigits(look)
+	local made = { said = "", look = look, draw = function(_canvas) end } ---@type beat.components.chrome.DrawnDigits
+	made.draw = function(canvas)
+		local own = look.width / #DIGITS
+		local wide, tall = math.floor(own * look.scale + 0.5), math.floor(look.height * look.scale + 0.5)
+		local x, y = 0, math.floor((canvas.height - tall) / 2)
+		for at = 1, #made.said do
+			local index = DIGITS:find(made.said:sub(at, at), 1, true)
+			if index ~= nil and x + wide <= canvas.width then picture.part(canvas, look, (index - 1) * own, 0, index * own, look.height, x, y, wide, tall, picture.WHITE) end
+			x = x + (index ~= nil and wide or math.floor(wide / 2))
+		end
+	end
+	return made
+end
+
 ---@param at number
 ---@return wonderland.Element
 local function words(at)
 	local app, styles, track, album = desktopBuild.app, desktopBuild.styles, desktopBuild.track, desktopBuild.album
 	local place = assert(styles.places[at])
 	local said, ink = filled(assert(styles.words[at]), app, track), assert(styles.inks[at])
+	local numbers = place.widget.digits and desktopBuild.theme:image("digits") or nil
+	if numbers ~= nil then
+		local kept = styles.digits[at]
+		if kept == nil then
+			kept = drawnDigits(numbers)
+			styles.digits[at] = kept
+		end
+		kept.said = said
+		return div():style(assert(styles.boxes[at])):canvas(kept.draw)
+	end
 	local short = styles.shortInks[at]
 	if short ~= nil then
 		local size = desktopBuild.theme:type(type(place.widget.size) == "string" and place.widget.size --[[@as string]] or "base")
@@ -707,7 +746,7 @@ local function buildPlace(at)
 	if kind == "volume" then return volumeControl(app, ctx, theme, styles, at) end
 	if kind == "picture" then
 		local asset = app.services.backdrop:picture(assert(widget.file))
-		if asset ~= nil then return picture(styles, asset, place.x, place.y, place.width, place.height, false) end
+		if asset ~= nil then return skinPicture(styles, asset, place.x, place.y, place.width, place.height, false) end
 		return div():style(assert(styles.boxes[at]))
 	end
 	local box = div():style(assert(styles.boxes[at]))
@@ -727,6 +766,7 @@ local function buildPlace(at)
 		return box:children(spectrumBackground.view(app))
 	end
 	-- A row or a stack with a face of its own, under what is in it.
+	if widget.fill == "display" and theme:image("display") ~= nil then return ui.edge(box, theme:edge("display")) end
 	return ui.edge(box, widget.edge ~= nil and theme:edge("panels", widget.edge --[[@as "raised"|"sunken"]]) or nil)
 end
 
@@ -754,7 +794,7 @@ local function buildBehind()
 			made[#made + 1] = spectrumBackground.view(app)
 		elseif widget.widget == "picture" then
 			local asset = app.services.backdrop:picture(assert(widget.file))
-			if asset ~= nil then made[#made + 1] = picture(styles, asset, 0, 0, styles.width, metrics.playerBarHeight(theme), true) end
+			if asset ~= nil then made[#made + 1] = skinPicture(styles, asset, 0, 0, styles.width, metrics.playerBarHeight(theme), true) end
 		end
 	end
 	return div():style(styles.layer):children(made)
@@ -958,7 +998,7 @@ function playerBar.view(app, props)
 	local theme = app.services.appearance.theme
 	local styles = barStyles(theme, props.width)
 	if app.services.playback:current() == nil then return div():style(styles.empty) end
-	local bar = ui.edge(div():style(styles.bar), theme:edge("panels")):onMouseMove(hoverClearFor(app))
+	local bar = ui.edge(div():style(styles.bar), theme:edge("bar")):onMouseMove(hoverClearFor(app))
 	drawPlaces(app, props.ui, "playerBar", styles, bar)
 	return bar
 end

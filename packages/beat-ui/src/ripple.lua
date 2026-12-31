@@ -240,6 +240,7 @@ local function draw(record, canvas)
 
 	local boxX, boxY = canvas.boxX, canvas.boxY
 	if slot.sunk then
+		if look?.pressed ~= nil then return end
 		channels.r, channels.g, channels.b, channels.a = 0, 0, 0, slot.alpha
 		canvas:rect(boxX, boxY, boxWidth, boxHeight, channels, cornerRadius(canvas))
 		-- The next one may be drawn in its own color again.
@@ -389,7 +390,8 @@ function ripple.press(key, x, y, width, height, touch, at)
 
 	local now = at or time.now()
 	local isGlow = ripple.look == "glow"
-	local isSunk = ripple.look == "sink"
+	-- A picture of it held is what a press looks like.
+	local isSunk = ripple.look == "sink" or record.edge?.pressed ~= nil
 	local flat = ripple.reduced or isGlow
 
 	slot.x, slot.y = x, y

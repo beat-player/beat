@@ -9,6 +9,7 @@ local wonderland = require("wonderland")
 local styles = require("beat.app.components.helpers.styles")
 
 local edge = require("beat-ui.edge")
+local picture = require("beat-ui.picture")
 
 local div, sty = wonderland.div, wonderland.sty
 
@@ -59,6 +60,9 @@ local slider = {}
 ---@field groove beat.ui.Edge? # What the line is set in, and the nub stands out by, where the theme has edges
 ---@field key beat.ui.Edge?
 ---@field keyColour string
+---@field line beat.ui.Picture? # What a skin draws the line with, what is filled of it and the nub
+---@field filled beat.ui.Picture?
+---@field nub beat.ui.Picture?
 ---@field draw fun(canvas: wonderland.Canvas)
 
 --- Where a value sits between the two ends of a slider, 0 at the left one and 1 at the right.
@@ -110,8 +114,18 @@ local function drawFor(state)
 			end
 		end
 
-		canvas:rect(0, y, canvas.width, trackHeight, state.trackColour, radius)
-		if origin == nil or origin == 0 then
+		local line, filled, nub = state.line, state.filled, state.nub
+		if line ~= nil then
+			local tall = math.min(canvas.height, math.floor(line.height * line.scale + 0.5))
+			picture.nine(canvas, line, 0, math.floor((canvas.height - tall) / 2), canvas.width, tall)
+		else
+			canvas:rect(0, y, canvas.width, trackHeight, state.trackColour, radius)
+		end
+		if filled ~= nil and (origin == nil or origin == 0) then
+			-- All of it is where the line is, and as much of that is seen as is played.
+			local tall = math.min(canvas.height, math.floor(filled.height * filled.scale + 0.5))
+			picture.nine(canvas, filled, 0, math.floor((canvas.height - tall) / 2), canvas.width, tall, nil, centre)
+		elseif origin == nil or origin == 0 then
 			canvas:rect(0, y, math.max(0, centre), trackHeight, state.fillColour, radius)
 		else
 			local from = origin * travel + thumbSize / 2
@@ -128,7 +142,12 @@ local function drawFor(state)
 		-- way it did the box, while a small fan reads as a pixelated circle.
 		local thumbY = math.floor((canvas.height - thumbSize) / 2 + 0.5)
 		local groove, key = state.groove, state.key
-		if groove ~= nil then edge.box(canvas, groove, 0, y - 1, canvas.width, trackHeight + 2, 0, true) end
+		if nub ~= nil and thumbSize > 0 then
+			local tall = math.floor(nub.height * nub.scale + 0.5)
+			picture.part(canvas, nub, 0, 0, nub.width, nub.height, math.floor(showed * travel + 0.5), math.floor((canvas.height - tall) / 2 + 0.5), thumbSize, tall, picture.WHITE)
+			return
+		end
+		if groove ~= nil and line == nil then edge.box(canvas, groove, 0, y - 1, canvas.width, trackHeight + 2, 0, true) end
 		if key ~= nil and thumbSize > 0 then
 			-- The nub of a groove is a key: narrower than it is tall.
 			local wide = math.floor(thumbSize * 0.8 + 0.5)
@@ -150,6 +169,9 @@ function slider.view(app, props)
 	local height = props.height or theme:px(18)
 	local trackHeight = props.trackHeight or theme:px(4)
 	local thumbSize = props.thumbSize or theme:px(14)
+	-- One the skin draws is as wide as its picture, and none stays none.
+	local nub = thumbSize > 0 and theme:image("sliderThumb") or nil
+	if nub ~= nil then thumbSize = math.floor(nub.width * nub.scale + 0.5) end
 	local width = props.width
 	local min = props.min or 0
 	local max = props.max or 1
@@ -215,6 +237,7 @@ function slider.view(app, props)
 	-- not by the track's thickness, so a slider that changes thickness keeps the draw it had but
 	-- must not keep the old line under the nub.
 	record.trackHeight, record.radius = trackHeight, radius
+	record.line, record.filled, record.nub = theme:image("sliderTrack"), theme:image("sliderFill"), nub
 	local hasEdges = theme:edge("controls") ~= nil
 	record.groove = hasEdges and theme:edge("controls", "sunken") or nil
 	record.key = hasEdges and theme:edge("controls", "raised") or nil

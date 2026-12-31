@@ -7,6 +7,7 @@
 local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
 local edge = require("beat-ui.edge")
+local pictures = require("beat-ui.picture")
 local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
 
@@ -20,6 +21,8 @@ local gradient = require("beat.app.services.appearance.gradient")
 ---@field accentInk fun(name: string, paletteName: string): string
 ---@field pickedColour fun(name: string): string
 ---@field strip (fun(owner: beat.Theme, colours: beat.GradientColour[], alpha: number): wonderland.Asset?)? # Makes a gradient a picture
+---@field readImage (fun(file: string, grown: number): wonderland.Asset?)? # One of the skin's own pictures, once it is read
+---@field isImage fun(name: string): boolean
 ---@field hasPicture boolean? # Whether the picture of the theme is there to be seen through its parts
 ---@field missingFonts table<string, true?>
 local theme = {}
@@ -125,8 +128,33 @@ end
 ---@return boolean
 function theme.isPicture(value)
 	if type(value) ~= "string" or value:find("..", 1, true) then return false end
-	return value:match("^[^/\\:]+$") ~= nil or value:match("^pictures/[^/\\:]+$") ~= nil
+	-- By itself, or in one folder: `pictures`, or the one a skin brought.
+	return value:match("^[^/\\:]+$") ~= nil or value:match("^[^/\\:]+/[^/\\:]+$") ~= nil
 end
+
+-- What a skin can draw itself, and what it is where it doesn't: the part of the theme it is one of.
+---@type table<string, string|true>
+local IMAGES = {
+	buttons = "buttons", primary = "buttons", play = "play", fields = "fields", rows = "rows", cards = "cards", menus = "menus", dialogs = "dialogs",
+	sidebar = "panels", topbar = "panels", bar = "panels", page = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true
+}
+-- The colors that are under one of those, which is then all there is to see.
+local COVERED = {
+	button = "buttons", buttonHover = "buttons", play = "play", field = "fields", current = "rows", surface = "cards", menu = "menus", elevated = "dialogs",
+	sidebar = "sidebar", topbar = "topbar", bar = "bar", display = "display"
+}
+
+--- One of those pictures.
+---@class beat.SkinImage
+---@field file string
+---@field slice number[]? # How much of it keeps its size: left, top, right and bottom, in its own pixels
+---@field pressed string? # The file of it held
+---@field scale number? # How large it is drawn
+---@field pixels boolean? # Every pixel of it is a square, however large
+
+---@param name string
+---@return boolean
+function theme.isImage(name) return IMAGES[name] ~= nil end
 
 --- The color another one is when a theme does not say it.
 ---@param token string
@@ -425,6 +453,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field compactLists boolean?
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
+---@field images table<string, beat.ui.Picture?>?
+---@field drawnEdges table<string, beat.ui.Edge?>?
 ---@field themeColors table<string, { full: string?, shades: table<number, string>? }>?
 ---@field grounds table<string, string>? # What the parts of a see-through window are painted
 ---@field playerBarShuffleMark beat.components.chrome.PlayerBarShuffleMark?
@@ -492,6 +522,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field glassTint number # How much of the pane that softens the blur there is, from nought to one
 ---@field roundArtists boolean # Whether an artist's picture is a circle
 ---@field compactLists boolean # Whether a list has a line for each thing in it, and names over its columns
+---@field images table<string, beat.SkinImage?> # What it draws itself
+---@field image fun(self: beat.Theme, name: string, isPressed: boolean?): beat.ui.Picture?
 ---@field icons string? # The folder of its own icons, in the themes folder
 ---@field iconTint boolean # Whether those are drawn in the color of what is written beside them
 ---@field trackArtists boolean # Whether a list of tracks says who each one is by
@@ -610,6 +642,7 @@ function theme.new(name, accent, scale, look)
 		trackArtists = trackArtists,
 		compactLists = compactLists,
 		icons = file?.icons,
+		images = file?.images or {},
 		iconTint = file?.iconTint ~= false,
 		scale = ratio,
 		pixels = pixels,
@@ -691,6 +724,8 @@ function Theme:isOpen() return self:through("bg") > 0 or self:through("sidebar")
 ---@param isGround boolean? # A part of the window's own ground, which may be see-through
 ---@return wonderland.StyleBuilder style
 function Theme:fill(style, token, isGround)
+	local covered = COVERED[token]
+	if covered ~= nil and self:image(covered) ~= nil then return style:bg("#00000000") end
 	local colours, strip = self.gradients[token], theme.strip
 	if colours ~= nil and strip ~= nil then
 		local asset = strip(self, colours, isGround and 1 - self:through(token) or 1)
@@ -797,6 +832,7 @@ end
 ---@return number
 function Theme:stroke(part)
 	local own = part ~= nil and self.parts[part] or nil
+	if part ~= nil and self.images[part] ~= nil and self:image(part) ~= nil then return 0 end
 	-- The light and the shadow are its lines.
 	if own?.edge == "raised" or own?.edge == "sunken" then return 0 end
 	return self:px(own?.border or self.border)
@@ -809,12 +845,83 @@ local function channels(colour)
 	return { r = r / 255, g = g / 255, b = b / 255, a = a / 255 }
 end
 
+--- A picture the skin draws something with, once it is there.
+---@param name string
+---@param isPressed boolean? # The one of it held
+---@return beat.ui.Picture?
+function Theme:image(name, isPressed)
+	local said, read = self.images[name], theme.readImage
+	if said == nil or read == nil then return nil end
+	local file = isPressed and said.pressed or not isPressed and said.file or nil
+	if file == nil then return nil end
+	local cache = self:cache()
+	local kept = cache.images
+	if kept == nil then
+		kept = {}
+		cache.images = kept
+	end
+	local key = isPressed and name .. "Pressed" or name
+	local look = kept[key]
+	if look ~= nil then return look end
+
+	local size = self.scale * (said.scale or 1)
+	-- Whole pixels are made larger when they are read: stretching them would blur them.
+	local grown = said.pixels and math.max(1, math.floor(size + 0.5)) or 1
+	local asset = read(file, grown)
+	if asset == nil then return nil end
+	local uv = asset.uv
+	local least = math.floor(math.min(asset.width, asset.height) / grown / 3)
+	local slice = said.slice or { least, least, least, least }
+	look = {
+		texture = asset.texture, u0 = uv?.u0 or 0, v0 = uv?.v0 or 0, u1 = uv?.u1 or 1, v1 = uv?.v1 or 1,
+		width = asset.width, height = asset.height,
+		left = math.min((slice[1] or 0) * grown, asset.width), top = math.min((slice[2] or 0) * grown, asset.height),
+		right = math.min((slice[3] or 0) * grown, asset.width), bottom = math.min((slice[4] or 0) * grown, asset.height),
+		scale = said.pixels and 1 or size, isHollow = name == "page"
+	}
+	kept[key] = look
+	return look
+end
+
+--- What a part is drawn with by the skin, as what is around it.
+---@param part string
+---@return beat.ui.Edge?
+function Theme:drawn(part)
+	local look = self:image(part)
+	local isTinted = false
+	-- The button a screen offers once is the others in the accent, unless it has one of its own.
+	if look == nil and part == "primary" then look, isTinted = self:image("buttons"), true end
+	if look == nil then return nil end
+	local cache = self:cache()
+	local edges = cache.drawnEdges
+	if edges == nil then
+		edges = {}
+		cache.drawnEdges = edges
+	end
+	local known = edges[part]
+	if known == nil then
+		known = edge.new(channels("#ffffff"), channels("#000000"), false, 0)
+		known.picture, known.pressed = look, self:image(isTinted and "buttons" or part, true)
+		if isTinted then
+			local accent = channels(self.accentColour)
+			known.tint = pictures.tint(accent.r, accent.g, accent.b, 1)
+		end
+		edges[part] = known
+	end
+	return known
+end
+
 --- The light and the dark side of a part that stands out or is set in, and nothing for one that is flat.
 ---@param part string
 ---@param instead ("raised"|"sunken")? # Whatever the part itself says
 ---@return beat.ui.Edge?
 function Theme:edge(part, instead)
-	local own = instead or self.parts[part]?.edge
+	if next(self.images) ~= nil and instead == nil then
+		local drawn = self:drawn(part)
+		if drawn ~= nil then return drawn end
+	end
+	local of = IMAGES[part]
+	local own = instead or self.parts[type(of) == "string" and of or part]?.edge
 	if own == nil or own == "flat" then return nil end
 	local cache = self:cache()
 	local edges = cache.edges

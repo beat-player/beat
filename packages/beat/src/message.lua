@@ -252,6 +252,10 @@
 ---@field part string
 ---@field key "corners"|"border"|"edge"
 ---@field value (number|string)? # Nil for the theme's own
+---@class beat.SkinImageMessage: beat.MessageFields
+---@field const type "skinImage"
+---@field name string
+---@field value beat.SkinImage?
 ---@class beat.ResetLookMessage: beat.MessageFields
 ---@field const type "resetLook"
 ---@class beat.SkinLayoutMessage: beat.MessageFields
@@ -312,6 +316,8 @@
 ---@field const type "editSkin"
 ---@field id string? # Default the one that is on
 ---@field isNew boolean? # A copy of it, whoever's it is
+---@class beat.ShareSkinMessage: beat.MessageFields
+---@field const type "shareSkin"
 ---@class beat.OpenThemesMessage: beat.MessageFields
 ---@field const type "openThemes"
 ---@class beat.ReduceMotionMessage: beat.MessageFields
@@ -736,6 +742,7 @@
 --- | beat.ThemePartMessage
 --- | beat.SkinLayoutMessage
 --- | beat.ResetLookMessage
+--- | beat.SkinImageMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage
@@ -752,6 +759,7 @@
 --- | beat.ThemeRemoveMessage
 --- | beat.CreateThemeMessage
 --- | beat.EditSkinMessage
+--- | beat.ShareSkinMessage
 --- | beat.OpenThemesMessage
 --- | beat.ReduceMotionMessage
 --- | beat.PauseForOtherAudioMessage

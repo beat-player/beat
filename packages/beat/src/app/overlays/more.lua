@@ -193,7 +193,7 @@ function more.view(app, overlay, window)
 		rows[#rows + 1] = nowPlayingEntry(app, ctx, entry.icon, entry.label, entry.action, width - padding * 2, rowHeight)
 	end
 
-	local panel = div()
+	local panel = ui.edge(div(), theme:edge("menus"))
 		:style(
 			theme:fill(sty()
 				:w(width):h(height):column():pad(padding - theme:stroke("menus")):gap(gap):radius(theme:radius("md", "menus")), "menu")

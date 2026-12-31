@@ -902,7 +902,7 @@ local function buildSidebar()
 	local brand = buildBrand()
 	local nav = buildNav(viewBuild.nav, viewBuild.navHeight)
 	local head, list = buildPlaylists()
-	return ui.edge(div():style(rail), ctx:edge("panels"))
+	return ui.edge(div():style(rail), ctx:edge("sidebar"))
 		:resize(
 			{ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }
 		):onMouseMove(handlerState.hover)
@@ -1061,7 +1061,7 @@ local function laidOut(placed)
 	local app, ctx, theme = viewBuild.app, viewBuild.ctx, viewBuild.theme
 	local handlerState = handlersOf(app)
 	local box = cache.of(ctx, ownRailStyle, "sidebarOwnRoot", viewBuild.side) --[[@as wonderland.StyleBuilder]]
-	local rail = ui.edge(div():style(box), ctx:edge("panels"))
+	local rail = ui.edge(div():style(box), ctx:edge("sidebar"))
 		:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize })
 		:onMouseMove(handlerState.hover)
 	playerBar.widgets(app, ctx, "sidebarLayout", placed, viewBuild.side, rail)

@@ -781,7 +781,7 @@ function playlistAdder.view(app, overlay, window)
 		}
 	)
 
-	local panel = div()
+	local panel = ui.edge(div(), theme:edge("dialogs"))
 		:style(frame.panel):onClick({ type = "keep" }):children({ header, search, segment, section, list })
 	if sheet then panel = div():style(frame.sheetBox):children({ panel }) end
 

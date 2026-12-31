@@ -6,6 +6,7 @@
 -- last only while the panel is open; what they come to is a message, and the queue behind it is
 -- the playback service's (see `queueRemove` and `queueMove`).
 local wonderland = require("wonderland")
+local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local metrics = require("beat.app.components.helpers.metrics")
 local nowPlaying = require("beat.app.overlays.now_playing")
@@ -551,7 +552,7 @@ function queuePanel.view(app, overlay, window)
 			:onScroll(assert(state.scrollHandler)):children(list)
 	end
 
-	local panel = div()
+	local panel = ui.edge(div(), theme:edge("menus"))
 		:style(
 			theme:fill(sty()
 				:w(width):h(height):column():pad(padding - theme:stroke("menus")):gap(gap):radius(theme:radius("md", "menus")), "menu")

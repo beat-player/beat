@@ -160,7 +160,7 @@ function mobileMenu.view(app, _overlay, window)
 	local total = height + point
 	local y = navTop - total - theme:px(2)
 
-	local panel = div()
+	local panel = ui.edge(div(), theme:edge("menus"))
 		:style(
 			theme:fill(sty()
 				:w(width):h(height):column():pad(padding - theme:stroke("menus")):gap(theme:px(2)):radius(theme:radius("md", "menus"))

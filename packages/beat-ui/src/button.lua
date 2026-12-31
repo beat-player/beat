@@ -39,8 +39,9 @@ local button = {}
 ---@param width number
 ---@param gap number
 ---@param hasIcon boolean
+---@param isDrawn boolean # A skin has a picture for it, which is all of it but the words
 ---@return beat.ui.ButtonStyles
-local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
+local function buttonStyles(ctx, variant, height, width, gap, hasIcon, isDrawn)
 	---@type string
 	local colour
 	---@type string?
@@ -78,12 +79,16 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon)
 	if variant == "secondary" then
 		ctx:fill(base, "button")
 		ctx:fill(hoverStyle, "buttonHover")
-	elseif background ~= nil then
+	elseif background ~= nil and not isDrawn then
 		base:bg(background)
 	end
-	if border ~= nil then base:border(stroke, border) end
-	if hover ~= nil and variant ~= "secondary" then hoverStyle:bg(hover) end
-	if hoverBorder ~= nil then hoverStyle:border(stroke, hoverBorder) end
+	if isDrawn then
+		hoverStyle:bright(1.1)
+	else
+		if border ~= nil then base:border(stroke, border) end
+		if hover ~= nil and variant ~= "secondary" then hoverStyle:bg(hover) end
+		if hoverBorder ~= nil then hoverStyle:border(stroke, hoverBorder) end
+	end
 	base:w(width)
 	hoverStyle:w(width)
 
@@ -107,7 +112,8 @@ function button.view(ctx, props)
 	local autoWidth = labelWidth + ctx:px(16) * 2 + (props.icon ~= nil and (ctx:px(16) + gap) or 0)
 	local width = props.width or autoWidth
 
-	local styles = cache.of(ctx, buttonStyles, "button", variant, height, width, gap, props.icon ~= nil) --[[@as beat.ui.ButtonStyles]]
+	local look = variant ~= "quiet" and ctx:edge(variant == "primary" and "primary" or "buttons") or nil
+	local styles = cache.of(ctx, buttonStyles, "button", variant, height, width, gap, props.icon ~= nil, look?.picture ~= nil) --[[@as beat.ui.ButtonStyles]]
 
 	-- The icon and the label are handed over one at a time: a button is built on every frame of
 	-- the screens it is on, and a table it is only a list of is a table that frame does not need.
@@ -116,7 +122,7 @@ function button.view(ctx, props)
 	-- The press mark is the ink of what the button says, except on the filled action, where the
 	-- accent is the fill and its ink is the only thing a mark can be seen in.
 	local tint = (variant == "primary" or variant == "danger") and styles.colour or ctx:color("text")
-	ripple.attach(element, props.key, tint, variant ~= "quiet" and ctx:edge("buttons") or nil)
+	ripple.attach(element, props.key, tint, look)
 
 	if props.icon ~= nil then
 		element:children(icon.glyph(ctx, props.icon, ctx:px(16), styles.colour))

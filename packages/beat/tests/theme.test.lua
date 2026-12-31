@@ -287,7 +287,7 @@ test.it("follows a theme file as it is saved", function()
 	asked.onDone({ status = 404, body = "" })
 	test.equal(said, "Couldn't download that skin")
 	install:install("theme.json")
-	test.equal(said, "Paste a link to a .json skin file")
+	test.equal(said, "Paste a link to a skin, a .zip or a .json")
 	test.equal(files.nameFor("https://x.y/..%2f..%2fetc.json"), "2f2fetc.json")
 	test.equal(files.nameFor("C:\\themes\\Sea.JSON"), "Sea.json")
 	install:remove("file:My Reef")
@@ -499,7 +499,7 @@ test.it("shows a picture through its parts, each as much as it says", function()
 	local files = require("beat.app.services.appearance.files")
 	local themes = require("beat.app.services.appearance.theme")
 	local Backdrop = require("beat.app.services.appearance.backdrop")
-	for _, name in ipairs({ "../secret.png", "/etc/passwd.png", "C:\\\\a.png", "pictures/../../a.png", "other/a.png" }) do
+	for _, name in ipairs({ "../secret.png", "/etc/passwd.png", "C:\\\\a.png", "pictures/../../a.png", "other/deep/a.png" }) do
 		test.equal(files.parse("a.json", '{"picture": "' .. name .. '"}').picture, nil)
 	end
 	local made = files.parse("sea.json", '{"picture": "pictures/sea.png", "glass": 0, "glassPage": 90, "pictureBlur": 20}')
@@ -562,7 +562,7 @@ test.it("keeps the icons and the lists of a theme, and takes no folder outside o
 	test.equal(current.iconTint, false)
 	test.equal(current.compactLists, true)
 	test.equal(themes.new("night", "lime", 1).compactLists, false)
-	for _, folder in ipairs({ "../elsewhere", "/etc", "a/b" }) do
+	for _, folder in ipairs({ "../elsewhere", "/etc", "a/b/c" }) do
 		local wrong = files.parse("i.json", '{"icons": "' .. folder .. '"}')
 		test.equal(wrong.icons, nil)
 		test.equal(wrong.problem, '"icons" should be the name of a folder or a font in the themes folder')
