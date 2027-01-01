@@ -1,4 +1,4 @@
--- The equalizer: the five bands, the shapes they can take and the presets this person saved, and
+-- The equalizer: the ten bands, the shapes they can take and the presets this person saved, and
 -- the one place that tells the audio player what they are. It is a service of its own rather than
 -- a part of playback because shaping the sound is a deliberate act -- the transport never asks --
 -- and because what it remembers is settings that outlive every track. The band and preset numbers
@@ -15,6 +15,7 @@ local Picker = require("beat.app.services.system.picker")
 ---@field newEqualizerPreset fun(self: beat.EqualizerService, message: beat.NewEqualizerPresetMessage)
 ---@field editEqualizerPreset fun(self: beat.EqualizerService, message: beat.EditEqualizerPresetMessage)
 ---@field equalizerGain fun(self: beat.EqualizerService, message: beat.EqualizerGainMessage)
+---@field equalizerPower fun(self: beat.EqualizerService)
 ---@field equalizerPreamp fun(self: beat.EqualizerService, message: beat.EqualizerPreampMessage)
 ---@field equalizerImportFile fun(self: beat.EqualizerService, message: beat.ImportEqualizerProfileMessage)
 ---@field equalizerImportText fun(self: beat.EqualizerService, message: beat.PasteEqualizerProfileMessage)
@@ -30,8 +31,6 @@ local Picker = require("beat.app.services.system.picker")
 ---@field maximum number
 ---@field preampMinimum number
 ---@field preampMaximum number
----@field curveMinimum number # The lowest frequency the response is sampled at
----@field curveMaximum number # And the highest
 ---@field settings beat.SettingsService
 ---@field playback beat.PlaybackService
 ---@field toasts beat.ToastsService
@@ -44,6 +43,8 @@ local Picker = require("beat.app.services.system.picker")
 local Equalizer = {}
 Equalizer.__index = Equalizer
 Equalizer.needs = { "settings", "playback", "toasts", "emit", "window" }
+
+local NOTHING = {} ---@type treble.Equalizer.Bands
 
 -- How many presets the panel's add button will make. A file that already holds more is left alone
 -- on load, because refusing them would throw away shapes someone saved deliberately.
@@ -74,8 +75,6 @@ function Equalizer.new(deps)
 		maximum = bands.maximum,
 		preampMinimum = bands.preampMinimum,
 		preampMaximum = bands.preampMaximum,
-		curveMinimum = bands.curveMinimum,
-		curveMaximum = bands.curveMaximum,
 		settings = deps.settings,
 		playback = deps.playback,
 		toasts = deps.toasts,
@@ -111,7 +110,7 @@ function Equalizer:load()
 	if type(values.equalizerCustomPresets) == "table" then
 		for _, item in ipairs(values.equalizerCustomPresets) do
 			if type(item) == "table" and type(item.name) == "string" and item.name ~= "" and not used[item.name] and #customs < LOAD_LIMIT then
-				customs[#customs + 1] = { name = item.name, gains = bands.sanitize(item.gains) }
+				customs[#customs + 1] = { name = item.name, gains = bands.read(item.gains) }
 				used[item.name] = true
 			end
 		end
@@ -120,16 +119,18 @@ function Equalizer:load()
 	for _, entry in ipairs(customs) do
 		if preset == entry.name then custom = entry end
 	end
-	local gains = values.equalizerGains ~= nil and bands.sanitize(values.equalizerGains) or (custom ~= nil and bands.copyGains(
+	local gains = values.equalizerGains ~= nil and bands.read(values.equalizerGains) or (custom ~= nil and bands.copyGains(
 		custom.gains
 	)) or bands.presetGains(preset)
 	if bands.preset(preset) == nil and custom == nil then
 		preset = type(values.equalizerGains) == "table" ? "custom" : "flat"
 	end
 
+	if bands.preset(preset) ~= nil then gains = bands.presetGains(preset) end
 	values.equalizerPreset = preset
 	values.equalizerGains = gains
 	values.equalizerCustomPresets = customs
+	values.equalizerOff = values.equalizerOff == true or nil
 	-- The fader's preamp and the imported profile follow the same rule: read once, held to what the
 	-- player can take, and written back so the next save is already clean.
 	values.equalizerPreamp = bands.clampPreamp(values.equalizerPreamp)
@@ -137,15 +138,18 @@ function Equalizer:load()
 end
 
 --- The bank the audio player is given. Called at start and after every change, so what sounds is
---- always the selection the panel shows: the five faders, the imported profile's filters under
+--- always the selection the panel shows: the faders, the imported profile's filters under
 --- them and the preamp the two add up to. The curve is made here as well, once per change, because
 --- it is the same bank the player is hearing -- a frame only plots it.
 function Equalizer:apply()
 	local values = self.settings.values
 	local bank = bands.combine(values.equalizerGains, values.equalizerPreamp, values.equalizerProfile)
 	self.bandTable = bank
-	self.curveValues = bands.response(bank)
-	self.playback.player:setEqualizer(bank)
+	self.curveValues = bands.shape(bank)
+	-- Nothing for it to do is nothing it is given.
+	local isHeard = values.equalizerOff ~= true and (bank.preamp ~= 0 or #bank > #bands.frequencies)
+	for at = 1, values.equalizerOff ~= true and #bands.frequencies or 0 do isHeard = isHeard or assert(bank[at]).gain ~= 0 end
+	self.playback.player:setEqualizer(isHeard and bank or NOTHING)
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -226,7 +230,20 @@ function Equalizer:selected()
 	return self.settings.values.equalizerPreset or "flat"
 end
 
---- The five gains the panel's faders show.
+--- Whether what it is set to is heard.
+---@return boolean
+function Equalizer:isOn() return self.settings.values.equalizerOff ~= true end
+
+---@param isOn boolean
+function Equalizer:turn(isOn)
+	local values = self.settings.values
+	if (values.equalizerOff ~= true) == isOn then return end
+	values.equalizerOff = not isOn or nil
+	self:apply()
+	self.settings:changed()
+end
+
+--- The ten gains the panel's faders show.
 ---@return number[]
 function Equalizer:gains()
 	return self.settings.values.equalizerGains or {}
@@ -266,6 +283,8 @@ end
 function Equalizer:setPreamp(value)
 	local values = self.settings.values
 	values.equalizerPreamp = bands.clampPreamp(value)
+	-- Who sets it wants to hear it.
+	values.equalizerOff = nil
 	self:apply()
 	self.settings:changed()
 end
@@ -280,7 +299,7 @@ function Equalizer:store(profile)
 		self.toasts:show("That profile has no bands to import", "error")
 		return
 	end
-	self.settings.values.equalizerProfile = clean
+	self.settings.values.equalizerProfile, self.settings.values.equalizerOff = clean, nil
 	self:apply()
 	self.settings:changed()
 end
@@ -342,7 +361,7 @@ function Equalizer:pickProfile()
 	})
 end
 
---- Drops the imported profile, leaving the five faders and the fader's preamp as they were.
+--- Drops the imported profile, leaving the faders and the fader's preamp as they were.
 function Equalizer:clearProfile()
 	if self.settings.values.equalizerProfile == nil then return end
 	self.settings.values.equalizerProfile = nil
@@ -412,7 +431,7 @@ function Equalizer:select(id)
 	local preset = self:find(id)
 	if preset == nil then return end
 	local values = self.settings.values
-	values.equalizerPreset = preset.id
+	values.equalizerPreset, values.equalizerOff = preset.id, nil
 	values.equalizerGains = bands.copyGains(preset.gains)
 	self:apply()
 	self.settings:changed()
@@ -445,6 +464,7 @@ function Equalizer:setGain(band, value)
 	local values = self.settings.values
 	local gains = bands.sanitize(values.equalizerGains or {})
 	gains[band] = bands.clamp(value or 0)
+	values.equalizerOff = nil
 	local selected = self:find(values.equalizerPreset)
 	if selected?.custom then
 		for _, preset in ipairs(values.equalizerCustomPresets or {}) do
@@ -551,6 +571,9 @@ Equalizer.on = {
 	---@param self beat.EqualizerService
 	---@param message beat.EqualizerGainMessage
 	equalizerGain = function(self, message) self:setGain(message.band, message.value) end,
+
+	---@param self beat.EqualizerService
+	equalizerPower = function(self) self:turn(not self:isOn()) end,
 
 	---@param self beat.EqualizerService
 	---@param message beat.EqualizerPreampMessage

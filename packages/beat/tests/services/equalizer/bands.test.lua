@@ -2,11 +2,11 @@ require("tests.support.sandbox")
 local test = require("lde-test")
 local equalizer = require("beat.app.services.equalizer.bands")
 
-test.it("ships five named bands and a flat default", function()
-	test.equal(#equalizer.frequencies, 5)
-	test.equal(#equalizer.labels, 5)
+test.it("ships ten named bands and a flat default", function()
+	test.equal(#equalizer.frequencies, 10)
+	test.equal(#equalizer.labels, 10)
 	test.equal(equalizer.presetGains("flat")[1], 0)
-	test.equal(#equalizer.bands(equalizer.presetGains("club")), 5)
+	test.equal(#equalizer.bands(equalizer.presetGains("club")), 10)
 end)
 
 test.it("sanitises missing, extreme and unknown gains", function()
@@ -21,7 +21,7 @@ test.it("turns gains into the bands the audio player expects", function()
 	local bands = equalizer.bands({ 4, -2, 0, 7, 1 })
 	test.equal(assert(bands[1]).frequency, 60)
 	test.equal(assert(bands[1]).gain, 4)
-	test.equal(assert(bands[5]).frequency, 14000)
+	test.equal(assert(bands[5]).frequency, 1000)
 	test.equal(assert(bands[5]).gain, 1)
 end)
 
@@ -30,7 +30,7 @@ test.it("gives every preset the same gain count and a unique id", function()
 	local seen = {}
 	for _, preset in ipairs(equalizer.presets) do
 		local id = preset.id
-		test.equal(#preset.gains, 5)
+		test.equal(#preset.gains, 10)
 		test.falsy(seen[id], "preset ids are unique")
 		seen[id] = true
 	end
@@ -49,12 +49,12 @@ test.it("combines the faders, the profile's filters and the preamp", function()
 		}
 	}
 	local bank = equalizer.combine({ 1, 2, 3, 4, 5 }, 2, profile)
-	test.equal(#bank, 7)
+	test.equal(#bank, 12)
 	test.equal(assert(bank[1]).type, "peak")
 	test.equal(assert(bank[1]).gain, 1)
-	test.equal(assert(bank[6]).frequency, 105)
-	test.equal(assert(bank[6]).type, "peak")
-	test.equal(assert(bank[7]).type, "lowpass")
+	test.equal(assert(bank[11]).frequency, 105)
+	test.equal(assert(bank[11]).type, "peak")
+	test.equal(assert(bank[12]).type, "lowpass")
 	test.equal(bank.preamp, -1, "the fader's 2 dB and the profile's -3 dB")
 
 	test.equal(equalizer.combine({}, 99, nil).preamp, 6, "the fader is held to its own range")

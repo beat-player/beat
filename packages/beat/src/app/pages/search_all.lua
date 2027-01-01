@@ -162,7 +162,12 @@ end
 ---@param app beat.App
 ---@param page beat.PageInstance
 ---@param window wonderland.RenderWindow
-function searchAll.view(app, page, window)
+---@param only "head"|"list"? # Nothing for the whole page
+---@param own number? # How wide that is
+---@param above number? # Where on the page it is
+---@return wonderland.Element?
+---@return number?
+local function build(app, page, window, only, own, above)
 	local category = page.category
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
@@ -192,7 +197,7 @@ function searchAll.view(app, page, window)
 	for _, track in ipairs(tracks) do
 		trackIds[#trackIds + 1] = track.id
 	end
-	local width = metrics.contentWidth(app, window.width)
+	local width = own or metrics.contentWidth(app, window.width)
 	local taxonomy = app.services.collections.taxonomy
 	local tagCount, tagColumnCount = 0, tagColumns(app, width)
 	local visibleTags = taxonomy.tags
@@ -240,7 +245,7 @@ function searchAll.view(app, page, window)
 		count,
 		perRow,
 		rowHeight,
-		math.max(0, scroll - listStart),
+		math.max(0, scroll - (above or listStart)),
 		viewport
 	)
 	---@cast first number
@@ -297,10 +302,13 @@ function searchAll.view(app, page, window)
 		}
 		headerVersion = version
 	end
+	if only == "list" and count == 0 then return nil, 0 end
 	headerBuild.app, headerBuild.width = app, width
 	headerBuild.label, headerBuild.unit, headerBuild.count = label, unit, count
 	headerBuild.query, headerBuild.headerHeight = search.query, headerHeight
 	local header = memo("searchAll.header", version, buildSearchAllHeader)
+
+	if only == "head" then return header, headerHeight end
 
 	local list = {}
 	if top > 0 then list[#list + 1] = div():style(sty():h(top)) end
@@ -369,11 +377,28 @@ function searchAll.view(app, page, window)
 		end
 	end
 
+	if only == "list" then return div():style(sty():column():w(width):h(totalRows * rowHeight)):children(list), totalRows * rowHeight end
 	local contentHeight = listStart + totalRows * rowHeight
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, contentHeight))
 	return div()
 		:style(sty():column():wrel(1.0):h(contentHeight):gap(gap))
 		:children({ header, div():style(sty():column():wrel(1.0):h(totalRows * rowHeight)):children(list) })
 end
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+---@return wonderland.Element
+function searchAll.view(app, page, window) return (assert(build(app, page, window))) end
+
+---@param app beat.App
+---@return boolean
+function searchAll.prepare(app) return app.services.library.current ~= nil and app.services.search.query ~= "" end
+
+searchAll.parts = {
+	head = { label = "Title, tags", icon = "edit", view = function(app, page, window, width) return build(app, page, window, "head", width) end },
+	list = { label = "Everything found", icon = "library", view = function(app, page, window, width, _, top) return build(app, page, window, "list", width, top) end }
+}
+searchAll.layout = { gap = 16, items = { { widget = "part", part = "head" }, { widget = "part", part = "list" } } }
 
 return searchAll

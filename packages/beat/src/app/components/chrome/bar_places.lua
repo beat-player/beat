@@ -115,7 +115,13 @@ local function group(theme, width, list, hidden, gap, isStack, around)
 	if around.isPage and not isStack then
 		-- Shares of a row are of what is left beside the gaps.
 		width = math.max(1, width - gap * (#list - 1))
-		around.share = math.floor(width / math.max(1, #list))
+		-- And beside those that say how wide they are.
+		local left, count = width, 0
+		for _, widget in ipairs(list) do
+			local own = said(widget, width, theme)
+			if own ~= nil then left = left - own else count = count + 1 end
+		end
+		around.share = math.floor(math.max(left, width * 0.2) / math.max(1, count))
 	end
 	for _, widget in ipairs(list) do
 		if not hidden[widget.widget] and not (around.noTasks and widget.widget == "tasks") then
@@ -230,6 +236,11 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		-- One with nothing to show takes no room.
 		if height <= 0 then return { widget = widget, want = 0, least = 0, grows = false, height = 0, tall = 0, gap = 0, pad = 0, items = {} } end
 		grows = isColumn == true and own == nil
+	elseif kind == "fader" then
+		want, height = own or theme:px(20), theme:px(widget.height or 120)
+	elseif kind == "curve" then
+		want, height = own or isColumn and around.inner or theme:px(METER_WIDTH * 2), theme:px(widget.height or 60)
+		least = math.min(want, theme:px(TEXT_LEAST))
 	elseif kind == "drag" then
 		want, height, grows = own or theme:px(TEXT_LEAST), theme:px(widget.height or 20), own == nil
 	elseif kind == "rating" then

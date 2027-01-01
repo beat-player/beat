@@ -7,6 +7,7 @@ local artwork = require("beat.music.artwork")
 local format = require("beat.app.components.helpers.format")
 local cover = require("beat.app.components.cover")
 local collection = require("beat.app.components.collection")
+local collectionParts = require("beat.app.components.collection_parts")
 
 ---@type beat.PageSurface
 local albumPage = {}
@@ -257,28 +258,15 @@ function albumPage.update(app, page, message)
 	return true
 end
 
---- Read from the library each frame: a page kept in the history outlives the scan that made
---- it, and says so rather than showing an album that is gone.
+--- What the page of an album says now, or nothing once the library doesn't have it: a page kept in the history outlives the
+--- scan that made it.
 ---@param app beat.App
 ---@param page beat.PageInstance
 ---@param window wonderland.RenderWindow
----@return wonderland.Element
-function albumPage.view(app, page, window)
-	local id = assert(page.id)
-	local ctx = app:ui(window)
-	local library = app.services.library.current
-	local album = library ~= nil ? (library:album(id)) : nil
-	if album == nil then
-		return ui.emptyState(
-			ctx,
-			{
-				title = "Album not found",
-				copy = "The scan no longer has it.",
-				actionLabel = "Library",
-				action = { type = "navigate", page = { kind = "library" } }
-			}
-		)
-	end
+---@return beat.components.CollectionProps?
+local function propsOf(app, page, window)
+	local album = shownAlbum(app, page)
+	if album == nil then return nil end
 	local current = app.services.playback:current()
 	local thisAlbum = current?.albumId == album.id
 	local playing = app.services.playback.player:isPlaying()
@@ -301,7 +289,39 @@ function albumPage.view(app, page, window)
 	props.playIcon = playing and thisAlbum and "pause" or "play"
 	props.loading = thisAlbum and app.services.playback.player:isLoading()
 	props.rating = ratings and app.services.collections.taxonomy:albumRating(album.key) or nil
+	return props --[[@as beat.components.CollectionProps]]
+end
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+---@return wonderland.Element
+function albumPage.view(app, page, window)
+	local props = propsOf(app, page, window)
+	if props == nil then
+		return ui.emptyState(app:ui(window), {
+			title = "Album not found",
+			copy = "The scan no longer has it.",
+			actionLabel = "Library",
+			action = { type = "navigate", page = { kind = "library" } }
+		})
+	end
 	return collection.view(app, props)
 end
+
+-- What its parts are made of in this frame.
+local now ---@type beat.components.CollectionProps?
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+---@return boolean
+function albumPage.prepare(app, page, window)
+	now = propsOf(app, page, window)
+	return now ~= nil
+end
+
+albumPage.parts = collectionParts.of(|| -> now, "There is nothing on it.")
+albumPage.layout = { gap = 20, items = { collectionParts.head({ "title", "artist", "meta", "actions" }), { widget = "part", part = "tracks" } } }
 
 return albumPage

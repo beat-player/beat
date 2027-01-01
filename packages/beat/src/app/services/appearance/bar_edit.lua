@@ -22,6 +22,10 @@ local barEdit = {}
 ---@field make beat.Widget
 
 ---@type beat.WidgetKind[]
+-- All of the equalizer beside each other.
+local FADERS = {} ---@type beat.Widget[]
+for band = 0, 10 do FADERS[band + 1] = { widget = "fader", band = band, width = 20, height = 120 } end
+
 barEdit.KINDS = {
 	{ label = "Cover", icon = "disc", make = { widget = "cover" } },
 	{ label = "Text", icon = "edit", make = { widget = "text", show = "title" } },
@@ -42,11 +46,13 @@ barEdit.KINDS = {
 	{ label = "Back", icon = "chevronLeft", make = { widget = "back" } },
 	{ label = "Forward", icon = "chevronRight", make = { widget = "forward" } },
 	{ label = "Tasks", icon = "queue", make = { widget = "tasks" } },
-	{ label = "Settings", icon = "settings", make = { widget = "settings" } }
+	{ label = "Settings", icon = "settings", make = { widget = "settings" } },
+	{ label = "Equalizer", icon = "equalizer", make = { widget = "row", gap = 6, items = FADERS } },
+	{ label = "Equalizer curve", icon = "equalizer", make = { widget = "curve", width = 240, height = 60 } }
 }
 
-local NAMES = { row = "Side by side", stack = "Stacked", free = "Free", rating = "Rating" } ---@type table<string, string?>
-for _, kind in ipairs(barEdit.KINDS) do NAMES[kind.make.widget] = kind.label end
+local NAMES = { row = "Side by side", stack = "Stacked", free = "Free", rating = "Rating", fader = "Fader", drag = "Window handle" } ---@type table<string, string?>
+for _, kind in ipairs(barEdit.KINDS) do NAMES[kind.make.widget] = NAMES[kind.make.widget] or kind.label end
 
 --- What the parts of the page that is arranged are called.
 ---@type table<string, string?>

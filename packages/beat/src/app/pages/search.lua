@@ -6,6 +6,7 @@ local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
 local tagPills = require("beat.app.components.tag_pills")
 local trackRow = require("beat.app.components.track_row")
+local collectionParts = require("beat.app.components.collection_parts")
 local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
 local searchField = require("beat.app.components.search_field")
@@ -157,6 +158,7 @@ end
 
 -- The headings that never change.
 local RECENTLY_ADDED = { title = "Recently added" }
+local ARTISTS_HEADING = { title = "Artists" }
 
 ---@class beat.pages.SearchFilterStyles
 ---@field label wonderland.StyleBuilder
@@ -755,5 +757,103 @@ function searchPage.view(app, page, window)
 	end
 	return div():style(assert(columnStyle)):children(children)
 end
+
+-- What its parts are made of in this frame: everything that was found, or nothing while nothing is searched for.
+local found ---@type { albums: beat.Album[], artists: beat.Artist[], tracks: beat.Track[] }?
+local idle ---@type beat.Album[]
+local trackProps = { tracks = {}, trackAction = function(track)
+	local props = trackRows[track]
+	local ids = idsCache
+	if ids == nil or ids.tracks ~= assert(found).tracks then
+		local list = {} ---@type number[]
+		for at, one in ipairs(assert(found).tracks) do
+			if at > 100 then break end
+			list[at] = one.id
+		end
+		ids = { tracks = assert(found).tracks, ids = list }
+		idsCache = ids
+	end
+	if props == nil or props.ids ~= ids.ids then
+		props = { track = track, onClick = { type = "playTrack", trackId = track.id, trackIds = ids.ids }, ids = ids.ids, index = 1, current = false, playing = false }
+		trackRows[track] = props
+	end
+	return props.onClick
+end } --[[@as beat.components.CollectionProps]]
+
+---@param app beat.App
+---@param page beat.PageInstance<beat.SearchPageState>
+---@param _window wonderland.RenderWindow
+---@return boolean
+function searchPage.prepare(app, page, _window)
+	local search, library = app.services.search, app.services.library.current
+	if library == nil then return false end
+	if not page.state.keepsIndex then
+		page.state.keepsIndex = true
+		search:keepIndex()
+	end
+	if search.query == "" then
+		found, idle = nil, library:recentlyAdded(24)
+		return true
+	end
+	local albums, artists, tracks = search:results()
+	found = { albums = albums, artists = artists, tracks = tracks }
+	trackProps.tracks = tracks
+	return true
+end
+
+---@return boolean
+local function isFound() return found ~= nil and (found.albums[1] ~= nil or found.artists[1] ~= nil or found.tracks[1] ~= nil) end
+
+searchPage.parts = {
+	status = {
+		label = "What was found",
+		icon = "search",
+		height = function(app, _, window, width)
+			local theme = app.services.appearance.theme
+			if found ~= nil and not isFound() then return select(2, noResults(app, app:ui(window), app.services.search.query, width)) end
+			return theme:px(18)
+		end,
+		view = function(app, _, window, width)
+			local theme = app.services.appearance.theme
+			if found ~= nil and not isFound() then return (noResults(app, app:ui(window), app.services.search.query, width)) end
+			local said = found ~= nil and format.count(#found.albums + #found.artists + #found.tracks, "result") .. " found" or "Search for artists, albums and tracks."
+			return text(said):style(theme:s():w(width):h(theme:px(18)):text(theme:type("sm")):fg(theme:color("muted")):ellipsis())
+		end
+	},
+	filter = {
+		label = "Tags",
+		icon = "edit",
+		height = function(app, _, _, width) return select(2, searchTagFilter(app, width)) end,
+		view = function(app, _, _, width) return (searchTagFilter(app, width)) end
+	},
+	albums = collectionParts.albums("Albums", function() return found ~= nil and found.albums or idle end, 2),
+	artists = {
+		label = "Artists",
+		icon = "person",
+		options = { "rows", "heading" },
+		height = function(app, _, _, _, widget)
+			local theme, count = app.services.appearance.theme, math.min(found ~= nil and #found.artists or 0, widget.rows or 10)
+			return count > 0 and (widget.heading ~= false and theme:px(24) + theme:space(16) or 0) + count * theme:space(56) or 0
+		end,
+		view = function(app, _, window, width, widget)
+			local theme, ctx = app.services.appearance.theme, app:ui(window)
+			local rowHeight, head = theme:space(56), widget.heading ~= false and theme:px(24) + theme:space(16) or 0
+			local column = div():style(sty():column():w(width))
+			if head > 0 then column:children(div():style(sty():w(width):h(head)):children(ui.section(ctx, ARTISTS_HEADING))) end
+			local look = artistStyles(ctx, theme:artistRadius("sm"))
+			for at = 1, math.min(#assert(found).artists, widget.rows or 10) do
+				local artist = assert(assert(found).artists[at])
+				local album = artist.albums[1]
+				artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = album, math.min(theme:px(44), rowHeight - theme:px(6)), theme:artistRadius("sm")
+				column:children(div():style(look.row):hover(look.hover):onClick(artistAction(artist)):children(
+					album ~= nil and cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]]) or div():style(look.art), text(artist.name):style(look.name)
+				))
+			end
+			return column
+		end
+	},
+	tracks = collectionParts.tracks(function() return found ~= nil and found.tracks[1] ~= nil and trackProps or nil end, "Tracks", 100, "", { showAlbum = true, showCover = true })
+}
+searchPage.layout = { gap = 16, items = { { widget = "part", part = "status" }, { widget = "part", part = "filter" }, { widget = "part", part = "albums" }, { widget = "part", part = "artists" }, { widget = "part", part = "tracks" } } }
 
 return searchPage

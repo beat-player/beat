@@ -5,6 +5,7 @@ local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local PlaylistArt = require("beat.app.components.playlist_art")
 local collection = require("beat.app.components.collection")
+local collectionParts = require("beat.app.components.collection_parts")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -104,25 +105,15 @@ function playlistPage.restore(app, saved)
 	return { kind = "playlist", id = playlist.id }
 end
 
---- Read from the taxonomy each frame: a page kept in the history outlives the playlist that
---- was deleted while it waited.
+--- What the page of a playlist says now, or nothing once it is deleted: a page kept in the history outlives it.
 ---@param app beat.App
 ---@param page beat.PageInstance
 ---@param window wonderland.RenderWindow
----@return wonderland.Element
-function playlistPage.view(app, page, window)
+---@return beat.components.CollectionProps?
+local function propsOf(app, page, window)
 	local ctx = app:ui(window)
 	local playlist = app.services.collections.taxonomy:playlist(page.id --[[@as number]] )
-	if playlist == nil then
-		return ui.emptyState(
-			ctx,
-			{
-				title = "Playlist not found",
-				actionLabel = "Playlists",
-				action = { type = "navigate", page = { kind = "playlists" } }
-			}
-		)
-	end
+	if playlist == nil then return nil end
 	local tracks = PlaylistArt.tracks(app, playlist)
 	local builtin = playlist.builtin == true
 	local tagNames = {}
@@ -183,38 +174,62 @@ function playlistPage.view(app, page, window)
 	-- A tag's automatic list belongs to its tag, and a built-in list is always there: neither
 	-- offers deletion of its own.
 	local menu = not builtin and playlist.autoTagId == nil and menuFor(playlist) or nil
-	return collection.view(
-		app,
-		{
-			window = window,
-			label = builtin ? "SMART PLAYLIST" : "PLAYLIST",
-			icons = builtin ? nil : PlaylistArt.icons(app, { playlist = playlist, ui = ctx }),
-			coverMenu = menu,
-			cover = |size| -> PlaylistArt.view(
-				app,
-				{
-					tracks = tracks,
-					size = size,
-					radius = app.services.appearance.theme:radius("lg", "covers"),
-					name = playlist.name,
-					ui = ctx
-				}
-			),
-			title = playlist.name,
-			subtitle = subtitle,
-			meta = meta,
-			playAction = thisPlaylist ? TOGGLE_PLAY : playFor(playlist),
-			playIcon = playing and thisPlaylist ? "pause" : "play",
-			loading = thisPlaylist and app.services.playback.player:isLoading(),
-			shuffleAction = shuffle.action,
-			shuffleMenu = shuffle.menu,
-			addAction = builtin ? nil : addFor(playlist),
-			moreAction = menu,
-			tracks = tracks,
-			trackAction = |track| -> { type = "playPlaylistTrack", playlistId = playlist.id, trackId = track.id },
-			empty = empty
-		}
-	)
+	return {
+		window = window,
+		label = builtin ? "SMART PLAYLIST" : "PLAYLIST",
+		icons = builtin ? nil : PlaylistArt.icons(app, { playlist = playlist, ui = ctx }),
+		coverMenu = menu,
+		cover = |size| -> PlaylistArt.view(
+			app,
+			{
+				tracks = tracks,
+				size = size,
+				radius = app.services.appearance.theme:radius("lg", "covers"),
+				name = playlist.name,
+				ui = ctx
+			}
+		),
+		title = playlist.name,
+		subtitle = subtitle,
+		meta = meta,
+		playAction = thisPlaylist ? TOGGLE_PLAY : playFor(playlist),
+		playIcon = playing and thisPlaylist ? "pause" : "play",
+		loading = thisPlaylist and app.services.playback.player:isLoading(),
+		shuffleAction = shuffle.action,
+		shuffleMenu = shuffle.menu,
+		addAction = builtin ? nil : addFor(playlist),
+		moreAction = menu,
+		tracks = tracks,
+		trackAction = |track| -> { type = "playPlaylistTrack", playlistId = playlist.id, trackId = track.id },
+		empty = empty
+	}
 end
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+---@return wonderland.Element
+function playlistPage.view(app, page, window)
+	local props = propsOf(app, page, window)
+	if props == nil then
+		return ui.emptyState(app:ui(window), { title = "Playlist not found", actionLabel = "Playlists", action = { type = "navigate", page = { kind = "playlists" } } })
+	end
+	return collection.view(app, props)
+end
+
+-- What its parts are made of in this frame.
+local now ---@type beat.components.CollectionProps?
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+---@return boolean
+function playlistPage.prepare(app, page, window)
+	now = propsOf(app, page, window)
+	return now ~= nil
+end
+
+playlistPage.parts = collectionParts.of(|| -> now, "There is nothing in this playlist yet.")
+playlistPage.layout = { gap = 20, items = { collectionParts.head({ "label", "title", "artist", "meta", "actions" }), { widget = "part", part = "tracks" } } }
 
 return playlistPage

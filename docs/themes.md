@@ -155,6 +155,7 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `display` | Boxes in the bars with `"fill": "display"` |
 | `sliderTrack`, `sliderFill`, `sliderThumb` | The line of a slider, what is filled of it, and its handle |
 | `volumeTrack`, `volumeThumb` | The same for the volume in the bars, if it isn't to look like the others |
+| `faderTrack`, `faderThumb` | The sliders of the equalizer: one picture, or one for each step under each other with `frames`, the lowest first; and their handle |
 | `scrollTrack`, `scrollThumb`, `scrollUp`, `scrollDown` | What a scrollbar is in, its handle, and its arrows |
 | `digits` | Twelve pictures of the same width in one: `0123456789:-`. Texts with `"digits": true` are written with them. |
 | `letters` | Letters in 31 columns and 3 lines, as in the `text.bmp` of old players. Texts with `"letters": true` are written with them, unless there is a letter in them that the picture has not. |
@@ -166,7 +167,7 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `pressed` | What it is while it is held, for `buttons`, `primary` and `play` |
 | `scale` | How large it is drawn. 0.5 for pictures made at twice the size |
 | `tile` | `true` repeats what is between the edges instead of stretching it, and `"across"` does so only sideways |
-| `frames` | For `volumeTrack`: how many pictures there are under each other in it, from silent to full |
+| `frames` | For `volumeTrack` and `faderTrack`: how many pictures there are under each other in it, from silent to full |
 | `pixels` | `true` keeps every pixel a sharp square at any size, for pixel art |
 
 Pictures can be see-through, and up to 2048 pixels on a side.
@@ -221,10 +222,12 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `cover` | `size` |
 | `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
 | `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
-| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder) and `clear` (empty the queue) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder), `clear` (empty the queue), `equalizer` (its panel, with the presets) and `equalizerPower` (on or off) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
 | `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `icon`, `false` for the slider alone; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
 | `visualizer` | `width`, `height`, and `colors`: a list from the floor up, for bars in lines of color |
+| `fader` | One slider of the equalizer: `band`, 1 to 10 from the lowest up or 0 for the preamp; `width`, `height` |
+| `curve` | What the equalizer does to the sound, as a line: `width`, `height`, `color`, or `colors` from its top down |
 | `drag` | Where the window is moved by, `width` and `height`. See "A title bar of its own" |
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
 | `spacer` | `width` |
@@ -236,7 +239,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,
-`repeat`, `library` and `player`, `shuffleOn` and `repeatOn` for while those are on, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
+`repeat`, `library`, `player`, `equalizer`, `equalizerPower`, `home`, `playlists`, `search`, `settings` and `folder`, `shuffleOn`, `repeatOn` and `equalizerPowerOn` for while those are on, and the same with `Pressed` after it for while it is held. They are stretched to `keyWidth` and `size`
 (`playSize` for play), and a button without a picture keeps beat's icon.
 
 ```json
@@ -314,8 +317,14 @@ A `part` can have a `width`, like `"60%"`; beside each other in a `row` they sha
 | `home` | `queue`, which is what plays and what is next as a plain list, and `listened`, `added`, `albums`, `artists`, each with how many `rows` and `"heading": false` for none |
 | `library` | `head`, `list` |
 | `playlists` | `title`, `smart`, `own`, `tags`, with a `heading` |
+| `album`, `playlist`, `artist` | `cover` (as tall as its `width`), `label`, `title`, `artist`, `meta`, `actions` and `tracks`. An artist has no `artist`, and besides `top`, the first few tracks (`rows`), and `albums` |
+| `search` | `status`, `filter`, `albums`, `artists`, `tracks` |
+| `searchAll` | `head`, `list`: what "See all" opens |
 | `player` | None: it is the full player, and all of it is widgets. It can have `rating` and the buttons `queue`, `more` and `equalizer` too, and `"visualizer": false`. On a phone it stays as it is. |
-| Any other, and those of plugins | `page`, all of it as it is, to put things around. A plugin can have parts of its own. |
+| Those of plugins | `page`, all of it as it is, to put things around. A plugin can have parts of its own. |
+
+The parts that are words can have a `size`, `weight`, `color` and `align` like a `text`, and `actions` an `align`. Tracks with `"lines": true`
+are one plain line each, without columns or a heading.
 
 A page can have a `gap` and an `align`. The pages for settings, skins and plugins stay as they are, so that there is always a way back.
 

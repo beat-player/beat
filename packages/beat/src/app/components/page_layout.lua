@@ -211,15 +211,19 @@ end
 --- What a skin has on a page, where it is to be that: without any music some of beat's own only say so.
 ---@param app beat.App
 ---@param surface beat.PageSurface
----@param kind string
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
 ---@return beat.PlayerBarLayout?
-function pageLayout.of(app, surface, kind)
+function pageLayout.of(app, surface, page, window)
+	local kind = page.kind
 	local layout = app.services.appearance.theme.pages?.[kind]
 	if layout == nil or not widgets.canArrange(kind) then return nil end
 	if surface.needsLibrary then
 		local library = app.services.library.current
 		if library == nil or #library.tracks == 0 then return nil end
 	end
+	-- What an album that is gone says instead is the page's own.
+	if surface.prepare ~= nil and not surface.prepare(app, page, window) then return nil end
 	return layout
 end
 

@@ -234,6 +234,91 @@ local function buildCollectionActions()
 	return div():style(s.actionsRowStyle):children(actions)
 end
 
+--- The buttons of a collection in a row.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param props beat.components.CollectionProps
+---@param rowStyle wonderland.StyleBuilder
+---@param playStyle wonderland.StyleBuilder
+---@return wonderland.Element
+function collection.actions(app, ctx, props, rowStyle, playStyle)
+	local theme, ratings = app.services.appearance.theme, app.registry:hasPlugin("ratings")
+	local mix = theme.mix
+	local rippleGeneration = ripple.generation
+	local version = actionsVersion
+	if
+		version == nil
+		or version.rippleGeneration ~= rippleGeneration
+		or version.app ~= app
+		or version.theme ~= theme
+		or version.mix ~= mix
+		or version.assets ~= app.assets
+		or version.actionsRowStyle ~= rowStyle
+		or version.playStyle ~= playStyle
+		or version.playIcon ~= props.playIcon
+		or version.loading ~= props.loading
+		or version.playAction ~= props.playAction
+		or version.shuffleAction ~= props.shuffleAction
+		or version.shuffleMenu ~= props.shuffleMenu
+		or version.addAction ~= props.addAction
+		or version.moreAction ~= props.moreAction
+		or version.onRate ~= props.onRate
+		or version.rating ~= props.rating
+		or version.ratings ~= ratings
+	then
+		version = {
+			rippleGeneration = rippleGeneration,
+			app = app,
+			theme = theme,
+			mix = mix,
+			assets = app.assets,
+			actionsRowStyle = rowStyle,
+			playStyle = playStyle,
+			playIcon = props.playIcon,
+			loading = props.loading,
+			playAction = props.playAction,
+			shuffleAction = props.shuffleAction,
+			shuffleMenu = props.shuffleMenu,
+			addAction = props.addAction,
+			moreAction = props.moreAction,
+			onRate = props.onRate,
+			rating = props.rating,
+			ratings = ratings
+		}
+		actionsVersion = version
+	end
+	actionsBuild.app, actionsBuild.ctx, actionsBuild.theme = app, ctx, theme
+	actionsBuild.actionsRowStyle, actionsBuild.playStyle = rowStyle, playStyle
+	actionsBuild.playIcon, actionsBuild.loading = props.playIcon, props.loading
+	actionsBuild.playAction, actionsBuild.shuffleAction = props.playAction, props.shuffleAction
+	actionsBuild.shuffleMenu, actionsBuild.addAction = props.shuffleMenu, props.addAction
+	actionsBuild.moreAction = props.moreAction
+	actionsBuild.onRate, actionsBuild.rating, actionsBuild.ratings = props.onRate, props.rating, ratings
+	return memo("collection.actions", version, buildCollectionActions)
+end
+
+--- The heads of the columns of its tracks, in a list of one line each.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@param ratingWidth number?
+---@return wonderland.Element
+function collection.head(app, ctx, width, height, ratingWidth)
+	local theme = app.services.appearance.theme
+	local artistWidth = trackRow.artistWidth(theme, width)
+	local timeWidth, numberWidth, gap = theme:px(54), theme:px(24), theme:px(12)
+	local taken = theme:px(20) + numberWidth + timeWidth + gap * 2
+	if artistWidth ~= nil then taken += artistWidth + gap end
+	if ratingWidth ~= nil then taken += ratingWidth + gap end
+	local columns = { { label = "#", width = numberWidth }, { label = "Title", width = width - taken } } ---@type beat.components.Column[]
+	if artistWidth ~= nil then columns[#columns + 1] = { label = "Artist", width = artistWidth } end
+	if ratingWidth ~= nil then columns[#columns + 1] = { label = "Rating", width = ratingWidth } end
+	columns[#columns + 1] = { label = "Time", width = timeWidth }
+	local room = height - columnHead.height(theme)
+	return div():style(sty():column():w(width):h(height):pad(room, 0, 0, 0)):children(columnHead.view(app, ctx, columns, width))
+end
+
 ---@param app beat.App
 ---@param props beat.components.CollectionProps
 ---@return wonderland.Element
@@ -402,58 +487,7 @@ function collection.view(app, props)
 		if props.subtitleAction ~= nil then subtitle:onClick(props.subtitleAction) end
 	end
 
-	local mix = theme.mix
-	local rippleGeneration = ripple.generation
-	local version = actionsVersion
-	if
-		version == nil
-		or version.rippleGeneration ~= rippleGeneration
-		or version.app ~= app
-		or version.theme ~= theme
-		or version.mix ~= mix
-		or version.assets ~= app.assets
-		or version.actionsRowStyle ~= style.actionsRow
-		or version.playStyle ~= style.play
-		or version.playIcon ~= props.playIcon
-		or version.loading ~= props.loading
-		or version.playAction ~= props.playAction
-		or version.shuffleAction ~= props.shuffleAction
-		or version.shuffleMenu ~= props.shuffleMenu
-		or version.addAction ~= props.addAction
-		or version.moreAction ~= props.moreAction
-		or version.onRate ~= props.onRate
-		or version.rating ~= props.rating
-		or version.ratings ~= ratings
-	then
-		version = {
-			rippleGeneration = rippleGeneration,
-			app = app,
-			theme = theme,
-			mix = mix,
-			assets = app.assets,
-			actionsRowStyle = style.actionsRow,
-			playStyle = style.play,
-			playIcon = props.playIcon,
-			loading = props.loading,
-			playAction = props.playAction,
-			shuffleAction = props.shuffleAction,
-			shuffleMenu = props.shuffleMenu,
-			addAction = props.addAction,
-			moreAction = props.moreAction,
-			onRate = props.onRate,
-			rating = props.rating,
-			ratings = ratings
-		}
-		actionsVersion = version
-	end
-	actionsBuild.app, actionsBuild.ctx, actionsBuild.theme = app, ctx, theme
-	actionsBuild.actionsRowStyle, actionsBuild.playStyle = style.actionsRow, style.play
-	actionsBuild.playIcon, actionsBuild.loading = props.playIcon, props.loading
-	actionsBuild.playAction, actionsBuild.shuffleAction = props.playAction, props.shuffleAction
-	actionsBuild.shuffleMenu, actionsBuild.addAction = props.shuffleMenu, props.addAction
-	actionsBuild.moreAction = props.moreAction
-	actionsBuild.onRate, actionsBuild.rating, actionsBuild.ratings = props.onRate, props.rating, ratings
-	local actionsRow = memo("collection.actions", version, buildCollectionActions)
+	local actionsRow = collection.actions(app, ctx, props, style.actionsRow, style.play)
 
 	--- The info column's lines in order, the label and subtitle only where there is one.
 	local info = div():style(style.info)
@@ -472,17 +506,7 @@ function collection.view(app, props)
 	local rows = {}
 	local ratingWidth = props.ratings and ratings and trackRow.ratingWidth(app, content, mobile) or nil
 	if hasTracks and theme.compactLists and not mobile then
-		local artistWidth = trackRow.artistWidth(theme, content)
-		local timeWidth, numberWidth, gap = theme:px(54), theme:px(24), theme:px(12)
-		local taken = theme:px(20) + numberWidth + timeWidth + gap * 2
-		if artistWidth ~= nil then taken += artistWidth + gap end
-		if ratingWidth ~= nil then taken += ratingWidth + gap end
-		local columns = { { label = "#", width = numberWidth }, { label = "Title", width = content - taken } } ---@type beat.components.Column[]
-		if artistWidth ~= nil then columns[#columns + 1] = { label = "Artist", width = artistWidth } end
-		if ratingWidth ~= nil then columns[#columns + 1] = { label = "Rating", width = ratingWidth } end
-		columns[#columns + 1] = { label = "Time", width = timeWidth }
-		local room = tableHeaderHeight - columnHead.height(theme)
-		rows[1] = div():style(sty():column():w(content):h(tableHeaderHeight):pad(room, 0, 0, 0)):children(columnHead.view(app, ctx, columns, content))
+		rows[1] = collection.head(app, ctx, content, tableHeaderHeight, ratingWidth)
 	end
 
 	local viewport = metrics.viewportHeight(app, window.width, window.height)

@@ -35,6 +35,8 @@ widgets.MOST = 40
 ---@field icon boolean? # Whether there is one before the slider of the volume
 ---@field file string?
 ---@field letters boolean? # Written with the letters the skin drew
+---@field band number? # Of a fader: nought is the preamp
+---@field lines boolean? # Tracks as plain lines
 ---@field colors string[]? # Of a visualizer, from its floor up
 ---@field isHidden boolean? # Buttons that are in a picture already: only where to press
 ---@field pad number? # In a row or a stack, around what is in it; of links and a tree, at their sides
@@ -138,7 +140,7 @@ widgets.SIDEBAR = {
 ---@field rules table<string, beat.WidgetRule>
 
 local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true,
-	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true }
+	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true, equalizerPower = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
 local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true }
 
@@ -219,7 +221,7 @@ local function someOf(known)
 end
 
 -- What a button can look like, besides the names of the buttons.
-local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true, queue = true, more = true, equalizer = true }
+local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true, queue = true, more = true, equalizer = true, equalizerPower = true, equalizerPowerOn = true, folder = true, home = true, settings = true, playlists = true, search = true }
 
 ---@param value unknown
 local function pictures(value)
@@ -270,6 +272,8 @@ local RULES = {
 	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, icon = boolean, width = width },
 	open = { size = { 16, 80 } },
 	visualizer = { width = width, height = { 4, 300 }, colors = barColors },
+	fader = { band = { 0, 10 }, width = { 4, 200 }, height = { 16, 600 } },
+	curve = { width = width, height = { 8, 600 }, colors = barColors, color = colour },
 	drag = { width = width, height = { 1, 1200 }, edge = { corner = true } },
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
@@ -279,7 +283,11 @@ local RULES = {
 	divider = {},
 	menu = { menus = someOf(widgets.MENUS) },
 	tree = { branches = someOf(widgets.BRANCHES), pad = { 0, 60 } },
-	part = { part = name, width = width, rows = { 1, 12 }, heading = boolean },
+	part = {
+		part = name, width = width, rows = { 1, 12 }, heading = boolean, lines = boolean, align = SIDE, color = colour,
+		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
+		weight = { regular = true, medium = true, semibold = true, bold = true }
+	},
 	rating = { size = { 8, 60 } },
 	back = { size = { 16, 80 } },
 	forward = { size = { 16, 80 } },
@@ -293,7 +301,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "rows", "show", "file", "digits", "letters", "colors", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "band", "rows", "lines", "show", "file", "digits", "letters", "colors", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown

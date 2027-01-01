@@ -216,6 +216,67 @@ if canRender then
 		screen:close()
 	end)
 
+	test.it("an album, an artist, a playlist and a search have parts that can be anywhere", function()
+		local screen, library = open(1200, 700)
+		---@param kind string
+		---@param route table
+		---@param items table[]
+		---@return table<string, beat.components.PageEntry>
+		local function shown(kind, route, items)
+			App.services.appearance.theme.pages = { [kind] = { gap = 10, items = items } }
+			App.navigator.page = App.navigator:pageFor(route --[[@as beat.Route]])
+			screen:draw()
+			local found = {} ---@type table<string, beat.components.PageEntry>
+			for _, entry in ipairs(assert(placedOf("page:" .. kind)).entries) do found[tostring(entry.widget.part)] = entry end
+			return found
+		end
+		local tracks = { widget = "part", part = "tracks", lines = true }
+		local head = { widget = "row", gap = 10, items = { { widget = "part", part = "cover", width = 88 }, { widget = "part", part = "title", size = "lg", align = "center" }, { widget = "part", part = "actions", width = 200 } } }
+		local album = assert(library.albums[1])
+		local page = shown("album", { kind = "album", id = album.id }, { tracks, head })
+		test.equal(assert(page.cover).height, 88)
+		test.equal(assert(page.actions).width, 200)
+		test.truthy(assert(page.title).width > 300, "what is left is the title's")
+		test.equal(assert(page.tracks).top, 0)
+		test.truthy(assert(page.cover).top > assert(page.tracks).height, "the tracks are over the rest")
+
+		page = shown("artist", { kind = "artist", id = assert(library.artists[1]).id }, { head, { widget = "part", part = "top", rows = 3 }, tracks, { widget = "part", part = "albums", rows = 1 } })
+		local theme = App.services.appearance.theme
+		test.equal(assert(page.tracks).height, 12 * require("beat.app.components.track_lines").height(theme))
+		test.truthy(assert(page.top).height > 0 and assert(page.albums).height > 0)
+		page = shown("playlist", { kind = "playlist", id = assert(require("beat.app.services.collections.smart").all()[1]).id }, { head, tracks })
+		test.truthy(assert(page.title).height > 0 and assert(page.tracks).height > 0)
+		page = shown("search", { kind = "search" }, { { widget = "part", part = "status" }, tracks, { widget = "part", part = "albums" } })
+		test.truthy(assert(page.albums).height > 0, "what was added last, before anything is searched for")
+		test.equal(assert(page.tracks).height, 0)
+
+		-- One that is gone says so itself.
+		App.services.appearance.theme.pages = { album = { items = { tracks } } }
+		App.navigator.page = App.navigator:pageFor({ kind = "album", id = 9999 })
+		screen:draw()
+		screen:close()
+	end)
+
+	test.it("the equalizer of a skin moves the real one", function()
+		local screen = open(1200, 700)
+		wear({ home = { gap = 0, items = { { widget = "row", gap = 0, items = { { widget = "fader", band = 1, width = 20, height = 120 }, { widget = "fader", band = 0, width = 20, height = 120 }, { widget = "curve", width = 200, height = 60 } } } } } }, "home")
+		App.navigator.page = App.navigator:pageFor({ kind = "home" })
+		screen:draw()
+		local spot = assert(assert(placedOf("page:home")).places.list[1])
+		local metrics, theme = require("beat.app.components.helpers.metrics"), App.services.appearance.theme
+		local x = metrics.sidebarWidth(App, 1200) + metrics.pad(App, 1200) + spot.x + 10
+		local top = metrics.topbarHeight(App, 1200) + theme:space(20) + spot.y
+		local function press(name, y)
+			screen:event({ name = name, window = screen.window, button = 1, x = x, y = y })
+			screen:draw()
+		end
+		press("mouseMove", top + 60) press("mousePress", top + 60) press("mouseMove", top + 8) press("mouseRelease", top + 8)
+		local gain = assert(App.services.equalizer:gains()[1])
+		test.truthy(gain > 9, "60 Hz is at " .. gain)
+		test.equal(App.services.equalizer:preamp(), 0)
+		screen:close()
+	end)
+
 	test.it("nobody is locked out by a skin", function()
 		local screen = open(1200, 700)
 		local metrics = require("beat.app.components.helpers.metrics")

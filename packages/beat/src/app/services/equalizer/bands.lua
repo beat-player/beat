@@ -1,13 +1,17 @@
--- The math inside the equalizer service: the five bands it exposes, the presets that make them
--- useful without asking someone to know what 910 Hz should sound like, and the conversions between
+-- The math inside the equalizer service: the ten bands it exposes, the presets that make them
+-- useful without asking someone to know what 310 Hz should sound like, and the conversions between
 -- saved gains, preset gains and the bands the audio player takes. Nothing outside the service's
 -- folder needs the numbers without the rules that go with them.
 -- The numbers are gains in dB; they are deliberately gentle enough that the preset names describe a
 -- broad shape rather than a caricature, and the two bass presets move different parts of the low end.
 local equalizer = {}
 
-equalizer.frequencies = { 60, 230, 910, 3600, 14000 }
-equalizer.labels = { "60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz" }
+equalizer.frequencies = { 60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000 }
+equalizer.labels = { "60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k" }
+-- As narrow as it takes for each to be its own: the last three are close together.
+local WIDTHS = { 1.1, 1.3, 1.4, 1.4, 1.1, 1.1, 1.3, 2.2, 3.5, 2.5 }
+-- What there was before these, for settings that are from then.
+local OLD_FREQUENCIES = { 60, 230, 910, 3600, 14000 }
 equalizer.minimum = -12
 equalizer.maximum = 12
 
@@ -31,13 +35,13 @@ equalizer.preampCeiling = 12
 
 ---@type beat.EqualizerPreset[]
 equalizer.presets = {
-	{ id = "flat", name = "Flat", gains = { 0, 0, 0, 0, 0 } },
-	{ id = "speaker", name = "Speaker", gains = { 4, 1, -1, 2, 3 } },
-	{ id = "lowBass", name = "Low Bass", gains = { 8, 2, 0, 0, 0 } },
-	{ id = "highBass", name = "High Bass", gains = { 2, 7, 2, 0, 0 } },
-	{ id = "club", name = "DJ Club", gains = { 5, 3, 0, 2, 4 } },
-	{ id = "vocal", name = "Vocal", gains = { -2, 0, 4, 3, 0 } },
-	{ id = "treble", name = "Treble", gains = { -1, 0, 1, 4, 6 } }
+	{ id = "flat", name = "Flat", gains = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+	{ id = "speaker", name = "Speaker", gains = { 4, 0.5, 0.5, 0, -1, 1.5, 0.5, 1.5, 1.5, 1.5 } },
+	{ id = "lowBass", name = "Low Bass", gains = { 8, 1.5, 1, 0, 0, 0, 0, 0, 0, 0 } },
+	{ id = "highBass", name = "High Bass", gains = { 2, 4, 4, 0.5, 2, 0, 0, 0, 0, 0 } },
+	{ id = "club", name = "DJ Club", gains = { 5, 2, 1.5, 0, 0, 1.5, 1, 2.5, 2.5, 2 } },
+	{ id = "vocal", name = "Vocal", gains = { -2, 0, 0, 1, 3.5, 2.5, 0.5, 0, 0, 0 } },
+	{ id = "treble", name = "Treble", gains = { -1, 0, 0, 0, 1, 3.5, 1.5, 3.5, 3.5, 3.5 } }
 }
 
 ---@type table<string, beat.EqualizerPreset>
@@ -78,12 +82,12 @@ end
 function equalizer.bands(gains)
 	local bands = {}
 	for at, frequency in ipairs(equalizer.frequencies) do
-		bands[at] = { frequency = frequency, gain = equalizer.clamp(number(gains and gains[at], 0)), q = 1.0, type = "peak" }
+		bands[at] = { frequency = frequency, gain = equalizer.clamp(number(gains and gains[at], 0)), q = assert(WIDTHS[at]), type = "peak" }
 	end
 	return bands
 end
 
---- The whole bank the player is given: the five faders first, then the imported profile's filters
+--- The whole bank the player is given: the ten faders first, then the imported profile's filters
 --- underneath them, and the preamp as a hash field on the array. The profile's own preamp is added
 --- to the fader's, because the two correct for different things -- the file for its boosts, the
 --- person for their own -- and the player applies one gain before every filter.
@@ -211,13 +215,10 @@ local function coefficients(band, sampleRate)
 	return { b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0 }
 end
 
---- The summed magnitude response of a bank, in dB, at `curvePoints` frequencies evenly spaced on a
---- log scale from 20 Hz to 20 kHz. The preamp is in the bank's hash field, as it is for the
---- player. This runs when the equalizer changes; a frame only plots the numbers it gave.
 ---@param bank treble.Equalizer.Bands
----@return number[]
-function equalizer.response(bank)
-	local made = {}
+---@return { number, number, number, number, number }[]
+local function filtersOf(bank)
+	local made = {} ---@type { number, number, number, number, number }[]
 	for at = 1, #bank do
 		local band = bank[at]
 		if type(band) == "table" then
@@ -226,34 +227,67 @@ function equalizer.response(bank)
 			if c ~= nil then made[#made + 1] = c end
 		end
 	end
+	return made
+end
 
-	local count = equalizer.curvePoints
-	local sampleRate = equalizer.curveSampleRate
-	local lowest = equalizer.curveMinimum
-	local step = math.log(equalizer.curveMaximum / lowest) / (count - 1)
-	local logLowest = math.log(lowest)
+---@param filters { number, number, number, number, number }[]
+---@param frequency number
+---@return number # dB
+local function responseAt(filters, frequency)
+	local omega = 2 * math.pi * frequency / equalizer.curveSampleRate
+	local cosine, sine = math.cos(omega), math.sin(omega)
+	local cosine2, sine2 = math.cos(2 * omega), math.sin(2 * omega)
+	local total = 0
+	for at = 1, #filters do
+		local c = assert(filters[at])
+		local nr = c[1] + c[2] * cosine + c[3] * cosine2
+		local ni = -(c[2] * sine + c[3] * sine2)
+		local dr = 1 + c[4] * cosine + c[5] * cosine2
+		local di = -(c[4] * sine + c[5] * sine2)
+		local denominator = dr * dr + di * di
+		if denominator > 1e-12 then total = total + 10 * math.log((nr * nr + ni * ni) / denominator) / LN10 end
+	end
+	return total
+end
+
+--- The summed magnitude response of a bank, in dB, at `curvePoints` frequencies evenly spaced on a
+--- log scale from 20 Hz to 20 kHz. The preamp is in the bank's hash field, as it is for the
+--- player. This runs when the equalizer changes; a frame only plots the numbers it gave.
+---@param bank treble.Equalizer.Bands
+---@return number[]
+function equalizer.response(bank)
+	local filters, count, lowest = filtersOf(bank), equalizer.curvePoints, equalizer.curveMinimum
+	local step, logLowest = math.log(equalizer.curveMaximum / lowest) / (count - 1), math.log(lowest)
 	local preamp = number(bank.preamp, 0)
 	local values = {}
-	for index = 1, count do
-		local frequency = math.exp(logLowest + step * (index - 1))
-		local omega = 2 * math.pi * frequency / sampleRate
-		local cosine, sine = math.cos(omega), math.sin(omega)
-		local cosine2, sine2 = math.cos(2 * omega), math.sin(2 * omega)
-		local total = preamp
-		for at = 1, #made do
-			local c = made[at]
-			local nr = c[1] + c[2] * cosine + c[3] * cosine2
-			local ni = -(c[2] * sine + c[3] * sine2)
-			local dr = 1 + c[4] * cosine + c[5] * cosine2
-			local di = -(c[4] * sine + c[5] * sine2)
-			local denominator = dr * dr + di * di
-			if denominator > 1e-12 then
-				total = total + 10 * math.log((nr * nr + ni * ni) / denominator) / LN10
-			end
-		end
-		values[index] = total
-	end
+	for index = 1, count do values[index] = preamp + responseAt(filters, math.exp(logLowest + step * (index - 1))) end
 	return values
+end
+
+--- The gains that sound like those of the five bands there were before.
+---@param old number[]
+---@return number[]
+function equalizer.fromFive(old)
+	local before = {} ---@type treble.Equalizer.Bands
+	for at, frequency in ipairs(OLD_FREQUENCIES) do before[at] = { frequency = frequency, gain = equalizer.clamp(number(old[at], 0)), q = 1.0, type = "peak" } end
+	local wanted, gains = filtersOf(before), equalizer.sanitize(nil)
+	-- Each band is heard at the others too, so they are moved towards it together.
+	for _ = 1, 24 do
+		local now = filtersOf(equalizer.bands(gains))
+		for at, frequency in ipairs(equalizer.frequencies) do
+			gains[at] = equalizer.clamp(assert(gains[at]) + 0.4 * (responseAt(wanted, frequency) - responseAt(now, frequency)))
+		end
+	end
+	for at, gain in ipairs(gains) do gains[at] = math.floor(gain * 2 + 0.5) / 2 end
+	return gains
+end
+
+--- Saved gains as they are now: from before there were ten bands, those that sound the same.
+---@param gains unknown
+---@return number[]
+function equalizer.read(gains)
+	local isOld = type(gains) == "table" and #(gains --[[@as unknown[] ]]) == #OLD_FREQUENCIES
+	return isOld and equalizer.fromFive(gains --[[@as number[] ]]) or equalizer.sanitize(gains --[[@as number[]?]])
 end
 
 --- Where a frequency sits across the curve, 0 at 20 Hz and 1 at 20 kHz.
@@ -264,6 +298,33 @@ function equalizer.curveFraction(frequency)
 	if hertz <= equalizer.curveMinimum then return 0 end
 	if hertz >= equalizer.curveMaximum then return 1 end
 	return math.log(hertz / equalizer.curveMinimum) / math.log(equalizer.curveMaximum / equalizer.curveMinimum)
+end
+
+-- The frequency at each of as many places evenly across a picture that has every band in the middle of a column of its own.
+local across ---@type number[]?
+
+---@return number[]
+local function acrossBands()
+	if across ~= nil then return across end
+	local frequencies, made = equalizer.frequencies, {} ---@type number[], number[]
+	local bands, points = #frequencies, equalizer.curvePoints
+	for at = 1, points do
+		local place = (at - 1) / (points - 1) * bands + 0.5
+		local band = math.max(1, math.min(bands - 1, math.floor(place)))
+		local low, high = assert(frequencies[band]), assert(frequencies[band + 1])
+		made[at] = math.max(equalizer.curveMinimum, math.min(equalizer.curveMaximum, low * (high / low) ^ (place - band)))
+	end
+	across = made
+	return made
+end
+
+--- The same response as the panel shows it: over its bands rather than over the frequencies, which are not evenly apart.
+---@param bank treble.Equalizer.Bands
+---@return number[]
+function equalizer.shape(bank)
+	local filters, preamp, values = filtersOf(bank), number(bank.preamp, 0), {} ---@type { number, number, number, number, number }[], number, number[]
+	for at, frequency in ipairs(acrossBands()) do values[at] = preamp + responseAt(filters, frequency) end
+	return values
 end
 
 return equalizer

@@ -54,6 +54,7 @@ local settings = {}
 ---@field equalizerPreset string? # As the file holds it: the equalizer service validates it at start
 ---@field equalizerGains number[]?
 ---@field equalizerCustomPresets beat.EqualizerCustomPreset[]?
+---@field equalizerOff boolean? # What it is set to is kept, and not heard
 ---@field equalizerPreamp number # The fader's own correction, in dB
 ---@field equalizerProfile beat.EqualizerProfile? # An imported AutoEq profile under the faders
 ---@field disabledPlugins string[] # Plugin files switched off by name; applied at the next start
@@ -323,6 +324,7 @@ function settings.load(dir)
 		-- Unlike the preset keys, these two are held to their ranges here: a preamp above the fader
 		-- and a profile whose filters or name are not playable are the same reading every time, and
 		-- the settings file a person edits by hand is exactly where they go wrong.
+		equalizerOff = data.equalizerOff == true or nil,
 		equalizerPreamp = bands.clampPreamp(number(data.equalizerPreamp, 0)),
 		equalizerProfile = autoeq.sanitize(data.equalizerProfile),
 		-- A file that names its switches keeps them exactly; only one written before this key

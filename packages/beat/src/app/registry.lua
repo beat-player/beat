@@ -88,6 +88,7 @@ local icon = require("beat-ui.icon")
 ---@field drop (fun(app: beat.App, page: beat.PageInstance, paths: string[]): boolean?)?
 ---@field dropHint (fun(app: beat.App, page: beat.PageInstance): beat.DropHint?)?
 ---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element
+---@field prepare (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): boolean)? # Before its parts are asked for anything in a frame; false where it has only something to say
 ---@field parts table<string, beat.PagePart?>? # What it is made of, for a skin that has those somewhere else
 ---@field layout beat.PlayerBarLayout? # Where they are without a skin
 ---@field needsLibrary boolean? # Without any music it says so, whatever a skin has on it

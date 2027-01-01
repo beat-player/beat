@@ -579,10 +579,11 @@ local CLICKS = {
 	queue = { type = "toggleQueue" }, more = { type = "toggleMore" }, equalizer = { type = "toggleEqualizer" },
 	close = { type = "windowAction", action = "close" }, minimize = { type = "windowAction", action = "minimize" }, maximize = { type = "windowAction", action = "maximize" },
 	folder = { type = "chooseFolder" }, clear = { type = "queueClear" }, search = { type = "openSearch" }, settings = { type = "navigate", page = { kind = "settings" } },
+	equalizerPower = { type = "equalizerPower" },
 	home = { type = "navigate", page = { kind = "home" } }, playlists = { type = "navigate", page = { kind = "playlists" } }
 }
 -- What those show that are not called what their icon is.
-local ICONS = { stop = "close", player = "chevronUp", minimize = "chevronDown", maximize = "chevronUp", folder = "add", clear = "delete" } ---@type table<string, string?>
+local ICONS = { equalizerPower = "equalizer", stop = "close", player = "chevronUp", minimize = "chevronDown", maximize = "chevronUp", folder = "add", clear = "delete" } ---@type table<string, string?>
 
 ---@param styles beat.components.chrome.PlayerBarStyles
 ---@param asset wonderland.Asset
@@ -611,7 +612,7 @@ local function drawnFace(app, styles, widget, name, width, height)
 	local drawn = widget.pictures
 	if drawn == nil then return nil end
 	local shown = name == "play" and desktopBuild.playing and drawn.pause ~= nil and "pause" or name
-	local isOn = name == "shuffle" and desktopBuild.shuffleMode ~= "off" or name == "repeat" and desktopBuild.repeatMode ~= "off"
+	local isOn = name == "shuffle" and desktopBuild.shuffleMode ~= "off" or name == "repeat" and desktopBuild.repeatMode ~= "off" or name == "equalizerPower" and app.services.equalizer:isOn()
 	if isOn and drawn[name .. "On"] ~= nil then shown = name .. "On" end
 	local file = drawn[shown]
 	local asset = file ~= nil and app.services.backdrop:picture(file) or nil
@@ -661,7 +662,7 @@ local function controls(at)
 		elseif name == "shuffle" then
 			button = shuffleControl(theme, ctx, size, key, keys, keyWidth)
 		else
-			local isOn = name == "repeat" and desktopBuild.repeatMode ~= "off"
+			local isOn = name == "repeat" and desktopBuild.repeatMode ~= "off" or name == "equalizerPower" and app.services.equalizer:isOn()
 			local icon = name == "play" and (desktopBuild.playing and "pause" or "play")
 				or name == "repeat" and desktopBuild.repeatMode == "one" and "repeatOne" or ICONS[name] or name
 			local mark = marks[name]
@@ -968,6 +969,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 	local repeatMode = queue ~= nil and queue.repeatMode or "off"
 	local values = app.services.settings.values
 	local isMuted, volume = values.isMuted, values.volume
+	local isEqualized = values.equalizerOff ~= true
 	local out = app.services.motion.clock:get(BAR_VOLUME_KEY, 0)
 	local volumeStep = math.floor(math.max(0, math.min(1, out)) * BAR_VOLUME_STEPS + 0.5)
 	local spectrum = playback.spectrum
@@ -995,6 +997,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 		or controlsDraw.loading ~= loading
 		or controlsDraw.shuffleMode ~= shuffleMode
 		or controlsDraw.repeatMode ~= repeatMode
+		or controlsDraw.isEqualized ~= isEqualized
 	then
 		controlsDraw = {
 			base = base,
@@ -1002,7 +1005,8 @@ local function drawPlaces(app, ctx, name, styles, bar)
 			playing = isPlaying,
 			loading = loading,
 			shuffleMode = shuffleMode,
-			repeatMode = repeatMode
+			repeatMode = repeatMode,
+			isEqualized = isEqualized
 		}
 		area.controls = controlsDraw
 	end

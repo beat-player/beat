@@ -197,6 +197,7 @@ end
 local function orNothing(value) return value > 0 and value or nil end
 
 local PLAYER_BUTTONS = { "shuffle", "previous", "play", "next", "repeat", "queue", "more", "equalizer" }
+local LETTERS = { { "XS", "xs" }, { "S", "sm" }, { "M", "base" }, { "L", "lg" }, { "XL", "xl" }, { "XXL", "xxl" }, { "Hero", "hero" } }
 local COLOURS = { { "Text", nil }, { "Soft", "muted" }, { "Accent", "accent" }, { "Display", "displayText" } }
 local SIDES = { { "Left", nil }, { "Center", "center" }, { "Right", "end" } }
 
@@ -504,15 +505,28 @@ function options.fill(kit)
 	local isPage = area ~= nil and widgets.pageOf(area) ~= nil
 	if kind == "part" then
 		local part = pageLayout.part(app.registry:surfaceOf(kit.state.preview.page.kind), widget.part)
+		local isSquare = false
 		for _, option in ipairs(part?.options or {}) do
 			if option == "rows" then
-				amount(kit, "Rows", "rows", widget.rows or 1, 1, 6)
+				amount(kit, "Rows", "rows", widget.rows or 1, 1, 12)
+			elseif option == "lines" then
+				switch(kit, "Plain lines", widget.lines == true, edit("set", { key = "lines", value = widget.lines ~= true or nil }))
+			elseif option == "size" then
+				pick(kit, "Letters", "size", widget.size, LETTERS)
+			elseif option == "weight" then
+				pick(kit, "Weight", "weight", widget.weight, { { "As it is", nil }, { "Normal", "regular" }, { "Bold", "bold" } })
+			elseif option == "color" then
+				pick(kit, "Color", "color", widget.color, { { "As it is", nil }, { "Text", "text" }, { "Soft", "muted" }, { "Accent", "accent" } })
+			elseif option == "align" then
+				pick(kit, "Side", "align", widget.align ~= "start" and widget.align or nil, SIDES)
+			elseif option == "square" then
+				isSquare = true
 			else
 				switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false }))
 			end
 		end
 		local share = type(widget.width) == "string" and tonumber((widget.width --[[@as string]]):match("^[%d%.]+")) or nil
-		amount(kit, "Width", "width", share or 100, 20, 100, function(value) return value < 100 and value .. "%" or nil end, share ~= nil and math.floor(share + 0.5) .. "%" or "all there is")
+		if isSquare and share == nil then amount(kit, "Size", "width", wide or 224, 24, 500) else amount(kit, "Width", "width", share or 100, 20, 100, function(value) return value < 100 and value .. "%" or nil end, share ~= nil and math.floor(share + 0.5) .. "%" or "all there is") end
 	elseif kind == "cover" then
 		amount(kit, "Size", "size", size or isColumn and theme.sidebar - 32 or 40, 20, isPage and 400 or isColumn and 330 or 120)
 	elseif kind == "text" then
@@ -536,7 +550,7 @@ function options.fill(kit)
 			}), tall)
 		end
 		if theme.images.digits ~= nil then switch(kit, "Numbers from the skin", widget.digits == true, edit("set", { key = "digits", value = widget.digits ~= true or nil })) end
-		pick(kit, "Letters", "size", widget.size or "base", { { "XS", "xs" }, { "S", "sm" }, { "M", "base" }, { "L", "lg" }, { "XL", "xl" }, { "XXL", "xxl" }, { "Hero", "hero" } })
+		pick(kit, "Letters", "size", widget.size or "base", LETTERS)
 		pick(kit, "Weight", "weight", widget.weight, { { "Normal", nil }, { "Medium", "semibold" }, { "Bold", "bold" } })
 		pick(kit, "Color", "color", widget.color ~= "text" and widget.color or nil, COLOURS)
 		pick(kit, "Side", "align", widget.align ~= "start" and widget.align or nil, SIDES)
@@ -611,6 +625,14 @@ function options.fill(kit)
 		amount(kit, "How many", "count", widget.count or 3, 0, 12)
 		switch(kit, "Heading", widget.heading ~= false, edit("set", { key = "heading", value = widget.heading == false }))
 		switch(kit, "New playlist button", widget.create ~= false, edit("set", { key = "create", value = widget.create == false }))
+	elseif kind == "fader" then
+		amount(kit, "Band, 0 is the preamp", "band", widget.band or 0, 0, 10)
+		amount(kit, "Width", "width", wide or 20, 8, 80)
+		amount(kit, "Height", "height", widget.height or 120, 30, 400)
+	elseif kind == "curve" then
+		amount(kit, "Width", "width", wide or 240, 40, 1000)
+		amount(kit, "Height", "height", widget.height or 60, 10, 400)
+		pick(kit, "Color", "color", widget.color, COLOURS)
 	elseif kind == "visualizer" then
 		amount(kit, "Width", "width", wide or isColumn and theme.sidebar - 32 or 120, 40, 600)
 		amount(kit, "Height", "height", widget.height or 32, 8, 160)

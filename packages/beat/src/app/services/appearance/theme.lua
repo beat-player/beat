@@ -138,7 +138,7 @@ end
 ---@type table<string, string|true>
 local IMAGES = {
 	buttons = "buttons", primary = "buttons", play = "play", fields = "fields", rows = "rows", cards = "cards", menus = "menus", dialogs = "dialogs",
-	sidebar = "panels", topbar = "panels", bar = "panels", page = true, pageTitle = true, letters = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true,
+	sidebar = "panels", topbar = "panels", bar = "panels", page = true, pageTitle = true, letters = true, faderTrack = true, faderThumb = true, display = true, sliderTrack = true, sliderFill = true, sliderThumb = true, digits = true,
 	volumeTrack = true, volumeThumb = true, scrollTrack = true, scrollThumb = true, scrollUp = true, scrollDown = true
 }
 -- The colors that are under one of those, which is then all there is to see.

@@ -52,6 +52,7 @@ local IMPORT_KEY = "equalizerImport"
 -- The panel's fixed messages: the same tables every frame the panel is drawn, rather than new ones
 -- for each press it could send.
 local NEW_PRESET = { type = "newEqualizerPreset" }
+local POWER = { type = "equalizerPower" }
 local TOGGLE_IMPORT = { type = "toggleEqualizerImport" }
 local CLEAR_PROFILE = { type = "equalizerClearProfile" }
 ---@type beat.ImportEqualizerProfileMessage
@@ -219,11 +220,9 @@ end
 -- What the stage's canvas reads when it is drawn: the record is kept for one theme and size and only
 -- the values are written again, so a drag makes no closure.
 ---@class beat.EqualizerStage
----@field values number[] # dB at evenly spaced log frequencies
+---@field values number[] # dB at places evenly across it
 ---@field gains number[]
 ---@field limit number # The largest gain either way
----@field first number # Where the lowest sample sits across the stage, as a share of its width
----@field last number # And the highest
 ---@field bands number
 ---@field thumb number
 ---@field grid string
@@ -234,8 +233,8 @@ end
 ---@field weight number
 ---@field draw fun(canvas: wonderland.Canvas)
 
---- The bank's response and a point for each band. The bands are evenly spaced on a log scale, so
---- each has a column of its own and the curve is stretched to pass over the middle of all of them.
+--- The bank's response and a point for each band. Each band has a column of its own,
+--- and the curve is stretched to pass over the middle of all of them.
 ---@param stage beat.EqualizerStage
 ---@return fun(canvas: wonderland.Canvas)
 local function stageDraw(stage)
@@ -254,11 +253,9 @@ local function stageDraw(stage)
 		end
 
 		if count >= 2 then
-			local from, span = stage.first * width, (stage.last - stage.first) * width / (count - 1)
-			-- The lowest samples fall left of the first column, so they are held to the stage's edge.
-			local lastX, lastY = math.max(0, from), middle - math.max(-1, math.min(1, values[1] / limit)) * reach
+			local lastX, lastY = 0, middle - math.max(-1, math.min(1, values[1] / limit)) * reach
 			for at = 2, count do
-				local x = math.max(0, from + span * (at - 1))
+				local x = (at - 1) / (count - 1) * width
 				local y = middle - math.max(-1, math.min(1, values[at] / limit)) * reach
 				canvas:rect(lastX, math.min(y, middle), x - lastX, math.abs(y - middle), stage.wash)
 				canvas:line(lastX, lastY, x, y, stage.weight, stage.line)
@@ -301,11 +298,6 @@ local function stageStyles(theme, service, content, height, thumb)
 	if record ~= nil then return record end
 
 	local bands = #service.frequencies
-	local lowest, highest = assert(service.frequencies[1]), assert(service.frequencies[bands])
-	-- The first band sits in the middle of the first column and the last in the middle of the last.
-	local perLog = (1 - 1 / bands) / math.log(highest / lowest)
-	local function across(frequency) return 0.5 / bands + math.log(frequency / lowest) * perLog end
-
 	local column = math.floor(content / bands)
 	local labelsHeight = theme:type("sm") * 2 + theme:px(4)
 	---@type beat.EqualizerStage
@@ -313,8 +305,6 @@ local function stageStyles(theme, service, content, height, thumb)
 		values = {},
 		gains = {},
 		limit = service.maximum,
-		first = across(service.curveMinimum),
-		last = across(service.curveMaximum),
 		bands = bands,
 		thumb = thumb,
 		grid = theme:color("text", 0.07),
@@ -357,6 +347,22 @@ local function dbText(value)
 		dbLabels[tenths] = label
 	end
 	return label, tenths == 0
+end
+
+-- The same under a band, where there is room for no more than the number.
+---@type table<number, string?>
+local gainLabels = {}
+
+---@param value number
+---@return string
+local function gainText(value)
+	local tenths = math.floor(value * 10 + 0.5)
+	local label = gainLabels[tenths]
+	if label == nil then
+		label = tenths == 0 and "0" or (tenths % 10 == 0 or math.abs(tenths) >= 100) and ("%+d"):format(math.floor(tenths / 10 + 0.5)) or ("%+.1f"):format(tenths / 10)
+		gainLabels[tenths] = label
+	end
+	return label
 end
 
 --- The preamp's row and its slider's props, kept for one width and height. The value is the one field written on each frame; everything else a slider reads is
@@ -527,6 +533,10 @@ function equalizer.view(app, overlay, window)
 	local sheet = ctx.mobile
 	local body = dialog.new(app, window, 600, true)
 	local content = body.inner
+	if not service:isOn() then
+		local tall = theme:px(38)
+		body:add(ui.button(ctx, { label = "The equalizer is off. Turn it on", onClick = POWER, height = tall, width = content }), tall)
+	end
 
 	-- The stage: the curve, and a column over each band that is dragged up and down.
 	local stageHeight = theme:px(window.height < theme:px(600) and 120 or (sheet and 220 or 190))
@@ -545,7 +555,7 @@ function equalizer.view(app, overlay, window)
 		}):children(div():style(kept.thumb):thumb())
 		labels[band] = div():style(kept.label):children(
 			text(service.labels[band] or ""):style(kept.frequency),
-			text((dbText(gain))):style(kept.gain)
+			text((gainText(gain))):style(kept.gain)
 		)
 	end
 	body:add(div():style(kept.box):clip():canvas(kept.stage.draw):children(columns), stageHeight)

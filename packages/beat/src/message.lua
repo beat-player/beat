@@ -517,6 +517,8 @@
 ---@field const type "equalizerGain"
 ---@field band number
 ---@field value number
+---@class beat.EqualizerPowerMessage: beat.MessageFields
+---@field const type "equalizerPower"
 ---@class beat.EqualizerPreampMessage: beat.MessageFields
 ---@field const type "equalizerPreamp"
 ---@field value number
@@ -844,6 +846,7 @@
 --- | beat.NewEqualizerPresetMessage
 --- | beat.EditEqualizerPresetMessage
 --- | beat.EqualizerGainMessage
+--- | beat.EqualizerPowerMessage
 --- | beat.EqualizerPreampMessage
 --- | beat.ImportEqualizerProfileMessage
 --- | beat.PasteEqualizerProfileMessage

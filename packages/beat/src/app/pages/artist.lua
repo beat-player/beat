@@ -5,6 +5,7 @@ local format = require("beat.app.components.helpers.format")
 local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
 local trackRow = require("beat.app.components.track_row")
+local collectionParts = require("beat.app.components.collection_parts")
 local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
 
@@ -286,5 +287,48 @@ function artistPage.view(app, page, window)
 			div():style(s.albumColumn):children(rows)
 		)
 end
+
+-- What its parts are made of in this frame.
+local now ---@type beat.components.CollectionProps?
+local shown ---@type beat.Artist?
+
+--- The same for an artist as for an album, made once for each.
+---@type table<beat.Artist, beat.components.CollectionProps?>
+local collections = setmetatable({}, { __mode = "k" })
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param window wonderland.RenderWindow
+---@return boolean
+function artistPage.prepare(app, page, window)
+	local library = app.services.library.current
+	local artist = library ~= nil and library:artist(page.id --[[@as number]]) or nil
+	shown, now = artist, nil
+	if artist == nil then return false end
+	local props = collections[artist]
+	if props == nil then
+		local id = artist.id
+		props = {
+			window = window, label = "ARTIST", title = artist.name, meta = "", playIcon = "play", playAction = playAction(artist),
+			shuffleAction = { type = "playArtist", id = id, shuffle = true }, tracks = artist.tracks, trackAction = |track| -> topRow(track, id).onClick,
+			cover = function(size)
+				local theme, album = app.services.appearance.theme, artist.albums[1]
+				if album == nil then return div():style(sty():size(size, size):radius(theme:artistRadius("lg")):bg(theme:color("elevated"))) end
+				return cover.view(app, { album = album, size = size, radius = theme:artistRadius("lg"), glow = true })
+			end
+		} --[[@as beat.components.CollectionProps]]
+		collections[artist] = props
+	end
+	props.window, props.tracks = window, artist.tracks
+	props.meta = format.count(#artist.albums, "album") .. " · " .. format.count(#artist.tracks, "track")
+	now = props
+	return true
+end
+
+artistPage.parts = collectionParts.of(|| -> now, "There is nothing by them.")
+artistPage.parts.artist = nil
+artistPage.parts.top = collectionParts.tracks(|| -> now, "Top tracks", 6, "There is nothing by them.", { showAlbum = true })
+artistPage.parts.albums = collectionParts.albums("Albums", || -> shown?.albums)
+artistPage.layout = { gap = 20, items = { collectionParts.head({ "label", "title", "meta", "actions" }), { widget = "part", part = "top" }, { widget = "part", part = "albums" } } }
 
 return artistPage

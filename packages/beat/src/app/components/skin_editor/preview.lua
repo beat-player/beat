@@ -5,6 +5,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local places = require("beat.app.components.chrome.bar_places")
 local pageLayout = require("beat.app.components.page_layout")
 local widgets = require("beat.app.services.appearance.widgets")
+local Smart = require("beat.app.services.collections.smart")
 
 local preview = {}
 
@@ -53,6 +54,8 @@ function preview.pages(app)
 	local library = app.services.library.current
 	if library?.albums?.[1] ~= nil then list[#list + 1] = { label = "Album", kind = "album" } end
 	if library?.artists?.[1] ~= nil then list[#list + 1] = { label = "Artist", kind = "artist" } end
+	list[#list + 1] = { label = "Playlist", kind = "playlist" }
+	list[#list + 1] = { label = "Search", kind = "search" }
 	list[#list + 1] = { label = "Player", kind = "player" }
 	for _, entry in ipairs(app.registry:nav()) do
 		local kind = entry.page.kind
@@ -74,7 +77,7 @@ function preview.show(app, state, kind)
 	end
 	-- One of an album or an artist is of the first there is.
 	local library = app.services.library.current
-	local id = kind == "album" and library?.albums?.[1]?.id or kind == "artist" and library?.artists?.[1]?.id or nil
+	local id = kind == "album" and library?.albums?.[1]?.id or kind == "artist" and library?.artists?.[1]?.id or kind == "playlist" and (app.services.collections.taxonomy.playlists[1] or assert(Smart.all()[1])).id or nil
 	local route = { kind = kind, id = id } ---@type unknown
 	state.page = app.navigator:pageFor(route --[[@as beat.Route]])
 end
@@ -148,7 +151,7 @@ local function placesOf(app, width, height, layouts, page, window)
 		part("playerBar", 0, height - placed.height, width, placed)
 	end
 	local surface = app.registry:page(page.kind)
-	if layout ~= nil and pageLayout.of(app, surface, page.kind) ~= nil then
+	if layout ~= nil and pageLayout.of(app, surface, page, window) ~= nil then
 		local own = metrics.contentWidth(app, width)
 		local placed = pageLayout.place(app, area, surface, page, window, own, layout, true)
 		local top = metrics.overPage(app, width) + metrics.frame(app, width) + metrics.head(app, width)
