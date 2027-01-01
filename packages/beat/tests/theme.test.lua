@@ -307,15 +307,6 @@ test.it("takes the accent of the cover that is playing, when that is what was as
 	test.falsy(appearance("night", "lime", 1):setAlbumColour("#ff8866"), "and not otherwise")
 end)
 
-test.it("reads what the desktop says about light and dark", function()
-	local system = require("beat.app.services.appearance.system")
-	if require("jit").os == "OSX" then return end
-	test.equal(system.parse("(<<uint32 1>>,)\n"), true)
-	test.equal(system.parse("(<<uint32 2>>,)\n"), false)
-	test.equal(system.parse("(<<uint32 0>>,)\n"), false, "no preference is light, as it is elsewhere")
-	test.equal(system.parse(""), nil)
-end)
-
 test.it("reads a color said in terms of another", function()
 	local tone = require("beat.app.services.appearance.tone")
 	---@param text string

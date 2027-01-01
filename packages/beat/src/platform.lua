@@ -101,6 +101,19 @@ local GET_FIELD_ID = 94
 local GET_INT_FIELD = 100
 local INSETS_IME = 8
 
+---@param jni beat.DexJni
+---@param object ffi.cdata*
+---@param class string
+---@param name string
+---@return number
+local function intOf(jni, object, class, name)
+	local env = ffi.cast("struct beat_jni_env*", jni.env())
+	local functions = env.functions
+	local fieldId = ffi.cast("void*(*)(void*, void*, const char*, const char*)", functions[GET_FIELD_ID])
+	local intField = ffi.cast("int32_t(*)(void*, void*, void*)", functions[GET_INT_FIELD])
+	return tonumber(intField(env, object, fieldId(env, jni.class(class), name, "I"))) --[[@as number]]
+end
+
 --- How much of the window the on-screen keyboard covers now, from the bottom edge up, in pixels.
 ---@return number
 function platform.readKeyboard()
@@ -114,30 +127,38 @@ function platform.readKeyboard()
 		local window = jni.call(activity.clazz, "android/app/Activity", "getWindow", "()Landroid/view/Window;", "object")
 		local decor = jni.call(window, "android/view/Window", "getDecorView", "()Landroid/view/View;", "object")
 
-		---@param object ffi.cdata*
-		---@param class string
-		local function bottomOf(object, class)
-			local env = ffi.cast("struct beat_jni_env*", jni.env())
-			local functions = env.functions
-			local fieldId = ffi.cast("void*(*)(void*, void*, const char*, const char*)", functions[GET_FIELD_ID])
-			local intField = ffi.cast("int32_t(*)(void*, void*, void*)", functions[GET_INT_FIELD])
-			return tonumber(intField(env, object, fieldId(env, jni.class(class), "bottom", "I")))
-		end
-
 		if activity.sdkVersion >= 30 then
 			local insets = jni.call(decor, "android/view/View", "getRootWindowInsets", "()Landroid/view/WindowInsets;", "object")
 			if insets == nil then return 0 end
 			local ime = jni.call(insets, "android/view/WindowInsets", "getInsets", "(I)Landroid/graphics/Insets;", "object", INSETS_IME)
-			return bottomOf(ime, "android/graphics/Insets")
+			return intOf(jni, ime, "android/graphics/Insets", "bottom")
 		end
 		-- Before Android 11 it is only known by what it leaves of the window.
 		local frame = jni.new("android/graphics/Rect", "()V")
 		jni.call(decor, "android/view/View", "getWindowVisibleDisplayFrame", "(Landroid/graphics/Rect;)V", "void", frame)
 		local whole = jni.call(decor, "android/view/View", "getHeight", "()I", "int") --[[@as number]]
-		local covered = whole - bottomOf(frame, "android/graphics/Rect")
+		local covered = whole - intOf(jni, frame, "android/graphics/Rect", "bottom")
 		return covered > whole * 0.15 and covered or 0
 	end)
 	return height or 0
+end
+
+local UI_MODE_NIGHT_MASK, UI_MODE_NIGHT_YES = 0x30, 0x20
+
+--- Whether the phone is set to dark. Nothing where that can't be read.
+---@return boolean?
+function platform.readNight()
+	local android = AndroidApi.load()
+	if android == nil then return nil end
+	local jni = android.jni
+	local activity = assert(android.activity()).clazz
+	local mode = jni.frame(function()
+		local resources = jni.call(activity, "android/content/Context", "getResources", "()Landroid/content/res/Resources;", "object")
+		local configuration = jni.call(resources, "android/content/res/Resources", "getConfiguration", "()Landroid/content/res/Configuration;", "object")
+		return intOf(jni, configuration, "android/content/res/Configuration", "uiMode")
+	end)
+	if mode == nil then return nil end
+	return bit.band(mode, UI_MODE_NIGHT_MASK) == UI_MODE_NIGHT_YES
 end
 
 --- The music folder a first launch uses without asking, where the platform has one.

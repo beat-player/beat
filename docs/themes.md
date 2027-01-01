@@ -22,8 +22,8 @@ colors. Skins for Winamp 3 and later (`.wal`) can't be added.
 beat reads the folder again every second, so a change you make in an editor shows as soon as you save. If
 something in the file is wrong, the page says what, and the rest of the skin is still used.
 
-**Two skins**, on that page, switches between any two by itself: at the times you drag the day to, or when
-your system goes light or dark.
+**Two skins**, on that page, switches between any two by itself: when your system goes light or dark, or at the
+times you drag the day to. **Automatic** in the settings is the first of these.
 
 ```json
 {

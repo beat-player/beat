@@ -24,7 +24,8 @@ local FADE_TIME = 0.22
 -- How often an automatic theme looks at the clock, and at the desktop, which someone turns by hand
 -- and watches for.
 local AUTO_CHECK = 30
-local SYSTEM_CHECK = 5
+-- A system that is asked is only looked at, which costs nothing.
+local SYSTEM_CHECK = 1
 
 -- How often the folder of theme files is read while the app is open. They are a few short files, and
 -- a second is soon enough to see what a save did.
@@ -399,7 +400,10 @@ Appearance.on = {
 	---@param message beat.ThemeMessage
 	theme = function(self, message)
 		self:flush()
-		self.settings.values.theme = message.name
+		local values = self.settings.values
+		-- "Automatic" is what the system says, where it says anything. The hours are for who asks for them.
+		if message.name == "auto" and values.theme ~= "auto" and system.supported then values.autoBy = "system" end
+		values.theme = message.name
 		self.checkedAt = nil
 		self:change()
 	end,

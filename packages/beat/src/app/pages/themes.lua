@@ -92,7 +92,7 @@ local TURNS = {
 	{ label = "By time", value = "time", message = { type = "themeAuto", by = "time" } }
 }
 if systemTheme.supported then
-	TURNS[3] = { label = "With the system", value = "system", message = { type = "themeAuto", by = "system" } }
+	table.insert(TURNS, 2, { label = "With the system", value = "system", message = { type = "themeAuto", by = "system" } })
 end
 
 -- The field a theme's name is typed in, in the place of the name.
