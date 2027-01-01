@@ -44,7 +44,7 @@ function parts.words(label, now, own, said, click)
 			local look = kept[widget]
 			if look == nil then
 				local size = sizeOf(theme, widget)
-				local ink = theme:s():text(size):weight((widget.weight or own.weight) --[[@as "regular"]]):fg(theme:color(widget.color or own.color)):ellipsis()
+				local ink = theme:s(widget.font or size >= theme:type("xl") and "heading" or nil):text(size):weight((widget.weight or own.weight) --[[@as "regular"]]):fg(theme:color(widget.color or own.color)):ellipsis()
 				-- What is at its end or in the middle is as wide as it is.
 				if widget.align == nil or widget.align == "start" then ink:w(width) end
 				look = { box = sty():row():w(width):h(math.floor(size * 1.3)):align("center"):justify(widget.align or "start"), ink = ink }

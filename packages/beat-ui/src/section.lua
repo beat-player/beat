@@ -21,7 +21,7 @@ local section = {}
 ---@return beat.ui.SectionStyles
 local function sectionStyles(ctx, hasAction)
 	return {
-		title = ctx:s():text(ctx:type("lg")):weight("bold"):fg(ctx:color("text")),
+		title = ctx:s("heading"):text(ctx:type("lg")):weight("bold"):fg(ctx:color("text")),
 		action = ctx:s():text(ctx:type("sm")):weight("semibold"):fg(ctx:color("muted")),
 		row = sty():row():wrel(1.0):h(ctx:px(24)):align("end"):justify("space-between")
 	}

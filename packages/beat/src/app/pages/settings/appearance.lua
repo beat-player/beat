@@ -261,9 +261,9 @@ local function nameView(kit, card, width)
 			height = height
 		})
 	end
-	local ink = theme:s():text(theme:type("xl")):weight("bold"):fg(theme:color("text"))
+	local ink = theme:s("heading"):text(theme:type("xl")):weight("bold"):fg(theme:color("text"))
 	local own = math.min(width, math.ceil(measure.width(kit.app, card.name, ink) or measure.estimate(card.name, theme:type("xl"), 0.6)) + 1)
-	local name = text(card.name):style(theme:s():w(own):text(theme:type("xl")):weight("bold"):fg(theme:color("text")):ellipsis())
+	local name = text(card.name):style(theme:s("heading"):w(own):text(theme:type("xl")):weight("bold"):fg(theme:color("text")):ellipsis())
 	local line = div():style(sty():row():w(width):h(height):gap(theme:px(6)):align("center")):children(name)
 	if card.own then
 		local rename = { type = "themesNaming", custom = true, id = card.id }

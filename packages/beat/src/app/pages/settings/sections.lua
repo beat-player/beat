@@ -73,7 +73,7 @@ function Stack:view() return div():style(sty():column():w(self.width):h(self.hei
 ---@param color string
 ---@return wonderland.Element
 local function line(theme, value, width, size, weight, color)
-	return text(value):style(theme:s():w(width):text(size):weight(weight):fg(theme:color(color)):ellipsis())
+	return text(value):style(theme:s(size >= theme:type("xl") and "heading" or nil):w(width):text(size):weight(weight):fg(theme:color(color)):ellipsis())
 end
 sections.line = line
 

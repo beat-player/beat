@@ -4,7 +4,7 @@ local ffi = require("ffi")
 local jit = require("jit")
 
 ffi.cdef([[
-	typedef struct beat_script_shape { float at[8]; float radius; uint32_t color; int32_t kind; } beat_script_shape;
+	typedef struct beat_script_shape { float at[8]; float radius; uint32_t color; int32_t kind, of, from, length; } beat_script_shape;
 	typedef struct beat_script_frame {
 		double width, height, scale, time, dt, position, duration;
 		double left, top, right, bottom;
@@ -16,6 +16,8 @@ ffi.cdef([[
 		int32_t ringMask;
 		double heard;
 		uint32_t colors[8];
+		double mouseX, mouseY, originX, originY;
+		int32_t mouseDown, mouseInside;
 	} beat_script_frame;
 	typedef struct beat_script_state beat_script_state;
 	beat_script_state *script_new(void *const *api, const char *name, const char *text, size_t length, size_t most);
@@ -23,6 +25,11 @@ ffi.cdef([[
 	void script_track(beat_script_state *state, const char *title, size_t titleLength, const char *artist, size_t artistLength, const char *album, size_t albumLength);
 	int script_draw(beat_script_state *state, const beat_script_frame *frame, double milliseconds);
 	const beat_script_shape *script_shapes(const beat_script_state *state);
+	const char *script_written(const beat_script_state *state);
+	int script_wants(const beat_script_state *state, double *rate);
+	void script_give(beat_script_state *state, const char *name, const char *text, size_t length);
+	typedef void (*beat_script_measure)(const char *text, int length, double size, const char *font, double *answer);
+	void script_measure(beat_script_measure call);
 	const char *script_picture(const beat_script_state *state, int at);
 	const char *script_error(const beat_script_state *state);
 	const char *script_said(beat_script_state *state);
@@ -45,6 +52,23 @@ local MOST_MS = 60
 
 local lib, api ---@type ffi.namespace*?, ffi.cdata*?
 local isTried = false
+
+--- How wide words are, which beat's own side sets.
+---@type (fun(text: string, size: number, font: string): number, number)?
+scriptState.measure = nil
+
+--- Nothing may go wrong in here: what called it is not Lua.
+---@param text ffi.cdata*
+---@param length number
+---@param size number
+---@param font ffi.cdata*
+---@param into ffi.ptr<number>
+local function answer(text, length, size, font, into)
+	local measure = scriptState.measure
+	if measure == nil then return end
+	local ok, width, height = pcall(measure, ffi.string(text, length), size, ffi.string(font))
+	if ok then into[0], into[1] = width, height end
+end
 
 ---@return ffi.namespace*?
 local function open()
@@ -73,6 +97,8 @@ local function open()
 		table_[at - 1] = address
 	end
 	lib, api = loaded, table_
+	-- Where nothing can be called back, as on iOS, a script hears a guess.
+	pcall(function() loaded.script_measure(ffi.cast("beat_script_measure", answer)) end)
 	return lib
 end
 
@@ -115,6 +141,31 @@ function scriptState.draw(handle, frame)
 	local library = assert(lib)
 	return library.script_draw(handle, frame, MOST_MS), library.script_shapes(handle)
 end
+-- It calls back to measure words, which compiled code can't be in the middle of.
+jit.off(scriptState.draw)
+
+--- What it writes, all of it after each other.
+---@param handle ffi.cdata*
+---@return ffi.cdata*
+function scriptState.written(handle) return assert(lib).script_written(handle) end
+
+local rate = ffi.new("double[1]")
+
+--- What it asked for in the frame it drew last.
+---@param handle ffi.cdata*
+---@return boolean mouse
+---@return number? frames # How many a second
+---@return boolean library
+function scriptState.wants(handle)
+	local wants = assert(lib).script_wants(handle, rate)
+	return wants % 2 == 1, math.floor(wants / 2) % 2 == 1 and rate[0] or nil, wants >= 4
+end
+
+--- Hands it a table, as the text of one.
+---@param handle ffi.cdata*
+---@param name string
+---@param text string
+function scriptState.give(handle, name, text) assert(lib).script_give(handle, name, text, #text) end
 
 --- What a picture it draws is called.
 ---@param handle ffi.cdata*

@@ -265,7 +265,7 @@ end
 ---@return wonderland.StyleBuilder
 local function inkOf(theme, widget, room)
 	local size = type(widget.size) == "string" and widget.size --[[@as string]] or "base"
-	local made = theme:s():text(theme:type(size)):fg(colourOf(theme, widget.color or "text"))
+	local made = theme:s(widget.font):text(theme:type(size)):fg(colourOf(theme, widget.color or "text"))
 	if room ~= nil then made:w(room):ellipsis() end
 	if widget.weight ~= nil then made:weight(widget.weight --[[@as "regular"|"medium"|"semibold"|"bold"]]) end
 	return made

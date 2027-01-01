@@ -65,7 +65,7 @@ local function pageStyles(theme, content, heroSize, heroHeight, albumsHeight, co
 	kept.art = sty():size(heroSize, heroSize):radius(radius):bg(theme:color("elevated"))
 	kept.nameColumn = sty():column():h(heroHeight):justify("center"):gap(theme:px(8))
 	kept.label = theme:s():text(theme:type("xs")):weight("bold"):fg(theme:color("muted"))
-	kept.name = theme:s():text(theme:type("hero")):weight("bold"):fg(theme:color("text"))
+	kept.name = theme:s("heading"):text(theme:type("hero")):weight("bold"):fg(theme:color("text"))
 	kept.count = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
 	kept.actionsRow = sty():row():h(theme:px(38)):gap(theme:px(10)):align("center")
 	kept.play = theme:fill(sty()

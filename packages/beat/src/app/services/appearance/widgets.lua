@@ -25,6 +25,7 @@ widgets.MOST = 40
 ---@field align string?
 ---@field show string?
 ---@field weight string?
+---@field font string? # One of the skin's, by its name for it
 ---@field digits boolean? # Written with the numbers the skin drew
 ---@field color string?
 ---@field buttons string[]?
@@ -259,6 +260,11 @@ local function barColors(value)
 	return list[1] ~= nil and list or nil
 end
 
+--- One of the fonts of the skin, by its name for it.
+---@param value unknown
+---@return string?
+local function fontName(value) return type(value) == "string" and #value <= 40 and value:match("^[%w _%-]+$") or nil end
+
 local EDGE = { raised = true, sunken = true }
 local SIDE = { start = true, center = true, ["end"] = true }
 
@@ -267,7 +273,7 @@ local SIDE = { start = true, center = true, ["end"] = true }
 local RULES = {
 	cover = { size = { 16, 400 } },
 	text = {
-		show = shown, digits = boolean, letters = boolean, gap = { 0, 40 }, width = width, align = SIDE, color = colour,
+		show = shown, font = fontName, digits = boolean, letters = boolean, gap = { 0, 40 }, width = width, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
@@ -288,7 +294,7 @@ local RULES = {
 	menu = { menus = someOf(widgets.MENUS) },
 	tree = { branches = someOf(widgets.BRANCHES), pad = { 0, 60 } },
 	part = {
-		part = name, width = width, rows = { 1, 12 }, heading = boolean, lines = boolean, align = SIDE, color = colour,
+		part = name, font = fontName, width = width, rows = { 1, 12 }, heading = boolean, lines = boolean, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
@@ -305,7 +311,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "band", "rows", "lines", "show", "file", "digits", "letters", "colors", "script", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "band", "rows", "lines", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown

@@ -125,7 +125,7 @@ end
 ---@param ctx beat.ui.Context
 ---@return wonderland.StyleBuilder
 local function dropTitleStyle(ctx)
-	return ctx:s():text(ctx:type("xl")):weight("bold"):fg(ctx:color("text"))
+	return ctx:s("heading"):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text"))
 end
 
 ---@param ctx beat.ui.Context

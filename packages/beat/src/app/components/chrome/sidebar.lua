@@ -156,7 +156,7 @@ end
 ---@param width number
 ---@return wonderland.StyleBuilder
 local function brandTextStyle(ctx, alpha, width)
-	return ctx:s():w(width):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text", alpha)):ellipsis()
+	return ctx:s("heading"):w(width):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text", alpha)):ellipsis()
 end
 
 ---@param ctx beat.ui.Context
@@ -233,7 +233,7 @@ end
 ---@param ctx beat.ui.Context
 ---@return wonderland.StyleBuilder
 local function brandMeasureStyle(ctx)
-	return ctx:s():text(ctx:type("xl")):weight("bold")
+	return ctx:s("heading"):text(ctx:type("xl")):weight("bold")
 end
 
 ---@param ctx beat.ui.Context

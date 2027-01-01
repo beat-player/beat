@@ -418,7 +418,7 @@ local function build(app, page, window, only, width, from)
 	local textStyles = styles.of(theme, "libraryText") --[[@as beat.LibraryTextStyles]]
 	local titleStyle = textStyles.title --[[@as wonderland.StyleBuilder]]
 	if titleStyle == nil then
-		titleStyle = theme:s():wrel(1.0):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
+		titleStyle = theme:s("heading"):wrel(1.0):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
 		textStyles.title = titleStyle
 	end
 	local summaryStyle = textStyles.summary --[[@as wonderland.StyleBuilder]]

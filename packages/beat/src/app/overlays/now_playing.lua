@@ -473,7 +473,7 @@ local function sectionStyles(theme, app, mobile, width, album, artist, subtitleT
 		lineHeight = lineHeight,
 		sepWidth = sepWidth,
 		subtitle = subtitle,
-		title = theme:s():w(width):text(theme:type(mobile and "xxl" or "hero")):weight("bold"):fg(theme:color("text")):ellipsis(),
+		title = theme:s("heading"):w(width):text(theme:type(mobile and "xxl" or "hero")):weight("bold"):fg(theme:color("text")):ellipsis(),
 		album = theme:s():w(albumWidth):text(subtitleType):weight("medium"):fg(theme:color("muted")):ellipsis(),
 		albumHover = theme:s():w(albumWidth):text(subtitleType):weight("medium"):fg(theme:color("text")):ellipsis(),
 		sep = theme:s():w(sepWidth):text(subtitleType):weight("medium"):fg(theme:color("muted")),

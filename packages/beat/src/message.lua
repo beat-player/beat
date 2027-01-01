@@ -270,7 +270,7 @@
 ---@field const type "skinImage"
 ---@field name string
 ---@field value beat.SkinImage?
----@alias beat.MarkName "playing"|"loading"|"play"|"pause"
+---@alias beat.MarkName "playing"|"loading"|"play"|"pause"|"cover"
 ---@class beat.SkinMark
 ---@field hidden boolean?
 ---@field file string? # A picture or a script

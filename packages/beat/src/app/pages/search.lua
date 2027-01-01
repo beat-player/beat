@@ -131,7 +131,7 @@ local SEE_ALL_TRACKS = { type = "navigate", page = { kind = "searchAll", categor
 ---@return beat.pages.SearchIntroStyles
 local function introStyles(ctx)
 	return {
-		title = ctx:s():text(ctx:type("xxl")):weight("bold"):fg(ctx:color("text")),
+		title = ctx:s("heading"):text(ctx:type("xxl")):weight("bold"):fg(ctx:color("text")),
 		copy = ctx:s():text(ctx:type("sm")):fg(ctx:color("muted"))
 	}
 end

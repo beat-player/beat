@@ -205,7 +205,7 @@ local function folderStyles(ctx, width, sectionHeight, listHeight, rowHeight, he
 	return {
 		section = sty():w(width):h(sectionHeight):column():gap(ctx:space(16)),
 		header = sty():w(width):h(headerHeight):column():gap(ctx:space(4)),
-		title = ctx:s():w(width):h(titleHeight):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text")):ellipsis(),
+		title = ctx:s("heading"):w(width):h(titleHeight):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text")):ellipsis(),
 		copy = ctx:s():w(width):h(copyHeight):text(ctx:type("sm")):fg(ctx:color("muted")):ellipsis(),
 		pathRow = sty():row():w(width):h(ctx:px(34)):gap(ctx:px(8)):align("center"),
 		list = scrollBar.style(ctx.theme --[[@as beat.Theme]], sty()

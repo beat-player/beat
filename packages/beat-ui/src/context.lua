@@ -29,7 +29,7 @@
 ---@field glass number? # How see-through the window is, from nought to one
 ---@field ground (fun(self: beat.ui.Theme, token: string): string)? # What a part of the window's own ground is painted
 ---@field stroke (fun(self: beat.ui.Theme, part: string?): number)? # How thick a line is; two pixels where it says nothing
----@field s fun(self: beat.ui.Theme): wonderland.StyleBuilder
+---@field s fun(self: beat.ui.Theme, font: string?): wonderland.StyleBuilder
 ---@field pixels table<number, number>? # Scaled pixel sizes by their unscaled value, when the theme keeps them
 ---@field types table<string, number>? # Scaled type sizes by their name, when the theme keeps them
 ---@field mix number? # The crossfade step the theme is drawn at, when it is mixing
@@ -72,7 +72,7 @@
 ---@field stroke fun(self: beat.ui.Context, part: string?): number
 ---@field type fun(self: beat.ui.Context, name: string): number
 ---@field radius fun(self: beat.ui.Context, name: string, part: string?): number
----@field s fun(self: beat.ui.Context): wonderland.StyleBuilder
+---@field s fun(self: beat.ui.Context, font: string?): wonderland.StyleBuilder
 ---@field cache fun(self: beat.ui.Context): beat.ui.CacheSlot<unknown>
 ---@field styleCache beat.ui.CacheSlot<unknown>? # What `cache` hands out when the theme has no cache of its own
 ---@field cacheTheme beat.ui.Theme? # The theme `styleCache` was made for
@@ -185,8 +185,9 @@ end
 
 --- A text style builder in the theme's family: `ctx:s():text(ctx:type("sm")):fg(ctx:color("text"))`.
 ---@return wonderland.StyleBuilder
-function Context:s()
-	return self.theme:s()
+---@param font string? # `heading` for what is over something else, where the theme has a font for that
+function Context:s(font)
+	return self.theme:s(font)
 end
 
 --- The table a component keeps what it builds from the theme in -- style builders above all -- so a

@@ -51,6 +51,8 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field iconTint boolean? # False for icons in colors of their own
 ---@field playButtons boolean?
 ---@field marks table<beat.MarkName, beat.SkinMark?>?
+---@field fonts table<string, { file: string, bold: string? }>? # More of them, by what the skin calls each
+---@field coverOpacity number? # In percent
 ---@field pictures table<string, string?>? # Those its scripts can draw, by the name of the file without its folder
 ---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field playerBar beat.PlayerBarLayout?
@@ -148,7 +150,27 @@ function files.writeImages(images)
 end
 
 local MOST_PICTURES = 32
-local MARKS = { "playing", "loading", "play" }
+local MARKS = { "playing", "loading", "play", "cover" }
+local MOST_FONTS = 8
+
+--- The fonts a skin has besides the one all is written in.
+---@param said unknown
+---@param wrong fun(problem: string)
+---@return table<string, { file: string, bold: string? }>?
+local function readFonts(said, wrong)
+	if type(said) ~= "table" then wrong('"fonts" should be a list like { "heading": "pop.ttf" }') return nil end
+	local made, count = {}, 0 ---@type table<string, { file: string, bold: string? }>, number
+	for name, value in pairs(said --[[@as table<string, unknown>]]) do
+		local own = (type(value) == "table" and value or { file = value }) --[[@as table<string, unknown>]]
+		count += 1
+		if type(name) ~= "string" or name == "bold" or name:find("bold$") ~= nil or count > MOST_FONTS or type(own.file) ~= "string" or not own.file:match("%S") or own.bold ~= nil and not theme.isFont(own.bold) then
+			wrong('"fonts" takes up to 8, each the name of a font or of a font file, or { "file": "a.ttf", "bold": "b.ttf" }')
+		else
+			made[name] = { file = own.file --[[@as string]], bold = own.bold --[[@as string?]] }
+		end
+	end
+	return next(made) ~= nil and made or nil
+end
 
 --- What a skin has instead of what beat draws over covers.
 ---@param said unknown
@@ -286,6 +308,11 @@ function files.from(id, name, data)
 	end
 	if data.fontBold ~= nil then
 		if theme.isFont(data.fontBold) then made.fontBold = data.fontBold --[[@as string]] else wrong('"fontBold" should be the name of a font file in the themes folder') end
+	end
+	if data.fonts ~= nil then made.fonts = readFonts(data.fonts, wrong) end
+	if data.coverOpacity ~= nil then
+		made.coverOpacity = within(data.coverOpacity, 0, 100)
+		if made.coverOpacity == nil then wrong('"coverOpacity" should be a number') end
 	end
 	if data.corners ~= nil then
 		made.corners = type(data.corners) == "string" and CORNERS[data.corners] or within(data.corners, 0, 4)
@@ -643,6 +670,8 @@ function files.create(from, accent, scale, said)
 		if own ~= nil then table.insert(lines, #lines - 1, '	"' .. key .. '": ' .. json.encode(own) .. ",") end
 	end
 	if from.coverColors ~= nil then table.insert(lines, #lines - 1, '	"coverColors": ' .. json.encode(from.coverColors) .. ",") end
+	if from.coverOpacity < 1 then table.insert(lines, #lines - 1, '	"coverOpacity": ' .. math.floor(from.coverOpacity * 100 + 0.5) .. ",") end
+	if from.ownFonts ~= nil then table.insert(lines, #lines - 1, '	"fonts": ' .. json.encode(from.ownFonts) .. ",") end
 	if next(from.marks) ~= nil then table.insert(lines, #lines - 1, '	"marks": ' .. files.writeMarks(from.marks) .. ",") end
 	if next(from.pictures) ~= nil then
 		local list = {} ---@type string[]

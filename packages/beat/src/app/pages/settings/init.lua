@@ -990,7 +990,7 @@ function settings.view(app, page, window)
 	local kept = styles.of(theme, "settingsAround", width) --[[@as beat.pages.SettingsAroundStyles]]
 	local titleHeight = math.floor(theme:type("xxl") * 1.25)
 	if kept.title == nil then
-		kept.title = theme:s():w(width):h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
+		kept.title = theme:s("heading"):w(width):h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
 		kept.page = {}
 	end
 	local top = titleHeight + gap

@@ -41,6 +41,8 @@ end
 ---@field initial wonderland.StyleBuilder
 ---@field sheen wonderland.StyleBuilder
 ---@field sheenHover wonderland.StyleBuilder
+---@field box wonderland.StyleBuilder
+---@field own table<beat.CoverAlbum, { asset: wonderland.Asset?, draw: (fun(canvas: wonderland.Canvas))? }> # What a skin draws them with
 ---@field images table<wonderland.Asset, wonderland.StyleBuilder> # weak keys: released covers fall out
 ---@field halos table<beat.Album, beat.components.CoverHalo> # weak keys, one hero per page
 
@@ -103,6 +105,8 @@ local function stylesFor(theme, size, radius)
 		initial = theme:s():text(math.max(12, math.floor(size * 0.28))):weight("bold"):fg(theme:color("muted", 0.8)),
 		sheen = sty():size(size, size):radius(radius):offset(0, 0),
 		sheenHover = sty():size(size, size):radius(radius):offset(0, 0):bg(theme:color("sheen", 0.14)),
+		box = sty():size(size, size),
+		own = setmetatable({}, { __mode = "k" }),
 		images = setmetatable({}, { __mode = "k" }),
 		halos = setmetatable({}, { __mode = "k" })
 	}
@@ -115,10 +119,12 @@ end
 ---@param size number
 ---@param radius number
 ---@param asset wonderland.Asset
-local function imageStyle(styles, size, radius, asset)
+---@param opacity number
+local function imageStyle(styles, size, radius, asset, opacity)
 	local style = styles.images[asset]
 	if style == nil then
 		style = sty():size(size, size):radius(radius):image(asset.texture, asset.uv)
+		if opacity < 1 then style:bg(("#ffffff%02x"):format(math.floor(opacity * 255 + 0.5))) end
 		styles.images[asset] = style
 	end
 	return style
@@ -143,6 +149,26 @@ function cover.view(app, props)
 	local sheen = nil
 	if props.sheen then
 		sheen = div():style(styles.sheen):hover(styles.sheenHover)
+	end
+
+	-- A skin can draw them itself, or lay a picture over them: a frame, a shine.
+	local file = theme.marks.cover?.file
+	if file ~= nil and file:sub(-4) == ".lua" then
+		local own = styles.own[album]
+		if own == nil or own.asset ~= asset then
+			own = { asset = asset, draw = app.services.skinScripts?.coverDrawer(app.services.skinScripts, file, album, asset) }
+			styles.own[album] = own
+		end
+		if own.draw ~= nil then
+			local art = div():style(styles.sheen):canvas(own.draw)
+			return sheen ~= nil and div():style(styles.box):children(art, sheen) or div():style(styles.box):children(art)
+		end
+	elseif file ~= nil then
+		local over = app.services.backdrop?.image(app.services.backdrop, file, 1)
+		if over ~= nil then
+			local laid = div():style(sty():size(size, size):offset(0, 0):image(over.texture, over.uv))
+			sheen = sheen ~= nil and div():style(styles.sheen):children(laid, sheen) or laid
+		end
 	end
 
 	if props.glow then
@@ -177,7 +203,7 @@ function cover.view(app, props)
 	end
 
 	if asset ~= nil then
-		local art = div():style(imageStyle(styles, size, radius, asset))
+		local art = div():style(imageStyle(styles, size, radius, asset, theme.coverOpacity))
 		if sheen ~= nil then art:children(sheen) end
 		return art
 	end

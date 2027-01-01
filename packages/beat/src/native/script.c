@@ -75,14 +75,17 @@ typedef struct script_api {
 
 static script_api A;
 
-enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE };
-enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048, MOST_PICTURES = 32, MOST_NAME = 96 };
+enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE, SHAPE_TEXT };
+enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048, MOST_PICTURES = 32, MOST_NAME = 96, MOST_WRITTEN = 65536, MOST_LINE = 2048 };
+enum { WANTS_MOUSE = 1, WANTS_FRAMES = 2, WANTS_LIBRARY = 4 };
 
 typedef struct script_shape {
 	float at[8];
 	float radius;
 	uint32_t color;
 	int32_t kind;
+	int32_t of; /* Which picture, which font, or whose cover */
+	int32_t from, length; /* Where what is written is among all of it */
 } script_shape;
 
 /* What a frame is drawn from. */
@@ -97,6 +100,8 @@ typedef struct script_frame {
 	int32_t ringMask;
 	double heard;
 	uint32_t colors[8];
+	double mouseX, mouseY, originX, originY;
+	int32_t mouseDown, mouseInside;
 } script_frame;
 
 typedef struct script_state {
@@ -109,6 +114,10 @@ typedef struct script_state {
 	const script_frame* frame;
 	char pictures[MOST_PICTURES][MOST_NAME]; /* The names of those it has drawn so far */
 	int pictureCount;
+	char written[MOST_WRITTEN];
+	int writtenLength;
+	int wants;
+	double rate;
 	double bassAverage, beat, beatAt;
 	const char* text;
 	size_t textLength;
@@ -120,7 +129,7 @@ typedef struct script_state {
 
 static const char* COLOR_NAMES[8] = { "accent", "text", "muted", "bg", "surface", "border", "cover", "faint" };
 
-static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay", "playing", "loading", "play", "pause" };
+static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay", "playing", "loading", "play", "pause", "cover" };
 enum { PLACE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]) };
 
 static void* allocate(void* data, void* old, size_t from, size_t to) {
@@ -449,40 +458,122 @@ static int l_text(lua_State* L) {
 	return 1;
 }
 
-static int l_cover(lua_State* L) {
-	double x = number(L, 1, 0), y = number(L, 2, 0), w = number(L, 3, 0), h = number(L, 4, w);
-	const script_frame* f = S->frame;
-	script_shape* made;
-	A.pushboolean(L, f != NULL && f->hasCover);
-	if (f == NULL || !f->hasCover || w <= 0 || h <= 0) return 1;
-	made = shape(SHAPE_COVER, 0xffffffffu);
-	if (made != NULL) made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
-	return 1;
+/* The number of a name, which is a picture's or a font's. */
+static int named(const char* name, size_t length) {
+	int at;
+	if (length == 0 || length >= MOST_NAME) return -1;
+	for (at = 0; at < S->pictureCount; at++) if (strcmp(S->pictures[at], name) == 0) return at;
+	if (at == MOST_PICTURES) return -1;
+	memcpy(S->pictures[at], name, length + 1);
+	S->pictureCount++;
+	return at;
 }
 
 static double clamp(double value) { return value > 0 ? value < 1 ? value : 1 : 0; }
 
-/* picture(file, x, y, width, height, strength, left, top, right, bottom): one the skin lists, or the part of it between those
- * four, which go from 0 to 1. */
+/* A box with a picture in it: x, y, width, height, strength, radius, and the part of it to draw, from 0 to 1. */
+static script_shape* pictured(lua_State* L, int first, int kind, int of) {
+	double x = number(L, first, 0), y = number(L, first + 1, 0), w = number(L, first + 2, 0), h = number(L, first + 3, w), strength = clamp(number(L, first + 4, 1)), radius = number(L, first + 5, 0);
+	script_shape* made;
+	int i;
+	if (S->frame == NULL || !(w > 0) || !(h > 0) || strength <= 0) return NULL;
+	made = shape(kind, 0xffffff00u | (uint32_t)(strength * 255 + 0.5));
+	if (made == NULL) return NULL;
+	made->of = of;
+	made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
+	made->radius = radius > 0 ? (float)(radius < w / 2 ? radius < h / 2 ? radius : h / 2 : w / 2) : 0;
+	for (i = 0; i < 4; i++) made->at[4 + i] = (float)clamp(number(L, first + 6 + i, i < 2 ? 0 : 1));
+	return made;
+}
+
+/* cover(x, y, width, height, strength, radius, left, top, right, bottom, album) */
+static int l_cover(lua_State* L) {
+	int album = (int)number(L, 11, 0), has = S->frame != NULL && (S->frame->hasCover || album > 0);
+	if (has) pictured(L, 1, SHAPE_COVER, album);
+	A.pushboolean(L, has);
+	return 1;
+}
+
+/* picture(file, x, y, width, height, strength, radius, left, top, right, bottom) */
 static int l_picture(lua_State* L) {
 	size_t length = 0;
 	const char* name = A.type(L, 1) == LUA_TSTRING ? A.tolstring(L, 1, &length) : NULL;
-	double x = number(L, 2, 0), y = number(L, 3, 0), w = number(L, 4, 0), h = number(L, 5, w), strength = clamp(number(L, 6, 1));
-	script_shape* made;
-	int at, i;
-	if (name == NULL || length == 0 || length >= MOST_NAME || S->frame == NULL || w <= 0 || h <= 0 || strength <= 0) return 0;
-	for (at = 0; at < S->pictureCount; at++) if (strcmp(S->pictures[at], name) == 0) break;
-	if (at == S->pictureCount) {
-		if (at == MOST_PICTURES) return 0;
-		memcpy(S->pictures[at], name, length + 1);
-		S->pictureCount++;
-	}
-	made = shape(SHAPE_PICTURE, 0xffffff00u | (uint32_t)(strength * 255 + 0.5));
-	if (made == NULL) return 0;
-	made->radius = (float)at;
-	made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
-	for (i = 0; i < 4; i++) made->at[4 + i] = (float)clamp(number(L, 7 + i, i < 2 ? 0 : 1));
+	int of = name != NULL ? named(name, length) : -1;
+	if (of >= 0) pictured(L, 2, SHAPE_PICTURE, of);
 	return 0;
+}
+
+/* write(what, x, y, size, color, align, font, room): in the skin's font, or another of its own. */
+static int l_write(lua_State* L) {
+	size_t length = 0, fontLength = 0, alignLength = 0;
+	const char *what, *font, *align;
+	double size = number(L, 4, 16), room = number(L, 8, 0);
+	script_shape* made;
+	int of = -1;
+	if (A.type(L, 1) != LUA_TSTRING && A.type(L, 1) != LUA_TNUMBER) return fail(L, "write(what, x, y, size, color, align, font, room) is told what to write first");
+	what = A.tolstring(L, 1, &length);
+	font = A.type(L, 7) == LUA_TSTRING ? A.tolstring(L, 7, &fontLength) : NULL;
+	align = A.type(L, 6) == LUA_TSTRING ? A.tolstring(L, 6, &alignLength) : "";
+	if (length > MOST_LINE) length = MOST_LINE;
+	while (length > 0 && length == MOST_LINE && ((unsigned char)what[length] & 0xc0) == 0x80) length--;
+	if (S->frame == NULL || length == 0 || !(size >= 1) || (size_t)S->writtenLength + length > MOST_WRITTEN) return 0;
+	if (font != NULL) of = named(font, fontLength);
+	made = shape(SHAPE_TEXT, color(L, 5));
+	if (made == NULL) return 0;
+	made->of = of;
+	made->from = S->writtenLength, made->length = (int)length;
+	memcpy(S->written + S->writtenLength, what, length);
+	S->writtenLength += (int)length;
+	made->at[0] = (float)number(L, 2, 0), made->at[1] = (float)number(L, 3, 0), made->at[2] = (float)(size < 2000 ? size : 2000), made->at[4] = room > 0 ? (float)room : 0;
+	made->at[3] = align[0] == 'c' ? 1.f : align[0] == 'r' ? 2.f : 0.f;
+	return 0;
+}
+
+/* What tells how wide words are, which only beat knows. */
+typedef void (*measure_call)(const char* text, int length, double size, const char* font, double* answer);
+static measure_call MEASURE;
+
+/* measure(what, size, font): how wide and how tall. */
+static int l_measure(lua_State* L) {
+	size_t length = 0, fontLength = 0;
+	const char *what, *font;
+	double size = number(L, 2, 16), answer[2];
+	if (A.type(L, 1) != LUA_TSTRING && A.type(L, 1) != LUA_TNUMBER) return fail(L, "measure(what, size, font) is told what to measure first");
+	what = A.tolstring(L, 1, &length);
+	font = A.type(L, 3) == LUA_TSTRING ? A.tolstring(L, 3, &fontLength) : "";
+	if (length > MOST_LINE) length = MOST_LINE;
+	answer[0] = (double)length * size * 0.55, answer[1] = size * 1.3;
+	if (MEASURE != NULL && S->frame != NULL && size >= 1 && size <= 2000) {
+		script_state* now = S;
+		MEASURE(what, (int)length, size, font, answer);
+		S = now;
+	}
+	A.pushnumber(L, answer[0]), A.pushnumber(L, answer[1]);
+	return 2;
+}
+
+/* mouse(): where it is from the corner of what is drawn, whether it is pressed, and whether it is over it. */
+static int l_mouse(lua_State* L) {
+	const script_frame* f = S->frame;
+	S->wants |= WANTS_MOUSE;
+	A.pushnumber(L, f != NULL ? f->mouseX : -1), A.pushnumber(L, f != NULL ? f->mouseY : -1);
+	A.pushboolean(L, f != NULL && f->mouseDown), A.pushboolean(L, f != NULL && f->mouseInside);
+	return 4;
+}
+
+/* animate(times): to be drawn that many times a second also while nothing plays. */
+static int l_animate(lua_State* L) {
+	double rate = number(L, 1, 30);
+	S->wants |= WANTS_FRAMES;
+	if (rate > S->rate) S->rate = rate < 1 ? 1 : rate > 60 ? 60 : rate;
+	return 0;
+}
+
+/* library(): all the albums, artists and playlists. There is none the first time, and it is there with the next frame. */
+static int l_library(lua_State* L) {
+	S->wants |= WANTS_LIBRARY;
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_library");
+	return 1;
 }
 
 static int l_print(lua_State* L) {
@@ -505,7 +596,8 @@ static int l_print(lua_State* L) {
 
 static const struct { const char* name; lua_CFunction call; } GIVEN[] = {
 	{ "rect", l_rect }, { "circle", l_circle }, { "line", l_line }, { "arc", l_arc }, { "triangle", l_triangle }, { "quad", l_quad },
-	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture }, { "print", l_print },
+	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture },
+	{ "write", l_write }, { "measure", l_measure }, { "mouse", l_mouse }, { "animate", l_animate }, { "library", l_library }, { "print", l_print },
 	{ "rgb", l_rgb }, { "hsv", l_hsv }, { "fade", l_fade }, { "mix", l_mix }
 };
 
@@ -585,7 +677,7 @@ static int draw(lua_State* L) {
 	else S->beat *= exp(-f->dt * 6);
 	S->bassAverage += (bass - S->bassAverage) * (1 - exp(-f->dt * 3));
 	put(L, "width", f->width), put(L, "height", f->height), put(L, "scale", f->scale), put(L, "time", f->time), put(L, "dt", f->dt);
-	put(L, "position", f->position), put(L, "duration", f->duration);
+	put(L, "position", f->position), put(L, "duration", f->duration), put(L, "left", f->originX), put(L, "top", f->originY);
 	put(L, "bass", bass), put(L, "mid", mid), put(L, "treble", treble), put(L, "level", level), put(L, "beat", S->beat);
 	for (i = 0; i < 8; i++) put(L, COLOR_NAMES[i], f->colors[i]);
 	A.pushboolean(L, f->playing), A.setfield(L, -2, "playing");
@@ -686,7 +778,8 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 	int failed;
 	if (s->error[0] != 0) return -1;
 	S = s;
-	s->count = 0;
+	s->count = s->writtenLength = s->wants = 0;
+	s->rate = 0;
 	s->frame = frame;
 	s->deadline = now_ms() + milliseconds;
 	failed = A.cpcall(s->L, draw, NULL);
@@ -700,6 +793,39 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 }
 
 EXPORT const script_shape* script_shapes(const script_state* s) { return s->shapes; }
+EXPORT const char* script_written(const script_state* s) { return s->written; }
+EXPORT int script_wants(const script_state* s, double* rate) { *rate = s->rate; return s->wants; }
+EXPORT void script_measure(measure_call call) { MEASURE = call; }
+
+static const char* GIVEN_NAME;
+
+static int give(lua_State* L) {
+	if (A.loadbufferx(L, S->text, S->textLength, "=beat", "t") != 0) return A.error(L);
+	A.createtable(L, 0, 0);
+	A.setfenv(L, -2);
+	if (A.pcall(L, 0, 1, 0) != 0) return A.error(L);
+	if (strcmp(GIVEN_NAME, "library") == 0) {
+		A.setfield(L, LUA_GLOBALSINDEX, "beat_library");
+		return 0;
+	}
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_frame");
+	A.pushvalue(L, -2);
+	A.setfield(L, -2, GIVEN_NAME);
+	return 0;
+}
+
+/* Hands it a table, written as Lua writes one: a field of what it is drawn with, or its library. */
+EXPORT void script_give(script_state* s, const char* name, const char* text, size_t length) {
+	if (s->error[0] != 0) return;
+	S = s;
+	s->text = text, s->textLength = length;
+	GIVEN_NAME = name;
+	s->deadline = now_ms() + 2000, s->late = 0;
+	if (A.cpcall(s->L, give, NULL) != 0) keepError(s);
+	s->text = NULL;
+	A.settop(s->L, 0);
+}
+
 /* What a picture is called, by the number its shape has for a radius. */
 EXPORT const char* script_picture(const script_state* s, int at) { return at >= 0 && at < s->pictureCount ? s->pictures[at] : ""; }
 EXPORT const char* script_error(const script_state* s) { return s->error; }

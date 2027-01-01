@@ -564,7 +564,7 @@ local function stylesFor(theme, width, window)
 		actionsH = theme:px(34),
 		blockTitleH = blockTitleH,
 		diffH = diffH,
-		title = theme:s():w(content - theme:px(40)):h(titleH):text(theme:type("xl")):weight("bold"):fg(theme:color("text")):ellipsis(),
+		title = theme:s("heading"):w(content - theme:px(40)):h(titleH):text(theme:type("xl")):weight("bold"):fg(theme:color("text")):ellipsis(),
 		artist = theme:s():w(content):h(artistH):text(theme:type("base")):fg(theme:color("muted")):ellipsis(),
 		statusText = theme:s():w(content):h(statusH):text(theme:type("sm")):fg(theme:color("muted")):ellipsis(),
 		statusBusy = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme:color("warning")):ellipsis(),

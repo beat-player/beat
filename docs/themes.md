@@ -70,6 +70,8 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `pages` | The same for each page and the full player. See below. |
 | `font` | A font installed on your machine, or the file of one the skin brings, like `"fonts/vt323.ttf"`. `Quicksand`, which comes with beat, is used where there is neither. |
 | `fontBold` | The file of another font for what is bold, if `font` is a file. |
+| `fonts` | Up to 8 more, each under a name of yours: `{ "heading": "pop.ttf", "mono": "Fira Code", "wide": { "file": "a.ttf", "bold": "b.ttf" } }`. One called `heading` is used for the titles of pages and what is over shelves. A `text` widget takes the others as its `font`, and so does `write()` in a script. |
+| `coverOpacity` | How solid covers are, in percent: 60 lets what is behind them through |
 | `visualizer` | A script that draws the visualizer, in the player bar and the full player. See [Visualizers of your own](#visualizers-of-your-own). |
 | `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. `"cover"` is the cover of what is playing. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
@@ -187,13 +189,14 @@ Pictures can be see-through, and up to 2048 pixels on a side.
 
 ## Marks on covers
 
-beat draws three things over covers, and a skin can have its own for each, or none:
+beat draws three things over covers, and a skin can have its own for each, or none. It can also draw the covers themselves:
 
 ```json
 "marks": {
 	"playing": "sea/wave.lua",
 	"loading": false,
-	"play": { "file": "sea/shell.png", "size": 48, "at": "center" }
+	"play": { "file": "sea/shell.png", "size": 48, "at": "center" },
+	"cover": "sea/frame.lua"
 }
 ```
 
@@ -202,6 +205,7 @@ beat draws three things over covers, and a skin can have its own for each, or no
 | `playing` | The moving bars on the track that plays. Yours has the whole cover to itself. |
 | `loading` | The turning arc while one is opened, also in play buttons |
 | `play` | The button on albums. `size` is how large it is, 36 if you leave it out, and `at` is `corner` or `center`. It works without a `file` too. A script is told whether it is `"play"` or `"pause"` by `v.place`. |
+| `cover` | A picture is laid over every cover, like a frame or a shine, and can be seen through. A script draws instead of the cover, and `cover()` in it is that album's: leave it out, cut it, fade it, draw on it. `v.title` and `v.artist` are the album's, and `v.playing` is whether it is the one that plays. |
 
 Each is `false` for none, a picture, or a [script](#visualizers-of-your-own). Scripts here are drawn when the window is, so they move while
 music plays or something loads.
@@ -518,6 +522,20 @@ What `draw` is handed:
 | `accent`, `text`, `muted`, `faint`, `bg`, `surface`, `border` | The skin's colors |
 | `cover` | The color of the cover |
 
+And what beat knows:
+
+| | |
+|---|---|
+| `track` | `title`, `artist`, `album`, `albumArtist`, `number`, `disc`, `year`, `genre`, `duration`, `format`, `sampleRate`, `channels`, `rating`, `plays`, `lastPlayed`, `tags`, `albumId` |
+| `queue` | `index`, `count`, `shuffle`, `["repeat"]`, and `next`: the twelve after this one, each with a `title`, `artist`, `album`, `albumId` and `duration` |
+| `sound` | `volume`, `muted`, and `equalizer`: `on`, `preset`, `preamp`, `gains`, `frequencies`, `least` and `most` |
+| `clock` | `hour`, `minute`, `second`, `day`, `month`, `year`, `weekday` (1 is Sunday), `yearday`, `unix` |
+| `app` | `page`, `overlays`, `width` and `height` of the window, `skin`, `dark`, `font`, `battery`, `still` (reduced motion is on), `version` |
+| `left`, `top` | Where in the window this is drawn |
+| `mouse()` | Four values: `x` and `y` from the corner of what you draw, whether it is pressed, and whether it is over it. What asks for it is drawn again when it moves. |
+| `library()` | `albums` (each with an `id`, `title`, `artist`, `year`, `tracks` and `duration`), `artists`, `playlists`, and how many `tracks` and seconds there are. It is `nil` the first time. |
+| `animate(times)` | Call it in `draw` to be drawn that often a second even while nothing plays, up to 60. Not with reduced motion or in the battery saver. Stop calling it when nothing moves. |
+
 What it can draw with. A color is one of those, or a text like `"#5eead4"` or `"#5eead480"`; without one it is the accent.
 
 | | |
@@ -528,9 +546,11 @@ What it can draw with. A color is one of those, or a text like `"#5eead4"` or `"
 | `arc(x, y, radius, from, to, thickness, color)` | A part of a circle's edge. 0 is to the right, and `2 * math.pi` is all the way round. |
 | `triangle(x1, y1, x2, y2, x3, y3, color)`, `quad(… x4, y4, color)` | |
 | `gradient(x, y, width, height, from, to, across)` | From the top down, or from the left with `true` |
-| `text(what, x, y, size, color)` | In letters of 5 by 7 squares, each `size` pixels wide. Gives back how wide it is. |
-| `cover(x, y, width, height)` | The cover of what is playing. `false` if there is none. |
-| `picture(file, x, y, width, height, strength, left, top, right, bottom)` | One of the skin's `pictures`, by the name of its file without the folder. `strength` is how solid it is, 1 if you leave it out. The last four are the part of it to draw, from 0 to 1: with several drawings beside each other in one file, it is animated. |
+| `text(what, x, y, size, color)` | In blocky letters of 5 by 7 squares, each `size` pixels wide. Gives back how wide it is. |
+| `write(what, x, y, size, color, align, font, room)` | In the skin's font, or in `"bold"`, or in one of its `fonts` by your name for it. `x` is the left edge, or the middle or right edge with `"center"` or `"right"`; `y` is the top. What is wider than `room` ends in three dots. |
+| `measure(what, size, font)` | How wide and how tall that is |
+| `cover(x, y, width, height, strength, radius, left, top, right, bottom, album)` | The cover of what is playing, or of an `album` by its number. `strength` is how solid it is, and the four after `radius` are the part of it to draw, from 0 to 1. All but the first four can be left out. `false` if there is none. |
+| `picture(file, x, y, width, height, strength, radius, left, top, right, bottom)` | One of the skin's `pictures`, by the name of its file without the folder. With several drawings beside each other in one file, and a part of it at a time, it is animated. |
 | `rgb(r, g, b, a)`, `hsv(h, s, v, a)` | A color from numbers between 0 and 1 |
 | `fade(color, by)`, `mix(from, to, at)` | The same color more see-through, and one between two |
 

@@ -932,6 +932,8 @@ local function dispatchKeys(self, event, handler)
 			keyNav:pressed()
 		end
 	end
+	local name, window, scripts = event.name, self.window, self.services?.skinScripts
+	if (name == "mouseMove" or name == "mousePress" or name == "mouseRelease") and window ~= nil and scripts ~= nil and next(scripts.known) ~= nil and scripts:isWatching() then self:repaint(window) end
 	return dispatch(self, event, handler)
 end
 

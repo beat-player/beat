@@ -542,6 +542,9 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field overlay string? # And over it
 ---@field font string # As the skin says it: a name, or the file of one it brings
 ---@field fontBold string?
+---@field fonts table<string, string?> # The families of the skin's other fonts, by its names for them
+---@field ownFonts table<string, { file: string, bold: string? }>? # As its file has them
+---@field coverOpacity number # From nought to one
 ---@field coverColors string[]? # What covers are drawn in, from dark to bright
 ---@field coverPixels number?
 ---@field coverLook string? # Both, as the covers take them
@@ -654,6 +657,14 @@ function theme.new(name, accent, scale, look)
 	local family = font
 	if theme.isFont(font) then family = theme.readFont ~= nil and theme.readFont(font, file?.fontBold) or TEXT_FONT end
 
+	-- And what it calls its others.
+	local fonts = {} ---@type table<string, string?>
+	for name, own in pairs(file?.fonts or {}) do
+		local found = own.file ---@type string?
+		if theme.isFont(own.file) then found = theme.readFont ~= nil and theme.readFont(own.file, own.bold) or nil end
+		fonts[name] = found
+	end
+
 	-- The scaled pixel sizes and type heights of this theme, worked out once: a view asks for the
 	-- same numbers on every frame, and a size that is a table read is small enough to sit in the
 	-- loops that build a screen without the unroller running long.
@@ -684,6 +695,9 @@ function theme.new(name, accent, scale, look)
 		fontFamily = theme.missingFonts[family] and TEXT_FONT or family,
 		font = font,
 		fontBold = file?.fontBold,
+		fonts = fonts,
+		ownFonts = file?.fonts,
+		coverOpacity = (file?.coverOpacity or 100) / 100,
 		gradients = gradients,
 		playInk = playInk,
 		picture = file?.picture or look?.picture,
@@ -1053,9 +1067,10 @@ function Theme:artistRadius(name)
 end
 
 --- A builder with the family this theme draws in. Every text style starts here.
+---@param font string? # One of the skin's own, where it has one that is called that
 ---@return wonderland.StyleBuilder
-function Theme:s()
-	return sty():font(self.fontFamily)
+function Theme:s(font)
+	return sty():font(font ~= nil and self.fonts[font] or self.fontFamily)
 end
 
 --- A table a view keeps what it builds from this theme in -- style builders above all -- so a frame

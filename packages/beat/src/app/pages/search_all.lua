@@ -152,7 +152,7 @@ local function buildSearchAllHeader()
 	local filter = searchTagFilter(app, s.width)
 	local countText = format.count(s.count, s.unit) .. " for \"" .. s.query .. "\""
 	local headerChildren = {
-		text(s.label):style(theme:s():text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))),
+		text(s.label):style(theme:s("heading"):text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))),
 		text(countText):style(theme:s():wrel(1.0):text(theme:type("sm")):fg(theme:color("muted")):ellipsis())
 	}
 	if filter ~= nil then headerChildren[#headerChildren + 1] = filter end

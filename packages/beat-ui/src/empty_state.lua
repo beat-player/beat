@@ -69,7 +69,7 @@ local function emptyStateStyles(ctx, copyWidth)
 	local body, centre, line = ctx:color("elevated"), ctx:color("accent", 0.55), ctx:color("text", 0.08)
 	return {
 		icon = ctx:s():text(ctx:px(40)):fg(ctx:color("text")),
-		title = ctx:s():text(ctx:type("xl")):weight("bold"):fg(ctx:color("text")),
+		title = ctx:s("heading"):text(ctx:type("xl")):weight("bold"):fg(ctx:color("text")),
 		copy = ctx:s():w(copyWidth):text(ctx:type("sm")):fg(ctx:color("muted")):align("center"),
 		row = sty():fill():column():align("center"):justify("center"):gap(ctx:px(14)),
 		record = recordDraw(body, centre, line, ctx:px(2)),

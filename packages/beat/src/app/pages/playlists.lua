@@ -419,7 +419,7 @@ local function build(app, page, window, only, width, hasHeading)
 	local headerStyles = styles.of(theme, "playlistsHeader", titleHeight) --[[@as { style: wonderland.StyleBuilder? }]]
 	local headerStyle = headerStyles.style
 	if headerStyle == nil then
-		headerStyle = theme:s():wrel(1.0):h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
+		headerStyle = theme:s("heading"):wrel(1.0):h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
 		headerStyles.style = headerStyle
 	end
 	local header = text("Playlists"):style(headerStyle)
