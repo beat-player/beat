@@ -6,6 +6,7 @@ local ui = require("beat-ui")
 local format = require("beat.app.components.helpers.format")
 local playingBars = require("beat.app.components.playing_bars")
 local spinner = require("beat.app.components.spinner")
+local mark = require("beat.app.components.mark")
 local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
 local cover = require("beat.app.components.cover")
@@ -140,6 +141,7 @@ local buttonProps = {}
 ---@field markerBox wonderland.StyleBuilder
 ---@field coverSize number
 ---@field coverShade wonderland.StyleBuilder
+---@field coverOver wonderland.StyleBuilder
 ---@field coverBox wonderland.StyleBuilder
 ---@field info wonderland.StyleBuilder
 ---@field title wonderland.StyleBuilder
@@ -261,6 +263,7 @@ function trackRow.view(app, props)
 			markerBox = sty():w(showCover and coverSize or theme:px(24)):align("center"),
 			coverSize = coverSize,
 			coverBox = sty():size(coverSize, coverSize),
+			coverOver = sty():size(coverSize, coverSize):offset(0, 0),
 			coverShade = sty()
 				:size(coverSize, coverSize):offset(0, 0):radius(theme:radius("sm", "covers")):bg("#00000099")
 				:align("center"):justify("center"),
@@ -295,15 +298,17 @@ function trackRow.view(app, props)
 		marker = div():style(s.coverBox):children(cover.view(app, coverProps --[[@as beat.components.CoverProps]]))
 		-- The playing track keeps its cover, dimmed under the moving bars or the spinner.
 		if current then
-			local mark = loading
-				and spinner.view(app, theme:px(18), theme:color("accent"))
-				or playingBars.view(app, playingProps)
-			marker:children(div():style(s.coverShade):children(mark))
+			-- One of the skin's own has all of the cover, and no shade that it does not draw.
+			local name = loading and "loading" or "playing" ---@type beat.MarkName
+			local own = mark.view(app, name, s.coverSize)
+			if own ~= nil then
+				marker:children(div():style(s.coverOver):children(own))
+			elseif not mark.isHidden(theme, name) then
+				marker:children(div():style(s.coverShade):children(loading and spinner.view(app, theme:px(18), theme:color("accent"), true) or playingBars.view(app, playingProps)))
+			end
 		end
-	elseif current then
-		marker = loading
-			and spinner.view(app, theme:px(18), theme:color("accent"))
-			or playingBars.view(app, playingProps)
+	elseif current and not mark.isHidden(theme, loading and "loading" or "playing") then
+		marker = loading and spinner.view(app, theme:px(18), theme:color("accent")) or mark.view(app, "playing", theme:px(24)) or playingBars.view(app, playingProps)
 	else
 		marker = text(indexText(index)):style(s.index)
 	end

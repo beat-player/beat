@@ -341,7 +341,8 @@ track for one that is made from the cover, so don't keep it, or a color from it,
 
 Gives your plugin a section of its own in the settings, under beat's. People go there from the menu, or with the button in the list
 of plugins. It is called `title`, with the [icon](themes.md#icons) named `icon` before it. The search in the settings finds it by that, its
-description, and whatever else is in `keywords`. It can be as tall as you need.
+description, and whatever else is in `keywords`. It can be as tall as you need. It is
+put into a card; with `isBare = true` it isn't, for one that has cards of its own.
 
 `defaults` are merged into the plugin's saved values under `settings.json`'s `plugins[name]`. `view(app, ctx)` returns a
 wonderland element and `height(app, ctx)` its height; `ctx` is

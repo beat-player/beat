@@ -846,8 +846,8 @@ end
 ---@param entry beat.PluginSettings
 ---@param stack beat.components.SettingsStack
 local function pluginBody(kit, entry, stack)
-	local app, theme, plugin, pad = kit.app, kit.theme, entry.plugin, kit.theme:px(18)
-	local inset = pad + theme:stroke("cards")
+	local app, theme, plugin, pad = kit.app, kit.theme, entry.plugin, kit.theme:px(16)
+	local inset = entry.isBare and 0 or pad + theme:stroke("cards")
 	---@type beat.PluginSettingsContext
 	local ctx = {
 		plugin = plugin.name, values = app.services.settings:plugin(plugin.name), width = kit.column - inset * 2,
@@ -872,6 +872,10 @@ local function pluginBody(kit, entry, stack)
 		stack:add(sections.line(theme, about, kit.column, size, "regular", "muted"), math.floor(size * 1.4))
 	end
 	local tall = height --[[@as number]] + inset * 2
+	if entry.isBare then
+		stack:add(view --[[@as wonderland.Element]], tall)
+		return
+	end
 	local card = ui.edge(div():style(theme:fill(sty():column():w(kit.column):h(tall):pad(pad):radius(theme:radius("md", "cards")), "surface"):border(theme:stroke("cards"), theme:color("border"))), theme:edge("cards"))
 	card:children(view --[[@as wonderland.Element]])
 	stack:add(card, tall)

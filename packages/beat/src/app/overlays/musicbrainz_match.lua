@@ -885,7 +885,7 @@ end
 local function spinnerRow(app, theme, styles, label, busy)
 	local labelWidth = styles.content - styles.spinnerSize - theme:px(8)
 	return div():style(styles.statusRow):children({
-		spinner.view(app, styles.spinnerSize, theme:color(busy and "warning" or "accent")),
+		spinner.view(app, styles.spinnerSize, theme:color(busy and "warning" or "accent"), true),
 		text(label):style(busy and styles.statusBusy or statusLabelStyle(theme, styles, labelWidth))
 	})
 end
@@ -1291,7 +1291,7 @@ function overlay.view(app, overlayInstance, window)
 		end
 		local checkbox = ui.checkbox(ctx, { checked = state.setCover, onClick = TOGGLE_COVER, size = theme:px(20), target = theme:px(28) })
 		local note = div():style(styles.coverNoteRow)
-		if fetching then note:children({ spinner.view(app, theme:px(12), theme:color("accent")) }) end
+		if fetching then note:children(assert(spinner.view(app, theme:px(12), theme:color("accent"), true))) end
 		note:children({ text(coverNote):style(styles.checkboxNote) })
 		add(div()
 			:style(styles.coverRow)

@@ -50,6 +50,8 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field images table<string, beat.SkinImage?>? # What it draws itself
 ---@field iconTint boolean? # False for icons in colors of their own
 ---@field playButtons boolean?
+---@field marks table<beat.MarkName, beat.SkinMark?>?
+---@field pictures table<string, string?>? # Those its scripts can draw, by the name of the file without its folder
 ---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field playerBar beat.PlayerBarLayout?
 ---@field topbarLayout beat.PlayerBarLayout?
@@ -143,6 +145,60 @@ function files.writeImages(images)
 		lines[at] = '\t\t"' .. name .. '": { ' .. table.concat(parts, ", ") .. " }"
 	end
 	return lines[1] ~= nil and "{\n" .. table.concat(lines, ",\n") .. "\n\t}" or "{}"
+end
+
+local MOST_PICTURES = 32
+local MARKS = { "playing", "loading", "play" }
+
+--- What a skin has instead of what beat draws over covers.
+---@param said unknown
+---@param wrong fun(problem: string)
+---@return table<beat.MarkName, beat.SkinMark?>?
+local function readMarks(said, wrong)
+	if type(said) ~= "table" then wrong('"marks" should be a list like { "playing": "bars.lua" }') return nil end
+	local marks = {} ---@type table<beat.MarkName, beat.SkinMark?>
+	for name, value in pairs(said --[[@as table<string, unknown>]]) do
+		local isKnown = false
+		for _, known in ipairs(MARKS) do isKnown = isKnown or known == name end
+		local own = {} ---@type beat.SkinMark
+		if not isKnown then
+			wrong('There is no mark called "' .. tostring(name) .. '"')
+		elseif value == false then
+			own.hidden = true
+		else
+			local options = (type(value) == "table" and value or { file = value }) --[[@as table<string, unknown>]]
+			if options.file ~= nil then
+				if theme.isPicture(options.file) then own.file = options.file --[[@as string]] else wrong('The mark "' .. name .. '" should be false, or the name of a picture or a .lua file') end
+			end
+			if options.size ~= nil then
+				own.size = name == "play" and within(options.size, 16, 400) or nil
+				if own.size == nil then wrong('The "size" of a mark is for "play", and a number from 16 to 400') end
+			end
+			if options.at == "center" or options.at == "corner" then own.at = options.at elseif options.at ~= nil then wrong('A mark is "at" the corner or the center') end
+		end
+		if next(own) ~= nil then marks[name --[[@as beat.MarkName]]] = own end
+	end
+	return next(marks) ~= nil and marks or nil
+end
+
+--- The same as it is written in a file.
+---@param marks table<beat.MarkName, beat.SkinMark?>
+---@return string
+function files.writeMarks(marks)
+	local parts = {}
+	for _, name in ipairs(MARKS) do
+		local own = marks[name --[[@as beat.MarkName]]]
+		if own?.hidden then
+			parts[#parts + 1] = '"' .. name .. '": false'
+		elseif own ~= nil then
+			local says = {}
+			if own.file ~= nil then says[#says + 1] = '"file": ' .. json.encode(own.file) end
+			if own.size ~= nil then says[#says + 1] = '"size": ' .. own.size end
+			if own.at ~= nil then says[#says + 1] = '"at": "' .. own.at .. '"' end
+			parts[#parts + 1] = '"' .. name .. '": { ' .. table.concat(says, ", ") .. " }"
+		end
+	end
+	return "{ " .. table.concat(parts, ", ") .. " }"
 end
 
 --- One theme from what its file holds.
@@ -333,6 +389,14 @@ function files.from(id, name, data)
 	for _, key in ipairs({ "roundArtists", "trackArtists", "scrollText", "compactLists", "playButtons", "iconTint", "mobile", "titleBar" }) do
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
+	end
+	if data.marks ~= nil then made.marks = readMarks(data.marks, wrong) end
+	if data.pictures ~= nil then
+		local list = {} ---@type table<string, string?>
+		for at, said in ipairs(type(data.pictures) == "table" and data.pictures --[[@as unknown[] ]] or {}) do
+			if at <= MOST_PICTURES and theme.isPicture(said) then list[assert((said --[[@as string]]):match("[^/]+$"))] = said --[[@as string]] else wrong('"pictures" should be up to 32 names of files in the themes folder') end
+		end
+		made.pictures = list
 	end
 	if data.press == "ripple" or data.press == "glow" or data.press == "sink" or data.press == "none" then
 		made.press = data.press
@@ -579,6 +643,13 @@ function files.create(from, accent, scale, said)
 		if own ~= nil then table.insert(lines, #lines - 1, '	"' .. key .. '": ' .. json.encode(own) .. ",") end
 	end
 	if from.coverColors ~= nil then table.insert(lines, #lines - 1, '	"coverColors": ' .. json.encode(from.coverColors) .. ",") end
+	if next(from.marks) ~= nil then table.insert(lines, #lines - 1, '	"marks": ' .. files.writeMarks(from.marks) .. ",") end
+	if next(from.pictures) ~= nil then
+		local list = {} ---@type string[]
+		for _, file in pairs(from.pictures) do list[#list + 1] = file end
+		table.sort(list)
+		table.insert(lines, #lines - 1, '	"pictures": ' .. json.encode(list) .. ",")
+	end
 	if from.coverPixels ~= nil then table.insert(lines, #lines - 1, '	"coverPixels": ' .. from.coverPixels .. ",") end
 	if not from.hasTitleBar then table.insert(lines, #lines - 1, '	"titleBar": false,') end
 	if from.icons ~= nil then table.insert(lines, #lines - 1, '	"icons": ' .. json.encode(from.icons) .. ',\n	"iconTint": ' .. tostring(from.iconTint) .. ",") end

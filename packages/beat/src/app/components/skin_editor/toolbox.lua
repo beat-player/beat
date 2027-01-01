@@ -102,12 +102,19 @@ function toolbox.view(app, ctx, width, kinds)
 	---@param alpha number
 	local function card(alpha) return sty():column():w(own):h(tall):pad(theme:px(4), 0, 0, 0):align("center"):radius(theme:radius("md", "controls")):bg(theme:color("text", alpha)) end
 	local rows, row = {}, nil ---@type wonderland.Element[], wonderland.Element?
+	local room, widest = own - theme:px(6), 0
+	---@param kind beat.WidgetKind
+	local function nameOf(kind) return kind.short ~= nil and (measure.width(app, kind.label, short) or 0) > room and kind.short or kind.label end
+	for _, kind in ipairs(kinds) do widest = math.max(widest, measure.width(app, nameOf(kind), short) or 0) end
+	-- A font that is wide all the same is made smaller, the same for all of them.
+	local size = widest > room and math.max(theme:px(8), math.floor(theme:type("xs") * room / widest)) or theme:type("xs")
+	local words_ = theme:s():text(size):weight("semibold"):fg(theme:color("text"))
 	-- What only this page has is what it is most likely for, so that comes first.
 	local ofPage = #kinds - #barEdit.KINDS
 	for place = 1, #kinds do
 		local at = place <= ofPage and #barEdit.KINDS + place or place - ofPage
 		local kind = assert(kinds[at])
-		local name = kind.make.widget
+		local name, name_ = kind.make.widget, nameOf(kind)
 		local picture = div():style(sty():row():size(theme:px(56), face):align("center"):justify("center"))
 		local draw = drawing(theme, name)
 		if draw ~= nil then
@@ -125,7 +132,7 @@ function toolbox.view(app, ctx, width, kinds)
 		end
 		row:children(div():style(card(0.06)):hover(card(0.12)):onMouseDown(takeOf(at)):onMouseUp(up):children(
 			picture, div():style(sty():row():w(own):h(words):align("center"):justify("center")):children(
-				text(kind.label):style((measure.width(app, kind.label, short) or 0) < own - theme:px(4) and short or label():w(own - theme:px(4)):ellipsis())
+				text(name_):style((measure.width(app, name_, words_) or 0) <= room and words_ or theme:s():w(room):text(size):weight("semibold"):fg(theme:color("text")):ellipsis())
 			)
 		))
 	end

@@ -23,6 +23,9 @@ local STEP_SECONDS = 0.8
 local MOST_STEPS = 60
 
 local edit = options.edit
+local BOXES = edit("boxes")
+-- Parts of pages whose names are too long for most fonts.
+local SHORT = { ["Just added"] = "New", ["Last played"] = "Recent", ["Playing next"] = "Next", ["Whole page"] = "All", ["Smart playlists"] = "Smart", ["Your playlists"] = "Yours", ["Top tracks"] = "Top" } ---@type table<string, string?>
 local UNDO, REDO, RESET, CANCEL = edit("undo"), edit("redo"), edit("reset"), edit("cancel")
 ---@type beat.DismissMessage
 local DONE = { type = "dismiss" }
@@ -48,6 +51,7 @@ local WHOLE = edit("part", { value = "skin" })
 ---@field shown beat.Widget # What it is in those
 
 ---@class beat.SkinEditorState: beat.OverlayState
+---@field isBare boolean? # Only the app, without what is drawn around its widgets
 ---@field layouts beat.SkinLayouts # What is in each part of the window
 ---@field written table<beat.WidgetArea, string> # As the skin has them, to tell which have changed
 ---@field name string # The skin's
@@ -329,7 +333,7 @@ local function kindsOf(app, state)
 	if kind ~= "player" then names[#names + 1] = "page" end
 	for _, name in ipairs(names) do
 		local part = assert(pageLayout.part(surface, name))
-		made[#made + 1] = { label = part.label, icon = part.icon or "library", make = { widget = "part", part = name } }
+		made[#made + 1] = { label = part.label, short = SHORT[part.label], icon = part.icon or "library", make = { widget = "part", part = name } }
 	end
 	if kind == "player" then made[#made + 1] = { label = "Rating", icon = "star", make = { widget = "rating" } } end
 	state.kinds, state.kindsFor = made, kind
@@ -379,6 +383,9 @@ function skinEditor.update(app, overlay, message)
 		choose(app, state, nil, state.part)
 		preview.show(app, state.preview, message.value --[[@as string]])
 		readPage(app, state.layouts, state.written, state.preview.page.kind)
+		app:refresh()
+	elseif action == "boxes" then
+		state.isBare = not state.isBare
 		app:refresh()
 	elseif action == "scroll" then
 		preview.scroll(app, state.preview, message.by --[[@as number]])
@@ -578,6 +585,7 @@ function skinEditor.key(_app, overlay, key, modifiers)
 	local isArrow = key == "left" or key == "right" or key == "up" or key == "down"
 	local step = isArrow and state.slider ~= nil and state.sliders[state.slider] or nil
 	if step ~= nil then return step((key == "left" or key == "down") and -by or by) or KEEP end
+	if key == "h" then return BOXES end
 	-- They are not for the song while something is arranged.
 	if state.chosen == nil then return isArrow and KEEP or nil end
 	if key == "delete" or key == "backspace" then return edit("remove") end
@@ -601,6 +609,13 @@ local function panelStyle(theme, width, height)
 	-- Without the picture of the sidebar, which is made for a sidebar.
 	return plain(theme, sty():column():w(width):h(height))
 end
+
+-- What is at the end of it, and how wide each is at least.
+---@type { label: string, message: beat.AnyMessage, width: number }[]
+local BUTTONS = {
+	{ label = "Hide boxes", message = BOXES, width = 96 }, { label = "Undo", message = UNDO, width = 62 }, { label = "Redo", message = REDO, width = 62 },
+	{ label = "Reset layout", message = RESET, width = 108 }, { label = "Cancel", message = CANCEL, width = 78 }, { label = "Done", message = DONE, width = 74 }
+}
 
 --- The line along the top: what is edited, going back and forth, and leaving.
 ---@param app beat.App
@@ -628,11 +643,11 @@ local function menuBar(app, ctx, state, width, height, scenes, picker, tall)
 	end
 	used = scenes + gap
 	buttons[1] = div():style(sty():w(scenes):h(tall)):children(picker)
-	button("Undo", UNDO, 62, #state.steps == 0 and "quiet" or nil)
-	button("Redo", REDO, 62, #state.undone == 0 and "quiet" or nil)
-	button("Reset layout", RESET, 108)
-	button("Cancel", CANCEL, 78)
-	button("Done", DONE, 74, "primary")
+	for _, each in ipairs(BUTTONS) do
+		local message = each.message
+		local isQuiet = message == UNDO and #state.steps == 0 or message == REDO and #state.undone == 0
+		button(message == BOXES and state.isBare and "Show boxes" or each.label, message, each.width, message == DONE and "primary" or isQuiet and "quiet" or nil)
+	end
 	local line = theme:stroke("panels")
 	local title = div():style(sty():row():w(math.max(0, width - pad * 2 - used)):h(high):gap(theme:px(10)):align("center")):clip():children(
 		text("Skin editor"):style(theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text"))),
@@ -728,7 +743,9 @@ function skinEditor.view(app, overlay, window)
 	for at, page in ipairs(preview.pages(app)) do
 		pages[at] = { label = page.label, message = edit("scene", { value = page.kind }), selected = state.preview.page.kind == page.kind }
 	end
-	local scenes = math.max(theme:px(200), math.min(#pages * theme:px(78), width - theme:px(560)))
+	local taken = theme:px(14) * 2 + theme:px(6)
+	for _, each in ipairs(BUTTONS) do taken += ui.buttonWidth(ctx, each.label, false, theme:px(each.width)) + theme:px(6) end
+	local scenes = math.max(theme:px(120), math.min(#pages * theme:px(78), width - taken - theme:px(170)))
 	local picker, pickerHeight = options.choices(app, pages, scenes)
 	local top = math.max(theme:px(52), pickerHeight + theme:px(12))
 	local isSmall = width < theme:px(1100)
@@ -783,6 +800,7 @@ function skinEditor.view(app, overlay, window)
 			canvas:rect(x + w - thick, y + thick, thick, h - thick * 2, colour, 0)
 		end
 		local drag = state.drag
+		if state.isBare and drag == nil then return end
 		if not isPlaying then
 			for _, spot in ipairs(drawn) do
 				if spot.widget?.widget == "visualizer" then toolbox.levels(canvas, spot.x, spot.y, spot.width, spot.height, soft) end
@@ -913,10 +931,20 @@ function skinEditor.view(app, overlay, window)
 			:bg(colour):offset(math.floor(from), math.floor(y)):z(z)):children(text(label):style(style)))
 	end
 	if hint ~= nil then
-		-- Under the app where there is room for it, and over its lower end where there isn't.
+		-- Under the app where there is room for it, and over its lower end where there isn't. As many lines as its font needs
+		-- between the two sides.
+		local ink = isBad and "#ffffff" or theme:color("text")
+		local words = theme:s():text(theme:type("sm")):weight("semibold"):fg(ink)
+		local lines = measure.wrap(app, hint, words, theme:type("sm"), roomWidth - theme:px(20), 4)
+		local across, line = 0, math.ceil(theme:type("sm") * 1.4)
+		for _, said in ipairs(lines) do across = math.max(across, math.ceil(measure.width(app, said, words) or measure.estimate(said, theme:type("sm"), 0.6)) + 1) end
+		local own, deep = across + theme:px(20), #lines * line + theme:px(10)
 		local under = atY + ownHeight + theme:px(12)
-		local y = under + theme:px(28) <= height and under or height - theme:px(30)
-		tag(hint, atX + ownWidth / 2, y, true, isBad and danger or theme:color("elevated"), isBad and "#ffffff" or theme:color("text"), 305)
+		local y = under + deep <= height and under or height - deep - theme:px(4)
+		local box = div():style(sty():column():w(own):h(deep):pad(theme:px(5), theme:px(10), theme:px(5), theme:px(10)):align("center"):radius(theme:radius(#lines > 1 and "md" or "full", "controls"))
+			:bg(isBad and danger or theme:color("elevated")):offset(math.floor(atX + (ownWidth - own) / 2), math.floor(y)):z(305))
+		for _, said in ipairs(lines) do box:children(div():style(sty():row():h(line):align("center")):children(text(said):style(words))) end
+		root:children(box)
 	end
 	-- Its name, where it is not to be seen itself.
 	if drag ~= nil and (trial == nil or drag.isOff) then

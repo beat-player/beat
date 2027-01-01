@@ -18,6 +18,7 @@ local barEdit = {}
 --- What a widget of each kind is when it is new, in the order they are offered.
 ---@class beat.WidgetKind
 ---@field label string
+---@field short string? # For a font it is too wide in
 ---@field icon string
 ---@field make beat.Widget
 
@@ -29,26 +30,26 @@ for band = 0, 10 do FADERS[band + 1] = { widget = "fader", band = band, width = 
 barEdit.KINDS = {
 	{ label = "Cover", icon = "disc", make = { widget = "cover" } },
 	{ label = "Text", icon = "edit", make = { widget = "text", show = "title" } },
-	{ label = "Progress", icon = "listNumber", make = { widget = "progress", width = 240 } },
-	{ label = "Buttons", icon = "play", make = { widget = "controls" } },
-	{ label = "Volume", icon = "volume", make = { widget = "volume", slider = "open" } },
-	{ label = "Visualizer", icon = "musicalNote", make = { widget = "visualizer" } },
+	{ label = "Progress", short = "Bar", icon = "listNumber", make = { widget = "progress", width = 240 } },
+	{ label = "Buttons", short = "Keys", icon = "play", make = { widget = "controls" } },
+	{ label = "Volume", short = "Vol", icon = "volume", make = { widget = "volume", slider = "open" } },
+	{ label = "Visualizer", short = "Vis", icon = "musicalNote", make = { widget = "visualizer" } },
 	{ label = "Arrow", icon = "chevronUp", make = { widget = "open" } },
-	{ label = "Picture", icon = "library", make = { widget = "picture" } },
+	{ label = "Picture", short = "Pic", icon = "library", make = { widget = "picture" } },
 	{ label = "Space", icon = "add", make = { widget = "spacer" } },
 	{ label = "Line", icon = "add", make = { widget = "divider" } },
 	{ label = "Logo", icon = "disc", make = { widget = "logo" } },
 	{ label = "Pages", icon = "home", make = { widget = "links" } },
-	{ label = "Playlists", icon = "playlists", make = { widget = "playlists" } },
-	{ label = "Library tree", icon = "library", make = { widget = "tree" } },
+	{ label = "Playlists", short = "Lists", icon = "playlists", make = { widget = "playlists" } },
+	{ label = "Library tree", short = "Tree", icon = "library", make = { widget = "tree" } },
 	{ label = "Menus", icon = "viewList", make = { widget = "menu" } },
 	{ label = "Search", icon = "search", make = { widget = "search" } },
 	{ label = "Back", icon = "chevronLeft", make = { widget = "back" } },
-	{ label = "Forward", icon = "chevronRight", make = { widget = "forward" } },
+	{ label = "Forward", short = "Fwd", icon = "chevronRight", make = { widget = "forward" } },
 	{ label = "Tasks", icon = "queue", make = { widget = "tasks" } },
-	{ label = "Settings", icon = "settings", make = { widget = "settings" } },
-	{ label = "Equalizer", icon = "equalizer", make = { widget = "row", gap = 6, items = FADERS } },
-	{ label = "Equalizer curve", icon = "equalizer", make = { widget = "curve", width = 240, height = 60 } }
+	{ label = "Settings", short = "Set", icon = "settings", make = { widget = "settings" } },
+	{ label = "Equalizer", short = "EQ", icon = "equalizer", make = { widget = "row", gap = 6, items = FADERS } },
+	{ label = "Equalizer curve", short = "Curve", icon = "equalizer", make = { widget = "curve", width = 240, height = 60 } }
 }
 
 local NAMES = { row = "Side by side", stack = "Stacked", free = "Free", rating = "Rating", fader = "Fader", drag = "Window handle" } ---@type table<string, string?>

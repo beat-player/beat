@@ -476,8 +476,9 @@ local function browser(kit, page, cards, window)
 	local seenHeight = math.floor(math.min(tall - nameHeight - buttons - gap * 2, width * SHAPE))
 	local seenWidth = math.floor(seenHeight / SHAPE)
 	local name = nameView(kit, card, width)
-	local under = card == on and buttonsView(kit, on, width, buttons)
-		or div():style(sty():row():w(width):h(buttons):align("center")):children(text(card.note or "Click to use it"):style(theme:s():w(width):text(theme:type("sm")):fg(theme:color(card.note ~= nil and "danger" or "muted")):ellipsis()))
+	-- The room for the buttons stays, so that the picture is where it was while the pointer goes along the list.
+	local under = card == on and buttonsView(kit, on, width, buttons) or div():style(sty():row():w(width):h(buttons):align("start"))
+	if card ~= on and card.note ~= nil then under:children(text(card.note):style(theme:s():w(width):text(theme:type("sm")):fg(theme:color("danger")):ellipsis())) end
 	panel:children(div():style(sty():column():w(width):h(tall):gap(gap):justify("center")):children(previewView(kit, card, seenWidth, seenHeight), name, under))
 	return panel, height
 end

@@ -9,6 +9,8 @@ local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+-- Nothing, with the gap of the column on both sides.
+local APART = sty():wrel(1.0):h(0)
 
 -- The headings, which say the same thing on every frame.
 local RECENTLY_LISTENED = { title = "Recently listened" }
@@ -197,18 +199,26 @@ function home.view(app, page, window)
 	local listened = listenedAlbums(app, library, columns)
 	local children = {}
 	local height = 0
+	-- Further from what is over it than from what it is over, so that it is seen which of them it belongs to.
+	local function apart()
+		children[#children + 1] = div():style(APART)
+		height += gap
+	end
 	if #listened > 0 then
 		children[#children + 1] = ui.section(ctx, RECENTLY_LISTENED)
 		children[#children + 1] = cardRow(app, listened, nil, rowBox, cardWidth, ctx, 1)
 		height = height + sectionHeight + cardHeight + gap * 2
 	end
+	if #listened > 0 then apart() end
 	children[#children + 1] = ui.section(ctx, RECENTLY_ADDED)
 	children[#children + 1] = cardRow(app, recent, nil, rowBox, cardWidth, ctx, 2)
+	apart()
 	children[#children + 1] = ui.section(ctx, YOUR_ALBUMS)
 	children[#children + 1] = cardRow(app, library.albums, columns, rowBox, cardWidth, ctx, 3)
 	height = height + sectionHeight + cardHeight + sectionHeight + cardHeight + gap * 4
 
 	if #library.artists > 0 then
+		apart()
 		children[#children + 1] = ui.section(ctx, ARTISTS)
 		children[#children + 1] = artistRow(app, library, 1, columns, cardWidth, cardHeight, rowBox)
 		height = height + sectionHeight + cardHeight + gap * 2
@@ -294,6 +304,6 @@ home.parts = {
 	queue = require("beat.app.components.queue_list").part,
 	artists = shelfPart("Artists", ARTISTS, 4)
 }
-home.layout = { gap = 16, items = { { widget = "part", part = "listened" }, { widget = "part", part = "added" }, { widget = "part", part = "albums" }, { widget = "part", part = "artists" } } }
+home.layout = { gap = 32, items = { { widget = "part", part = "listened" }, { widget = "part", part = "added" }, { widget = "part", part = "albums" }, { widget = "part", part = "artists" } } }
 
 return home

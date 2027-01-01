@@ -11,6 +11,7 @@ return beat.plugin({ name = "voice", version = "1.0.0", author = "beat", descrip
 	handle.settings({
 		title = "Voice",
 		icon = "microphone",
+		isBare = true,
 		keywords = "hey beat talk speech microphone assistant",
 		defaults = { wake = false, lower = true, speak = true, voice = voices.find(nil).name },
 		view = function(app, ctx) return (require("beat.app.services.voice.settings")(app, ctx)) end,

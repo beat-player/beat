@@ -302,6 +302,7 @@ local icon = require("beat-ui.icon")
 ---@field title string?
 ---@field icon string? # Before its name among the settings
 ---@field keywords string? # Other words it is found by there
+---@field isBare boolean? # It has cards of its own, so it isn't put into one
 ---@field defaults table<string, unknown>
 ---@field view fun(app: beat.App, ctx: beat.PluginSettingsContext): wonderland.Element
 ---@field height fun(app: beat.App, ctx: beat.PluginSettingsContext): number
@@ -312,6 +313,7 @@ local icon = require("beat-ui.icon")
 ---@field title string
 ---@field icon string
 ---@field keywords string
+---@field isBare boolean
 ---@field defaults table<string, unknown>
 ---@field view fun(app: beat.App, ctx: beat.PluginSettingsContext): wonderland.Element
 ---@field height fun(app: beat.App, ctx: beat.PluginSettingsContext): number
@@ -938,6 +940,7 @@ function Registry:addSettings(definition, plugin)
 		title = definition.title or plugin.name,
 		icon = type(definition.icon) == "string" and definition.icon or "viewGrid",
 		keywords = type(definition.keywords) == "string" and definition.keywords or "",
+		isBare = definition.isBare == true,
 		defaults = definition.defaults,
 		view = view,
 		height = height,

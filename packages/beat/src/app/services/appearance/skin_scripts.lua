@@ -12,10 +12,12 @@ local PcmRing = require("beat.app.services.playback.pcm")
 local FILES_CHECK = 1
 local KEEP_SECONDS = 30
 local MOST_BYTES = 256 * 1024
-local RECT, QUAD = 0, 1
+local RECT, QUAD, COVER = 0, 1, 2
 local TOKENS = { "accent", "text", "muted", "bg", "surface", "border", "accent", "faint" }
 local COVER_COLOR = 6
-local PLACES = { bar = 0, player = 1, widget = 2, background = 3, overlay = 4 }
+local PLACES = { bar = 0, player = 1, widget = 2, background = 3, overlay = 4, playing = 5, loading = 6, play = 7, pause = 8 }
+-- These are small and many at once: those of a frame that are the same size are run once.
+local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 
 ---@class beat.SkinScript
 ---@field name string
@@ -30,6 +32,9 @@ local PLACES = { bar = 0, player = 1, widget = 2, background = 3, overlay = 4 }
 ---@field trackId number?
 ---@field at number? # When it last drew
 ---@field cover wonderland.Asset?
+---@field isMark boolean?
+---@field pictures table<number, string> # What those it draws are, by its own numbers
+---@field last { frame: number, width: number, height: number, count: number, shapes: ffi.ptr<beat_script_shape> }? # What it drew last
 ---@field draw fun(canvas: wonderland.Canvas)
 
 ---@class beat.SkinScriptsService: beat.Service
@@ -54,12 +59,15 @@ end
 
 -- One for everything that is drawn: what it comes to is read at once.
 local color = { r = 0, g = 0, b = 0, a = 0 }
+local part, tint = { u0 = 0, v0 = 0, u1 = 1, v1 = 1 }, { r = 1, g = 1, b = 1, a = 1 }
 
+---@param self beat.SkinScriptsService
+---@param script beat.SkinScript
 ---@param canvas wonderland.Canvas
 ---@param shapes ffi.ptr<beat_script_shape>
 ---@param count number
----@param cover wonderland.Asset?
-local function replay(canvas, shapes, count, cover)
+local function replay(self, script, canvas, shapes, count)
+	local cover = script.cover
 	local store = canvas.store
 	local batch, left, top = store.batch, store.left, store.top
 	local halfWidth, halfHeight, z, white = store.halfWidth, store.halfHeight, store.z, store.white
@@ -78,8 +86,20 @@ local function replay(canvas, shapes, count, cover)
 				(left + e) / halfWidth - 1, 1 - (top + f) / halfHeight, (left + g) / halfWidth - 1, 1 - (top + h) / halfHeight,
 				z, bit.tobit(bit.bswap(rgba)) % 4294967296, white
 			)
-		elseif cover ~= nil then
-			canvas:image(cover, a, b, c, d)
+		elseif kind == COVER then
+			if cover ~= nil then canvas:image(cover, a, b, c, d) end
+		else
+			local name = script.pictures[shape.radius]
+			if name == nil then
+				name = scriptState.picture(assert(script.handle), shape.radius)
+				script.pictures[shape.radius] = name
+			end
+			local asset = self:picture(name)
+			if asset ~= nil then
+				part.u0, part.v0, part.u1, part.v1 = shape.at[4], shape.at[5], shape.at[6], shape.at[7]
+				tint.a = bit.band(rgba, 255) / 255
+				canvas:image(asset, a, b, c, d, part, tint)
+			end
 		end
 	end
 end
@@ -100,7 +120,7 @@ local function load(self, script)
 	local file = path.join(paths.file("themes"), script.name)
 	local stat = fs.stat(file)
 	script.modified = stat?.modifyTime
-	script.theme, script.trackId, script.isFailed = nil, nil, nil
+	script.theme, script.trackId, script.isFailed, script.pictures, script.last = nil, nil, nil, {}, nil
 	local text = stat ~= nil and stat.size <= MOST_BYTES and fs.read(file) or nil
 	if text == nil then return fail(self, script, "can't be read") end
 	local handle, problem = scriptState.new(path.basename(script.name), text)
@@ -116,6 +136,13 @@ local function draw(self, script, canvas)
 	local handle = script.handle
 	if handle == nil then return end
 	local app, frame, store = self.app, script.frame, canvas.store
+	local clip = store.clip
+	-- What is cut off is cut by the script's own shapes, so only one that is all seen is as good for another.
+	local isWhole = script.isMark and clip.left <= store.left and clip.top <= store.top and clip.right >= store.left + canvas.width and clip.bottom >= store.top + canvas.height
+	local last, drawn = script.last, isWhole and require("wonderland.element").frame() or nil
+	if last ~= nil and drawn ~= nil and last.frame == drawn and last.width == canvas.width and last.height == canvas.height and require("wonderland").time.now() - (script.at or 0) < 0.004 then
+		return replay(self, script, canvas, last.shapes, last.count)
+	end
 	local playback, theme = app.services.playback, app.services.appearance.theme
 	local track, spectrum = playback:current(), playback.spectrum
 	local now = require("wonderland").time.now()
@@ -147,7 +174,18 @@ local function draw(self, script, canvas)
 	end
 	local count, shapes = scriptState.draw(handle, frame)
 	if count < 0 then return fail(self, script, scriptState.problem(handle)) end
-	replay(canvas, shapes, count, script.cover)
+	script.last = nil
+	if drawn ~= nil then script.last = { frame = drawn, width = canvas.width, height = canvas.height, count = count, shapes = shapes } end
+	replay(self, script, canvas, shapes, count)
+end
+
+--- A picture a script asks for by the name of its file alone: one of those the skin lists.
+---@param name string
+---@return wonderland.Asset?
+function SkinScripts:picture(name)
+	local theme, backdrop = self.app.services.appearance.theme, self.app.services.backdrop
+	local file = theme.pictures[name]
+	return file ~= nil and backdrop ~= nil and backdrop:image(file, 1) or nil
 end
 
 --- What draws a script's visualizer, or nothing where it can't be: then beat's own is drawn.
@@ -160,7 +198,7 @@ function SkinScripts:drawer(name, place, size)
 	local script = self.known[key]
 	if script == nil then
 		local made ---@type beat.SkinScript
-		made = { name = name, frame = scriptState.frame(), draw = function(canvas) draw(self, made, canvas) end }
+		made = { name = name, isMark = IS_MARK[place], pictures = {}, frame = scriptState.frame(), draw = function(canvas) draw(self, made, canvas) end }
 		made.frame.place = PLACES[place] or 0
 		self.known[key] = made
 		script = made

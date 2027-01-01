@@ -179,6 +179,10 @@ end
 ---@param file string
 ---@return boolean
 local function draws(of, file)
+	if of.pictures[file:match("[^/]+$")] == file then return true end
+	for _, own in pairs(of.marks) do
+		if own?.file == file then return true end
+	end
 	for _, said in pairs(of.images) do
 		if said?.file == file or said?.pressed == file then return true end
 	end

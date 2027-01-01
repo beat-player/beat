@@ -75,8 +75,8 @@ typedef struct script_api {
 
 static script_api A;
 
-enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER };
-enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048 };
+enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE };
+enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048, MOST_PICTURES = 32, MOST_NAME = 96 };
 
 typedef struct script_shape {
 	float at[8];
@@ -107,6 +107,8 @@ typedef struct script_state {
 	int count;
 	script_shape* shapes;
 	const script_frame* frame;
+	char pictures[MOST_PICTURES][MOST_NAME]; /* The names of those it has drawn so far */
+	int pictureCount;
 	double bassAverage, beat, beatAt;
 	const char* text;
 	size_t textLength;
@@ -118,7 +120,8 @@ typedef struct script_state {
 
 static const char* COLOR_NAMES[8] = { "accent", "text", "muted", "bg", "surface", "border", "cover", "faint" };
 
-static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay" };
+static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay", "playing", "loading", "play", "pause" };
+enum { PLACE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]) };
 
 static void* allocate(void* data, void* old, size_t from, size_t to) {
 	script_state* s = data;
@@ -457,6 +460,31 @@ static int l_cover(lua_State* L) {
 	return 1;
 }
 
+static double clamp(double value) { return value > 0 ? value < 1 ? value : 1 : 0; }
+
+/* picture(file, x, y, width, height, strength, left, top, right, bottom): one the skin lists, or the part of it between those
+ * four, which go from 0 to 1. */
+static int l_picture(lua_State* L) {
+	size_t length = 0;
+	const char* name = A.type(L, 1) == LUA_TSTRING ? A.tolstring(L, 1, &length) : NULL;
+	double x = number(L, 2, 0), y = number(L, 3, 0), w = number(L, 4, 0), h = number(L, 5, w), strength = clamp(number(L, 6, 1));
+	script_shape* made;
+	int at, i;
+	if (name == NULL || length == 0 || length >= MOST_NAME || S->frame == NULL || w <= 0 || h <= 0 || strength <= 0) return 0;
+	for (at = 0; at < S->pictureCount; at++) if (strcmp(S->pictures[at], name) == 0) break;
+	if (at == S->pictureCount) {
+		if (at == MOST_PICTURES) return 0;
+		memcpy(S->pictures[at], name, length + 1);
+		S->pictureCount++;
+	}
+	made = shape(SHAPE_PICTURE, 0xffffff00u | (uint32_t)(strength * 255 + 0.5));
+	if (made == NULL) return 0;
+	made->radius = (float)at;
+	made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
+	for (i = 0; i < 4; i++) made->at[4 + i] = (float)clamp(number(L, 7 + i, i < 2 ? 0 : 1));
+	return 0;
+}
+
 static int l_print(lua_State* L) {
 	int i, top = A.gettop(L);
 	for (i = 1; i <= top + 1; i++) {
@@ -477,7 +505,7 @@ static int l_print(lua_State* L) {
 
 static const struct { const char* name; lua_CFunction call; } GIVEN[] = {
 	{ "rect", l_rect }, { "circle", l_circle }, { "line", l_line }, { "arc", l_arc }, { "triangle", l_triangle }, { "quad", l_quad },
-	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "print", l_print },
+	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture }, { "print", l_print },
 	{ "rgb", l_rgb }, { "hsv", l_hsv }, { "fade", l_fade }, { "mix", l_mix }
 };
 
@@ -533,7 +561,6 @@ static int start(lua_State* L) {
 	return 0;
 }
 
-static double clamp(double value) { return value > 0 ? value < 1 ? value : 1 : 0; }
 
 static void put(lua_State* L, const char* name, double value) {
 	A.pushnumber(L, value);
@@ -562,7 +589,7 @@ static int draw(lua_State* L) {
 	put(L, "bass", bass), put(L, "mid", mid), put(L, "treble", treble), put(L, "level", level), put(L, "beat", S->beat);
 	for (i = 0; i < 8; i++) put(L, COLOR_NAMES[i], f->colors[i]);
 	A.pushboolean(L, f->playing), A.setfield(L, -2, "playing");
-	A.pushlstring(L, PLACES[f->place >= 0 && f->place < 5 ? f->place : 0], strlen(PLACES[f->place >= 0 && f->place < 5 ? f->place : 0])), A.setfield(L, -2, "place");
+	A.pushlstring(L, PLACES[f->place >= 0 && f->place < PLACE_COUNT ? f->place : 0], strlen(PLACES[f->place >= 0 && f->place < PLACE_COUNT ? f->place : 0])), A.setfield(L, -2, "place");
 	A.getfield(L, -1, "bands");
 	if (A.type(L, -1) == LUA_TTABLE) for (i = 0; i < BANDS; i++) A.pushnumber(L, f->bands[i]), A.rawseti(L, -2, i + 1);
 	A.settop(L, -2);
@@ -673,6 +700,8 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 }
 
 EXPORT const script_shape* script_shapes(const script_state* s) { return s->shapes; }
+/* What a picture is called, by the number its shape has for a radius. */
+EXPORT const char* script_picture(const script_state* s, int at) { return at >= 0 && at < s->pictureCount ? s->pictures[at] : ""; }
 EXPORT const char* script_error(const script_state* s) { return s->error; }
 EXPORT size_t script_used(const script_state* s) { return s->used; }
 EXPORT const char* script_said(script_state* s) {

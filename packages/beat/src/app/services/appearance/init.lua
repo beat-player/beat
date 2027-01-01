@@ -150,6 +150,7 @@ end
 ---@field pictureBlur fun(self: beat.AppearanceService, message: beat.PictureBlurMessage)
 ---@field themePicture fun(self: beat.AppearanceService, message: beat.ThemePictureMessage)
 ---@field themePart fun(self: beat.AppearanceService, message: beat.ThemePartMessage)
+---@field skinMark fun(self: beat.AppearanceService, message: beat.SkinMarkMessage)
 ---@field skinImage fun(self: beat.AppearanceService, message: beat.SkinImageMessage)
 ---@field skinLayout fun(self: beat.AppearanceService, message: beat.SkinLayoutMessage)
 ---@field themeColor fun(self: beat.AppearanceService, message: beat.ThemeColorMessage)
@@ -552,6 +553,20 @@ Appearance.on = {
 		images[message.name] = message.value
 		file.images = images
 		self:edit(file, { key = "images", value = files.writeImages(images), isRaw = true })
+		self:screenChanged()
+	end,
+
+	--- What is drawn over covers, in a theme a person made.
+	---@param self beat.AppearanceService
+	---@param message beat.SkinMarkMessage
+	skinMark = function(self, message)
+		local file = self.file
+		if file == nil or file.plugin ~= nil then return end
+		local marks = file.marks or {}
+		local own = message.value
+		marks[message.name] = own ~= nil and next(own) ~= nil and own or nil
+		file.marks = marks
+		self:edit(file, { key = "marks", value = files.writeMarks(marks), isRaw = true })
 		self:screenChanged()
 	end,
 

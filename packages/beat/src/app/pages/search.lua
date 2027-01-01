@@ -15,6 +15,8 @@ local format = require("beat.app.components.helpers.format")
 local names = require("beat.music.names")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
+-- Nothing, with the gap of the column on both sides.
+local APART = sty():wrel(1.0):h(0)
 
 --- The messages and props a result's row is built from, kept per track and per result list: the
 --- page is built again on every scroll step, and a row is the same row until the search changes.
@@ -498,11 +500,12 @@ function searchPage.view(app, page, window)
 		local children = {
 			text("Search your library"):style(intro.title),
 			text("Artists, albums and tracks are all one field."):style(intro.copy),
+			div():style(APART),
 			ui.section(ctx, RECENTLY_ADDED),
 			div():style(assert(shelfStyle)):children(cards)
 		}
 
-		local idleHeight = cardHeight + theme:px(150)
+		local idleHeight = cardHeight + gap + theme:px(150)
 		setScrollLimit(app, window, pinned, idleHeight)
 		local column = styles.of(theme, "searchColumn", idleHeight) --[[@as { style: wonderland.StyleBuilder?, gap: number? }]]
 		local columnStyle = column.style

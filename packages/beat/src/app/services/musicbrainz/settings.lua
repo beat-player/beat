@@ -12,6 +12,8 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local settings = {}
 
+local HEIGHT = 28 + 10 + 18
+
 ---@class mb.SettingsStyles
 ---@field outer wonderland.StyleBuilder
 ---@field row wonderland.StyleBuilder
@@ -45,16 +47,16 @@ local function stylesFor(theme, width)
 	end
 	---@type mb.SettingsStyles
 	local record = {
-		outer = sty():column():w(width):h(theme:px(56)),
-		row = sty():row():w(width):h(theme:px(36)):gap(gap):align("center"),
-		label = theme:s():w(labelWidth):text(theme:type("sm")):weight("semibold"):fg(theme:color("text")):ellipsis(),
+		outer = sty():column():w(width):h(theme:px(HEIGHT)):gap(theme:px(10)),
+		row = sty():row():w(width):h(buttonSize):gap(gap):align("center"),
+		label = theme:s():w(labelWidth):text(theme:type("base")):weight("medium"):fg(theme:color("text")):ellipsis(),
 		controls = sty():row():w(controlWidth):h(buttonSize):gap(gap):align("center"):justify("center"),
 		button = sty():size(buttonSize, buttonSize):radius(theme:radius("sm")):row():align("center"):justify("center")
 			:bg(theme:color("elevated")):border(theme:px(1), theme:color("border")),
 		glyph = theme:s():text(theme:type("md")):weight("semibold"):fg(theme:color("text")),
 		valueBox = sty():w(valueWidth):h(buttonSize):row():align("center"):justify("center"),
 		value = theme:s():text(theme:type("base")):weight("bold"):fg(theme:color("text")),
-		legend = sty():row():w(width):h(theme:px(20)):gap(theme:px(6)):align("center"),
+		legend = sty():row():w(width):h(theme:px(18)):gap(theme:px(6)):align("center"),
 		dot = { success = dot("success"), warning = dot("warning"), muted = dot("muted") },
 		legendMeasure = theme:s():text(theme:type("xs")),
 		legendText = {}
@@ -114,11 +116,13 @@ end
 ---@param app beat.App
 ---@return number
 local function height(app)
-	return app.services.appearance.theme:px(56)
+	return app.services.appearance.theme:px(HEIGHT)
 end
 
 settings.definition = {
 	title = "MusicBrainz",
+	icon = "tag",
+	keywords = "match score percent",
 	defaults = { minConfidence = "80" },
 	view = view,
 	height = height

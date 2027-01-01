@@ -568,6 +568,8 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field icons string? # The folder of its own icons, in the themes folder
 ---@field iconTint boolean # Whether those are drawn in the color of what is written beside them
 ---@field trackArtists boolean # Whether a list of tracks says who each one is by
+---@field marks table<beat.MarkName, beat.SkinMark?> # What the skin has instead of what is drawn over covers
+---@field pictures table<string, string?> # Those its scripts can draw
 ---@field scrollText boolean # Whether the name of what plays moves where it does not fit
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
@@ -701,7 +703,9 @@ function theme.new(name, accent, scale, look)
 		glass = (file?.glass or look?.glass or 0) / 100,
 		glassPage = (file?.glassPage or look?.glassPage or 60) / 100,
 		glassTint = (file?.glassTint or look?.glassTint or 100) / 100,
-		coverPlay = coverPlay,
+		coverPlay = coverPlay and not (file?.marks?.play?.hidden),
+		marks = file?.marks or {},
+		pictures = file?.pictures or {},
 		press = file?.press or look?.press or "ripple",
 		playerBar = file?.playerBar,
 		topbarLayout = file?.topbarLayout,

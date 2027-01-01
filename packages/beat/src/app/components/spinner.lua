@@ -12,6 +12,8 @@ local wonderland = require("wonderland")
 
 local div, sty = wonderland.div, wonderland.sty
 
+local mark = require("beat.app.components.mark")
+
 local spinner = {}
 
 -- How far the arc reaches. The dots that make it are spaced at a third of the thinnest one, so
@@ -55,8 +57,14 @@ end
 ---@param app beat.App
 ---@param size number # The square the mark is drawn in
 ---@param colour string # The arc's colour, usually the accent or the ink on an accent button
----@return wonderland.Element
-function spinner.view(app, size, colour)
+---@param isPlain boolean? # Beat's own, whatever the skin has
+---@return wonderland.Element? # Nothing where the skin wants none
+function spinner.view(app, size, colour, isPlain)
+	if not isPlain then
+		if mark.isHidden(app.services.appearance.theme, "loading") then return nil end
+		local own = mark.view(app, "loading", size)
+		if own ~= nil then return own end
+	end
 	local cache = app.services.appearance.theme:cache()
 	local bySize = cache.spinnerMarks
 	if not isMarks(bySize) then
@@ -68,13 +76,13 @@ function spinner.view(app, size, colour)
 		byColour = {}
 		bySize[size] = byColour
 	end
-	local mark = byColour[colour]
-	if mark == nil then
-		mark = { style = sty():size(size, size), draw = makeDraw(colour) }
-		byColour[colour] = mark
+	local known = byColour[colour]
+	if known == nil then
+		known = { style = sty():size(size, size), draw = makeDraw(colour) }
+		byColour[colour] = known
 	end
 
-	return div():style(mark.style):canvas(mark.draw)
+	return div():style(known.style):canvas(known.draw)
 end
 
 return spinner

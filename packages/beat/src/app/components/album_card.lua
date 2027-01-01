@@ -2,6 +2,7 @@
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local cover = require("beat.app.components.cover")
+local mark = require("beat.app.components.mark")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -58,7 +59,10 @@ local function buildCard()
 	local app, album, ctx = s.app, s.album, s.ctx
 	local actions, styles, onPlay = s.actions, s.styles, s.onPlay
 	local art = div():style(styles.art):children(cover.view(app, s.coverProps))
-	if s.theme.coverPlay then art:children(div():style(styles.play):onClick(onPlay):children(ui.icon(ctx, s.iconProps))) end
+	if s.theme.coverPlay then
+		local own = mark.view(app, s.iconProps.name == "pause" and "pause" or "play", styles.buttonSize)
+		art:children(div():style(own ~= nil and styles.playOwn or styles.play):onClick(onPlay):children(own or ui.icon(ctx, s.iconProps)))
+	end
 	return div()
 		:style(styles.card):hover(styles.cardHover):onClick(actions.open)
 		:onContextMenu(actions.menu)
@@ -100,6 +104,8 @@ end
 ---@field block wonderland.StyleBuilder
 ---@field title wonderland.StyleBuilder
 ---@field artist wonderland.StyleBuilder
+---@field playOwn wonderland.StyleBuilder # Without the disc, for one the skin draws
+---@field buttonSize number
 ---@field iconSize number
 ---@field radius number
 
@@ -139,8 +145,9 @@ function albumCard.view(app, album, width, ctx, slot)
 	local s = styles.of(theme, "albumCard", width) --[[@as beat.components.AlbumCardStyles]]
 	if s.card == nil then
 		local height = albumCard.height(app, width)
-		local button = theme:px(36)
-		local inset = width - theme:px(44)
+		local said = theme.marks.play
+		local button = math.min(width, theme:px(said?.size or 36))
+		local inset = said?.at == "center" and math.floor((width - button) / 2) or math.max(0, width - button - theme:px(8))
 		s.card = sty():w(width):h(height):column()
 		s.cardHover = sty():w(width):h(height):column():bright(1.08)
 		s.art = sty():size(width, width)
@@ -150,7 +157,9 @@ function albumCard.view(app, album, width, ctx, slot)
 		s.block = sty():column():pad(theme:px(11), 0, 0, 0):gap(theme:px(2))
 		s.title = theme:s():w(width):text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis()
 		s.artist = theme:s():w(width):text(theme:type("sm")):weight("regular"):fg(theme:color("muted")):ellipsis()
-		s.iconSize = theme:px(18)
+		s.playOwn = sty():size(button, button):offset(inset, inset)
+		s.buttonSize = button
+		s.iconSize = math.floor(button / 2)
 		s.radius = theme:radius("md", "covers")
 	end
 

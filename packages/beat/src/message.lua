@@ -270,6 +270,16 @@
 ---@field const type "skinImage"
 ---@field name string
 ---@field value beat.SkinImage?
+---@alias beat.MarkName "playing"|"loading"|"play"|"pause"
+---@class beat.SkinMark
+---@field hidden boolean?
+---@field file string? # A picture or a script
+---@field size number?
+---@field at ("corner"|"center")?
+---@class beat.SkinMarkMessage: beat.MessageFields
+---@field const type "skinMark"
+---@field name beat.MarkName
+---@field value beat.SkinMark? # Nothing for what beat draws
 ---@class beat.ResetLookMessage: beat.MessageFields
 ---@field const type "resetLook"
 ---@class beat.SkinLayoutMessage: beat.MessageFields
@@ -787,6 +797,7 @@
 --- | beat.SkinLayoutMessage
 --- | beat.ResetLookMessage
 --- | beat.SkinImageMessage
+--- | beat.SkinMarkMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage

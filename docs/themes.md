@@ -62,6 +62,8 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `icons` | A font or a folder with icons of your own, see below. |
 | `iconTint` | `false` if your icons have colors of their own. Otherwise they are drawn in the color of the text beside them. |
 | `playButtons` | `false` for covers without a play button on them. |
+| `marks` | What is drawn over covers: see [Marks on covers](#marks-on-covers). |
+| `pictures` | Up to 32 pictures your scripts draw with `picture()`, like `["sea/boat.png"]`. Each has to have a name of its own. |
 | `press` | What a click looks like: `ripple`, `glow`, `sink`, which pushes a button in for as long as it is held, or `none`. |
 | `playerBar` | What is in the player bar and where. See below. |
 | `topbarLayout`, `sidebarLayout` | The same for the top bar and the sidebar. See below. |
@@ -182,6 +184,27 @@ they stay as they are. 64 to 128 pixels is plenty.
 | `pixels` | `true` keeps every pixel a sharp square at any size, for pixel art |
 
 Pictures can be see-through, and up to 2048 pixels on a side.
+
+## Marks on covers
+
+beat draws three things over covers, and a skin can have its own for each, or none:
+
+```json
+"marks": {
+	"playing": "sea/wave.lua",
+	"loading": false,
+	"play": { "file": "sea/shell.png", "size": 48, "at": "center" }
+}
+```
+
+| | |
+|---|---|
+| `playing` | The moving bars on the track that plays. Yours has the whole cover to itself. |
+| `loading` | The turning arc while one is opened, also in play buttons |
+| `play` | The button on albums. `size` is how large it is, 36 if you leave it out, and `at` is `corner` or `center`. It works without a `file` too. A script is told whether it is `"play"` or `"pause"` by `v.place`. |
+
+Each is `false` for none, a picture, or a [script](#visualizers-of-your-own). Scripts here are drawn when the window is, so they move while
+music plays or something loads.
 
 ## Sharing a skin
 
@@ -484,7 +507,7 @@ What `draw` is handed:
 | `width`, `height` | How much room there is, in pixels. Nothing is drawn outside of it. |
 | `scale` | How many pixels a unit of beat's own sizes is: make a line `2 * v.scale` thick, and it looks the same on every screen |
 | `time`, `dt` | Seconds since it started, and since the last frame. Move things by `speed * v.dt`. |
-| `place` | `"bar"`, `"player"`, `"widget"`, `"background"` or `"overlay"` |
+| `place` | `"bar"`, `"player"`, `"widget"`, `"background"` or `"overlay"`, or the mark it is: `"playing"`, `"loading"`, `"play"` or `"pause"` |
 | `bands` | 48 levels from the lowest sound to the highest, from 0 to 1, as beat's own bars show them |
 | `spectrum` | 256 levels, evenly from 0 to 22 kHz, for more detail |
 | `wave` | The last 512 samples that were heard, from -1 to 1 |
@@ -507,6 +530,7 @@ What it can draw with. A color is one of those, or a text like `"#5eead4"` or `"
 | `gradient(x, y, width, height, from, to, across)` | From the top down, or from the left with `true` |
 | `text(what, x, y, size, color)` | In letters of 5 by 7 squares, each `size` pixels wide. Gives back how wide it is. |
 | `cover(x, y, width, height)` | The cover of what is playing. `false` if there is none. |
+| `picture(file, x, y, width, height, strength, left, top, right, bottom)` | One of the skin's `pictures`, by the name of its file without the folder. `strength` is how solid it is, 1 if you leave it out. The last four are the part of it to draw, from 0 to 1: with several drawings beside each other in one file, it is animated. |
 | `rgb(r, g, b, a)`, `hsv(h, s, v, a)` | A color from numbers between 0 and 1 |
 | `fade(color, by)`, `mix(from, to, at)` | The same color more see-through, and one between two |
 

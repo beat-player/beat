@@ -23,6 +23,7 @@ ffi.cdef([[
 	void script_track(beat_script_state *state, const char *title, size_t titleLength, const char *artist, size_t artistLength, const char *album, size_t albumLength);
 	int script_draw(beat_script_state *state, const beat_script_frame *frame, double milliseconds);
 	const beat_script_shape *script_shapes(const beat_script_state *state);
+	const char *script_picture(const beat_script_state *state, int at);
 	const char *script_error(const beat_script_state *state);
 	const char *script_said(beat_script_state *state);
 	size_t script_used(const beat_script_state *state);
@@ -114,6 +115,12 @@ function scriptState.draw(handle, frame)
 	local library = assert(lib)
 	return library.script_draw(handle, frame, MOST_MS), library.script_shapes(handle)
 end
+
+--- What a picture it draws is called.
+---@param handle ffi.cdata*
+---@param at number
+---@return string
+function scriptState.picture(handle, at) return ffi.string(assert(lib).script_picture(handle, at)) end
 
 ---@param handle ffi.cdata*
 ---@return string

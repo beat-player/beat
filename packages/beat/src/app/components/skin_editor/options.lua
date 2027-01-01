@@ -182,14 +182,15 @@ end
 ---@param message beat.CustomMessage
 local function switch(kit, label, isOn, message)
 	local theme = kit.theme
-	local height = theme:px(34)
-	kit.list[#kit.list + 1] = {
-		height = height,
-		element = div():style(sty():row():w(kit.most):h(height):align("center"):justify("space-between")):children(
-			text(label):style(theme:s():text(theme:type("sm")):fg(theme:color("muted"))),
-			(settingsList.toggle(kit.app, { on = isOn, onClick = message }))
-		)
-	}
+	local toggle, toggleWidth = settingsList.toggle(kit.app, { on = isOn, onClick = message })
+	local size = theme:type("sm")
+	local words, line = theme:s():text(size):fg(theme:color("muted")), math.ceil(size * 1.35)
+	-- In two lines where the font is too wide for one.
+	local lines = measure.wrap(kit.app, label, words, size, kit.most - toggleWidth - theme:px(10), 2)
+	local height = math.max(theme:px(34), #lines * line + theme:px(6))
+	local said = div():style(sty():column():w(kit.most - toggleWidth - theme:px(10)):h(#lines * line))
+	for _, each in ipairs(lines) do said:children(div():style(sty():row():h(line):align("center")):children(text(each):style(words))) end
+	kit.list[#kit.list + 1] = { height = height, element = div():style(sty():row():w(kit.most):h(height):align("center"):justify("space-between")):children(said, toggle) }
 end
 
 ---@param value number
@@ -403,6 +404,15 @@ local function whole(kit)
 	styles(kit, "Click effect", "press", theme.press, PRESSES)
 	switch(kit, "Long names scroll", theme.scrollText, style("scrollText", { type = "scrollText", value = not theme.scrollText }))
 	switch(kit, "Play buttons on covers", theme.coverPlay, style("coverPlay", { type = "coverPlay", value = not theme.coverPlay }))
+	if theme.coverPlay then
+		local own = theme.marks.play
+		local isMiddle = own?.at == "center"
+		switch(kit, "In the middle of them", isMiddle, style("marks", { type = "skinMark", name = "play", value = { file = own?.file, size = own?.size, at = not isMiddle and "center" or nil } }))
+	end
+	for _, name in ipairs({ "playing", "loading" }) do
+		local isHidden = theme.marks[name --[[@as beat.MarkName]]]?.hidden == true
+		switch(kit, name == "playing" and "Mark on what plays" or "Mark while loading", not isHidden, style("marks", { type = "skinMark", name = name --[[@as beat.MarkName]], value = not isHidden and { hidden = true } or nil }))
+	end
 	switch(kit, "Phone layout", not theme.isDesktop, style("mobile", { type = "skinMobile", value = theme.isDesktop }))
 	background(kit)
 	add(kit, "Parts", div(), 0)
@@ -527,7 +537,7 @@ function options.fill(kit)
 			end
 		end
 		local share = type(widget.width) == "string" and tonumber((widget.width --[[@as string]]):match("^[%d%.]+")) or nil
-		if isSquare and share == nil then amount(kit, "Size", "width", wide or 224, 24, 500) else amount(kit, "Width", "width", share or 100, 20, 100, function(value) return value < 100 and value .. "%" or nil end, share ~= nil and math.floor(share + 0.5) .. "%" or "all there is") end
+		if isSquare and share == nil then amount(kit, "Size", "width", wide or 224, 24, 500) else amount(kit, "Width", "width", share or 100, 20, 100, function(value) return value < 100 and value .. "%" or nil end, share ~= nil and math.floor(share + 0.5) .. "%" or "100%") end
 	elseif kind == "cover" then
 		amount(kit, "Size", "size", size or isColumn and theme.sidebar - 32 or 40, 20, isPage and 400 or isColumn and 330 or 120)
 	elseif kind == "text" then
@@ -600,7 +610,7 @@ function options.fill(kit)
 	elseif kind == "back" or kind == "forward" or kind == "tasks" or kind == "settings" then
 		amount(kit, "Size", "size", size or 32, 16, 60)
 	elseif kind == "search" then
-		amount(kit, "Width", "width", wide or 0, 0, 800, function(value) return value >= 120 and value or nil end, wide == nil and "all there is" or nil)
+		amount(kit, "Width", "width", wide or 0, 0, 800, function(value) return value >= 120 and value or nil end, wide == nil and "100%" or nil)
 	elseif kind == "links" then
 		local has, isAll = {}, widget.pages == nil ---@type table<string, true>, boolean
 		for _, name in ipairs(widget.pages or {}) do has[name] = true end
