@@ -160,6 +160,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field sampleRate number? # The last stream's rate, for counting heard frames between snapshots
 ---@field device string? # The output device the next player opens
 ---@field background boolean # The app shows nothing, so the loop wakes less
+---@field clock beat.PcmClock? # Where the ring says what is heard of it
 ---@field backgroundWake number? # Milliseconds between wakes while background, sent by the battery profile
 ---@field wantsPlay boolean # The user asked for playback; a load of a stopped queue is false
 ---@field buffering boolean # The device is held paused until enough is decoded ahead
@@ -330,7 +331,7 @@ function AudioThread.open(state, send, producer)
 			AudioThread.fadeIn(state, samples, frames, channels)
 			-- Nothing is fed while the device is held for data: the meter must not show audio the
 			-- user has not heard yet, and the ring is cleared on a load.
-			if producer == nil or state.background or state.buffering then return end
+			if producer == nil or state.buffering or state.background and (state.clock == nil or state.clock.isWanted == 0) then return end
 			producer:feed(samples, frames, channels, timeline.framesWritten + timeline.stagedFrames)
 		end
 		player.onSamples = onSamples
@@ -919,8 +920,11 @@ function AudioThread.run(commands, events, pcmAddress)
 	local pcmSent = 0
 	---@type beat.Spectrum?
 	local producer = nil
+	local clock ---@type beat.PcmClock?
 	if pcmAddress ~= nil and pcmAddress ~= "" then
-		producer = Spectrum.new(isApart ? nil : PcmRing.fromAddress(pcmAddress).pointer)
+		local ring ---@type beat.PcmRing?
+		if not isApart then ring = PcmRing.fromAddress(pcmAddress) end
+		producer, clock = Spectrum.new(ring?.pointer --[[@as ffi.ptr<ffi.float>?]]), ring?.clock
 	end
 
 	---@type beat.AudioThread.State
@@ -933,6 +937,7 @@ function AudioThread.run(commands, events, pcmAddress)
 		sampleRate = nil,
 		device = nil,
 		background = false,
+		clock = clock,
 		backgroundWake = nil,
 		wantsPlay = false,
 		buffering = false,
@@ -1032,6 +1037,10 @@ function AudioThread.run(commands, events, pcmAddress)
 		local stalled = stall.stalled
 
 		local playing = rawPlaying and not stalled and not state.buffering
+		if clock ~= nil and producer ~= nil then
+			clock.heard, clock.at, clock.written, clock.floor = heard, now, producer.written, producer.floor
+			clock.rate, clock.isPlaying = state.sampleRate or 0, playing and 1 or 0
+		end
 
 		-- While playing, a snapshot goes out on a clock: the position moves every step. Otherwise
 		-- only news is worth a message, so a pause that lasts an hour sends nothing at all. A

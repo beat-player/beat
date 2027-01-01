@@ -78,6 +78,7 @@ local LISTEN_DELAY, WAKE_DELAY = 0.03, 0.1
 ---@field private events threading.Channel<beat.voice.Event>?
 ---@field private thread threading.Handle?
 ---@field private sentLibrary number?
+---@field private sentPcm string? # Where the thread was told it is
 ---@field private sentRevision number?
 ---@field private sentObject beat.Library?
 local Assistant = {}
@@ -138,7 +139,16 @@ function Assistant:start()
 	self.thread = threading.isolate(function(dir, list, input, output)
 		require("beat.app.services.voice.worker").run(dir, list, input, output)
 	end, files.directory(), self.commands, requests, events)
-	self.sentLibrary, self.sentRevision, self.isAwake = nil, nil, false
+	self.sentLibrary, self.sentRevision, self.isAwake, self.sentPcm = nil, nil, false, nil
+	self:sendPcm()
+end
+
+--- Tells the thread where what is played is, to take it out of what is heard.
+function Assistant:sendPcm()
+	local requests, address = self.requests, self.playback.player.pcm?.address
+	if requests == nil or address == nil or address == self.sentPcm or threading.isApart() then return end
+	self.sentPcm = address
+	requests:push({ type = "played", address = address })
 end
 
 --- Tells the thread about names, if there are new ones.
@@ -523,6 +533,7 @@ function Assistant:step(now)
 	self:stepInstall()
 	self:updateWake()
 	if self.isAwake then self:sendNames() end
+	self:sendPcm()
 	local events = self.events
 	if events ~= nil then
 		local event = events:pop()

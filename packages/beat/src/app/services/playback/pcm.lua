@@ -14,10 +14,23 @@ local memory = require("beat.memory")
 ---@class beat.PcmRing
 ---@field pointer ffi.cdata*? # float[CAPACITY], the same memory in both threads
 ---@field address string? # The eight bytes the audio thread attaches with; nil for a local ring
+---@field clock beat.PcmClock
 ---@field owned boolean # Whether this side frees the memory
 ---@field CAPACITY number # Mono frames the ring holds, the same on both sides
 local PcmRing = {}
 PcmRing.__index = PcmRing
+
+-- What is beside the samples in the same memory, for who has to know which of them is heard just now without waiting
+-- for the app: the voice takes them out of what the microphone hears.
+---@class beat.PcmClock
+---@field heard number # The frame that was heard at `at`
+---@field at number # By the clock every thread has
+---@field written number # The frame after the last one in the ring
+---@field floor number # And the first one of the same timeline
+---@field rate number
+---@field isPlaying number
+---@field isWanted number # Somebody needs the samples, whether the window is shown or not
+local Clock = ffi.typeof("struct { double heard, at, written, floor, rate, isPlaying, isWanted; }")
 
 -- More than the staging buffer and the device's latency put between a decoded frame and a heard
 -- one, at any sample rate the player opens.
@@ -42,13 +55,14 @@ end
 ---@param address string?
 ---@param owned boolean
 local function wrap(pointer, address, owned)
-	return setmetatable({ pointer = pointer, address = address, owned = owned }, PcmRing)
+	local clock = ffi.cast(ffi.typeof("$ *", Clock), ffi.cast("float *", pointer) + PcmRing.CAPACITY)
+	return setmetatable({ pointer = pointer, address = address, owned = owned, clock = clock }, PcmRing)
 end
 
 --- A ring both threads use, in memory the audio thread may write and this one reads.
 ---@return beat.PcmRing
 function PcmRing.shared()
-	local bytes = PcmRing.CAPACITY * ffi.sizeof("float")
+	local bytes = PcmRing.CAPACITY * ffi.sizeof("float") + ffi.sizeof(Clock)
 	local pointer = ffi.cast("float*", memory.alloc(bytes))
 	if pointer == nil then error("beat: out of memory for the spectrum") end
 	ffi.fill(pointer, bytes)
