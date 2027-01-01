@@ -622,7 +622,7 @@ What it can draw with. A color is one of those, or a text like `"#5eead4"` or `"
 | `triangle(x1, y1, x2, y2, x3, y3, color)`, `quad(… x4, y4, color)` | |
 | `gradient(x, y, width, height, from, to, across)` | From the top down, or from the left with `true` |
 | `text(what, x, y, size, color)` | In blocky letters of 5 by 7 squares, each `size` pixels wide. Gives back how wide it is. |
-| `write(what, x, y, size, color, align, font, room)` | In the skin's font, or in `"bold"`, or in one of its `fonts` by your name for it. `x` is the left edge, or the middle or right edge with `"center"` or `"right"`; `y` is the top. What is wider than `room` ends in three dots. |
+| `write(what, x, y, size, color, align, font, room)` | In the skin's font, or in `"bold"`, or in one of its `fonts` by your name for it. `x` is the left edge, or the middle or right edge with `"center"` or `"right"`; `y` is the top. `size` is the height of the line: its letters are smaller, and the middle of its capitals is half of it down. What is wider than `room` ends in three dots. |
 | `measure(what, size, font)` | How wide and how tall that is |
 | `cover(x, y, width, height, strength, radius, left, top, right, bottom, album)` | The cover of what is playing, or of an `album` by its number. `strength` is how solid it is, and the four after `radius` are the part of it to draw, from 0 to 1. All but the first four can be left out. `false` if there is none. |
 | `picture(file, x, y, width, height, strength, radius, left, top, right, bottom)` | One of the skin's `pictures`, by the name of its file without the folder. With several drawings beside each other in one file, and a part of it at a time, it is animated. |
