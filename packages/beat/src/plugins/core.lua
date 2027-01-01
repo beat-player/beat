@@ -14,7 +14,6 @@ local scroll = require("beat.app.services.scroll")
 -- Pages and overlays are named by module, not read here: one is read when it is first shown.
 local openingPage = "beat.app.pages.opening"
 local settingsPage = "beat.app.pages.settings"
-local themesPage = "beat.app.pages.themes"
 local accentPicker = "beat.app.overlays.accent_picker"
 local themeDelete = "beat.app.overlays.theme_delete"
 local themeRename = "beat.app.overlays.theme_rename"
@@ -35,10 +34,10 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("toasts", toasts)
 	handle.service("skinScripts", require("beat.app.services.appearance.skin_scripts"))
 	handle.service("scroll", scroll)
+	handle.service("longText", require("beat.app.services.long_text"))
 
 	handle.page("opening", openingPage)
 	handle.page("settings", settingsPage)
-	handle.page("themes", themesPage)
 	handle.overlay("accent_picker", accentPicker)
 	handle.overlay("theme_delete", themeDelete)
 	handle.overlay("skin_editor", skinEditor)
@@ -46,7 +45,6 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.overlay("theme_font", "beat.app.overlays.theme_font")
 	handle.overlay("theme_part", "beat.app.overlays.theme_part")
 	handle.overlay("menu", menu)
-	handle.overlay("keys", "beat.app.overlays.keys")
 	handle.overlay("menu_bar", "beat.app.overlays.menu_bar")
 	handle.overlay("mobile_menu", mobileMenu)
 	handle.overlay("confirm_leave", confirmLeave)

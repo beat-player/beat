@@ -233,6 +233,13 @@ Search.on = {
 	---@param self beat.SearchService
 	---@param message beat.OpenSearchMessage
 	openSearch = function(self, message)
+		local page = self.app.navigator.page
+		local search = self.app.registry:page(page.kind).search
+		if search ~= nil then
+			self.app:closeOverlays()
+			self.emit({ type = "focus", field = search.field, at = #search.value(self.app, page) })
+			return
+		end
 		self:keepIndex()
 		self.emit({ type = "navigate", page = { kind = "search" } })
 		self.emit({ type = "focus", field = "search", at = #self.query })

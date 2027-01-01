@@ -20,7 +20,8 @@ local OPTIONAL = {
 	debug = true,
 	voice = true,
 	discord = true,
-	winamp = true
+	winamp = true,
+	keyboard = true
 }
 
 --- Whether a built-in plugin can be switched off.

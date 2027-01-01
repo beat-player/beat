@@ -366,7 +366,7 @@ ThemeInstall.on = {
 		local editor = app:overlay("skin_editor")
 		if editor ~= nil then app:close(editor) end
 		app:act({ type = "theme", name = "night" })
-		self.toasts:show("Back to beat's own look. Your skins are still on the Skins page.", "info")
+		self.toasts:show("Back to beat's own look. Your skins are still in Settings, Appearance.", "info")
 	end,
 	--- Opens the editor on the skin that is on, or on another. One that is not anyone's own is copied first, and the
 	--- copy is what is edited.

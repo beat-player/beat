@@ -12,7 +12,7 @@ local paths = require("beat.paths")
 local Library = require("beat.music.library")
 local App = require("beat.app")
 local beat = require("beat")
-local pluginsPage = require("beat.app.pages.plugins")
+local settingsPage = require("beat.app.pages.settings")
 local Picker = require("beat.app.services.system.picker")
 local settingsModel = require("beat.app.services.settings.model")
 local elements = require("wonderland.element")
@@ -596,7 +596,7 @@ return {
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
 	App.services.settings:save()
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	local previousLayout = App.layoutPlugin
 
 	local screen = wonderland.headless.new(function(window, assets)
@@ -610,9 +610,9 @@ return {
 	App.assets = screen.assets
 	screen:draw()
 
-	test.truthy(hasText(screen, "installed"), "the installed plugin is listed by name")
+	test.truthy(hasText(screen, "Installed"), "the installed plugin is listed by name")
 	test.truthy(hasText(screen, "v2.1.0"), "with its version")
-	test.truthy(hasText(screen, "Loaded"), "and its status")
+	test.falsy(hasText(screen, "Loaded"), "and not that it runs, which is what one does")
 	test.truthy(hasClick(screen, "pluginRemove", "installed.lua"), "with a Remove control")
 	test.falsy(hasClick(screen, "pluginEnabled", "installed.lua"), "the installed row has no switch")
 	test.falsy(hasClick(screen, "pluginRemove", "ratings"), "built-ins are not in the installed list")
@@ -1444,7 +1444,7 @@ test.it("builds the app again in this process when a plugin switch is applied", 
 	test.equal(assert(entry("ratings")).state, "loaded", "but the running app still has the plugin")
 
 	-- The page says a restart is pending rather than pretending the switch already happened.
-	local view = pluginsPage.view(App, App.navigator:pageFor({ kind = "plugins" }), { width = 1200, height = 720 })
+	local view = settingsPage.view(App, App.navigator:pageFor({ kind = "settings", section = "plugins" }), { width = 1200, height = 720 })
 	test.truthy(view ~= nil, "the plugins page still draws with a switch waiting")
 
 	App:act({ type = "restartApp" })

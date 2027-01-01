@@ -44,7 +44,7 @@ end
 
 test.it("a frame with nothing new reuses the page, and a changed setting shows on the next", function()
 	App:init({ scan = false })
-	App.navigator.page = App.navigator:pageFor({ kind = "settings" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "audio" })
 	local window = { width = 1080, height = 2400 } --[[@as wonderland.RenderWindow & beat.WindowCalls]]
 	local values = App.services.settings.values
 	values.volume, values.isMuted = 0.5, false

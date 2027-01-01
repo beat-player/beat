@@ -21,6 +21,8 @@ return beat.plugin({ name = "winamp", version = "1.0.0", author = "beat", descri
 	-- The card is read when it is first seen.
 	handle.settings({
 		title = "Winamp skins",
+		icon = "volume",
+		keywords = "wsz classic",
 		defaults = { style = "large" },
 		view = function(app, ctx) return require("beat.app.components.winamp_settings").view(app, ctx) end,
 		height = function(app) return require("beat.app.components.winamp_settings").height(app) end

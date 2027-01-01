@@ -743,7 +743,7 @@ if canRender then
 		App:act({ type = "theme", name = "night" })
 		App:act({ type = "roundness", value = "square" })
 		test.truthy(App.services.appearance:isChanged())
-		App.navigator.page = App.navigator:pageFor({ kind = "themes" })
+		App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "appearance" })
 		screen:draw()
 		App:act({ type = "editSkin" })
 		screen:draw()

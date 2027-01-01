@@ -193,6 +193,8 @@ local function serviceOf(app) return (app.services --[[@as table<string, unknown
 ---@type beat.PluginSettingsDefinition
 return {
 	title = "Discord",
+	icon = "people",
+	keywords = "rich presence status",
 	defaults = presence.DEFAULTS --[[@as table<string, unknown>]],
 	---@param app beat.App
 	---@param ctx beat.PluginSettingsContext

@@ -556,6 +556,8 @@ function shell.view(app, window, isArranged)
 	local assets = app.assets
 	if assets ~= nil then app.services.covers:use(assets) end
 	app.services.covers:beginFrame()
+	-- A picture of the skin has covers of its own, which are read along with these.
+	if app.services.skinPreviews.covers ~= nil then app.services.skinPreviews:hasCovers() end
 	app.services.playback:beginView()
 
 	local width = window.width

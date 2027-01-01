@@ -230,6 +230,14 @@ end
 ---@param short boolean
 ---@return wonderland.Element
 local function searchView(app, ctx, width, short)
+	-- It is the page's while that has something of its own to look through.
+	local page = app.navigator.page
+	local search = app.registry:page(page.kind).search
+	if search ~= nil then
+		return searchField.view(ctx, {
+			name = search.field, value = search.value(app, page), width = width, placeholder = short and "Search" or search.placeholder, oninput = search.typed --[[@as fun(value: string): beat.Message]], clearMessage = search.typed("") --[[@as beat.Message]]
+		})
+	end
 	return searchField.view(ctx, searchFieldOf(app.services.search.query, width, short and "Search" or "Search artists, albums, tracks", app.registry:searchButton()))
 end
 
@@ -278,6 +286,30 @@ local function laidOut(app, props, layout)
 	if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then ui.edge(bar, ctx:edge("topbar")) end
 	playerBar.widgets(app, ctx, "topbarLayout", kept.placed, width, bar)
 	return bar
+end
+
+---@param layout beat.PlayerBarLayout?
+---@return boolean
+local function isSearchIn(layout)
+	for _, value in pairs(layout or {}) do
+		if type(value) == "table" and ((value --[[@as { widget: string? }]]).widget == "search" or isSearchIn(value --[[@as beat.PlayerBarLayout]])) then return true end
+	end
+	return false
+end
+
+--- Whether there is a search field around the page, which a skin can leave out.
+---@param app beat.App
+---@return boolean
+function topbar.hasSearch(app)
+	local theme = app.services.appearance.theme
+	if theme.topbarLayout == nil then return true end
+	local kept = theme:cache() --[[@as { hasSearch: boolean? }]]
+	local hasSearch = kept.hasSearch
+	if hasSearch == nil then
+		hasSearch = isSearchIn(theme.topbarLayout) or isSearchIn(theme.sidebarLayout) or isSearchIn(theme.playerBar)
+		kept.hasSearch = hasSearch
+	end
+	return hasSearch
 end
 
 --- Whether the settings can be gone to from here, as it was last drawn.

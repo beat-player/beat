@@ -477,6 +477,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field press ("ripple"|"glow"|"sink"|"none")?
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
+---@field scrollText boolean?
 ---@field compactLists boolean?
 
 ---@class beat.ThemeCache: beat.ui.CacheSlot<unknown>
@@ -567,6 +568,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field icons string? # The folder of its own icons, in the themes folder
 ---@field iconTint boolean # Whether those are drawn in the color of what is written beside them
 ---@field trackArtists boolean # Whether a list of tracks says who each one is by
+---@field scrollText boolean # Whether the name of what plays moves where it does not fit
 ---@field styleCache beat.ThemeCache? # What `cache` hands out, for the `mix` it was made at
 ---@field styleCacheMix number?
 ---@field color fun(self: beat.Theme, token: string, alpha: number?): string
@@ -606,6 +608,8 @@ function theme.new(name, accent, scale, look)
 	if file?.playButtons ~= nil then coverPlay = file?.playButtons == true end
 	if file?.roundArtists ~= nil then roundArtists = file?.roundArtists == true end
 	local trackArtists = look?.trackArtists == true
+	local scrollText = look?.scrollText == true
+	if file?.scrollText ~= nil then scrollText = file?.scrollText == true end
 	local compactLists = look?.compactLists == true
 	if file?.compactLists ~= nil then compactLists = file?.compactLists == true end
 	if file?.trackArtists ~= nil then trackArtists = file?.trackArtists == true end
@@ -706,6 +710,7 @@ function theme.new(name, accent, scale, look)
 		hasTitleBar = file?.titleBar ~= false or not widgets().canLoseFrame(file?.topbarLayout, file?.sidebarLayout),
 		roundArtists = roundArtists,
 		trackArtists = trackArtists,
+		scrollText = scrollText,
 		compactLists = compactLists,
 		isDesktop = file?.mobile == false,
 		icons = file?.icons,

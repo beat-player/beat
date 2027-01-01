@@ -62,8 +62,8 @@ test.skipIf(not canRender)("landscape: everything there is to press is on the sc
 
 			test.truthy(metrics.landscape(App, width))
 			for _, page in ipairs({
-				{ kind = "home" }, { kind = "library" }, { kind = "playlists" }, { kind = "playlist", id = playlist.id }, { kind = "search" }, { kind = "settings" }, { kind = "themes" },
-				{ kind = "album", id = album.id }, { kind = "artist", id = album.artistId }, { kind = "folders" }, { kind = "plugins" }
+				{ kind = "home" }, { kind = "library" }, { kind = "playlists" }, { kind = "playlist", id = playlist.id }, { kind = "search" }, { kind = "settings" }, { kind = "settings", section = "appearance" },
+				{ kind = "album", id = album.id }, { kind = "artist", id = album.artistId }, { kind = "folders" }, { kind = "settings", section = "plugins" }
 			}) do
 				App.navigator:go(page)
 				check(page.kind)

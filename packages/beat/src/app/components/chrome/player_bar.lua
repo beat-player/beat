@@ -15,6 +15,7 @@ local places = require("beat.app.components.chrome.bar_places")
 local widgets = require("beat.app.services.appearance.widgets")
 local Backdrop = require("beat.app.services.appearance.backdrop")
 local format = require("beat.app.components.helpers.format")
+local longText = require("beat.app.services.long_text")
 local measure = require("beat.app.components.helpers.measure")
 local tapButton = require("beat.app.components.tap_button")
 
@@ -847,7 +848,8 @@ local function words(at)
 		local size = desktopBuild.theme:type(type(place.widget.size) == "string" and place.widget.size --[[@as string]] or "base")
 		if (measure.width(app, said, short) or measure.estimate(said, size, 0.52)) < place.width then ink = short end
 	end
-	local made = div():style(assert(styles.boxes[at])):children(text(said):style(ink))
+	local line = ink == short and text(said):style(ink) or longText.view(app, said, ink, place.width)
+	local made = div():style(assert(styles.boxes[at])):children(line)
 	if album.id ~= 0 then made:onClick(albumCard.actions(album).open) end
 	return made
 end
@@ -1023,6 +1025,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 		or trackDraw.albumIdValue ~= album.id
 		or trackDraw.albumTitle ~= album.title
 		or trackDraw.coverAsset ~= coverAsset
+		or trackDraw.moves ~= app.services.longText.moves
 	then
 		trackDraw = {
 			base = base,
@@ -1033,7 +1036,8 @@ local function drawPlaces(app, ctx, name, styles, bar)
 			albumId = track.albumId,
 			albumIdValue = album.id,
 			albumTitle = album.title,
-			coverAsset = coverAsset
+			coverAsset = coverAsset,
+			moves = app.services.longText.moves
 		}
 		area.track = trackDraw
 	end
@@ -1182,6 +1186,7 @@ end
 --- The phone bar's styles, kept for the same reason the desktop bar's are.
 ---@class beat.components.chrome.PlayerBarMobileStyles
 ---@field width number
+---@field textWidth number
 ---@field artSize number
 ---@field nextSize number
 ---@field nextHit number
@@ -1226,6 +1231,7 @@ local function mobileStyles(theme, width)
 
 	styles = {
 		width = width,
+		textWidth = textWidth,
 		artSize = artSize,
 		nextSize = nextSize,
 		nextHit = nextHit,
@@ -1340,7 +1346,7 @@ local function mobileRow(app, ctx, theme, styles, track, album, playing, loading
 	nextButton:onContextMenu(SKIP_MENU)
 	return div():style(styles.row):canvas(drawProgress):children(
 		cover.view(app, coverProps --[[@as beat.components.CoverProps]]),
-		div():style(styles.info):children(text(track.title):style(styles.title), text(track.artist):style(styles.artist)),
+		div():style(styles.info):children(longText.view(app, track.title, styles.title, styles.textWidth), longText.view(app, track.artist, styles.artist, styles.textWidth)),
 		playControl(app, ctx, theme, playing, loading, styles),
 		nextButton
 	)
@@ -1417,8 +1423,10 @@ function playerBar.mobile(app, props)
 		or version.coverAsset ~= coverAsset
 		or version.playing ~= playing
 		or version.loading ~= loading
+		or version.moves ~= app.services.longText.moves
 	then
 		version = {
+			moves = app.services.longText.moves,
 			rippleGeneration = rippleGeneration,
 			app = app,
 			theme = theme,

@@ -153,20 +153,20 @@ end)
 
 test.skipIf(not canRender)("shows neither updates nor installing where they are not there", function()
 	launch(false)
-	local own = drawn({ kind = "settings" })
+	local own = drawn({ kind = "settings", section = "about" }) .. drawn({ kind = "settings", section = "backup" })
 	test.truthy(own:find("Update channel", 1, true))
 	test.truthy(own:find("Include plugins", 1, true))
-	test.truthy(drawn({ kind = "plugins" }):find("Installed plugins", 1, true))
+	test.truthy(drawn({ kind = "settings", section = "plugins" }):find("Installed plugins", 1, true))
 
 	launch(true)
-	local store = drawn({ kind = "settings" })
+	local store = drawn({ kind = "settings", section = "about" }) .. drawn({ kind = "settings", section = "backup" })
 	test.truthy(store:find("Restore backup", 1, true))
 	test.truthy(store:find("Project", 1, true))
 	test.truthy(store:find("Privacy", 1, true), "Play wants it reachable inside the app")
-	for _, gone in ipairs({ "Update channel", "Check automatically", "Include plugins", "installed plugins" }) do
+	for _, gone in ipairs({ "Update channel", "Check automatically", "Include plugins" }) do
 		test.falsy(store:find(gone, 1, true), gone)
 	end
-	local plugins = drawn({ kind = "plugins" })
+	local plugins = drawn({ kind = "settings", section = "plugins" })
 	test.truthy(plugins:find("Built-in", 1, true))
 	test.falsy(plugins:find("Installed plugins", 1, true))
 	test.falsy(plugins:find("plugins folder", 1, true))

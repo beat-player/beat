@@ -63,7 +63,7 @@ end
 
 test.it("adds a skin on any page, before there is a library", function()
 	start()
-	for at, kind in ipairs({ "home", "library", "playlists", "settings", "plugins", "themes" }) do
+	for at, kind in ipairs({ "home", "library", "playlists", "settings" }) do
 		App.navigator.page = App.navigator:pageFor({ kind = kind })
 		drop({ plain("Plain " .. at) })
 		test.equal(worn(), "Plain " .. at, kind)

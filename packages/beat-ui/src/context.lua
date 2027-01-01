@@ -46,6 +46,8 @@
 ---@field contentHeight number # The height a page has between the shell's bars, which is what its scroll limit is measured against
 ---@field mobile boolean # Whether the window is below the phone breakpoint
 ---@field focusedId string? # The focus id the layout has, when something is focused
+---@field measure (fun(value: string, style: wonderland.StyleBuilder): number?)? # How wide a line is in the font it is set in, once there is one
+---@field line (fun(value: string, style: wonderland.StyleBuilder, width: number): wonderland.Element)? # A line that does not fit its room, as the theme wants it
 
 --- The values every component reads. Fields are updated only by beat when it builds a context; a
 --- component treats them as read-only.
@@ -58,6 +60,8 @@
 ---@field contentHeight number
 ---@field mobile boolean
 ---@field focusedId string?
+---@field measure (fun(value: string, style: wonderland.StyleBuilder): number?)?
+---@field line (fun(value: string, style: wonderland.StyleBuilder, width: number): wonderland.Element)?
 ---@field accentInk string # Text that reads on the accent colour
 ---@field color fun(self: beat.ui.Context, token: string, alpha: number?): string
 ---@field ground fun(self: beat.ui.Context, token: string): string
@@ -94,6 +98,8 @@ function Context.new(values)
 		contentHeight = values.contentHeight,
 		mobile = values.mobile == true,
 		focusedId = values.focusedId,
+		measure = values.measure,
+		line = values.line,
 		accentInk = values.theme.accentInk
 	}, Context)
 end

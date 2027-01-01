@@ -11,9 +11,7 @@
 --- | { kind: "search" }
 --- | { kind: "searchAll", category: "albums"|"artists"|"tracks" }
 --- | { kind: "library" }
---- | { kind: "settings" }
---- | { kind: "plugins" }
---- | { kind: "themes" }
+--- | { kind: "settings", section: string? }
 --- | { kind: "folders" }
 --- | { kind: "album", id: number }
 --- | { kind: "artist", id: number }
@@ -168,6 +166,8 @@ function Navigator:go(route, keepFocus)
 		-- to go -- the album link in the playing view points at the album already underneath it --
 		-- and it must still not leave a transition from a moment ago frozen on its first frame.
 		self.app:closeOverlays()
+		local again = self.app.registry:page(route.kind).again
+		if again ~= nil then again(self.app, self.page, route) end
 		self.app:wake()
 		return
 	end

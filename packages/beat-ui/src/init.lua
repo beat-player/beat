@@ -19,6 +19,7 @@ local ui = {}
 ---@field version string # The semver a plugin may write in its `requires`
 ---@field Context beat.ui.ContextModule
 ---@field button fun(ctx: beat.ui.Context, props: beat.ui.ButtonProps): wonderland.Element
+---@field buttonWidth fun(ctx: beat.ui.Context, label: string, hasIcon: boolean?, least: number?): number # How wide a button is for its label, in the font the theme has
 ---@field icon fun(ctx: beat.ui.Context, props: beat.ui.IconProps): wonderland.Element
 ---@field iconButton fun(ctx: beat.ui.Context, props: beat.ui.IconButtonProps): wonderland.Element
 ---@field field fun(ctx: beat.ui.Context, props: beat.ui.FieldProps): wonderland.Element
@@ -32,9 +33,10 @@ local ui = {}
 ---@field ripple fun(element: wonderland.Element, key: beat.ui.RippleKey?, colour: string, look: beat.ui.Edge?): wonderland.Element # Shows a press on a control of a component's own
 ---@field edge fun(element: wonderland.Element, look: beat.ui.Edge?): wonderland.Element # Draws the sides of a box that stands out or is set in
 
-ui.version = "0.1.3"
+ui.version = "0.1.4"
 ui.Context = require("beat-ui.context")
 ui.button = require("beat-ui.button").view
+ui.buttonWidth = require("beat-ui.button").width
 ui.icon = require("beat-ui.icon").view
 ui.iconButton = require("beat-ui.icon_button").view
 ui.field = require("beat-ui.field").view

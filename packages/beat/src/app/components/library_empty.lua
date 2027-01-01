@@ -200,8 +200,8 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 			:ellipsis(),
 		actions = sty():w(inner):h(ctx:px(36)):row():gap(ctx:space(8)):align("center"):justify("center"),
 		hint = ctx:s():h(hintHeight):text(hintSize):fg(ctx:color("faint")),
-		primaryWidth = ctx:px(160),
-		rescanWidth = ctx:px(100),
+		primaryWidth = ui.buttonWidth(ctx, "Choose a folder", false, ctx:px(160)),
+		rescanWidth = ui.buttonWidth(ctx, "Rescan", false, ctx:px(100)),
 		actionHeight = ctx:px(36),
 		meterBox = sty():w(math.min(inner, ctx:px(320))):h(ctx:px(4)),
 		meterTrack = ctx:color("text", 0.1),
@@ -209,7 +209,7 @@ local function cardStyles(ctx, width, rows, extra, chipWidth)
 		meterRadius = ctx:px(4) / 2,
 		skipped = ctx:s():h(hintHeight):text(hintSize):fg(ctx:color("danger")),
 		cancelHeight = ctx:px(30),
-		cancelWidth = ctx:px(110)
+		cancelWidth = ui.buttonWidth(ctx, "Cancel scan", false, ctx:px(110))
 	}
 end
 

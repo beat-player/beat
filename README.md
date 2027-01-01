@@ -24,7 +24,7 @@
 - **Fast scans.** Covers and tracks show up while the library is still scanning, even on network drives.
 - **Tags and smart playlists.** Tag tracks, build playlists from rules, or add tracks by hand.
 - **Ten-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
-- **Make it yours.** Change every color, or make them all from the cover that's playing. A skin is one small file that can bring its own visualizer, and classic Winamp skins (`.wsz`) work too. [Sixteen](skins/README.md) are in here to start with. See [docs/themes.md](docs/themes.md).
+- **Make it yours.** Change every color, or make them all from the cover that's playing. A skin is one small file that can bring its own visualizer, and classic Winamp skins (`.wsz`) work too. See [docs/themes.md](docs/themes.md).
 - **MusicBrainz matching.** Right-click an album or track to fill in its tags and cover, and see every change before it is written.
 - **Last.fm scrobbling.**
 - **Voice control.** Press `V` and say what you want to hear, or turn on "Hey beat". It runs on your device and nothing you say leaves it. English only, not on iOS.
@@ -74,7 +74,7 @@ Flatpak: `flatpak install --user beat-linux-x86-64.flatpak`. It updates by insta
 | `h` `j` `k` `l`, `f` | The same, as in vim |
 | `?`                 | All the others      |
 
-Everything can be done without a mouse: see [docs/keys.md](docs/keys.md).
+Everything can be done without a mouse, with beat's own keys or those of Spotify, YouTube Music, Winamp, MusicBee or Vim: see [docs/keys.md](docs/keys.md).
 
 ## Performance
 

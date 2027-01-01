@@ -44,10 +44,9 @@ local settings = {}
 ---@field roundArtists boolean # Artists' pictures are circles
 ---@field compactLists boolean # Lists have one line for each thing and names over their columns
 ---@field trackArtists boolean # Lists of tracks say who each one is by
+---@field scrollText boolean # The name of what plays moves where it does not fit
 ---@field reduceMotion boolean
 ---@field minimizeToTray boolean # Minimizing sends the window to the tray instead of the taskbar
----@field settingsLayout "list"|"sections"|"board"|"folded" # How the settings page is laid out
----@field letterKeys boolean # Letters move around and press things, as in vim
 ---@field updateChannel "release"|"nightly"|nil # nil follows the build that is installed
 ---@field checkUpdates boolean # Look for a newer build once a launch
 ---@field lastfmSessionKey string
@@ -72,12 +71,10 @@ local PLUGIN_DEFAULTS_VERSION = 3
 ---@type { name: string, since: number }[]
 local INTRODUCED = { { name = "debug", since = 2 }, { name = "discord", since = 3 } }
 
-local SETTINGS_LAYOUTS = { list = true, sections = true, board = true, folded = true }
-
 ---@type beat.Settings
 local DEFAULTS = {
 	root = nil,
-	theme = "night",
+	theme = "auto",
 	accent = "lime",
 	volume = 0.8,
 	isMuted = false,
@@ -101,18 +98,17 @@ local DEFAULTS = {
 	glassTint = 100,
 	coverPlay = true,
 	press = "ripple",
-	autoBy = "time",
+	autoBy = "system",
 	autoLight = "day",
 	autoDark = "night",
 	autoFrom = 420,
 	autoTo = 1140,
 	roundArtists = true,
 	trackArtists = false,
+	scrollText = false,
 	compactLists = false,
 	reduceMotion = false,
 	minimizeToTray = false,
-	letterKeys = true,
-	settingsLayout = "list",
 	-- Nothing is chosen at first, so a build follows its own line: a nightly keeps getting
 	-- nightlies and a release keeps getting releases until someone asks for the other one.
 	updateChannel = nil,
@@ -305,18 +301,17 @@ function settings.load(dir)
 		glassTint = math.max(0, math.min(100, number(data.glassTint, DEFAULTS.glassTint))),
 		coverPlay = data.coverPlay ~= false,
 		press = (data.press == "glow" or data.press == "sink" or data.press == "none") and data.press or DEFAULTS.press,
-		autoBy = data.autoBy == "system" and "system" or DEFAULTS.autoBy,
+		autoBy = (data.autoBy == "time" or data.autoBy == "system") and data.autoBy or DEFAULTS.autoBy,
 		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,
 		autoDark = type(data.autoDark) == "string" and data.autoDark or DEFAULTS.autoDark,
 		autoFrom = math.max(0, math.min(1439, number(data.autoFrom, DEFAULTS.autoFrom))),
 		autoTo = math.max(0, math.min(1439, number(data.autoTo, DEFAULTS.autoTo))),
 		roundArtists = data.roundArtists ~= false,
 		trackArtists = data.trackArtists == true,
+		scrollText = data.scrollText == true,
 		compactLists = data.compactLists == true,
 		reduceMotion = data.reduceMotion == true,
 		minimizeToTray = data.minimizeToTray == true,
-		letterKeys = data.letterKeys ~= false,
-		settingsLayout = SETTINGS_LAYOUTS[data.settingsLayout] and data.settingsLayout or "list",
 		-- Only the two names mean anything; a file holding something else follows the build.
 		updateChannel = (data.updateChannel == "release" or data.updateChannel == "nightly") and data.updateChannel or nil,
 		checkUpdates = data.checkUpdates ~= false,

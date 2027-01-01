@@ -25,8 +25,10 @@ end)
 ---@param theme string
 ---@param accent string
 ---@param scale number
-local function appearance(theme, accent, scale)
+---@param by string?
+local function appearance(theme, accent, scale, by)
 	local settings = Settings.new()
+	if by ~= nil then settings.values.autoBy = by end
 	settings.values.theme = theme
 	settings.values.accent = accent
 	settings.values.uiScale = scale
@@ -105,7 +107,7 @@ test.it("follows the clock while the theme is auto", function()
 	os.date = fakeDate
 
 	local ok, err = pcall(function()
-		local service = appearance("auto", "lime", 1)
+		local service = appearance("auto", "lime", 1, "time")
 		test.equal(service.theme.name, "day")
 		test.equal(service.theme:color("bg"), "#f6f7f9")
 

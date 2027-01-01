@@ -31,7 +31,7 @@ local function withApp(run, width)
 	end
 	library:finish()
 	App.services.settings.values.root = "/beat-fixtures"
-	App.services.settings.values.letterKeys = true
+	App:act({ type = "keyTemplate", value = "vim" })
 	App.services.library.current = library
 	App.services.scan.job = nil
 	App.services.motion.clock.reduce = true
@@ -78,7 +78,7 @@ end
 test.skipIf(not canRender)("keys: arrows alone get to everything there is to press, on every page", function()
 	withApp(function(screen)
 		local nav = App.keyNav
-		for _, page in ipairs({ { kind = "home" }, { kind = "library" }, { kind = "playlists" }, { kind = "settings" }, { kind = "themes" }, { kind = "album", id = App.services.library.current.albums[3].id } }) do
+		for _, page in ipairs({ { kind = "home" }, { kind = "library" }, { kind = "playlists" }, { kind = "settings" }, { kind = "settings", section = "appearance" }, { kind = "album", id = App.services.library.current.albums[3].id } }) do
 			App.navigator:go(page)
 			App.keyNav.isShown = false
 			screen.draw()
@@ -207,7 +207,7 @@ test.skipIf(not canRender)("keys: what is typed is typed, and the letters can be
 		screen.key("tab")
 		test.truthy(screen.mark() ~= nil)
 
-		App.services.settings.values.letterKeys = false
+		App:act({ type = "keyTemplate", value = "beat" })
 		App.keyNav:pressed()
 		App.navigator:go({ kind = "library" })
 		screen.draw()

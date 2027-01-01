@@ -402,7 +402,7 @@ end
 ---@param screen wonderland.Headless
 ---@param url string
 local function clickInstall(screen, url)
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	App.navigator.page.state.installUrl = url
 	screen:draw()
 	local button = assert(clickCentre(screen, "pluginsInstall"), "the Install button is drawn")
@@ -471,7 +471,7 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 	test.truthy(fs.isfile(target), "the clicked Install button installed the bundle")
 	test.equal(assert(entryAt(target)).state, "loaded")
 
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	screen:draw()
 	local remove = assert(clickCentre(screen, "pluginRemove"), "the installed plugin has a Remove button")
 	screen:click(remove.x, remove.y)
@@ -514,7 +514,7 @@ test.skipIf(not canRender)("keeps ticking and stepping services after a URL inst
 	local album = assert(library.albums[1])
 	App.services.library.current = library
 
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	App.navigator.page.state.installUrl = "https://example.test/ticked.lua"
 	screen:draw()
 	App:act({ type = "pluginsInstall", custom = true })
@@ -627,7 +627,7 @@ test.skipIf(not canRender)("imports a plugin bundle from the file picker", funct
 	App.layoutPlugin = screen.plugins.layout
 	App.window = screen.window
 	App.assets = screen.assets
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	screen:draw()
 
 	local importButton = assert(clickCentre(screen, "pluginPick"), "the Import file button is drawn")
@@ -658,7 +658,7 @@ test.it("installs a dropped .lua bundle while the Plugins page is open", functio
 	App.services.settings:save()
 	local source = path.join(configDirectory, "dropped.lua")
 	test.truthy(fs.write(source, bundle("dropped")))
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 
 	App:event({ name = "fileDrop", paths = { source } })
 	files.drain()
@@ -674,7 +674,7 @@ end)
 test.it("refuses a non-.lua file dropped on the Plugins page", function()
 	App.uiPlugin = nil
 	App:init({ scan = false })
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	local source = path.join(configDirectory, "notes.txt")
 	test.truthy(fs.write(source, "not a plugin"))
 	App:event({ name = "fileDrop", paths = { source } })

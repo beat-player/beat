@@ -5,6 +5,7 @@
 local bit = require("bit")
 local wonderland = require("wonderland")
 local elements = require("wonderland.element")
+local keymap = require("beat.app.services.keyboard.keymap")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local pointers, messages, handlers = elements.pointers, elements.messages, elements.handlers
@@ -75,6 +76,7 @@ local PASSED_OVER = { dismiss = "ground", keep = "panel", windowAction = "window
 
 ---@class beat.KeyNav
 ---@field app beat.App
+---@field keyboard beat.KeyboardService # Which key does what
 ---@field isShown boolean # Whether the ring is
 ---@field isLoose boolean # It is on the first thing there is, and nobody has put it there
 ---@field place beat.KeyNav.Place?
@@ -93,9 +95,10 @@ local KeyNav = {}
 KeyNav.__index = KeyNav
 
 ---@param app beat.App
+---@param keyboard beat.KeyboardService
 ---@return beat.KeyNav
-function KeyNav.new(app)
-	return setmetatable({ app = app, isShown = false, isLoose = false, places = {}, placeCount = 0, typed = "", count = "" }, KeyNav)
+function KeyNav.new(app, keyboard)
+	return setmetatable({ app = app, keyboard = keyboard, isShown = false, isLoose = false, places = {}, placeCount = 0, typed = "", count = "" }, KeyNav)
 end
 
 -- ── what there is ───────────────────────────────────────────────
@@ -637,22 +640,9 @@ end
 -- ── keys ────────────────────────────────────────────────────────
 
 ---@type table<string, beat.KeyNav.Way>
-local WAYS = { left = "left", right = "right", up = "up", down = "down", h = "left", j = "down", k = "up", l = "right" }
-
---- What a letter sends. A plugin's own keys come before these.
----@type table<string, beat.AnyMessage>
-local LETTERS = {
-	n = { type = "next" }, N = { type = "previous" }, p = { type = "togglePlay" }, s = { type = "shuffle" }, r = { type = "repeat" }, M = { type = "mute" },
-	[","] = { type = "seek", by = -5 }, ["."] = { type = "seek", by = 5 }, ["<"] = { type = "seek", by = -30 }, [">"] = { type = "seek", by = 30 },
-	H = { type = "back" }, L = { type = "forward" }, b = { type = "toggleSidebar" }, ["?"] = { type = "open", overlay = "keys" }
-}
---- And the second letter after a g.
----@type table<string, beat.AnyMessage>
-local PLACES = {
-	h = { type = "navigate", page = { kind = "home" } }, l = { type = "navigate", page = { kind = "library" } }, p = { type = "navigate", page = { kind = "playlists" } },
-	f = { type = "navigate", page = { kind = "folders" } }, s = { type = "navigate", page = { kind = "settings" } }, t = { type = "navigate", page = { kind = "themes" } },
-	n = { type = "open", overlay = "now_playing" }, q = { type = "toggleQueue" }, e = { type = "open", overlay = "equalizer" }
-}
+local WAYS = { left = "left", right = "right", up = "up", down = "down" }
+-- The ones that are as often as a number before them says.
+local REPEATED = { next = true, previous = true }
 
 ---@param template beat.AnyMessage
 ---@return beat.AnyMessage
@@ -670,6 +660,11 @@ function KeyNav:before(event)
 	local layout, window = app.layoutPlugin, app.window
 	if layout == nil or window == nil or app.navigator == nil then return false end
 	local key, modifiers = event.key, event.modifiers
+	-- The settings wait for a key to be pressed, whichever it is.
+	if self.keyboard:take(event) then
+		app:refresh()
+		return true
+	end
 	if key ~= "tab" and key ~= "down" then return false end
 	local field = layout:getFocusedId(window)
 	if key == "down" then
@@ -695,67 +690,127 @@ function KeyNav:before(event)
 	return true
 end
 
+--- Does what a key is for. Answers whether it did: what the ring is needed for does nothing without one.
+---@private
+---@param action string
+---@param count number
+---@return boolean
+function KeyNav:run(action, count)
+	local app = self.app
+	local way = WAYS[action]
+	if way ~= nil then return self:go(way, count) end
+	if action == "volumeUp" or action == "volumeDown" then
+		app:act({ type = "volume", value = math.max(0, math.min(1, app.services.settings.values.volume + (action == "volumeUp" and 0.05 or -0.05))) })
+	elseif action == "labels" then
+		self:showHints()
+	elseif action == "first" or action == "last" then
+		self:goToEnd(action == "last")
+	elseif action == "halfDown" or action == "halfUp" then
+		self:page(action == "halfDown" and 0.5 or -0.5)
+	elseif action == "queue" then
+		-- It is a panel of what is playing.
+		if app:overlay("now_playing") == nil then app:act({ type = "open", overlay = "now_playing" }) end
+		app:act({ type = "toggleQueue" })
+	elseif action == "press" or action == "menu" then
+		local target = self.isShown and self:current() or nil
+		if target == nil or not target.isSeen then return false end
+		self:press(target, action == "press" and 1 or 3)
+	elseif action == "remove" or action == "moveUp" or action == "moveDown" then
+		local target = self.isShown and self:current() or nil
+		local keys = target ~= nil and target.keys or nil
+		if keys == nil then return false end
+		if action == "remove" then
+			if keys.remove ~= nil then app:act(keys.remove) end
+		elseif keys.move ~= nil then
+			app:act(keys.move(action == "moveDown" and 1 or -1))
+		end
+	else
+		local message = assert(keymap.actions[action]).message
+		if message == nil then return false end
+		for _ = 1, REPEATED[action] and math.min(count, 50) or 1 do app:act(copyOf(message)) end
+	end
+	return true
+end
+
+--- Moves the ring, or the slider it is on.
+---@private
+---@param way beat.KeyNav.Way
+---@param count number
+---@return boolean
+function KeyNav:go(way, count)
+	local target = self.isShown and self:current() or nil
+	if target ~= nil and target.kind == "slider" then
+		local isSideways = way == "left" or way == "right"
+		local isAcross = target.right - target.left >= target.bottom - target.top
+		if isAcross == isSideways and self:slide(target, ((way == "right" or way == "down") and 1 or -1) * count) then return true end
+	end
+	self:move(way, count)
+	return true
+end
+
+--- Scrolls by a part of what is seen, down or up.
+---@private
+---@param by number
+function KeyNav:page(by)
+	local found = self:scan()
+	local from = self:current()
+	local pane = found ~= nil and (from ~= nil and self.isShown and from.pane or mainPane(found)) or nil
+	if pane == nil or pane.max <= 0 then return end
+	self:scrollTo(pane, pane.scroll + (pane.bottom - pane.top) * by)
+	self.awaited = "seen"
+	self.app:refresh()
+end
+
 --- A key nothing else took.
 ---@param event beat.AppEvent
 ---@return boolean # Whether it was for this
 function KeyNav:key(event)
 	local app = self.app
 	local key, modifiers = event.key --[[@as string]], event.modifiers
-	local hasCtrl, hasShift, hasAlt = modifiers ~= nil and modifiers.ctrl == true, modifiers ~= nil and modifiers.shift == true, modifiers ~= nil and modifiers.alt == true
-	if modifiers ~= nil and modifiers.super then return false end
-
+	local hasShift = modifiers ~= nil and modifiers.shift == true
 	if self.hints ~= nil then
-		if key:find("shift", 1, true) ~= nil then return true end
-		self:typeHint(key:lower(), hasShift)
+		if not keymap.isModifier(key) then self:typeHint(key:lower(), hasShift) end
 		return true
 	end
-	if hasAlt then
-		if key ~= "left" and key ~= "right" then return false end
-		app:act({ type = key == "left" and "back" or "forward" })
-		return true
-	end
+	if keymap.isModifier(key) then return false end
 
-	local hasLetters = app.services.settings.values.letterKeys ~= false
-	-- What is typed and not which key it is: a question mark is somewhere else on every keyboard.
-	local typed = event.text
-	local letter = typed ~= nil and #typed == 1 and typed:byte() > 32 and typed or #key == 1 and (hasShift and key:upper() or key) or nil
-	if hasCtrl then
-		if not hasLetters or key ~= "d" and key ~= "u" or hasShift then return false end
-		key = key == "d" and "half-down" or "half-up"
-		letter = nil
-	end
-
-	-- One that a plugin has is the plugin's.
-	if letter ~= nil and not hasShift and self.pending == nil and app.registry:keyMessage(key, false) ~= nil then return false end
-
-	local count = math.max(1, math.min(500, tonumber(self.count) or 1))
+	local map = self.keyboard.map
+	local written = keymap.written(event)
 	local pending = self.pending
-	if pending ~= nil and letter ~= nil then
+	local count = math.max(1, math.min(500, tonumber(self.count) or 1))
+	if pending ~= nil then
 		self.pending, self.count = nil, ""
-		if letter == "g" then
-			self:goToEnd(false)
-		elseif PLACES[letter] ~= nil then
+		local action = map.actions[pending .. " " .. written]
+		if action ~= nil then
+			-- Where it goes to is gone through by keys too.
 			self.isShown = true
-			-- The queue is a panel of what is playing.
-			if letter == "q" and app:overlay("now_playing") == nil then app:act(copyOf(assert(PLACES.n))) end
-			app:act(copyOf(PLACES[letter]))
+			self:run(action, count)
 		end
 		return true
 	end
-
-	local way = WAYS[key]
-	if way ~= nil and (#key > 1 or hasLetters and not hasShift) then
-		self.count = ""
-		local isSideways = way == "left" or way == "right"
-		if #key > 1 and isSideways and (not self.isShown or hasShift) then return false end
-		local target = self.isShown and self:current() or nil
-		if target ~= nil and target.kind == "slider" then
-			local isAcross = target.right - target.left >= target.bottom - target.top
-			if isAcross == isSideways and self:slide(target, ((way == "right" or way == "down") and 1 or -1) * count) then return true end
-		end
-		self:move(way, count)
+	if map.template.counts and written:find("^%d$") ~= nil and (written ~= "0" or self.count ~= "") then
+		self.count = (self.count .. written):sub(-3)
 		return true
-	elseif key == "return" and self.isShown then
+	end
+	self.count = ""
+
+	-- An arrow is the template's until there is a ring, and the ring's from then on.
+	local isArrow = WAYS[written] ~= nil
+	local action = map.actions[written]
+	if action ~= nil and not (isArrow and self.isShown) then
+		-- A plugin somebody added has asked for a key of its own, unless they gave it to something else themselves.
+		if self.keyboard:changed()[action] == nil and app.registry:hasOwnKey(written) then return false end
+		return self:run(action, count)
+	end
+	if map.starts[written] then
+		self.pending = written
+		return true
+	end
+	if isArrow then
+		-- Without one, those to the sides are for the song.
+		if not self.isShown and (written == "left" or written == "right") then return false end
+		return self:go(assert(WAYS[written]), count)
+	elseif written == "return" and self.isShown then
 		local target = self:current()
 		if target == nil then return false end
 		self.isLoose = false
@@ -763,58 +818,19 @@ function KeyNav:key(event)
 		if not target.isSeen then self:reveal(target) return true end
 		self:press(target, 1)
 		return true
-	elseif key == "menu" or key == "f10" and hasShift or letter == "m" and hasLetters then
-		local target = self.isShown and self:current() or nil
-		if target ~= nil and target.isSeen then self:press(target, 3) end
-		return target ~= nil
-	elseif (key == "delete" or (letter == "x" or letter == "J" or letter == "K") and hasLetters) and self.isShown then
-		local target = self:current()
-		local keys = target ~= nil and target.keys or nil
-		if keys == nil then return false end
-		if letter == "J" or letter == "K" then
-			if keys.move ~= nil then app:act(keys.move(letter == "J" and 1 or -1)) end
-		elseif keys.remove ~= nil then
-			app:act(keys.remove)
-		end
+	elseif written == "menu" or written == "shift+f10" then
+		return self:run("menu", 1)
+	elseif written == "escape" and self.isShown and map.hasArrows and #app.overlays == 0 then
+		self:pressed()
 		return true
-	elseif key == "page-down" or key == "page-up" or key == "half-down" or key == "half-up" then
-		local found = self:scan()
-		local from = self:current()
-		local pane = found ~= nil and (from ~= nil and self.isShown and from.pane or mainPane(found)) or nil
-		if pane == nil or pane.max <= 0 then return true end
-		local far = (pane.bottom - pane.top) * (key:sub(1, 4) == "half" and 0.5 or 0.9) * (key:sub(-4) == "down" and 1 or -1)
-		self:scrollTo(pane, pane.scroll + far)
-		self.awaited = "seen"
-		app:refresh()
+	elseif written == "page-down" or written == "page-up" then
+		self:page(written == "page-down" and 0.9 or -0.9)
 		return true
-	elseif key == "home" or key == "end" then
-		self:goToEnd(key == "end")
+	elseif written == "home" or written == "end" then
+		self:goToEnd(written == "end")
 		return true
 	end
-
-	if not hasLetters or letter == nil then return false end
-	if letter:find("%d") ~= nil and (letter ~= "0" or self.count ~= "") then
-		self.count = (self.count .. letter):sub(-3)
-		return true
-	end
-	self.count = ""
-	if letter == "g" then
-		self.pending = "g"
-	elseif letter == "G" then
-		self:goToEnd(true)
-	elseif letter == "f" then
-		self:showHints()
-	elseif letter == "o" and self.isShown then
-		local target = self:current()
-		if target ~= nil and target.isSeen then self:press(target, 1) end
-	elseif letter == "+" or letter == "=" or letter == "-" then
-		app:act({ type = "volume", value = math.max(0, math.min(1, app.services.settings.values.volume + (letter == "-" and -0.05 or 0.05))) })
-	elseif LETTERS[letter] ~= nil then
-		for _ = 1, letter:lower() == "n" and math.min(count, 50) or 1 do app:act(copyOf(LETTERS[letter])) end
-	else
-		return false
-	end
-	return true
+	return false
 end
 
 --- The pointer is in use.

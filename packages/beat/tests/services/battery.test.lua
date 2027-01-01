@@ -57,7 +57,7 @@ test.it("shows the three battery profiles on the settings page and marks the cho
 	---@type table<string, boolean>
 	local wanted = { ["Performance"] = true, ["Balanced"] = true, ["Battery saver"] = true }
 	---@class BatteryTest.PageState: beat.PageState
-	local state = {}
+	local state = { section = "general" }
 	---@type beat.PageInstance<BatteryTest.PageState>
 	local page = { kind = "settings", state = state }
 

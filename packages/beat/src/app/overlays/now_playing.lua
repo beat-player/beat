@@ -10,6 +10,7 @@ local spectrumBackground = require("beat.app.components.spectrum_background")
 local spinner = require("beat.app.components.spinner")
 local styles = require("beat.app.components.helpers.styles")
 local metrics = require("beat.app.components.helpers.metrics")
+local longText = require("beat.app.services.long_text")
 local measure = require("beat.app.components.helpers.measure")
 local popup = require("beat.app.components.popup")
 local playerBar = require("beat.app.components.chrome.player_bar")
@@ -410,6 +411,8 @@ end
 --- rebuilds it once, and the frames of one track reuse it.
 ---@class beat.NowPlayingSection
 ---@field width number
+---@field albumWidth number
+---@field artistWidth number
 ---@field mobile boolean
 ---@field albumItem beat.Album?
 ---@field artistName string?
@@ -461,6 +464,8 @@ local function sectionStyles(theme, app, mobile, width, album, artist, subtitleT
 
 	record = {
 		width = width,
+		albumWidth = albumWidth,
+		artistWidth = artistWidth,
 		mobile = mobile,
 		albumItem = album,
 		artistName = artist,
@@ -1082,17 +1087,13 @@ function nowPlaying.view(app, overlay, window, isArranged)
 			))
 		end
 		local textColumn = div():style(stage.textColumn):children(
-			text(track.title):style(section.title),
+			longText.view(app, track.title, section.title, section.width),
 			div():style(section.line):children(
-				text(album.title)
-					:style(section.album)
-					:hover(section.albumHover)
+				longText.view(app, album.title, section.album, section.albumWidth, section.albumHover)
 					:onClick(navigateAlbum(album)),
 				text("  ·  ")
 					:style(section.sep),
-				text(track.artist)
-					:style(section.artist)
-					:hover(section.artistHover)
+				longText.view(app, track.artist, section.artist, section.artistWidth, section.artistHover)
 					:onClick(navigateArtist(track.artistId))
 			)
 		)

@@ -120,6 +120,8 @@ local RECENT_PLAYLISTS = 3
 -- so a label does not pop on at a threshold.
 local LABEL_FADE = 24
 local ALPHA_STEPS = 8
+-- One that is longer than this is, in a wide font, is cut off rather than left out.
+local LONG = 90
 
 ---@param room number # The content box the label shares with its leading mark
 ---@param needed number # The leading mark, its gap and the label's ink
@@ -715,7 +717,7 @@ local function buildNav(nav, navHeight)
 		local used = 1
 		local ink = inkWidth(app, item.label, navMeasure, baseInk, smallLatin)
 		local room = navRoom - navIcon - navGap
-		local alpha = labelAlpha(navRoom, navIcon + navGap + ink)
+		local alpha = labelAlpha(navRoom, navIcon + navGap + math.min(ink, theme:px(LONG)))
 		if alpha > 0 then
 			local labelStyle = cache.of(ctx, navLabelStyle, "sidebarNavLabel", token, alpha, math.min(room, ink)) --[[@as wonderland.StyleBuilder]]
 			used = 2
@@ -849,7 +851,7 @@ local function buildPlaylists()
 		-- The create row's geometry is the playlist rows' height and artwork, so the two read as one
 		-- list: one record of builders per size and label opacity the rail comes to.
 		local createInk = inkWidth(app, "New playlist", createMeasure, types.sm, smallLatin)
-		local createAlpha = labelAlpha(playRoom, artSize + playGap + createInk)
+		local createAlpha = labelAlpha(playRoom, artSize + playGap + math.min(createInk, theme:px(LONG)))
 		local createWidth = math.min(playRoom - artSize - playGap, createInk)
 		local createSet = cache.of(
 			ctx,

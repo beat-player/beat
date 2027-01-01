@@ -401,7 +401,7 @@ test.skipIf(not canRender)("draws the tray setting at desktop and phone widths",
 	App:init({ scan = false })
 	App.services.settings.values.root = "/beat-fixtures"
 	---@type TrayTest.SettingsState
-	local settingsState = {}
+	local settingsState = { section = "general" }
 	---@type beat.PageInstance<TrayTest.SettingsState>
 	local settingsPage = { kind = "settings", state = settingsState }
 	App.navigator.page = settingsPage

@@ -21,6 +21,7 @@ local icon = require("beat-ui.icon")
 --- page module declares; the navigator's page and its history hold one without naming it.
 ---@class beat.PageInstance<S: beat.PageState = beat.PageState>
 ---@field kind string
+---@field section string? # Which part of it somebody went to
 ---@field id number?
 ---@field category "albums"|"artists"|"tracks"?
 ---@field by "genre"|"year"|"recent"? # Which of its albums the library shows
@@ -78,6 +79,13 @@ local icon = require("beat-ui.icon")
 ---@field height (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow, width: number, widget: beat.Widget): number)? # Nought when it has nothing to show
 ---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow, width: number, widget: beat.Widget, top: number): wonderland.Element?, number? # `top` is where on the page it is; it answers how tall it is too when it has no `height`
 
+--- What a page does with the search field at the top of the window.
+---@class beat.PageSearch
+---@field field string # What the field is called while it is this page's
+---@field placeholder string
+---@field value fun(app: beat.App, page: beat.PageInstance): string
+---@field typed fun(value: string): beat.AnyMessage
+
 ---@class beat.PageSurface
 ---@field key (fun(page: beat.PageKey): string)? # Which page this is, for scroll and for not navigating to itself; the kind when absent
 ---@field new (fun(app: beat.App, page: beat.PageInstance): beat.PageState?)? # The state a page starts with
@@ -88,6 +96,8 @@ local icon = require("beat-ui.icon")
 ---@field drop (fun(app: beat.App, page: beat.PageInstance, paths: string[]): boolean?)?
 ---@field dropHint (fun(app: beat.App, page: beat.PageInstance): beat.DropHint?)?
 ---@field view fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): wonderland.Element
+---@field again (fun(app: beat.App, page: beat.PageInstance, route: beat.Route))? # Somebody goes to it who is on it already, maybe to another part of it
+---@field search beat.PageSearch? # What the search field looks through while this page is open; the library otherwise
 ---@field prepare (fun(app: beat.App, page: beat.PageInstance, window: wonderland.RenderWindow): boolean)? # Before its parts are asked for anything in a frame; false where it has only something to say
 ---@field parts table<string, beat.PagePart?>? # What it is made of, for a skin that has those somewhere else
 ---@field layout beat.PlayerBarLayout? # Where they are without a skin
@@ -286,10 +296,12 @@ local icon = require("beat-ui.icon")
 ---@field width number # The inner width the view can use, in the same pixels as a window's width
 ---@field set fun(key: string, value: unknown): beat.AnyMessage
 
---- What a plugin asks the Plugins page to show under the installed list: a title, the values it
---- starts with, and the view and height of the card. The height is in the same pixels as `width`.
+--- A plugin's own section of the settings: its name there, the values it starts with, and the view
+--- and height of what is in it. The height is in the same pixels as `width`.
 ---@class beat.PluginSettingsDefinition
 ---@field title string?
+---@field icon string? # Before its name among the settings
+---@field keywords string? # Other words it is found by there
 ---@field defaults table<string, unknown>
 ---@field view fun(app: beat.App, ctx: beat.PluginSettingsContext): wonderland.Element
 ---@field height fun(app: beat.App, ctx: beat.PluginSettingsContext): number
@@ -298,6 +310,8 @@ local icon = require("beat-ui.icon")
 ---@class beat.PluginSettings
 ---@field plugin beat.Plugin
 ---@field title string
+---@field icon string
+---@field keywords string
 ---@field defaults table<string, unknown>
 ---@field view fun(app: beat.App, ctx: beat.PluginSettingsContext): wonderland.Element
 ---@field height fun(app: beat.App, ctx: beat.PluginSettingsContext): number
@@ -802,6 +816,14 @@ function Registry:keyMessage(key, ctrl)
 	return entry.message
 end
 
+--- Whether a plugin that is not one of beat's own has this key.
+---@param key string
+---@return boolean
+function Registry:hasOwnKey(key)
+	local entry = self.keys[key]
+	return entry ~= nil and not entry.plugin.disabled and not entry.plugin.builtin
+end
+
 ---@class beat.SearchButton
 ---@field icon string
 ---@field message beat.AnyMessage
@@ -886,7 +908,7 @@ function Registry:addNav(entry, plugin)
 	end
 end
 
---- The settings card a plugin asks the Plugins page to show. A plugin has one card; a second call
+--- The section of the settings a plugin asks for. A plugin has one; a second call
 --- is a mistake rather than a second card. The registration is remembered with the plugin so a
 --- failed setup takes the card back with everything else it registered.
 ---@param definition beat.PluginSettingsDefinition
@@ -914,6 +936,8 @@ function Registry:addSettings(definition, plugin)
 	local entry = {
 		plugin = plugin,
 		title = definition.title or plugin.name,
+		icon = type(definition.icon) == "string" and definition.icon or "viewGrid",
+		keywords = type(definition.keywords) == "string" and definition.keywords or "",
 		defaults = definition.defaults,
 		view = view,
 		height = height,
@@ -935,7 +959,7 @@ function Registry:addSettings(definition, plugin)
 	end
 end
 
---- The settings cards the Plugins page shows, in the order their plugins registered them. A plugin
+--- The sections of plugins in the settings, in the order their plugins registered them. A plugin
 --- that has been switched off is not there: its hooks are not called any more.
 ---@return beat.PluginSettings[]
 function Registry:settings()

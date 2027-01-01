@@ -70,7 +70,7 @@ end
 local function taskRow(app, ctx, task, width, height)
 	local theme = app.services.appearance.theme
 	local gap = theme:px(10)
-	local actionWidth = theme:px(76)
+	local actionWidth = math.max(ui.buttonWidth(ctx, "Dismiss", false, theme:px(76)), ui.buttonWidth(ctx, "Cancel"))
 	local actionHeight = theme:px(24)
 	local action
 	if task.state == "running" and task.cancel ~= nil then

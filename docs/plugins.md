@@ -56,7 +56,7 @@ return beat.plugin({
 	name = "my-plugin",
 	version = "0.1.0",
 	author = "Your Name",
-	description = "One line for the Plugins page",
+	description = "One line for the list of plugins",
 	requires = { core = "^1.0.0", library = "^1.0.0" }, -- optional plugin version gates
 	---@param handle beat.PluginHandle
 	setup = function(handle)
@@ -80,11 +80,11 @@ plugin whose requirement is missing or does not match is listed as "Doesn't fit"
 plugin is reported and its registrations are rolled back.
 
 An outside plugin that raises later is switched off until the next start, wherever its code was
-called from: a service, a page, an overlay, a settings card, a menu entry, a click handler or a
+called from: a service, a page, an overlay, its settings, a menu entry, a click handler or a
 canvas. beat goes on without it: its page says that it stopped working, a page or overlay it
 wrapped is the original again, and the error is in `beat.log`. A notification
 opens the error with its traceback and a button that copies both, and so do the plugin's page and its row
-on the Plugins page. A service
+among the plugins. A service
 whose `needs` names something this version of beat does not have is switched off the same way.
 
 An outside plugin must namespace its own services, message types, pages, overlays and nav ids
@@ -160,7 +160,7 @@ return Service
 ### Skins of other apps
 
 A plugin can teach beat to add skins made for something else. It puts a format into the `themeInstall` service, under what
-the names of such files end with. From then on they can be dropped, chosen and pasted as links on the Skins page:
+the names of such files end with. From then on they can be dropped, chosen and pasted as links where skins are added:
 
 ```lua
 handle.service("my-plugin:skins", {
@@ -195,6 +195,21 @@ An outside plugin registers `handle.page("my-plugin:search", "my-plugin.pages.se
 with wonderland and `require("beat-ui")` components using `app:ui(window)`. A page reads its
 library through `app.services.library`, sends messages with `app:act(...)`, and gets its own state
 from `new`.
+
+The search field at the top of the window looks through the library. A page can have it for itself while it is open, as the
+settings do:
+
+```lua
+page.search = {
+	field = "my-plugin:search", -- its name, for app:focusField
+	placeholder = "Search my plugin",
+	value = function(app, page) return page.state.query or "" end,
+	typed = function(value) return { type = "my-plugin:typed", custom = true, value = value } end
+}
+```
+
+`typed` is sent for every letter, and your page's `update` gets it. A skin can leave that field out, and a phone has none: draw one
+of your own there if you can't do without it.
 
 A skin can put things around a page, and arrange it when the page says what it is made of. `parts` has each by name, with a
 `label`, an `icon`, a `view(app, page, window, width, widget, top)` and a `height` with the same arguments but the last. A part
@@ -277,8 +292,8 @@ is required and must not be one the plugin has already used.
 ### `handle.key(key, message)`
 
 Sends a message when a key is pressed and no text field has the keyboard: `"v"`, or `"ctrl+m"` for one held
-with Ctrl. Beat's own keys cannot be taken, and neither can one that another plugin has. A [letter key](keys.md) is
-yours if you ask for it, but people who know vim will miss it.
+with Ctrl. The few keys beat always has, like Space and Esc, cannot be taken, and neither can one that another plugin has. Any
+of the [others](keys.md) is yours if you ask for it, unless someone has given it to something else themselves.
 
 What your page or panel has to click is reached with the keyboard without you doing anything. Something that only
 listens to `onMouseDown`, as a list with rows to drag does, says what the keys do with its `data`:
@@ -286,8 +301,8 @@ listens to `onMouseDown`, as a list with rows to drag does, says what the keys d
 ```lua
 div():data({
 	press = { type = "jumpTrack", trackId = track.id },           -- Enter
-	remove = { type = "queueRemove", index = index },             -- x or Delete
-	move = function(by) return { type = "queueMove", from = index, to = index + by } end -- J and K
+	remove = { type = "queueRemove", index = index },             -- Delete
+	move = function(by) return { type = "queueMove", from = index, to = index + by } end -- Alt+Up and Alt+Down
 })
 ```
 
@@ -323,8 +338,11 @@ track for one that is made from the cover, so don't keep it, or a color from it,
 
 ### `handle.settings(definition)`
 
-Asks the Plugins page to draw a card under the **Plugin Settings** section heading. `defaults`
-are merged into the plugin's saved values under `settings.json`'s `plugins[name]`. `view(app, ctx)` returns a
+Gives your plugin a section of its own in the settings, under beat's. People go there from the menu, or with the button in the list
+of plugins. It is called `title`, with the [icon](themes.md#icons) named `icon` before it. The search in the settings finds it by that, its
+description, and whatever else is in `keywords`. It can be as tall as you need.
+
+`defaults` are merged into the plugin's saved values under `settings.json`'s `plugins[name]`. `view(app, ctx)` returns a
 wonderland element and `height(app, ctx)` its height; `ctx` is
 `{ plugin, values, width, set(key, value) }`. `ctx.set` returns a `pluginSetting` message that saves
 the JSON value and redraws the page.
@@ -332,6 +350,8 @@ the JSON value and redraws the page.
 ```lua
 handle.settings({
 	title = "My plugin",
+	icon = "star",
+	keywords = "badges limit",
 	defaults = { showBadges = true, limit = 20 },
 	---@param app beat.App
 	---@param ctx beat.PluginSettingsContext
@@ -449,7 +469,7 @@ The built-in messages plugins most often send:
   `{ type = "open", overlay = "my-plugin:card", … }`, `{ type = "openURL", url = … }` is handled by
   the system service, and `{ type = "pluginSetting", plugin = name, key = key, value = value }`
   saves a plugin setting. A plugin can also emit `pluginEnabled` to switch a folder plugin on or
-  off for the next start, though the Plugins page normally does that.
+  off for the next start, though the list of plugins normally does that.
 
 ## Using the HTTP service
 
@@ -652,13 +672,10 @@ field.
 - **Removing:** **Remove** on an installed plugin deletes its file from the plugins folder and
   rebuilds the app without it.
 
-The Plugins page lists installed user plugins from the plugins folder with their name, version,
-state, description and **Remove**, and lists beat's own plugins above them with a switch for the
-optional built-ins. The **Add a plugin** card is separate from both lists; the folder's icon
-button with its **Open folder** label opens the plugins directory. Cards a plugin asks to show
-sit under the **Plugin Settings** section heading. A switch, like installing or removing, is
-applied when the app is rebuilt: the page offers a Restart button and marks the row "Needs
-restart" until then.
+**Settings, Plugins** lists the ones somebody installed with their version, description and **Remove**, and under them beat's own
+with a switch for each that it can do without. The rest are parts of beat and folded away at the end. One with settings has a
+button that goes to them. A switch, like installing or removing, is applied when the app is rebuilt: a Restart button is offered,
+and the row says "Needs restart" until then.
 
 ## Voice commands
 

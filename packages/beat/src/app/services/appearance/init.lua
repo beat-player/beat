@@ -102,6 +102,7 @@ local function themeFor(values, list)
 		press = values.press,
 		roundArtists = values.roundArtists,
 		trackArtists = values.trackArtists,
+		scrollText = values.scrollText,
 		compactLists = values.compactLists
 	})
 	-- A finger needs its room.
@@ -138,6 +139,7 @@ end
 ---@field compactLists fun(self: beat.AppearanceService, message: beat.CompactListsMessage)
 ---@field skinMobile fun(self: beat.AppearanceService, message: beat.SkinMobileMessage)
 ---@field trackArtists fun(self: beat.AppearanceService, message: beat.TrackArtistsMessage)
+---@field scrollText fun(self: beat.AppearanceService, message: beat.ScrollTextMessage)
 ---@field border fun(self: beat.AppearanceService, message: beat.BorderMessage)
 ---@field glass fun(self: beat.AppearanceService, message: beat.GlassMessage)
 ---@field glassPage fun(self: beat.AppearanceService, message: beat.GlassPageMessage)
@@ -382,7 +384,7 @@ end
 local CORNER_SIZES = { square = 0, soft = 1, round = 2 }
 
 --- What can be said of all of beat's own skins at once, from when that was asked on the skins page.
-local LOOK = { "roundness", "border", "font", "fontSize", "density", "picture", "pictureBlur", "glass", "glassPage", "glassTint", "coverPlay", "press", "roundArtists", "trackArtists", "compactLists" }
+local LOOK = { "roundness", "border", "font", "fontSize", "density", "picture", "pictureBlur", "glass", "glassPage", "glassTint", "coverPlay", "press", "roundArtists", "trackArtists", "scrollText", "compactLists" }
 
 --- Whether any of that is not as beat comes.
 ---@return boolean
@@ -487,6 +489,10 @@ Appearance.on = {
 	---@param self beat.AppearanceService
 	---@param message beat.TrackArtistsMessage
 	trackArtists = function(self, message) self:set("trackArtists", "trackArtists", message.value) end,
+
+	---@param self beat.AppearanceService
+	---@param message beat.ScrollTextMessage
+	scrollText = function(self, message) self:set("scrollText", "scrollText", message.value) end,
 
 	---@param self beat.AppearanceService
 	---@param message beat.DensityMessage

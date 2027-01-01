@@ -1,4 +1,4 @@
--- Installing and removing outside plugins: the Plugins page sends a link or a file name, and this
+-- Installing and removing outside plugins: the settings send a link or a file name, and this
 -- service downloads the bundle into the config directory's `plugins` folder or deletes it there.
 -- A plugin is only part of the app from its first frame, so a change is applied by building the app
 -- again -- the same restart the switch and the restart button use -- and the result is reported as

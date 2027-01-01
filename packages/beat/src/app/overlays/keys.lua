@@ -1,38 +1,47 @@
--- Every key there is, in one panel. With the letters off only what works without them is shown.
+-- Every key there is, in one panel: what the template that is on has, and what is always there.
 local wonderland = require("wonderland")
 local dialog = require("beat.app.components.dialog")
 local styles = require("beat.app.components.helpers.styles")
 local scrollBar = require("beat.app.components.helpers.scroll_bar")
+local keymap = require("beat.app.services.keyboard.keymap")
+local ui = require("beat-ui")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local LIST_KEY = "keys:list"
+---@type beat.NavigateMessage
+local CHANGE = { type = "navigate", page = { kind = "settings", section = "plugin:keyboard" } }
 
 ---@class beat.KeysOverlay.Group
 ---@field title string
----@field isLetters boolean? # Only with the letter keys on
 ---@field keys string[][]
 
----@type beat.KeysOverlay.Group[][]
-local COLUMNS = {
-	{
-		{ title = "Anywhere", keys = {
-			{ "Arrows", "Go to what is that way" }, { "Tab  Shift+Tab", "To the next, or the one before" }, { "Enter", "Press it" }, { "Shift+F10  Menu", "Its menu" }, { "Esc", "Close, or go back" },
-			{ "Alt+Left  Alt+Right", "Back and forward" }, { "PgUp  PgDn  Home  End", "Through the page" }, { "Space", "Play or pause" }, { "Ctrl+F", "Search" }, { "Ctrl+,", "Settings" }, { "Ctrl+Shift+S", "Skin editor" }
-		} },
-		{ title = "Going around", isLetters = true, keys = {
-			{ "h j k l", "Left, down, up, right" }, { "5 j", "Five times" }, { "f", "A label on everything; type one" }, { "o  m", "Press it, or its menu" }, { "x  J  K", "Remove or move, in the queue" }, { "gg  G", "First and last" }, { "Ctrl+D  Ctrl+U", "Half a page" }, { "/", "Search" }, { "H  L", "Back and forward" }
-		} }
-	},
-	{
-		{ title = "Music", isLetters = true, keys = {
-			{ "p", "Play or pause" }, { "n  N", "Next and previous" }, { ",  .", "Five seconds back and on" }, { "<  >", "Half a minute" }, { "-  +", "Volume" }, { "M", "Mute" }, { "s  r", "Shuffle and repeat" }, { "v", "Talk to beat" }
-		} },
-		{ title = "Go to", isLetters = true, keys = {
-			{ "g h", "Home" }, { "g l", "Library" }, { "g p", "Playlists" }, { "g f", "Folders" }, { "g n", "Now playing" }, { "g q", "Queue" }, { "g e", "Equalizer" }, { "g t", "Skins" }, { "g s", "Settings" }, { "b", "Sidebar" }, { "?", "These keys" }
-		} }
-	}
-}
+---@type beat.KeysOverlay.Group
+local ALWAYS = { title = "Always", keys = {
+	{ "Tab, Shift+Tab", "To the next, or the one before" }, { "Arrows", "To what is that way" }, { "Enter", "Press it" }, { "Shift+F10, Menu", "Its menu" }, { "Esc", "Close, or go back" }, { "Page Up, Page Down", "Through the page" }, { "Home, End", "To its start or end" }
+} }
+
+-- What the panel shows, until the keys are others.
+local shown ---@type { map: beat.Keymap, groups: beat.KeysOverlay.Group[] }?
+
+---@param map beat.Keymap
+---@return beat.KeysOverlay.Group[]
+local function groupsOf(map)
+	local known = shown
+	if known ~= nil and known.map == map then return known.groups end
+	local groups = { ALWAYS } ---@type beat.KeysOverlay.Group[]
+	for _, group in ipairs(keymap.groups) do
+		local lines = {} ---@type string[][]
+		for _, action in ipairs(group.actions) do
+			local names = {} ---@type string[]
+			for at, key in ipairs(map.keys[action.id] or {}) do names[at] = keymap.name(key) end
+			if #names > 0 then lines[#lines + 1] = { table.concat(names, ", "), action.label } end
+		end
+		if #lines > 0 then groups[#groups + 1] = { title = group.title, keys = lines } end
+	end
+	shown = { map = map, groups = groups }
+	return groups
+end
 
 ---@class beat.KeysOverlay.Styles
 ---@field title wonderland.StyleBuilder?
@@ -68,9 +77,10 @@ local keys = {
 	view = function(app, overlay, window)
 		local theme = app.services.appearance.theme
 		local state = overlay.state --[[@as beat.KeysState]]
-		local hasLetters = app.services.settings.values.letterKeys
-		local wide = math.min(hasLetters and 900 or 460, math.floor((window.width - theme:px(40)) / theme.scale))
-		local isPair = hasLetters and wide >= 640
+		local map = assert(app.services.keyboard).map
+		local groups = groupsOf(map)
+		local wide = math.min(900, math.floor((window.width - theme:px(40)) / theme.scale))
+		local isPair = wide >= 640
 		local body = dialog.new(app, window, wide, false)
 		local gap, rowHeight, titleHeight = theme:px(24), theme:px(24), theme:px(32)
 		local inner = body.inner - scrollBar.width(theme, 6)
@@ -86,30 +96,32 @@ local keys = {
 			kept.column = sty():column():w(across)
 		end
 		local columns, tallest, sum = {}, 0, 0 ---@type wonderland.Element[], number, number
-		for _, groups in ipairs(COLUMNS) do
-			local height, lines = 0, {} ---@type number, wonderland.Element[]
-			for _, group in ipairs(groups) do
-				if hasLetters or not group.isLetters then
-					lines[#lines + 1] = div():style(kept.heading):children(text(group.title):style(kept.title))
-					height += titleHeight
-					for _, line in ipairs(group.keys) do
-						lines[#lines + 1] = div():style(kept.row):children(text(assert(line[1])):style(kept.key), text(assert(line[2])):style(kept.what))
-						height += rowHeight
-					end
-				end
+		local whole = 0
+		for _, group in ipairs(groups) do whole += titleHeight + #group.keys * rowHeight end
+		local at = 1
+		for _ = 1, isPair and 2 or 1 do
+			local tall, lines = 0, {} ---@type number, wonderland.Element[]
+			-- The first has about half of them.
+			while groups[at] ~= nil and (#columns > 0 or not isPair or tall == 0 or tall + #assert(groups[at]).keys * rowHeight / 2 < whole / 2) do
+				local group = assert(groups[at])
+				lines[#lines + 1] = div():style(kept.heading):children(text(group.title):style(kept.title))
+				for _, line in ipairs(group.keys) do lines[#lines + 1] = div():style(kept.row):children(text(assert(line[1])):style(kept.key), text(assert(line[2])):style(kept.what)) end
+				tall += titleHeight + #group.keys * rowHeight
+				at += 1
 			end
-			if #lines > 0 then columns[#columns + 1] = div():style(kept.column):children(lines) end
-			tallest, sum = math.max(tallest, height), sum + height
+			columns[#columns + 1] = div():style(kept.column):children(lines)
+			tallest, sum = math.max(tallest, tall), sum + tall
 		end
 		local full = isPair and tallest or sum
-		local height = math.min(full, math.max(rowHeight * 4, window.height - theme:px(180)))
+		local height = math.min(full, math.max(rowHeight * 4, window.height - theme:px(230)))
 		state.scrollMax = math.max(0, full - height)
 		local offset = math.min(app.services.scroll:offset(LIST_KEY), state.scrollMax)
 		local box = sty():w(body.inner):h(height):gap(isPair and gap or 0)
 		local list = div():style(scrollBar.style(theme, isPair and box:row() or box:column(), 6, 32)):scroll(offset)
 			:onScroll(|by, to| -> { type = "scroll", key = LIST_KEY, max = state.scrollMax, by = by, to = to })
 		body:add(scrollBar.draw(theme, list):children(columns), height)
-		return body:view({ title = "Keys", closable = true })
+		local ctx = app:ui(window)
+		return body:view({ title = "Keys: " .. map.template.name, closable = true, actions = { ui.button(ctx, { label = "Change them", onClick = CHANGE, width = ui.buttonWidth(ctx, "Change them", false, theme:px(150)), key = "keys.change" }) } })
 	end
 }
 

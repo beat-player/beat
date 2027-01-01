@@ -18,8 +18,6 @@ local SAVE_DELAY = 0.6
 ---@field libraryView fun(self: beat.SettingsService, message: beat.LibraryViewMessage)
 ---@field toggleSidebar fun(self: beat.SettingsService, message: beat.ToggleSidebarMessage)
 ---@field minimizeToTray fun(self: beat.SettingsService, message: beat.MinimizeToTrayMessage)
----@field settingsLayout fun(self: beat.SettingsService, message: beat.SettingsLayoutMessage)
----@field letterKeys fun(self: beat.SettingsService, message: beat.LetterKeysMessage)
 ---@field batteryProfile fun(self: beat.SettingsService, message: beat.BatteryProfileMessage)
 ---@field pluginEnabled fun(self: beat.SettingsService, message: beat.PluginEnabledMessage)
 ---@field pluginSetting fun(self: beat.SettingsService, message: beat.PluginSettingMessage)
@@ -126,20 +124,6 @@ Settings.on = {
 	---@param message beat.MinimizeToTrayMessage
 	minimizeToTray = function(self, message)
 		self.values.minimizeToTray = message.value == true
-		self:changed()
-	end,
-
-	---@param self beat.SettingsService
-	---@param message beat.SettingsLayoutMessage
-	settingsLayout = function(self, message)
-		self.values.settingsLayout = message.value
-		self:changed()
-	end,
-
-	---@param self beat.SettingsService
-	---@param message beat.LetterKeysMessage
-	letterKeys = function(self, message)
-		self.values.letterKeys = message.value == true
 		self:changed()
 	end,
 

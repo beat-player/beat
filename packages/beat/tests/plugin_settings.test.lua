@@ -1,4 +1,4 @@
--- A plugin's own settings: the defaults its view starts from, the card the Plugins page draws,
+-- A plugin's own settings: the defaults its view starts from, its section of the settings,
 -- and the message that changes one value and saves it. The app is built with the plugin supplied,
 -- so nothing here reads the person's plugins folder.
 require("tests.support.sandbox")
@@ -230,16 +230,17 @@ test.skipIf(not canRender)("draws a plugin's settings card and its set message c
 	App:init({ scan = false, plugins = { settingsPlugin() } })
 	App.services.settings.values.root = "/beat-fixtures"
 	---@class PluginSettingsTest.PageState: beat.PageState
+	---@field section string?
 	---@type PluginSettingsTest.PageState
 	local pluginsState = {}
 	---@type beat.PageInstance<PluginSettingsTest.PageState>
-	local pluginsPage = { kind = "plugins", state = pluginsState }
+	local pluginsPage = { kind = "settings", state = pluginsState }
 	App.navigator.page = pluginsPage
+	pluginsState.section = "plugins"
 
 	local rendered = screen(1200, 760)
 	rendered:draw()
 
-	test.truthy(hasText(rendered, "Tester settings"), "the card's title is on the page")
 	test.truthy(hasText(rendered, "Built-in"), "the built-in section is on the page")
 	test.truthy(hasText(rendered, "Installed plugins"), "the installed section is on the page")
 	test.truthy(hasText(rendered, "Add a plugin"), "the Add a plugin card is on the page")
@@ -248,16 +249,16 @@ test.skipIf(not canRender)("draws a plugin's settings card and its set message c
 	test.truthy(hasText(rendered, "Open folder"), "the plugins folder button is in the card")
 	test.falsy(hasText(rendered, "Drop to install plugin"), "the card has no static drop target")
 	test.truthy(hasText(rendered, "Plugins folder"), "the plugins folder row is in the card")
-	test.truthy(hasText(rendered, "Plugin Settings"), "the settings section has its own heading")
-	test.truthy(hasText(rendered, "ratings"), "the built-in ratings plugin is listed")
+	test.truthy(hasText(rendered, "Ratings"), "the built-in ratings plugin is listed")
 	test.truthy(hasText(rendered, "Stars on tracks and albums"), "with its one-line description")
-	test.truthy(hasText(rendered, "Volume 1"), "the plugin's view is on the card")
 	local addTop = textTop(rendered, "Add a plugin")
 	local installedTop = textTop(rendered, "Installed plugins")
-	test.truthy(addTop ~= nil and installedTop ~= nil and addTop < installedTop, "Add a plugin sits above the installed list")
-	local settingsTop = textTop(rendered, "Plugin Settings")
-	local cardTop = textTop(rendered, "Tester settings")
-	test.truthy(settingsTop ~= nil and cardTop ~= nil and settingsTop < cardTop, "the card starts under the Plugin Settings heading")
+	test.truthy(addTop ~= nil and installedTop ~= nil and installedTop < addTop, "what somebody added comes first")
+	test.falsy(hasText(rendered, "Volume 1"), "its settings are not in the list")
+	pluginsState.section = "plugin:tester"
+	rendered:draw()
+	test.truthy(hasText(rendered, "Tester settings"), "the section is called what the plugin says")
+	test.truthy(hasText(rendered, "Volume 1"), "the plugin's view is in it")
 	local ctx = seen --[[@as beat.PluginSettingsContext]]
 	if ctx == nil then error("the card was not drawn") end
 	test.equal(ctx.plugin, "tester")

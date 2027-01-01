@@ -71,7 +71,7 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon, isDrawn)
 		hoverBorder = ctx:color("border")
 	end
 
-	local pad = ctx:px(16)
+	local pad = 0
 	local stroke = ctx:stroke("buttons")
 	local radius = ctx:radius("sm", "buttons")
 	local base = sty():h(height):pad(0, pad, 0, pad):row():align("center"):justify("center"):gap(gap):radius(radius)
@@ -100,6 +100,38 @@ local function buttonStyles(ctx, variant, height, width, gap, hasIcon, isDrawn)
 	}
 end
 
+-- What is left at the sides of a label that hardly fits.
+local LEAST_PAD = 6
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function labelStyle(ctx) return ctx:s():text(ctx:type("sm")):weight("bold") end
+
+---@param ctx beat.ui.Context
+---@param label string
+---@return number
+local function labelWidth(ctx, label)
+	local size = ctx:type("sm")
+	local measured = ctx.measure ~= nil and ctx.measure(label, cache.of(ctx, labelStyle, "buttonLabel") --[[@as wonderland.StyleBuilder]]) or nil
+	return math.ceil(measured or measure.estimate(label, size, 0.5))
+end
+
+--- How wide a button is for what it says, in the font it is said in.
+---@param ctx beat.ui.Context
+---@param label string
+---@param hasIcon boolean?
+---@param least number?
+---@return number
+function button.width(ctx, label, hasIcon, least)
+	return math.max(least or 0, labelWidth(ctx, label) + ctx:px(14) * 2 + (hasIcon and ctx:px(16 + 6) or 0))
+end
+
+---@param ctx beat.ui.Context
+---@param colour string
+---@param room number
+---@return wonderland.StyleBuilder
+local function cutStyle(ctx, colour, room) return ctx:s():w(room):text(ctx:type("sm")):weight("bold"):fg(colour):ellipsis() end
+
 ---@param ctx beat.ui.Context
 ---@param props beat.ui.ButtonProps
 ---@return wonderland.Element
@@ -108,9 +140,8 @@ function button.view(ctx, props)
 	local variant = props.variant or "secondary"
 	if variant ~= "primary" and variant ~= "quiet" and variant ~= "danger" then variant = "secondary" end
 	local gap = ctx:px(6)
-	local labelWidth = measure.estimate(props.label, ctx:type("sm"), 0.5)
-	local autoWidth = labelWidth + ctx:px(16) * 2 + (props.icon ~= nil and (ctx:px(16) + gap) or 0)
-	local width = props.width or autoWidth
+	local own = labelWidth(ctx, props.label)
+	local width = props.width or own + ctx:px(16) * 2 + (props.icon ~= nil and (ctx:px(16) + gap) or 0)
 
 	local look = variant ~= "quiet" and ctx:edge(variant == "primary" and "primary" or "buttons") or nil
 	local styles = cache.of(ctx, buttonStyles, "button", variant, height, width, gap, props.icon ~= nil, look?.picture ~= nil) --[[@as beat.ui.ButtonStyles]]
@@ -127,7 +158,11 @@ function button.view(ctx, props)
 	if props.icon ~= nil then
 		element:children(icon.glyph(ctx, props.icon, ctx:px(16), styles.colour))
 	end
-	return element:children(text(props.label):style(styles.label))
+	local room = width - ctx:px(LEAST_PAD) * 2 - (props.icon ~= nil and ctx:px(16) + gap or 0)
+	if own <= room then return element:children(text(props.label):style(styles.label)) end
+	-- It stays inside of the button, whatever font a skin has.
+	local cut = cache.of(ctx, cutStyle, "buttonCut", styles.colour, room) --[[@as wonderland.StyleBuilder]]
+	return element:children(ctx.line ~= nil and ctx.line(props.label, cut, room) or text(props.label):style(cut))
 end
 
-return { view = button.view }
+return { view = button.view, width = button.width }

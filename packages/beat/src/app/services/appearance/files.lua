@@ -43,6 +43,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field glassTint number? # How soft the blur is, in percent
 ---@field roundArtists boolean?
 ---@field trackArtists boolean?
+---@field scrollText boolean?
 ---@field compactLists boolean?
 ---@field mobile boolean? # False for one that isn't for phones, nor for a window that is as narrow as one
 ---@field icons string? # The folder its icons are in, in the one of the themes
@@ -329,7 +330,7 @@ function files.from(id, name, data)
 			if made[key] == nil then wrong('"' .. key .. '" should be a number') end
 		end
 	end
-	for _, key in ipairs({ "roundArtists", "trackArtists", "compactLists", "playButtons", "iconTint", "mobile", "titleBar" }) do
+	for _, key in ipairs({ "roundArtists", "trackArtists", "scrollText", "compactLists", "playButtons", "iconTint", "mobile", "titleBar" }) do
 		local value = data[key]
 		if type(value) == "boolean" then made[key] = value elseif value ~= nil then wrong('"' .. key .. '" should be true or false') end
 	end
@@ -565,6 +566,7 @@ function files.create(from, accent, scale, said)
 		'	"sidebar": ' .. from.sidebar .. ",",
 		'	"roundArtists": ' .. tostring(from.roundArtists) .. ",",
 		'	"trackArtists": ' .. tostring(from.trackArtists) .. ",",
+		'	"scrollText": ' .. tostring(from.scrollText) .. ",",
 		'	"compactLists": ' .. tostring(from.compactLists) .. ",",
 		'	"playButtons": ' .. tostring(from.coverPlay) .. ",",
 		'	"mobile": ' .. tostring(not from.isDesktop) .. ",",

@@ -1,9 +1,8 @@
--- The themes page: every theme as a small picture of the app wearing it, when it turns by itself, what
--- there is to change about the one that is on, and the ways to get someone else's.
+-- How beat looks, among the settings: every skin in a list, beside a picture of beat in the one that is pointed at, when
+-- it turns by itself, what there is to change about the one that is on, and the ways to get someone else's.
 local wonderland = require("wonderland")
 local fs = require("fs")
 local ui = require("beat-ui")
-local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
 local settingsList = require("beat.app.components.settings_list")
 local slider = require("beat.app.components.slider")
@@ -15,6 +14,8 @@ local themeModule = require("beat.app.services.appearance.theme")
 local ThemeInstall = require("beat.app.services.appearance.theme_install")
 local platform = require("beat.platform")
 local pointerOff = require("beat.app.components.helpers.pointer_off")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
+local sections = require("beat.app.pages.settings.sections")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -34,13 +35,17 @@ local NEW = { type = "editSkin", isNew = true }
 local RESET_LOOK = { type = "resetLook" }
 ---@type beat.OpenThemesMessage
 local OPEN_FOLDER = { type = "openThemes" }
-local BACK = { type = "navigate", page = { kind = "settings" } }
 ---@type beat.CustomMessage
 local NAMED = { type = "themesNamed", custom = true }
 local CUSTOM_ACCENT = { type = "open", overlay = "accent_picker" }
 
--- About how wide each skin is in the line of them.
-local CARD_WIDTH = 150
+-- The list of skins, and how it is scrolled.
+local LIST_KEY = "skins:list"
+local LIST_WIDTH, LIST_ROW, LIST_HEADING, LIST_HEIGHT = 290, 54, 36, 430
+-- How tall a picture of beat is for its width.
+local SHAPE = 0.64
+-- From this on there is a picture beside it.
+local BESIDE = 600
 
 -- How finely the time a theme turns at is dragged, and the least there is of either, in minutes.
 local TIME_STEP = 15
@@ -98,11 +103,8 @@ end
 -- The field a theme's name is typed in, in the place of the name.
 local NAME_FIELD = "themeName"
 
----@type beat.PageSurface
+---@class beat.pages.AppearancePart
 local themes = {}
-
----@return beat.Route
-function themes.restore() return { kind = "themes" } end
 
 local THEME_DROP = { icon = "add", title = "Drop a skin or a picture", copy = "A skin is added, and a picture goes behind the window" }
 
@@ -129,13 +131,8 @@ end
 ---@field url string # What the link field holds
 ---@field naming string? # The theme whose name is being typed in place
 ---@field name string? # And what is typed, which may not be a name yet
----@field first number? # Which skin the line of them begins with, once it was moved
+---@field listed string? # The skin the list was last scrolled to
 ---@field over string? # The theme the pointer is on, until `pointer_off.lua` says it has left
-
----@return beat.ThemesState
-function themes.new()
-	return { url = "" }
-end
 
 ---@class beat.pages.ThemesHandlers
 ---@field url fun(value: string)
@@ -214,8 +211,8 @@ function themes.update(app, page, message)
 		app:refresh()
 		return true
 	end
-	if message.type == "themesTurn" then
-		state.first = message.to
+	if message.type == "scroll" and message.key == LIST_KEY then
+		app.serviceCollection:handle(message)
 		app:refresh()
 		return true
 	end
@@ -284,129 +281,222 @@ local function nameView(kit, card, width)
 	return line
 end
 
---- The skin that is on, and the way into changing it, which is what someone comes here for.
+--- What can be done with the skin that is on.
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
+---@param width number
+---@param height number
 ---@return wonderland.Element
----@return number height
-local function current(kit, card)
-	local app, theme, ctx = kit.app, kit.theme, kit.ctx
-	local file = app.services.appearance.file
-	local isOwn = file ~= nil and file.plugin == nil
-	local pad, gap, stroke = theme:px(18), theme:px(22), theme:stroke("cards")
-	local inside = kit.column - pad * 2 - stroke * 2
-	local width = ctx.mobile and theme:px(120) or math.min(theme:px(260), math.floor(inside * 0.4))
-	local picture, tall = themePicture.view(theme, card.look, width, false)
-	local words = inside - width - gap
-	local high = theme:px(44)
-
-	local buttons = div():style(sty():row():w(words):h(high):gap(theme:px(8)):align("center"))
+local function buttonsView(kit, card, width, height)
+	local theme, ctx = kit.theme, kit.ctx
+	local gap = theme:px(8)
+	local buttons = div():style(sty():row():w(width):h(height):gap(gap):align("center"))
+	local left = width
+	---@param label string
+	---@param message beat.AnyMessage
+	---@param variant "primary"|"secondary"|"quiet"
+	---@param key string
+	---@param icon string?
+	local function add(label, message, variant, key, icon)
+		local wide = ui.buttonWidth(ctx, label, icon ~= nil, theme:px(84))
+		if wide > left then return end
+		left -= wide + gap
+		buttons:children(ui.button(ctx, { label = label, icon = icon, variant = variant, onClick = message, height = height, width = wide, key = key }))
+	end
 	if ctx.mobile then
-		buttons:children(ui.button(ctx, { label = isOwn and "New skin" or "Make a copy", onClick = CREATE, height = high, width = math.min(words - (isOwn and theme:px(92) or 0), theme:px(150)) }))
+		add(card.own and "New skin" or "Make a copy", CREATE, "secondary", "themes.copy")
 	else
-		buttons:children(ui.button(ctx, { label = isOwn and "Edit skin" or "Copy and edit", icon = "edit", variant = "primary", onClick = EDIT, height = high, width = theme:px(170), key = "themes.edit" }))
-		if isOwn and words > theme:px(520) then
-			buttons:children(text("Ctrl+Shift+S, from anywhere"):style(theme:s():text(theme:type("sm")):fg(theme:color("faint"))))
-		end
+		add(card.own and "Edit skin" or "Copy and edit", EDIT, "primary", "themes.edit", "edit")
+		if card.own and not platform.web then add("Share", SHARE, "secondary", "themes.share") end
 	end
-	if isOwn then
-		if not ctx.mobile and not platform.web then
-			buttons:children(ui.button(ctx, { label = "Share", onClick = SHARE, height = high, width = theme:px(84), key = "themes.share" }))
-		end
-		buttons:children(ui.button(ctx, { label = "Remove", variant = "quiet", onClick = { type = "open", overlay = "theme_delete", theme = card.id }, height = high, width = theme:px(84), key = "themes.remove" }))
-	end
-	-- What is wrong with its file, if anything is.
-	local line = card.note ~= nil and math.ceil(theme:type("sm") * 1.4) or 0
-	local content = theme:px(36) + line + theme:px(16) + high
-	local inner = math.max(tall, content)
-	local height = inner + pad * 2 + stroke * 2
-	local box = theme:fill(sty():row():w(kit.column):h(height):pad(pad):gap(gap):align("center"):radius(theme:radius("md", "cards")), "surface")
-		:border(stroke, theme:color("border"))
-	return ui.edge(div():style(box), theme:edge("cards")):children(
-		picture,
-		div():style(sty():column():w(words):h(content)):children(
-			nameView(kit, card, words),
-			div():style(sty():h(line + theme:px(16))):children(text(card.note or ""):style(theme:s():w(words):text(theme:type("sm")):fg(theme:color("danger")):ellipsis())),
-			buttons
-		)
-	), height
+	if card.own then add("Remove", { type = "open", overlay = "theme_delete", theme = card.id }, "quiet", "themes.remove") end
+	return buttons
 end
 
---- One of the skins to change to.
+--- Beat in a skin: as it looked when that was on, or drawn from its colors until it was.
+---@param kit beat.pages.ThemesKit
+---@param card beat.components.ThemeChoice
+---@param width number
+---@param height number
+---@return wonderland.Element
+local function previewView(kit, card, width, height)
+	local theme = kit.theme
+	local picture = kit.app.services.skinPreviews:of(card.id)
+	local radius = theme:radius("sm", "cards")
+	if picture ~= nil then
+		return div():style(sty():size(width, height):radius(radius):border(theme:stroke("cards"), theme:color("border"))):canvas(|canvas| -> canvas:image(picture, 0, 0, canvas.width, canvas.height))
+	end
+	local drawn, drawnHeight = themePicture.view(theme, card.look, math.min(width, math.floor(height / 0.62)), false)
+	return div():style(sty():row():w(width):h(height):align("center"):justify("center")):children(div():style(sty():h(drawnHeight)):children(drawn))
+end
+
+-- The line between those somebody has and those beat comes with.
+---@class beat.pages.ThemesLine
+---@field top number
+---@field height number
+---@field title string?
+---@field card beat.components.ThemeChoice?
+
+---@param theme beat.Theme
+---@param cards beat.components.ThemeChoice[]
+---@return beat.pages.ThemesLine[]
+---@return number height
+local function linesOf(theme, cards)
+	local lines, top = {}, 0 ---@type beat.pages.ThemesLine[], number
+	---@param title string
+	---@param isOne fun(card: beat.components.ThemeChoice): boolean
+	local function add(title, isOne)
+		local found = {} ---@type beat.components.ThemeChoice[]
+		for _, card in ipairs(cards) do
+			if isOne(card) then found[#found + 1] = card end
+		end
+		if #found == 0 then return end
+		table.sort(found, |a, b| -> a.name:lower() < b.name:lower())
+		lines[#lines + 1] = { top = top, height = theme:px(LIST_HEADING), title = title }
+		top += theme:px(LIST_HEADING)
+		for _, card in ipairs(found) do
+			lines[#lines + 1] = { top = top, height = theme:px(LIST_ROW), card = card }
+			top += theme:px(LIST_ROW)
+		end
+	end
+	local given = {} ---@type table<string, boolean>
+	for _, name in ipairs(themeModule.builtIn()) do given[name] = true end
+	add("Yours", |card| -> card.own == true)
+	add("From plugins", |card| -> card.own ~= true and not given[card.id])
+	add("From beat", |card| -> given[card.id] == true)
+	return lines, top
+end
+
+--- A skin in the list: a press turns it on.
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
 ---@param width number
 ---@return wonderland.Element
----@return number height
-local function cardView(kit, card, width)
+local function rowView(kit, card, width)
 	local theme = kit.theme
 	local isOn = theme.name == card.id
-	local row = theme:px(28)
-	local picture, pictureHeight = themePicture.view(theme, card.look, width, isOn)
-	local height = pictureHeight + row
-	local element = div()
-		:style(sty():column():w(width):h(height)):hover(sty():column():w(width):h(height):bright(1.06))
-		:onClick({ type = "theme", name = card.id }):onMouseMove(handlersFor(kit.app).over(card.id))
-		:children(picture, div():style(sty():row():w(width):h(row):align("center")):children(
-			text(card.name):style(theme:s():w(width):pad(0, 0, 0, theme:px(2)):text(theme:type("sm")):weight("semibold")
-				:fg(theme:color(card.note ~= nil and "danger" or isOn and "text" or "muted")):ellipsis())
-		))
-	element:onContextMenu({ type = "open", overlay = "menu", menu = "skin", theme = card.id })
-	-- Straight into it, without going by the top of the page.
-	if kit.over == card.id and not kit.ctx.mobile then
-		local size, inset = theme:px(30), theme:px(6)
-		element:children(div():style(sty():size(size, size):offset(width - size - inset, inset):radius(theme:radius("circle")):bg(theme:color("accent")):align("center"):justify("center"))
-			:onClick({ type = "editSkin", id = card.id }):children(ui.icon(kit.ctx, { name = "edit", size = theme:px(16), colour = theme.accentInk })))
+	local pad, gap, height, thumb = theme:px(10), theme:px(12), theme:px(LIST_ROW), theme:px(56)
+	local words = width - pad * 2 - thumb - gap - (isOn and theme:px(18) + gap or 0)
+	---@param fill string?
+	local function look(fill)
+		local made = sty():row():w(width):h(height):pad(0, pad, 0, pad):gap(gap):align("center"):radius(theme:radius("sm", "rows"))
+		return fill ~= nil and made:bg(fill) or made
 	end
-	return element, height
+	local about = card.note or (card.tags ~= nil and card.own and table.concat(card.tags, ", ")) or nil
+	local names = div():style(sty():column():w(words):h(height):justify("center")):children(
+		text(card.name):style(theme:s():w(words):text(theme:type("base")):weight(isOn and "bold" or "medium"):fg(theme:color("text")):ellipsis())
+	)
+	if about ~= nil then names:children(text(about):style(theme:s():w(words):text(theme:type("xs")):fg(theme:color(card.note ~= nil and "danger" or "muted")):ellipsis())) end
+	local row = div():style(look(isOn and theme:color("accent", 0.14) or nil)):hover(look(isOn and theme:color("accent", 0.2) or theme:color("hover")))
+		:onClick({ type = "theme", name = card.id }):onMouseMove(handlersFor(kit.app).over(card.id)):onContextMenu({ type = "open", overlay = "menu", menu = "skin", theme = card.id })
+		:children((themePicture.view(theme, card.look, thumb, false)), names)
+	if isOn then row:children(ui.icon(kit.ctx, { name = "check", size = theme:px(18), colour = theme:color("accent") })) end
+	return row
 end
 
---- Every skin in one line, as many at once as there is room for.
+--- All the skins under each other, in a box of its own, however many there are: only the ones that are seen are made.
 ---@param kit beat.pages.ThemesKit
+---@param page beat.PageInstance
 ---@param cards beat.components.ThemeChoice[]
----@param first number? # Where the line was moved to
+---@param width number
+---@param height number
+---@return wonderland.Element
+local function listView(kit, page, cards, width, height)
+	local theme, scroll = kit.theme, kit.app.services.scroll
+	local lines, total = linesOf(theme, cards)
+	local most = math.max(0, total - height)
+	scroll:setLimit(LIST_KEY, most)
+	if page.state.listed ~= theme.name then
+		-- The one that is on is in sight, when this is opened and when it is another.
+		for _, line in ipairs(lines) do
+			local card = line.card
+			if card ~= nil and card.id == theme.name then
+				local offset = scroll:offset(LIST_KEY)
+				if page.state.listed == nil or line.top < offset or line.top + line.height > offset + height then
+					scroll.offsets[LIST_KEY], scroll.targets[LIST_KEY] = math.max(0, math.min(most, line.top - (height - line.height) / 2)), nil
+				end
+			end
+		end
+		page.state.listed = theme.name
+	end
+	local offset = math.min(most, scroll:offset(LIST_KEY))
+	local inner = width - (most > 0 and scrollBar.width(theme, 6) or 0)
+	local list = div():style(sty():column():w(inner):h(total))
+	local first, last = nil, 0 ---@type number?, number
+	for _, line in ipairs(lines) do
+		if line.top + line.height > offset - height * 0.5 and line.top < offset + height * 1.5 then
+			if first == nil then
+				first = line.top
+				if line.top > 0 then list:children(div():style(sty():w(inner):h(line.top))) end
+			end
+			last = line.top + line.height
+			if line.card ~= nil then
+				list:children(rowView(kit, line.card, inner))
+			else
+				list:children(div():style(sty():row():w(inner):h(line.height):pad(0, 0, theme:px(6), theme:px(10)):align("end")):children(
+					text(assert(line.title)):style(theme:s():text(theme:type("sm")):weight("bold"):fg(theme:color("muted")))
+				))
+			end
+		end
+	end
+	if last < total then list:children(div():style(sty():w(inner):h(total - last))) end
+	local box = scrollBar.style(theme, sty():column():w(width):h(height), 6, 32)
+	return scrollBar.draw(theme, div():style(box):scroll(offset):onScroll(|by, to| -> { type = "scroll", key = LIST_KEY, max = most, by = by, to = to })):children(list)
+end
+
+--- The list of skins, and beat in one of them: the one that is on, or whichever the pointer is over.
+---@param kit beat.pages.ThemesKit
+---@param page beat.PageInstance
+---@param cards beat.components.ThemeChoice[]
+---@param window wonderland.RenderWindow
 ---@return wonderland.Element
 ---@return number height
-local function shelf(kit, cards, first)
-	local theme, width = kit.theme, kit.column
-	local gap, head = theme:px(14), theme:px(34)
-	local count = math.max(2, math.floor((width + gap) / (theme:px(CARD_WIDTH) + gap)))
-	local cell = math.floor((width - gap * (count - 1)) / count)
-	local last = math.max(1, #cards - count + 1)
-	if first == nil then
-		-- Where the one that is on is seen, as near the start as that is.
-		first = 1
-		for at, card in ipairs(cards) do
-			if card.id == theme.name and at > count then first = at - count + 1 end
+local function browser(kit, page, cards, window)
+	local theme, column = kit.theme, kit.column
+	local pad, stroke = theme:px(10), theme:stroke("cards")
+	local isBeside = column >= theme:px(BESIDE)
+	local height = math.min(theme:px(LIST_HEIGHT), math.max(theme:px(300), window.height * (isBeside and 0.62 or 0.5)))
+	local _, total = linesOf(theme, cards)
+	if not isBeside then height = math.min(height, total + (pad + stroke) * 2) end
+	height = math.floor(height)
+	local tall = height - (pad + stroke) * 2
+	local listWidth = isBeside and theme:px(LIST_WIDTH) or column - (pad + stroke) * 2
+	local box = theme:fill(sty():row():w(column):h(height):pad(pad):gap(theme:px(18)):radius(theme:radius("md", "cards")), "surface"):border(stroke, theme:color("border"))
+	local panel = ui.edge(div():style(box), theme:edge("cards")):children(listView(kit, page, cards, listWidth, tall))
+	local on, seen = nil, nil ---@type beat.components.ThemeChoice?, beat.components.ThemeChoice?
+	for _, card in ipairs(cards) do
+		if card.id == theme.name then on = card end
+		if card.id == kit.over then seen = card end
+	end
+	if not isBeside or on == nil then return panel, height end
+
+	local card = seen or on
+	local width = column - (pad + stroke) * 2 - theme:px(18) - listWidth
+	local nameHeight, buttons, gap = theme:px(36), theme:px(40), theme:px(10)
+	local seenHeight = math.floor(math.min(tall - nameHeight - buttons - gap * 2, width * SHAPE))
+	local seenWidth = math.floor(seenHeight / SHAPE)
+	local name = nameView(kit, card, width)
+	local under = card == on and buttonsView(kit, on, width, buttons)
+		or div():style(sty():row():w(width):h(buttons):align("center")):children(text(card.note or "Click to use it"):style(theme:s():w(width):text(theme:type("sm")):fg(theme:color(card.note ~= nil and "danger" or "muted")):ellipsis()))
+	panel:children(div():style(sty():column():w(width):h(tall):gap(gap):justify("center")):children(previewView(kit, card, seenWidth, seenHeight), name, under))
+	return panel, height
+end
+
+--- The skins a search finds, each to be turned on where it is.
+---@param app beat.App
+---@param query string
+---@param column number
+---@return beat.components.SettingsItem[]
+function themes.matching(app, query, column)
+	local theme = app.services.appearance.theme
+	local rows, width = {}, theme:px(64) ---@type beat.components.SettingsItem[], number
+	for _, card in ipairs(themePicture.choices(app)) do
+		if #rows < 12 and sections.isMatch(query, "skin " .. card.name .. " " .. table.concat(card.tags or {}, " ")) then
+			local picture, height = themePicture.view(theme, card.look, width, theme.name == card.id)
+			rows[#rows + 1] = settingsList.row(app, { label = card.name, description = theme.name == card.id and "On" or nil, width = column, onClick = { type = "theme", name = card.id }, control = picture, controlWidth = width, controlHeight = height })
 		end
 	end
-	first = math.max(1, math.min(last, first))
-
-	local line, tall = div(), 0
-	local shown = {} ---@type wonderland.Element[]
-	for at = first, math.min(#cards, first + count - 1) do
-		shown[#shown + 1], tall = cardView(kit, assert(cards[at]), cell)
-	end
-	line:style(sty():row():w(width):h(tall):gap(gap)):children(shown)
-
-	local title = div():style(sty():row():w(width):h(head):align("center"):justify("space-between")):children(
-		text("Skins"):style(theme:s():text(theme:type("lg")):weight("bold"):fg(theme:color("text")))
-	)
-	if last > 1 then
-		local size = theme:px(32)
-		---@param name string
-		---@param to number
-		local function arrow(name, to)
-			to = math.max(1, math.min(last, to))
-			local isThere = to ~= first
-			return ui.iconButton(kit.ctx, { name = name, size = size, active = isThere, key = "themes." .. name, onClick = isThere and { type = "themesTurn", custom = true, to = to } or nil })
-		end
-		title:children(div():style(sty():row():w(size * 2 + theme:px(4)):h(size):gap(theme:px(4))):children(
-			arrow("chevronLeft", first - count), arrow("chevronRight", first + count)
-		))
-	end
-	local between = theme:px(10)
-	return div():style(sty():column():w(width):h(head + between + tall):gap(between)):children(title, line), head + between + tall
+	return rows
 end
 
 --- A row whose answer is one of a few.
@@ -459,7 +549,7 @@ end
 ---@return beat.components.SettingsItem
 local function buttonRow(kit, label, button, message, description)
 	local theme = kit.theme
-	local width = theme:px(134)
+	local width = ui.buttonWidth(kit.ctx, button, false, theme:px(134))
 	return settingsList.row(kit.app, {
 		label = label,
 		description = description,
@@ -477,7 +567,7 @@ local function accentRow(kit)
 	local appearance = app.services.appearance
 	local chosen = appearance:accentChoice()
 	local names = appearance:accents()
-	local size, gap, pill = theme:px(28), theme:px(8), theme:px(84)
+	local size, gap, pill = theme:px(28), theme:px(8), math.max(ui.buttonWidth(ctx, "Album", false, theme:px(84)), ui.buttonWidth(ctx, "Custom"))
 	local width = #names * (size + gap) + pill * 2 + gap
 	if width > kit.inner then
 		size, gap = theme:px(20), theme:px(5)
@@ -632,7 +722,7 @@ end
 local function background(kit)
 	local app, theme = kit.app, kit.theme
 	local picture = theme.picture
-	local width, gap = theme:px(100), theme:px(8)
+	local width, gap = math.max(ui.buttonWidth(kit.ctx, "Change", false, theme:px(100)), ui.buttonWidth(kit.ctx, "Remove")), theme:px(8)
 	local buttons = { ui.button(kit.ctx, { label = picture ~= nil and "Change" or "Choose", onClick = PICK_PICTURE, height = theme:px(32), width = width }) }
 	if picture ~= nil then buttons[2] = ui.button(kit.ctx, { label = "Remove", onClick = NO_PICTURE, height = theme:px(32), width = width }) end
 	local total = #buttons * width + (#buttons - 1) * gap
@@ -679,6 +769,7 @@ local function customizeAll(kit)
 	rows[#rows + 1] = chooseRow(kit, "Scale", SCALES, appearance:scaleChoice())
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
 	rows[#rows + 1] = switchRow(kit, "Artist under each track", theme.trackArtists, { type = "trackArtists", value = not theme.trackArtists })
+	rows[#rows + 1] = switchRow(kit, "Long names scroll", theme.scrollText, { type = "scrollText", value = not theme.scrollText })
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)
 	if file ~= nil then
@@ -910,11 +1001,11 @@ end
 local function adding(kit, page)
 	local theme = kit.theme
 	local handler = handlersFor(kit.app)
-	local addWidth, gap = theme:px(76), theme:px(8)
+	local addWidth, gap = ui.buttonWidth(kit.ctx, "Add", false, theme:px(76)), theme:px(8)
 	local fieldWidth = kit.stacked and kit.inner - addWidth - gap or math.min(theme:px(330), kit.inner - addWidth - gap - theme:px(170))
 	local rows = {
 		settingsList.row(kit.app, {
-			label = "From a link",
+			label = "Someone else's, from a link",
 			width = kit.column,
 			control = div():style(sty():row():w(fieldWidth + gap + addWidth):h(theme:px(38)):gap(gap):align("center")):children(
 				ui.field(kit.ctx, {
@@ -933,19 +1024,25 @@ local function adding(kit, page)
 		buttonRow(kit, "From a file", "Choose file", PICK, platform.themeFiles and "Or drop it anywhere on this page" or nil)
 	}
 	-- A phone keeps its files where nothing else can open them.
+	if not kit.ctx.mobile then table.insert(rows, 1, buttonRow(kit, "Your own", "New skin", NEW, "Opens the editor. Ctrl+Shift+S does from anywhere")) end
 	if platform.themeFiles then rows[#rows + 1] = buttonRow(kit, "Skins folder", "Open folder", OPEN_FOLDER) end
-	return settingsList.group(kit.app, { title = "Add someone else's", rows = rows, width = kit.column })
+	return settingsList.group(kit.app, { title = "Get more", rows = rows, width = kit.column })
 end
+
+--- What is asked when the pointer is anywhere but on a skin.
+---@param app beat.App
+---@return fun(): beat.AnyMessage?
+function themes.off(app) return handlersFor(app).off end
 
 ---@param app beat.App
 ---@param page beat.PageInstance
 ---@param window wonderland.RenderWindow
+---@param column number
 ---@return wonderland.Element
-function themes.view(app, page, window)
+---@return number height
+function themes.body(app, page, window, column)
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
-	local mobile = metrics.mobile(app, window.width)
-	local column = settingsList.columnWidth(app, metrics.contentWidth(app, window.width))
 	---@type beat.pages.ThemesKit
 	local kit = {
 		app = app,
@@ -958,56 +1055,24 @@ function themes.view(app, page, window)
 		naming = ctx:focused(NAME_FIELD) and page.state.naming or nil,
 		name = page.state.name
 	}
-	local titleHeight = math.floor(theme:type("xxl") * 1.25)
-	local gap = theme:px(28)
-
-	local title = text("Skins"):style(
-		theme:s():h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))
-	)
-	local children = {}
-	local height = titleHeight
-	if mobile then
-		children[1] = title
-	else
-		children[1] = div():style(sty():row():w(column):h(titleHeight):align("center"):justify("space-between")):children(
-			title,
-			div():style(sty():row():h(theme:px(32)):w(theme:px(268)):gap(theme:px(8))):children(
-				ui.button(ctx, { label = "New skin", icon = "add", onClick = NEW, height = theme:px(32), width = theme:px(110) }),
-				ui.button(ctx, { label = "Back to settings", onClick = BACK, height = theme:px(32), width = theme:px(150) })
-			)
-		)
-	end
-
-	---@param element wonderland.Element
-	---@param elementHeight number
-	local function add(element, elementHeight)
-		children[#children + 1] = element
-		height = height + gap + elementHeight
-	end
+	local stack = sections.stack(column, theme:px(28))
 	local cards = themePicture.choices(app)
-	for _, card in ipairs(cards) do
-		if card.id == theme.name then add(current(kit, card)) end
-	end
-	add(shelf(kit, cards, page.state.first --[[@as number?]]))
+	stack:add(browser(kit, page, cards, window))
 	-- Above what changes with the theme: dragging the day can turn to the other one, and what is being
 	-- dragged must not move for it.
-	add(turning(kit))
-	if mobile then
-		add(customizeAll(kit))
+	stack:add(turning(kit))
+	if ctx.mobile then
+		stack:add(customizeAll(kit))
 		-- Not for a plugin's theme, which is not changed.
 		local file = app.services.appearance.file
-		if file?.plugin == nil then add(background(kit)) end
-		if file ~= nil and file.plugin == nil then add(partsGroup(kit)) end
+		if file?.plugin == nil then stack:add(background(kit)) end
+		if file ~= nil and file.plugin == nil then stack:add(partsGroup(kit)) end
 	else
 		local quick, quickHeight = customize(kit)
-		if quick ~= nil then add(quick, quickHeight) end
+		if quick ~= nil then stack:add(quick, quickHeight) end
 	end
-	add(adding(kit, page))
-
-	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))
-	local body = div():style(sty():column():w(column):h(height):gap(gap)):children(children)
-	if mobile then return body end
-	return div():style(sty():row():wrel(1.0):h(height):justify("center")):onMouseMove(handlersFor(app).off):children(body)
+	stack:add(adding(kit, page))
+	return stack:view()
 end
 
 return themes

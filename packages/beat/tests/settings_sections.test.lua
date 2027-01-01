@@ -1,0 +1,159 @@
+-- The sections of the settings: nothing runs off the side at any size, a plugin has one of its own, and the search field at
+-- the top looks through them.
+require("tests.support.sandbox")
+local test = require("lde-test")
+local wonderland = require("wonderland")
+local Library = require("beat.music.library")
+local App = require("beat.app")
+local beat = require("beat")
+
+local canRender = pcall(function()
+	wonderland.headless.new(function() return wonderland.div() end, { width = 8, height = 8 }):close()
+end)
+
+---@class SectionsTest.Screen
+---@field headless wonderland.Headless
+---@field all fun(): table<string, boolean>
+---@field key fun(name: string, typed: string?)
+
+local given = beat.plugin({ name = "tester", version = "1.0.0", description = "Something to try", setup = function(handle)
+	handle.settings({
+		title = "A tester", keywords = "zebra", defaults = {},
+		view = function(_, ctx) return wonderland.div():style(wonderland.sty():size(ctx.width, 40)):onClick({ type = "tester:press", custom = true }) end,
+		height = function() return 40 end
+	})
+end })
+
+---@param size number[]
+---@param run fun(screen: SectionsTest.Screen)
+local function withSettings(size, run)
+	App:init({ scan = false, plugins = { given } })
+	App.services.library.current = Library.new("/beat-fixtures")
+	App.services.library.current:finish()
+	App.services.settings.values.root = "/beat-fixtures"
+	App.services.scan.job = nil
+	App.services.motion.clock.reduce = true
+	App.navigator:go({ kind = "settings" })
+	local realWindow = App.window
+	local headless = wonderland.headless.new(function(window, assets) return App:view(window, assets) end, { width = size[1], height = size[2], onMessage = function(message) App:act(message) end })
+	App.layoutPlugin, App.uiPlugin, App.window = headless.plugins.layout, headless.plugins.ui, headless.window
+	local key = App.navigator:key()
+	local ok, err = xpcall(run, debug.traceback, {
+		headless = headless,
+		-- What there is to press, from the top of the page to its end.
+		all = function()
+			local marks, offset = {}, 0
+			while true do
+				App:act({ type = "scroll", key = key, to = offset })
+				headless:draw()
+				headless:draw()
+				App.keyNav.scanned = nil
+				local limit = assert(App.services.scroll:limit(key))
+				for _, target in ipairs(assert(App.keyNav:scan()).targets) do
+					if target.pane ~= nil and target.isSeen then
+						marks[target.mark] = true
+						test.truthy(target.right <= size[1], ("%s ends at %d of %d"):format(target.mark, target.right, size[1]))
+						if offset >= limit and target.pane.max == limit then test.truthy(target.bottom <= size[2], target.mark .. " ends where the page does") end
+					end
+				end
+				if offset >= limit then return marks end
+				offset = math.min(limit, offset + size[2] * 0.4)
+			end
+		end,
+		key = function(name, typed)
+			headless:event({ name = "keyPress", window = headless.window, key = name, modifiers = { alt = false, ctrl = false, lock = false, shift = false, super = false }, text = typed })
+			headless:draw()
+		end
+	})
+	headless:close()
+	App.window, App.layoutPlugin, App.uiPlugin = realWindow, nil, nil
+	App.services.playback.player:close()
+	if not ok then error(err, 0) end
+end
+
+-- One thing of each section, and that it is there is enough to know that it was drawn.
+local WANTED = {
+	appearance = "type=theme", general = "type=reduceMotion", library = "type=rescan", audio = "slider", backup = "type=backupExport", plugins = "pluginsInstall", about = "type=openURL",
+	["plugin:lastfm"] = "type=lastfmConnect", ["plugin:keyboard"] = "type=keyTemplate", ["plugin:tester"] = "tester:press"
+}
+
+test.skipIf(not canRender)("settings: each section is all there at every size, and can be gone to", function()
+	for _, size in ipairs({ { 390, 844 }, { 844, 390 }, { 1000, 700 }, { 1280, 800 }, { 2200, 1200 } }) do
+		withSettings(size, function(screen)
+			local ways = screen.all()
+			for id, wanted in pairs(WANTED) do
+				test.truthy(ways["id=" .. id .. ";type=settingsSection"], ("%s is among the sections at %d"):format(id, size[1]))
+				App:act({ type = "settingsSection", id = id })
+				local hasIt = false
+				for mark in pairs(screen.all()) do hasIt = hasIt or mark:find(wanted, 1, true) ~= nil end
+				test.truthy(hasIt, ("%s has %s at %d"):format(id, wanted, size[1]))
+				App:act({ type = "settingsSection" })
+			end
+		end)
+	end
+end)
+
+test.skipIf(not canRender)("settings: the field at the top looks through them, and Esc is done with that", function()
+	withSettings({ 1280, 800 }, function(screen)
+		App:act({ type = "openSearch" })
+		screen.headless:draw()
+		for letter in ("last acc"):gmatch(".") do screen.key(letter == " " and "space" or letter, letter) end
+		test.equal(App.navigator.page.kind, "settings", "it is the settings that are searched")
+		test.equal(App.services.search.query, "", "and not the library")
+		test.truthy(screen.all()["type=lastfmConnect"])
+		test.falsy(screen.all()["type=rescan"])
+		-- A plugin is found by words of its own, and is a press away.
+		App:act({ type = "settingsSearch", value = "zebra" })
+		test.truthy(screen.all()["id=plugin:tester;type=settingsSection"])
+		App:act({ type = "escape" })
+		test.equal(App.navigator.page.state.query, nil)
+		test.equal(App.navigator.page.kind, "settings")
+		-- Anywhere else it is the library's.
+		App.navigator:go({ kind = "home" })
+		App:act({ type = "openSearch" })
+		test.equal(App.navigator.page.kind, "search")
+	end)
+end)
+
+test.skipIf(not canRender)("settings: a plugin in the list has the way to its section, and what every beat has is folded away", function()
+	withSettings({ 1280, 2600 }, function(screen)
+		App.navigator:go({ kind = "settings", section = "plugins" })
+		screen.headless:draw()
+		local core = 0
+		for _, entry in ipairs(App.pluginStates) do core += entry.required and 1 or 0 end
+		---@return number
+		local function height() return assert(App.services.scroll:limit("settings")) end
+		App:act({ type = "pluginsCore", custom = true })
+		screen.headless.window.height = 400
+		screen.headless:draw()
+		local open = height()
+		App:act({ type = "pluginsCore", custom = true })
+		screen.headless:draw()
+		test.greater(open - height(), core * 30)
+		screen.headless.window.height = 2600
+		screen.headless:draw()
+		App.keyNav.scanned = nil
+		local found = {} ---@type table<string, number>
+		for _, target in ipairs(assert(App.keyNav:scan()).targets) do
+			local id = target.mark:match("^id=(%S+);type=settingsSection$")
+			if id ~= nil then found[id] = (found[id] or 0) + 1 end
+		end
+		test.equal(found["plugin:keyboard"], 2, "in the menu and in the list")
+		test.equal(found.general, 1)
+	end)
+end)
+
+test.skipIf(not canRender)("settings: a button is as wide as what it says, and never says it outside of itself", function()
+	withSettings({ 1280, 800 }, function(screen)
+		local ui = require("beat-ui")
+		local ctx = App:ui(screen.headless.window)
+		local own = ui.buttonWidth(ctx, "Choose folder…", false, 10)
+		test.equal(ui.buttonWidth(ctx, "Choose folder…", false, 900), 900)
+		local measured = assert(ctx.measure)("Choose folder…", ctx:s():text(ctx:type("sm")):weight("bold"))
+		test.truthy(own > measured)
+		-- In half of that, what is drawn has an end.
+		local button = ui.button(ctx, { label = "Choose folder…", onClick = { type = "keep" }, width = own / 2 })
+		local words = require("wonderland.element").at(button.childFirst)
+		test.equal(require("wonderland.style").at(words.baseStyle).ellipsis, 1)
+	end)
+end)

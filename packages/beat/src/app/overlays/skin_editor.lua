@@ -622,8 +622,9 @@ local function menuBar(app, ctx, state, width, height, scenes, picker, tall)
 	---@param size number
 	---@param variant "primary"|"quiet"|nil
 	local function button(label, message, size, variant)
-		used = used + theme:px(size) + gap
-		buttons[#buttons + 1] = ui.button(ctx, { label = label, onClick = message, height = high, width = theme:px(size), variant = variant, key = "skinEditor." .. label })
+		local wide = ui.buttonWidth(ctx, label, false, theme:px(size))
+		used = used + wide + gap
+		buttons[#buttons + 1] = ui.button(ctx, { label = label, onClick = message, height = high, width = wide, variant = variant, key = "skinEditor." .. label })
 	end
 	used = scenes + gap
 	buttons[1] = div():style(sty():w(scenes):h(tall)):children(picker)

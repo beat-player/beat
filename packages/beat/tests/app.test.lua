@@ -210,7 +210,7 @@ test.skipIf(not canRender)("draws every page the app has", function()
 	end, { width = 1200, height = 720 })
 
 	---@type beat.Route[]
-	local pages = { { kind = "home" }, { kind = "library" }, { kind = "album", id = assert(library.albums[1]).id }, { kind = "artist", id = assert(library.artists[1]).id }, { kind = "search" }, { kind = "playlists" }, { kind = "settings" }, { kind = "plugins" }, { kind = "folders" } }
+	local pages = { { kind = "home" }, { kind = "library" }, { kind = "album", id = assert(library.albums[1]).id }, { kind = "artist", id = assert(library.artists[1]).id }, { kind = "search" }, { kind = "playlists" }, { kind = "settings" }, { kind = "settings", section = "plugins" }, { kind = "folders" } }
 
 	for _, page in ipairs(pages) do
 		App.navigator.page = App.navigator:pageFor(page)
@@ -255,7 +255,7 @@ test.skipIf(not canRender)("shows a full-page drop overlay on the pages that tak
 	App.services.library.current = library
 	App.services.scan.job = nil
 	local album = assert(library.albums[1])
-	App.navigator.page = App.navigator:pageFor({ kind = "plugins" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 
 	---@type wonderland.Headless
 	local screen = wonderland.headless.new(function(window, assets)

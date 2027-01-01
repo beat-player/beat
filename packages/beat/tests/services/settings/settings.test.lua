@@ -18,7 +18,8 @@ test.it("loads defaults when there is no file", function()
 	local dir = tempDir()
 	local loaded = settingsModel.load(dir)
 
-	test.equal(loaded.theme, "night")
+	test.equal(loaded.theme, "auto", "as light or dark as the system is")
+	test.equal(loaded.autoBy, "system")
 	test.equal(loaded.accent, "lime")
 	test.equal(loaded.volume, 0.8)
 	test.equal(loaded.uiScale, 1)
@@ -135,7 +136,7 @@ test.it("survives a settings file that is not JSON", function()
 	fs.write(path.join(dir, "settings.json"), "{not json")
 
 	local loaded = settingsModel.load(dir)
-	test.equal(loaded.theme, "night", "a broken file is the defaults")
+	test.equal(loaded.theme, "auto", "a broken file is the defaults")
 
 	fs.delete(paths.file("settings.json", dir))
 	fs.rmdir(dir)

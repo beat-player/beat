@@ -101,7 +101,7 @@ test.it("comes straight back from the end of any page", function()
 			withScreen(albums, size[1], size[2], function(screen)
 				local library = assert(App.services.library.current)
 				for _, route in ipairs({
-					{ kind = "home" }, { kind = "library" }, { kind = "playlists" }, { kind = "settings" }, { kind = "plugins" }, { kind = "themes" },
+					{ kind = "home" }, { kind = "library" }, { kind = "playlists" }, { kind = "settings" }, { kind = "settings", section = "plugins" }, { kind = "settings", section = "appearance" },
 					{ kind = "album", id = assert(library.albums[1]).id }, { kind = "artist", id = assert(library.artists[1]).id },
 					{ kind = "album", id = 99999 }, { kind = "search" }, { kind = "folders" }
 				}) do

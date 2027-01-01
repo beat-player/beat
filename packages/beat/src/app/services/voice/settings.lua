@@ -27,9 +27,10 @@ local function build(app, ctx)
 	---@param button string
 	---@param kind string
 	local function press(label, description, button, kind)
+		local wide = ui.buttonWidth(ground, button, false, theme:px(96))
 		rows[#rows + 1] = settingsList.row(app, {
-			label = label, description = description, width = ctx.width, controlWidth = theme:px(96),
-			control = ui.button(ground, { label = button, onClick = { type = kind, custom = true }, width = theme:px(96), height = theme:px(32) })
+			label = label, description = description, width = ctx.width, controlWidth = wide,
+			control = ui.button(ground, { label = button, onClick = { type = kind, custom = true }, width = wide, height = theme:px(32) })
 		})
 	end
 	local voice = Assistant.instance

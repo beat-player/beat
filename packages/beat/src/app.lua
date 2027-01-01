@@ -32,11 +32,13 @@ local windowFrame = require("beat.app.services.system.window_frame")
 local Theme = require("beat.app.services.appearance.theme")
 local logo = require("beat.app.logo")
 local KeyNav = require("beat.app.key_nav")
+local LongText = require("beat.app.services.long_text")
+local measure = require("beat.app.components.helpers.measure")
 
 -- Beat's own plugins, by module name under `beat.plugins`. Each registers the services, pages and
 -- overlays of one feature; outside plugins are loaded after them, from the config directory's
 -- `plugins` folder, or through `opts.plugins` for a caller that supplies them itself.
-local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "debug" }
+local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "debug", "keyboard" }
 -- It downloads the library it recognises speech with, which iOS runs none of and a store doesn't allow.
 if edition.outsidePlugins and not platform.ios then BUILT_IN[#BUILT_IN + 1] = "voice" end
 -- Only there does a Discord run beside it that can be told, and is there room for a Winamp skin.
@@ -130,6 +132,9 @@ end
 ---@field files beat.FilesService
 ---@field haptics beat.HapticsService
 ---@field http beat.HttpService
+---@field longText beat.LongTextService
+---@field skinPreviews beat.SkinPreviewsService
+---@field keyboard beat.KeyboardService? # When its plugin is on
 ---@field lastfm beat.LastfmService
 ---@field library beat.LibraryService
 ---@field media beat.MediaService? # The phone's session and notification, when its plugin is on
@@ -192,7 +197,7 @@ end
 ---@class beat.App: wonderland.App
 ---@field window (wonderland.RenderWindow & beat.WindowCalls)?
 ---@field assets wonderland.Assets?
----@field keyNav beat.KeyNav # The ring that keys move, and the labels
+---@field keyNav beat.KeyNav? # The ring that keys move, and the labels; none without the keyboard plugin
 ---@field glass boolean? # Whether the window was last asked to be see-through
 ---@field darkTitle boolean? # And its title bar dark
 ---@field navigator beat.Navigator # The page showing and the pages back and forward of it
@@ -571,7 +576,8 @@ function App:init(opts)
 
 	self.overlays, self.leaving, self.held = {}, {}, nil
 	self.navigator = Navigator.new(self)
-	self.keyNav = KeyNav.new(self)
+	local keyboard = self.services.keyboard
+	self.keyNav = keyboard ~= nil and KeyNav.new(self, keyboard) or nil
 
 	-- Until the cache from the last scan is in, the scan and the session wait rather than treating
 	-- the empty library as a library without songs.
@@ -666,7 +672,9 @@ function App:ui(window)
 		contentWidth = contentWidth,
 		contentHeight = contentHeight,
 		mobile = mobile,
-		focusedId = focusedId
+		focusedId = focusedId,
+		measure = |value, style| -> measure.width(self, value, style),
+		line = |value, style, width| -> LongText.view(self, value, style, width)
 	} --[[@as beat.ui.ContextValues]])
 	self.uiContext = {
 		window = window,
@@ -1054,7 +1062,8 @@ function App:event(event, handler)
 			local press = self.registry:overlay(top.name).key
 			if press ~= nil then message = press(self, top, event.key, event.modifiers) end
 		end
-		if message == nil and event.name == "keyPress" and self.keyNav:key(event) then return nil end
+		local keyNav = self.keyNav
+		if message == nil and keyNav ~= nil and event.name == "keyPress" and keyNav:key(event) then return nil end
 		message = message or inputMessage(event, self.registry)
 		if message ~= nil then self:act(message) end
 		if name == "keyPress" then self:refresh() end
@@ -1158,7 +1167,8 @@ function App:tick(now, window)
 
 	if #self.leaving > 0 and self:sweepLeaving() then changed = true end
 	if platform.isTurning(now) then changed = true end
-	if self.keyNav.awaited ~= nil and self.keyNav:settle(changed or self.services.scroll.animating) then changed = true end
+	local keyNav = self.keyNav
+	if keyNav ~= nil and keyNav.awaited ~= nil and keyNav:settle(changed or self.services.scroll.animating) then changed = true end
 	local held = self.held
 	if held ~= nil then
 		if not held(now) then self.held = nil end
@@ -1219,7 +1229,7 @@ function App:view(window, assets)
 	local screen = shell.view(self, window)
 	if self.services.appearance.theme.overlay ~= nil then screen = shell.over(self, screen, window) end
 	local keyNav = self.keyNav
-	return (keyNav.isShown or keyNav.hints ~= nil) and keyNav:over(screen) or screen
+	return keyNav ~= nil and (keyNav.isShown or keyNav.hints ~= nil) and keyNav:over(screen) or screen
 end
 
 return App

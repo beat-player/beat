@@ -28,6 +28,7 @@ return beat.plugin({ name = "library", version = "1.0.0", author = "beat", descr
 	handle.service("covers", covers)
 	handle.service("scan", scan)
 	handle.service("search", search)
+	handle.service("skinPreviews", require("beat.app.services.appearance.skin_previews"))
 	handle.service("delete", delete)
 
 	handle.page("home", homePage)

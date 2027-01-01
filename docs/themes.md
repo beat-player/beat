@@ -8,11 +8,11 @@ A skin, which was called a theme before, is a JSON file in the `themes` folder o
 | macOS | `~/Library/Application Support/beat/themes` |
 | Windows | `%APPDATA%\beat\themes` |
 
-You don't have to write one by hand. **Edit skin** on the Skins page, or Ctrl+Shift+S anywhere, opens the skin editor, which writes what you change to the
+You don't have to write one by hand. **Edit skin** in Settings, Appearance, or Ctrl+Shift+S anywhere, opens the skin editor, which writes what you change to the
 skin's file as you go. The skins beat comes with stay as they are: editing one makes a copy. A phone has no editor, and
 has its own list of what can be changed on that page.
 
-To add one someone else made, paste a link to its `.zip` or `.json` file on the Skins page (a GitHub link to the file
+To add one someone else made, paste a link to its `.zip` or `.json` file in Settings, Appearance (a GitHub link to the file
 works), choose a file there, or drop one anywhere on the window. beat puts it in the folder above and switches to it.
 
 On a computer, classic Winamp skins (`.wsz`) can be added the same way. Each becomes a skin of beat's that you can edit.
@@ -56,6 +56,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `sidebar` | How wide the sidebar is, from 200 to 360. |
 | `roundArtists` | `false` for artist pictures with the same corners as covers. |
 | `trackArtists` | `true` to say who each track is by under its name, in every list of tracks. |
+| `scrollText` | `true` for names of what is playing that move to their end and back where they don't fit, instead of being cut off. Labels of buttons do too. It stands still with reduced motion and in the battery saver. |
 | `compactLists` | `true` for lists with one line for each album or track, no covers, and names over the columns. In the library, press one to sort by it. Phones keep their lists. |
 | `mobile` | `false` for a skin that is only for computers: a narrow window keeps the desktop layout, and phones can't choose the skin. |
 | `icons` | A font or a folder with icons of your own, see below. |
@@ -184,8 +185,8 @@ Pictures can be see-through, and up to 2048 pixels on a side.
 
 ## Sharing a skin
 
-**Share** on the Skins page puts a skin and every image and icon it uses in one `.zip`. To add one, drop it on that page,
-choose it there, or paste a link to it. [skins](../skins) has sixteen to try, or to take apart.
+**Share** in Settings, Appearance puts a skin and every image and icon it uses in one `.zip`. To add one, drop it on the window,
+choose it there, or paste a link to it.
 
 You can also make one yourself: any zip with a `skin.json` in it, which is a skin's file as described here, with its images
 beside it or in folders. Only what `skin.json` names is taken out of it. A font that is a file goes with it, so make sure you may share it;
@@ -257,7 +258,7 @@ You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, 
 { "widget": "controls", "size": 36, "playSize": 36, "keyWidth": 46, "pictures": { "play": "pictures/play.png", "playPressed": "pictures/play-down.png" } }
 ```
 
-You don't have to write any of this: the **skin editor**, on the Skins page, changes it by hand. Pick a page along the
+You don't have to write any of this: the **skin editor**, in Settings, Appearance, changes it by hand. Pick a page along the
 top, and drag widgets from the left onto it or into the sidebar and the bars, around in them, or off the app to remove them. Click a widget or a part of the window to
 change it, its colors and its corners on the right. The arrow keys move what you clicked by a pixel (ten with Shift), Delete
 removes it, and Ctrl+Z undoes.
@@ -443,7 +444,7 @@ An accent too close to the page to be seen is made lighter or darker until it is
 
 A skin can't lock anyone out of beat:
 
-- **Ctrl+,** opens the settings and **Ctrl+Shift+D** goes back to beat's own look, whatever is on the screen. The skin is still on the Skins page.
+- **Ctrl+,** opens the settings and **Ctrl+Shift+D** goes back to beat's own look, whatever is on the screen. The skin is still in the list.
 - Where the button for the settings is left out, out of the window or too small, beat draws one of its own in the corner.
 - Text that is almost the color of the page is written in black or white.
 - Where there is no room for a sidebar with the player in it, the player bar is there again.
@@ -459,7 +460,7 @@ skin's in there, and name it:
 ```
 
 It is drawn behind the player bar and the full player. A `visualizer` widget can have another one, as its `script`, so
-a skin can have a dial here and a spectrum there. [skins/visualizers](../skins/visualizers) has six to start from.
+a skin can have a dial here and a spectrum there. [visualizers](visualizers) has six to start from.
 
 ```lua
 -- Bars that are brighter the louder they are, and a flash with every beat.

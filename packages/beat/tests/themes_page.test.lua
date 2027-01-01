@@ -36,12 +36,13 @@ end))
 --- The middle of the text that says `value` on the last frame, or nothing when none does.
 ---@param screen wonderland.Headless
 ---@param value string
+---@param which number? # Of several
 ---@return { x: number, y: number }?
-local function textCentre(screen, value)
+local function textCentre(screen, value, which)
 	local ctx = screen.layoutPlugin.contexts[screen.window]
 	local tree, root = ctx?.screen, ctx?.root
 	if tree == nil or root == nil then return nil end
-	local found
+	local found, left = nil, which or 1
 	---@param index number
 	---@param parentX number
 	---@param parentY number
@@ -49,7 +50,8 @@ local function textCentre(screen, value)
 		local node = tree:node(index)
 		local x, y = parentX + node.x, parentY + node.y
 		local shown = element.pointers[node.element]
-		if shown ~= nil and element.textOf(shown) == value and found == nil then
+		if shown ~= nil and element.textOf(shown) == value then left -= 1 end
+		if shown ~= nil and element.textOf(shown) == value and left == 0 and found == nil then
 			found = { x = x + math.min(node.width / 2, 20), y = y + node.height / 2 }
 		end
 		for child = 0, node.childCount - 1 do
@@ -67,7 +69,7 @@ local function themesScreen()
 	fs.write(reef, [[{ "name": "Reef" }]])
 	App:init({ scan = false })
 	App.services.settings.values.root = configDirectory
-	App.navigator.page = App.navigator:pageFor({ kind = "themes" })
+	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "appearance" })
 	local screen = wonderland.headless.new(function(window, assets)
 		App.window, App.assets = window, assets
 		App.services.covers:use(assets)
@@ -102,14 +104,14 @@ end
 
 test.skipIf(not canRender)("a press on a theme's name types a new one in its place", function()
 	local screen = themesScreen()
-	local card = assert(textCentre(screen, "Reef"), "the theme is on the shelf")
+	local card = assert(textCentre(screen, "Reef"), "the theme is in the list")
 	screen:click(card.x, card.y)
 	screen:draw()
 	local before = App.services.settings.values.theme
 	test.equal(before, "file:reef", "a press on it there turns it on")
-	-- The first on the page is the one that is on, over the rest.
-	local name = assert(textCentre(screen, "Reef"))
-	test.truthy(name.y < card.y)
+	-- The other one is under the picture beside the list.
+	local name = assert(textCentre(screen, "Reef", 2))
+	test.truthy(name.x > card.x + 200)
 	screen:click(name.x, name.y)
 	screen:draw()
 	press(screen, "s", "s")
@@ -130,12 +132,12 @@ test.skipIf(not canRender)("leaving the field is being done with the name", func
 	local screen = themesScreen()
 	App:act({ type = "theme", name = "file:reef" })
 	screen:draw()
-	local name = assert(textCentre(screen, "Reef"))
+	local name = assert(textCentre(screen, "Reef", 2))
 	screen:click(name.x, name.y)
 	screen:draw()
 	for _ = 1, 4 do press(screen, "backspace") end
 	press(screen, "escape")
-	test.equal(App.navigator.page.kind, "themes", "escape leaves the field and not the page")
+	test.equal(App.navigator.page.kind, "settings", "escape leaves the field and not the page")
 	test.truthy(textCentre(screen, savedName() or ""), "a theme with no name typed keeps one")
 	test.truthy((savedName() or ""):match("%S"))
 	screen:close()
@@ -144,9 +146,9 @@ end)
 test.skipIf(not canRender)("a right click on a theme has what can be done with it", function()
 	local screen = themesScreen()
 	local name = assert(textCentre(screen, "Reef"))
-	screen:event({ name = "mousePress", window = screen.window, x = name.x, y = name.y - 60, button = 3 })
+	screen:event({ name = "mousePress", window = screen.window, x = name.x, y = name.y, button = 3 })
 	screen:draw()
-	test.truthy(App:overlay("menu"), "anywhere on its card")
+	test.truthy(App:overlay("menu"), "anywhere on its row")
 	test.falsy(App:overlay("theme_rename"), "and nothing is asked before it is chosen")
 	-- Until it is all the way out.
 	for _ = 1, 30 do
@@ -230,20 +232,12 @@ test.skipIf(not canRender)("the editor is a press or a key away", function()
 	local screen = themesScreen()
 	App:act({ type = "theme", name = "file:reef" })
 	screen:draw()
-	-- The one under the pointer has a way in of its own.
-	---@return number
-	local function pencils()
-		local count = 0
-		for at = 1, 4000 do
-			local message = element.messages[at]
-			if type(message) == "table" and message.type == "editSkin" and message.id == "day" then count = count + 1 end
-		end
-		return count
-	end
-	test.equal(pencils(), 0)
 	App:act({ type = "themesOver", custom = true, id = "day" })
 	screen:draw()
-	test.truthy(pencils() > 0)
+	test.truthy(textCentre(screen, "Click to use it"), "the one that is pointed at is seen first")
+	test.falsy(textCentre(screen, "Edit skin"))
+	App:act({ type = "themesOver", custom = true })
+	screen:draw()
 	local edit = assert(textCentre(screen, "Edit skin"))
 	screen:click(edit.x, edit.y)
 	test.truthy(App:overlay("skin_editor"))
@@ -271,26 +265,26 @@ test.skipIf(not canRender)("the editor is a press or a key away", function()
 	screen:close()
 end)
 
-test.skipIf(not canRender)("the skins are in one line that is turned through, however many there are", function()
-	for at = 1, 12 do fs.write(configDirectory .. "/themes/zed" .. at .. ".json", '{ "name": "Zed ' .. at .. '" }') end
+test.skipIf(not canRender)("a hundred skins are a list that is scrolled, in which the one that is on is seen", function()
+	for at = 1, 100 do fs.write(configDirectory .. ("/themes/zed%03d.json"):format(at), ('{ "name": "Zed %03d" }'):format(at)) end
+	App.services.settings.values.theme = "night"
 	local screen = themesScreen()
-	test.truthy(textCentre(screen, "Night"))
-	test.falsy(textCentre(screen, "Zed 9"))
-	for _ = 1, 6 do
-		App:act({ type = "themesTurn", custom = true, to = (App.navigator.page.state.first or 1) + 4 })
-		screen:draw()
-	end
-	test.truthy(textCentre(screen, "Zed 9"), "the last is where it stops")
-	test.falsy(textCentre(screen, "Amoled"))
-	-- One that is on is where the line begins.
-	App:act({ type = "theme", name = "file:zed9" })
-	App.navigator.page = App.navigator:pageFor({ kind = "themes" })
+	App:act({ type = "theme", name = "file:zed050" })
 	screen:draw()
-	local first = assert(textCentre(screen, "Zed 9"))
-	test.truthy(first ~= nil)
+	local first = assert(textCentre(screen, "Zed 050"))
+	test.truthy(first.y > 0 and first.y < 900)
+	test.falsy(textCentre(screen, "Zed 001"), "only what is near is made")
+	test.truthy(element.count() < 900, "there are " .. element.count() .. " elements")
+	App:act({ type = "scroll", key = "skins:list", to = 0 })
+	screen:draw()
+	test.truthy(textCentre(screen, "Zed 001"))
+	test.truthy(textCentre(screen, "Yours"))
+	App:act({ type = "scroll", key = "skins:list", to = 1e6 })
+	screen:draw()
+	test.truthy(textCentre(screen, "Night"), "and beat's own are at the end")
 	App:act({ type = "theme", name = "night" })
 	screen:close()
-	for at = 1, 12 do fs.delete(configDirectory .. "/themes/zed" .. at .. ".json") end
+	for at = 1, 100 do fs.delete(configDirectory .. ("/themes/zed%03d.json"):format(at)) end
 end)
 
 test.skipIf(not canRender)("a skin with pictures is made one file, removed, and added again from it", function()

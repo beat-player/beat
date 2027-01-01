@@ -104,10 +104,10 @@ local MENUS = {
 		return {
 			{ label = "Search", keys = "Ctrl+F", message = { type = "openSearch" } },
 			LINE,
-			{ label = "Skins", message = go("themes") },
+			{ label = "Skins", message = { type = "navigate", page = { kind = "settings", section = "appearance" } } },
 			{ label = "Edit this skin", keys = "Ctrl+Shift+S", message = { type = "editSkin" } },
 			{ label = "beat's own look", keys = "Ctrl+Shift+D", message = { type = "safeLook" } },
-			{ label = "Plugins", message = go("plugins") },
+			{ label = "Plugins", message = { type = "navigate", page = { kind = "settings", section = "plugins" } } },
 			LINE,
 			{ label = "Settings", keys = "Ctrl+,", message = go("settings") }
 		}

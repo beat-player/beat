@@ -269,8 +269,8 @@ function folders.view(app, page, window, width, height)
 
 	-- A row child that states no width takes the whole row, siblings included, so the button group
 	-- and every folder row are told their widths rather than left to fill.
-	local chooseWidth = theme:px(140)
-	local backWidth = theme:px(84)
+	local chooseWidth = ui.buttonWidth(ctx, "Choose folder…", false, theme:px(140))
+	local backWidth = ui.buttonWidth(ctx, "Back", false, theme:px(84))
 	local backAndGap = back ~= nil and (backWidth + theme:px(8)) or 0
 	local primaryWidth = mobile and width or math.min(theme:px(300), math.max(theme:px(128), width - chooseWidth - backAndGap - theme:px(16)))
 	local actionsWidth = mobile and (backAndGap + chooseWidth) or (backAndGap + primaryWidth)

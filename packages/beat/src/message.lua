@@ -235,6 +235,9 @@
 ---@class beat.TrackArtistsMessage: beat.MessageFields
 ---@field const type "trackArtists"
 ---@field value boolean
+---@class beat.ScrollTextMessage: beat.MessageFields
+---@field const type "scrollText"
+---@field value boolean
 ---@class beat.BorderMessage: beat.MessageFields
 ---@field const type "border"
 ---@field value number
@@ -345,18 +348,18 @@
 ---@class beat.MinimizeToTrayMessage: beat.MessageFields
 ---@field const type "minimizeToTray"
 ---@field value boolean
----@class beat.LetterKeysMessage: beat.MessageFields
----@field const type "letterKeys"
----@field value boolean
----@class beat.SettingsLayoutMessage: beat.MessageFields
----@field const type "settingsLayout"
----@field value "list"|"sections"|"board"|"folded"
+---@class beat.KeyTemplateMessage: beat.MessageFields
+---@field const type "keyTemplate"
+---@field value string
+---@class beat.KeyWaitMessage: beat.MessageFields # The next key that is pressed is for this action
+---@field const type "keyWait"
+---@field action string? # Nothing for none of them
+---@class beat.KeyResetMessage: beat.MessageFields # Back to what the template has
+---@field const type "keyReset"
+---@field action string? # Nothing for all of them
 ---@class beat.SettingsSectionMessage: beat.MessageFields # Shows one section of the settings, or the list of them
 ---@field const type "settingsSection"
 ---@field id string?
----@class beat.SettingsFoldMessage: beat.MessageFields
----@field const type "settingsFold"
----@field id string
 ---@class beat.SettingsSearchMessage: beat.MessageFields
 ---@field const type "settingsSearch"
 ---@field value string
@@ -770,6 +773,7 @@
 --- | beat.RoundnessMessage
 --- | beat.RoundArtistsMessage
 --- | beat.TrackArtistsMessage
+--- | beat.ScrollTextMessage
 --- | beat.CompactListsMessage
 --- | beat.BorderMessage
 --- | beat.DensityMessage
@@ -804,10 +808,10 @@
 --- | beat.ReduceMotionMessage
 --- | beat.PauseForOtherAudioMessage
 --- | beat.MinimizeToTrayMessage
---- | beat.LetterKeysMessage
---- | beat.SettingsLayoutMessage
+--- | beat.KeyTemplateMessage
+--- | beat.KeyWaitMessage
+--- | beat.KeyResetMessage
 --- | beat.SettingsSectionMessage
---- | beat.SettingsFoldMessage
 --- | beat.SettingsSearchMessage
 --- | beat.ThemeMessage
 --- | beat.AccentMessage
