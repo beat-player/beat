@@ -118,7 +118,7 @@ typedef struct script_state {
 
 static const char* COLOR_NAMES[8] = { "accent", "text", "muted", "bg", "surface", "border", "cover", "faint" };
 
-static const char* PLACES[4] = { "bar", "player", "widget", "widget" };
+static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay" };
 
 static void* allocate(void* data, void* old, size_t from, size_t to) {
 	script_state* s = data;
@@ -562,7 +562,7 @@ static int draw(lua_State* L) {
 	put(L, "bass", bass), put(L, "mid", mid), put(L, "treble", treble), put(L, "level", level), put(L, "beat", S->beat);
 	for (i = 0; i < 8; i++) put(L, COLOR_NAMES[i], f->colors[i]);
 	A.pushboolean(L, f->playing), A.setfield(L, -2, "playing");
-	A.pushlstring(L, PLACES[f->place & 3], strlen(PLACES[f->place & 3])), A.setfield(L, -2, "place");
+	A.pushlstring(L, PLACES[f->place >= 0 && f->place < 5 ? f->place : 0], strlen(PLACES[f->place >= 0 && f->place < 5 ? f->place : 0])), A.setfield(L, -2, "place");
 	A.getfield(L, -1, "bands");
 	if (A.type(L, -1) == LUA_TTABLE) for (i = 0; i < BANDS; i++) A.pushnumber(L, f->bands[i]), A.rawseti(L, -2, i + 1);
 	A.settop(L, -2);

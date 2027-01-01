@@ -65,10 +65,15 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `playerBar` | What is in the player bar and where. See below. |
 | `topbarLayout`, `sidebarLayout` | The same for the top bar and the sidebar. See below. |
 | `pages` | The same for each page and the full player. See below. |
-| `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
+| `font` | A font installed on your machine, or the file of one the skin brings, like `"fonts/vt323.ttf"`. `Quicksand`, which comes with beat, is used where there is neither. |
+| `fontBold` | The file of another font for what is bold, if `font` is a file. |
 | `visualizer` | A script that draws the visualizer, in the player bar and the full player. See [Visualizers of your own](#visualizers-of-your-own). |
-| `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
+| `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. `"cover"` is the cover of what is playing. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
+| `background` | A script that draws what is behind the whole window, like a `picture` that moves. `glass` and `glassPage` say how much of it shows. See [Scripts behind and over the window](#scripts-behind-and-over-the-window). |
+| `overlay` | A script that draws over the whole window: the lines of an old screen, a vignette |
+| `coverColors` | 2 to 8 colors that covers are drawn in, from dark to bright, like `["#021006", "#35c063", "#b6ffcb"]`. The large picture of a cover stays as it is. |
+| `coverPixels` | Divides covers into this many squares a side, 16 to 256, and each is one of `coverColors` |
 | `fontSize` | How big letters are, from 0.75 to 1.25, for a font that is wider or larger than others. The font picker sets it. |
 | `density` | How tall rows are and how much room there is between things: `compact`, `normal`, `roomy`, or a number from 0.7 to 1.4. |
 | `colors` | See below. |
@@ -180,10 +185,11 @@ Pictures can be see-through, and up to 2048 pixels on a side.
 ## Sharing a skin
 
 **Share** on the Skins page puts a skin and every image and icon it uses in one `.zip`. To add one, drop it on that page,
-choose it there, or paste a link to it.
+choose it there, or paste a link to it. [skins](../skins) has sixteen to try, or to take apart.
 
 You can also make one yourself: any zip with a `skin.json` in it, which is a skin's file as described here, with its images
-beside it or in folders. Only what `skin.json` names is taken out of it. Fonts are not included, only their names.
+beside it or in folders. Only what `skin.json` names is taken out of it. A font that is a file goes with it, so make sure you may share it;
+one that is installed is only named.
 
 ## The player bar
 
@@ -477,7 +483,7 @@ What `draw` is handed:
 | `width`, `height` | How much room there is, in pixels. Nothing is drawn outside of it. |
 | `scale` | How many pixels a unit of beat's own sizes is: make a line `2 * v.scale` thick, and it looks the same on every screen |
 | `time`, `dt` | Seconds since it started, and since the last frame. Move things by `speed * v.dt`. |
-| `place` | `"bar"`, `"player"`, or `"widget"` |
+| `place` | `"bar"`, `"player"`, `"widget"`, `"background"` or `"overlay"` |
 | `bands` | 48 levels from the lowest sound to the highest, from 0 to 1, as beat's own bars show them |
 | `spectrum` | 256 levels, evenly from 0 to 22 kHz, for more detail |
 | `wave` | The last 512 samples that were heard, from -1 to 1 |
@@ -508,3 +514,14 @@ such. There are no files, no network, no `require` and no patterns (`string.find
 so a script sees nothing of beat or of your computer. One that takes longer than 60 milliseconds for a frame, more than
 24 MB, or has an error is stopped, beat says why, and its own visualizer is there again until you save the file.
 Shared skins take their scripts with them. In a browser beat always draws its own.
+
+### Scripts behind and over the window
+
+`background` and `overlay` name the same kind of script, which is then handed a `v.width` and a `v.height` as large as the window:
+
+```json
+{ "name": "Night train", "background": "landscape.lua", "overlay": "window.lua", "glass": 70, "glassPage": 60 }
+```
+
+The background moves while music plays. An overlay is drawn when something else is, so let it stand still or follow `v.playing`; clicks go through it. Keep
+both simple: they are drawn for every frame, and a few hundred shapes are plenty.

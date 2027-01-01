@@ -24,6 +24,11 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field picture string? # The file of the one behind the window, in the folder of the themes
 ---@field pictureBlur number? # In percent
 ---@field visualizer string? # The file of the script that draws it, in the same folder
+---@field background string? # And of one that draws what is behind the whole window
+---@field overlay string? # And what is over it
+---@field coverColors string[]? # What covers are drawn in, from dark to bright
+---@field coverPixels number? # And in how many squares a side
+---@field fontBold string? # The file of the font for what is bold, beside that of `font`
 ---@field accent string? # A color, or a tone of the cover that is playing
 ---@field font string?
 ---@field fontSize number?
@@ -222,6 +227,9 @@ function files.from(id, name, data)
 	if data.font ~= nil then
 		if type(data.font) == "string" and data.font:match("%S") then made.font = data.font else wrong('"font" should be a font\'s name') end
 	end
+	if data.fontBold ~= nil then
+		if theme.isFont(data.fontBold) then made.fontBold = data.fontBold --[[@as string]] else wrong('"fontBold" should be the name of a font file in the themes folder') end
+	end
 	if data.corners ~= nil then
 		made.corners = type(data.corners) == "string" and CORNERS[data.corners] or within(data.corners, 0, 4)
 		if made.corners == nil then wrong('"corners" should be square, soft, round or a number') end
@@ -246,6 +254,24 @@ function files.from(id, name, data)
 	if data.visualizer ~= nil then
 		if theme.isScript(data.visualizer) then made.visualizer = data.visualizer --[[@as string]]
 		elseif data.visualizer ~= "" then wrong('"visualizer" should be the name of a .lua file in the themes folder') end
+	end
+	for _, key in ipairs({ "background", "overlay" }) do
+		local said = data[key]
+		if said ~= nil then
+			if theme.isScript(said) then made[key] = said
+			elseif said ~= "" then wrong('"' .. key .. '" should be the name of a .lua file in the themes folder') end
+		end
+	end
+	if data.coverColors ~= nil then
+		local list, isRight = {}, type(data.coverColors) == "table" ---@type string[], boolean
+		for at, said in ipairs(isRight and data.coverColors --[[@as unknown[] ]] or {}) do
+			if type(said) == "string" and said:match("^#%x%x%x%x%x%x$") then list[at] = said else isRight = false end
+		end
+		if isRight and #list >= 2 and #list <= 8 then made.coverColors = list else wrong('"coverColors" should be a list of 2 to 8 colors like "#5eead4"') end
+	end
+	if data.coverPixels ~= nil then
+		made.coverPixels = within(data.coverPixels, 16, 256)
+		if made.coverPixels == nil then wrong('"coverPixels" should be a number') end
 	end
 	if data.pictureBlur ~= nil then
 		made.pictureBlur = within(data.pictureBlur, 0, 100)
@@ -531,7 +557,7 @@ function files.create(from, accent, scale, said)
 		'	"glassPage": ' .. math.floor(from.glassPage * 100 + 0.5) .. ",",
 		'	"glassTint": ' .. math.floor(from.glassTint * 100 + 0.5) .. ",",
 		'	"scale": ' .. scale .. ",",
-		'	"font": ' .. json.encode(from.fontFamily) .. ",",
+		'	"font": ' .. json.encode(from.font) .. ",",
 		'	"fontSize": ' .. from.letters / from.scale .. ",",
 		'	"density": ' .. from.density .. ",",
 		'	"picture": ' .. json.encode(from.picture or "") .. ",",
@@ -546,6 +572,12 @@ function files.create(from, accent, scale, said)
 		'	"colors": {',
 		'		"accent": "' .. accent .. '",'
 	}
+	for _, key in ipairs({ "fontBold", "visualizer", "background", "overlay" }) do
+		local own = from[key] --[[@as string?]]
+		if own ~= nil then table.insert(lines, #lines - 1, '	"' .. key .. '": ' .. json.encode(own) .. ",") end
+	end
+	if from.coverColors ~= nil then table.insert(lines, #lines - 1, '	"coverColors": ' .. json.encode(from.coverColors) .. ",") end
+	if from.coverPixels ~= nil then table.insert(lines, #lines - 1, '	"coverPixels": ' .. from.coverPixels .. ",") end
 	if not from.hasTitleBar then table.insert(lines, #lines - 1, '	"titleBar": false,') end
 	if from.icons ~= nil then table.insert(lines, #lines - 1, '	"icons": ' .. json.encode(from.icons) .. ',\n	"iconTint": ' .. tostring(from.iconTint) .. ",") end
 	if next(from.images) ~= nil then table.insert(lines, #lines - 1, '	"images": ' .. files.writeImages(from.images) .. ",") end

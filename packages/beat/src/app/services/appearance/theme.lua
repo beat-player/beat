@@ -6,6 +6,7 @@
 -- module is never required from outside `services/appearance/`.
 local sty = require("wonderland").sty
 local TEXT_FONT = require("beat-ui.font")
+local coverPixels = require("beat.music.cover_pixels")
 local edge = require("beat-ui.edge")
 local tone = require("beat.app.services.appearance.tone")
 local gradient = require("beat.app.services.appearance.gradient")
@@ -22,6 +23,7 @@ local gradient = require("beat.app.services.appearance.gradient")
 ---@field strip (fun(owner: beat.Theme, colours: beat.GradientColour[], alpha: number): wonderland.Asset?)? # Makes a gradient a picture
 ---@field readImage (fun(file: string, grown: number): wonderland.Asset?)? # One of the skin's own pictures, once it is read
 ---@field isImage fun(name: string): boolean
+---@field readFont (fun(file: string, bold: string?): string?)? # Reads a font a skin brings, and answers what to call it
 ---@field hasPicture boolean? # Whether the picture of the theme is there to be seen through its parts
 ---@field missingFonts table<string, true?>
 local theme = {}
@@ -137,7 +139,15 @@ end
 --- Whether this names a script a skin may bring, which lies with the pictures.
 ---@param value unknown
 ---@return boolean
-function theme.isScript(value) return theme.isPicture(value) and (value --[[@as string]]):match("%.lua$") ~= nil end
+function theme.isScript(value) return type(value) == "string" and theme.isPicture(value) and value:match("%.lua$") ~= nil end
+
+--- And one that is a font's.
+---@param value unknown
+---@return boolean
+function theme.isFont(value) return type(value) == "string" and theme.isPicture(value) and value:lower():match("%.[ot]tf$") ~= nil end
+
+--- What is behind the window where that is the cover of what is playing.
+theme.COVER = "cover"
 
 -- What a skin can draw itself, and what it is where it doesn't: the part of the theme it is one of.
 ---@type table<string, string|true>
@@ -527,6 +537,13 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field picture string? # The file of the picture behind the window, in the themes folder
 ---@field pictureBlur number # From nought to one
 ---@field visualizer string? # The file of the script that draws it, in the themes folder
+---@field background string? # And of the one that draws what is behind the window
+---@field overlay string? # And over it
+---@field font string # As the skin says it: a name, or the file of one it brings
+---@field fontBold string?
+---@field coverColors string[]? # What covers are drawn in, from dark to bright
+---@field coverPixels number?
+---@field coverLook string? # Both, as the covers take them
 ---@field playInk string # What is written on a play button
 ---@field parts table<string, beat.ThemePart?> # What a part has instead of the corners and lines of the rest
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
@@ -567,6 +584,13 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field cache fun(self: beat.Theme): beat.ThemeCache
 local Theme = {}
 Theme.__index = Theme
+
+---@param file beat.ThemeFile?
+---@return string?
+local function lookOf(file)
+	local colors = file?.coverColors
+	return colors ~= nil and coverPixels.look(colors, file?.coverPixels) or nil
+end
 
 ---@param name string?
 ---@param accent string?
@@ -621,6 +645,8 @@ function theme.new(name, accent, scale, look)
 		playInk = luminance(r, g, b) > 0.3 and "#0a0c08" or "#f7f7fa"
 	end
 	local font = file?.font or look?.font or TEXT_FONT
+	local family = font
+	if theme.isFont(font) then family = theme.readFont ~= nil and theme.readFont(font, file?.fontBold) or TEXT_FONT end
 
 	-- The scaled pixel sizes and type heights of this theme, worked out once: a view asks for the
 	-- same numbers on every frame, and a size that is a table read is small enough to sit in the
@@ -649,12 +675,19 @@ function theme.new(name, accent, scale, look)
 		mix = 1,
 		accentColour = drawn.colour,
 		accentInk = drawn.ink,
-		fontFamily = theme.missingFonts[font] and TEXT_FONT or font,
+		fontFamily = theme.missingFonts[family] and TEXT_FONT or family,
+		font = font,
+		fontBold = file?.fontBold,
 		gradients = gradients,
 		playInk = playInk,
 		picture = file?.picture or look?.picture,
 		pictureBlur = (file?.pictureBlur or look?.pictureBlur or 0) / 100,
 		visualizer = file?.visualizer,
+		background = file?.background,
+		overlay = file?.overlay,
+		coverColors = file?.coverColors,
+		coverPixels = file?.coverPixels,
+		coverLook = lookOf(file),
 		corners = file?.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
 		border = file?.border or look?.border or 2,
 		density = file?.density or look?.density or 1,
@@ -716,7 +749,7 @@ local PANE = {
 function Theme:ground(token)
 	local through = self:through(token)
 	if through == 0 then return self:color(token) end
-	if self.picture ~= nil or theme.hasPane or self.glassTint == 0 then return self:color(token, 1 - through) end
+	if self.picture ~= nil or self.background ~= nil or theme.hasPane or self.glassTint == 0 then return self:color(token, 1 - through) end
 
 	local cache = self:cache()
 	local grounds = cache.grounds
@@ -743,7 +776,7 @@ end
 ---@return number
 function Theme:through(token)
 	-- The page over a picture is as see-through as it says; over the desktop, never more than what is around it.
-	if self.picture ~= nil and theme.hasPicture then return token == "bg" and self.glassPage or self.glass end
+	if self.picture ~= nil and theme.hasPicture or self.background ~= nil then return token == "bg" and self.glassPage or self.glass end
 	if self.picture ~= nil or self.glass == 0 or not theme.seesThrough then return 0 end
 	-- A tenth of the color is there whatever is asked for: macOS does not blur behind what has next to none.
 	return math.min(0.9, self.glass * (token == "bg" and self.glassPage or 1))

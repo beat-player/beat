@@ -20,6 +20,7 @@ local edge = require("beat-ui.edge")
 local picture = require("beat-ui.picture")
 local Backdrop = require("beat.app.services.appearance.backdrop")
 local playerBar = require("beat.app.components.chrome.player_bar")
+local spectrumBackground = require("beat.app.components.spectrum_background")
 local mobileNav = require("beat.app.components.chrome.mobile_nav")
 local scanStatus = require("beat.app.components.chrome.scan_status")
 local toasts = require("beat.app.components.chrome.toasts")
@@ -406,6 +407,33 @@ local function mainStyle(ctx, pageHeight, rightWidth, topInset)
 	return style
 end
 
+--- A layer as large as the window.
+---@param ctx beat.ui.Context
+---@param z number
+---@return wonderland.StyleBuilder
+local function coveringStyle(ctx, z)
+	local style = sty():fill():offset(0, 0)
+	return z > 0 and style:z(z) or style
+end
+
+-- Over everything there is, and under the ring that keys move.
+local OVERLAY_Z = 880
+
+--- What a skin draws over all of the window. The pointer goes through it.
+---@param app beat.App
+---@param screen wonderland.Element
+---@param window wonderland.RenderWindow
+---@return wonderland.Element
+function shell.over(app, screen, window)
+	local overlay = app.services.appearance.theme.overlay
+	local drawer = overlay ~= nil and app.services.skinScripts:drawer(overlay, "overlay", 256) or nil
+	if drawer == nil then return screen end
+	local ctx = app:ui(window)
+	return div():style(cache.of(ctx, fillStyle, "shellFill") --[[@as wonderland.StyleBuilder]]):children(
+		screen, div():style(cache.of(ctx, coveringStyle, "shellOverlay", OVERLAY_Z) --[[@as wonderland.StyleBuilder]]):canvas(drawer)
+	)
+end
+
 --- The player beside the tabs of a phone on its side.
 ---@param ctx beat.ui.Context
 ---@param width number
@@ -470,7 +498,17 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 	local picture = isOpen(uiCtx) and app.services.appearance.theme.picture ~= nil and backdrop?.asset or nil
 	local rootBox = picture ~= nil and cache.of(uiCtx, pictureStyle, "shellPicture", picture.texture, width, height, picture.width, picture.height)
 		or cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
-	local root = div():style(rootBox):children(frame)
+	local root = div():style(rootBox)
+	local theme = app.services.appearance.theme
+	if theme.background ~= nil then
+		-- Drawn by the skin, and in time with the music where that is shown at all.
+		local drawer = app.services.skinScripts:drawer(theme.background, "background", 512)
+		if drawer ~= nil then
+			spectrumBackground.claim(app)
+			root:children(div():style(cache.of(uiCtx, coveringStyle, "shellBackground", 0) --[[@as wonderland.StyleBuilder]]):canvas(drawer))
+		end
+	end
+	root:children(frame)
 	if metrics.landscape(app, width) then
 		local rail = metrics.sidebarWidth(app, width)
 		if bar > 0 then

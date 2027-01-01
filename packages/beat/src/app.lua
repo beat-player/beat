@@ -1217,6 +1217,7 @@ function App:view(window, assets)
 	self.assets = assets
 	self.services.covers:use(assets)
 	local screen = shell.view(self, window)
+	if self.services.appearance.theme.overlay ~= nil then screen = shell.over(self, screen, window) end
 	local keyNav = self.keyNav
 	return (keyNav.isShown or keyNav.hints ~= nil) and keyNav:over(screen) or screen
 end

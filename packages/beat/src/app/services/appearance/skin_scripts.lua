@@ -15,6 +15,7 @@ local MOST_BYTES = 256 * 1024
 local RECT, QUAD = 0, 1
 local TOKENS = { "accent", "text", "muted", "bg", "surface", "border", "accent", "faint" }
 local COVER_COLOR = 6
+local PLACES = { bar = 0, player = 1, widget = 2, background = 3, overlay = 4 }
 
 ---@class beat.SkinScript
 ---@field name string
@@ -160,7 +161,7 @@ function SkinScripts:drawer(name, place, size)
 	if script == nil then
 		local made ---@type beat.SkinScript
 		made = { name = name, frame = scriptState.frame(), draw = function(canvas) draw(self, made, canvas) end }
-		made.frame.place = place == "player" and 1 or place == "widget" and 2 or 0
+		made.frame.place = PLACES[place] or 0
 		self.known[key] = made
 		script = made
 		load(self, script)
@@ -201,8 +202,8 @@ function SkinScripts:step(now)
 		local problem = script.problem
 		if problem ~= nil then
 			script.problem = nil
-			log.write("warn", "the visualizer " .. script.name .. ": " .. problem)
-			self.toasts:show("The skin's visualizer stopped. " .. problem, "error")
+			log.write("warn", "the script " .. script.name .. ": " .. problem)
+			self.toasts:show("A script of the skin stopped. " .. problem, "error")
 			isChanged = true
 		end
 	end

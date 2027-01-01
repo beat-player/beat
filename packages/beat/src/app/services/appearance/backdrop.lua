@@ -9,6 +9,10 @@ local pictures = require("beat.app.services.appearance.pictures")
 local gradient = require("beat.app.services.appearance.gradient")
 local theme = require("beat.app.services.appearance.theme")
 local quicksand = require("beat-ui.font")
+local fs = require("fs")
+local wonderland = require("wonderland")
+local fontReader = require("wonderland.font.reader")
+local artwork = require("beat.music.artwork")
 
 -- How large the picture is kept at most, on its longer side. In a browser, making it smaller takes far longer.
 local MOST = platform.web and 1280 or 2048
@@ -37,9 +41,44 @@ local KEEP_SECONDS = 1
 ---@field strips table<string, { asset: wonderland.Asset, owner: beat.Theme }>
 ---@field theme beat.Theme? # The last one that was seen
 ---@field changedAt number
+---@field coverAlbum beat.Album? # Whose cover was looked for last
+---@field lastCover string? # And the last one that was found
 local Backdrop = {}
 Backdrop.__index = Backdrop
 Backdrop.needs = { "app" }
+
+-- The fonts skins bring that were read, by what they are called here.
+---@type table<string, boolean>
+local fonts = {}
+local MOST_FONT_BYTES = 24 * 1024 * 1024
+
+--- Reads the font a skin brings. It is called by its file and how long that is, so one that is changed is another.
+---@param file string
+---@param bold string?
+---@return string? # Nil where it can't be read
+local function readFont(file, bold)
+	local folder = paths.file("themes") .. "/"
+	local stat, boldStat = fs.stat(folder .. file), bold ~= nil and fs.stat(folder .. bold) or nil
+	if stat == nil or stat.size > MOST_FONT_BYTES then return nil end
+	local name = ("skin:%s:%d:%d"):format(file, stat.size, boldStat?.size or 0)
+	if fonts[name] then return name elseif fonts[name] == false then return nil end
+	---@param from string
+	---@param weight number
+	---@return boolean
+	local function take(from, weight)
+		local bytes = fs.read(folder .. from)
+		if bytes == nil then return false end
+		local ok, face = pcall(fontReader.openBytes, bytes)
+		if fontReader.available() and (not ok or face == nil) then return false end
+		wonderland.embedFont(name, bytes, weight)
+		return true
+	end
+	fonts[name] = take(file, 400)
+	if fonts[name] and bold ~= nil and boldStat ~= nil and boldStat.size <= MOST_FONT_BYTES then take(bold, 700) end
+	if not fonts[name] then require("beat.log").write("warn", "the font of the skin could not be read: " .. file) end
+	if not fonts[name] then return nil end
+	return name
+end
 
 ---@param deps { app: beat.App }
 ---@return beat.BackdropService
@@ -50,6 +89,7 @@ function Backdrop.new(deps)
 	---@param alpha number
 	theme.strip = function(owner, colours, alpha) return self:strip(owner, colours, alpha) end
 	theme.readImage = function(file, grown) return self:image(file, grown) end
+	theme.readFont = readFont
 	theme.hasPicture = false
 	return self
 end
@@ -199,6 +239,25 @@ function Backdrop:hasFont(name)
 	return registry == nil or find == nil or find(registry, name, 400, false) ~= nil
 end
 
+--- The cover of what is playing, as a file, or of what was the last to have one.
+---@return string?
+function Backdrop:coverFile()
+	local services = self.app.services
+	local library = services.library ~= nil and services.library.current or nil
+	local track = services.playback ~= nil and services.playback:current() or nil
+	local album = track ~= nil and library ~= nil and library:album(track.albumId) or nil
+	if album ~= nil and album ~= self.coverAlbum then
+		-- The scan keeps every cover at one size, which is plenty for one that is blurred.
+		local cache = (album --[[@as { coverCache: string? }]]).coverCache
+		local source = artwork.source(album --[[@as beat.CoverAlbum]])
+		local file = source?.coverPath
+		if cache ~= nil and fs.isfile(cache) then file = cache end
+		self.coverAlbum = album
+		if file ~= nil then self.lastCover = file end
+	end
+	return self.lastCover
+end
+
 ---@param now number
 ---@return boolean changed
 ---@return boolean|number busy
@@ -208,7 +267,9 @@ function Backdrop:step(now)
 	local current = appearance.theme
 	if current ~= self.theme then
 		self.theme, self.changedAt = current, now
-		if current.fontFamily ~= quicksand and self.app.renderPlugin ~= nil and not self:hasFont(current.fontFamily) then
+		local covers = self.app.services.covers
+		if covers ~= nil and covers:setLook(current.coverLook) then appearance:screenChanged() end
+		if current.fontFamily ~= quicksand and not fonts[current.fontFamily] and self.app.renderPlugin ~= nil and not self:hasFont(current.fontFamily) then
 			theme.missingFonts[current.fontFamily] = true
 			appearance:screenChanged()
 			return true, false
@@ -227,7 +288,9 @@ function Backdrop:step(now)
 		end
 	end
 
-	local wanted = current.picture ~= nil and current.picture .. "\0" .. current.pictureBlur or nil
+	local file = current.picture ~= nil and (current.picture == theme.COVER and self:coverFile() or paths.file("themes") .. "/" .. current.picture) or nil
+	-- While nothing plays, and for a song without one, the last cover stays.
+	local wanted = file ~= nil and file .. "\0" .. current.pictureBlur or nil
 	local loading = self.loading
 	if loading ~= nil then
 		if not loading.handle:done() then return isPictured, 0.03 end
@@ -251,7 +314,7 @@ function Backdrop:step(now)
 			self.key = nil
 			self:release()
 		else
-			self.loading = { key = wanted, handle = threading.spawn(pictures.decode, paths.file("themes") .. "/" .. assert(current.picture), MOST, current.pictureBlur, false) }
+			self.loading = { key = wanted, handle = threading.spawn(pictures.decode, assert(file), MOST, current.pictureBlur, false) }
 		end
 	end
 	local hasPicture = self.asset ~= nil and wanted ~= nil
@@ -279,7 +342,7 @@ function Backdrop:close()
 	end
 	self.pictures = {}
 	self:release()
-	theme.strip, theme.readImage, theme.hasPicture = nil, nil, false
+	theme.strip, theme.readImage, theme.readFont, theme.hasPicture = nil, nil, nil, false
 end
 
 return Backdrop

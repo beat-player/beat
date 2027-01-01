@@ -107,6 +107,7 @@ local stale = {}
 ---@field scroll beat.CoverScroll
 ---@field settings beat.SettingsService?
 ---@field assets wonderland.Assets?
+---@field look string? # What a skin makes of them: see `beat.music.cover_pixels`
 ---@field entries table<number, table<number, beat.CoverEntry>> # album id, then tier
 ---@field count number # entries, kept as they are added and evicted
 ---@field onScreen number # entries this view asked for, so a frame over the limit knows if any is stale
@@ -139,14 +140,15 @@ Covers.tierFor = tierFor
 ---@param size number
 ---@param source { path: string, hasPicture: boolean, coverPath: string?, modified: number? }?
 ---@param isOriginal boolean
+---@param look string?
 ---@return (number|string)? width # Or the accent alone, for a size of nought
 ---@return number? height
 ---@return string? address
 ---@return { r: number, g: number, b: number, accent: string? }? colour
-local function decodeCover(coverCache, size, source, isOriginal)
+local function decodeCover(coverCache, size, source, isOriginal, look)
 	if size == 0 then return require("beat.music.artwork").accentOf(coverCache) end
 	local pixels = require("beat.music.cover_pixels")
-	return pixels.decode(coverCache, size, source, isOriginal)
+	return pixels.decode(coverCache, size, source, isOriginal, look)
 end
 
 ---@param deps { scroll: beat.CoverScroll, settings: beat.SettingsService? }
@@ -183,6 +185,16 @@ function Covers:workers()
 	end
 	---@cast pool -nil
 	return pool
+end
+
+--- What the skin makes of covers. Those that are there are given back: they are of the one before.
+---@param look string?
+---@return boolean changed
+function Covers:setLook(look)
+	if self.look == look then return false end
+	self.look = look
+	self:releaseAll()
+	return true
 end
 
 ---@param assets wonderland.Assets
@@ -590,7 +602,7 @@ function Covers:step(now)
 			stored = true
 		else
 			pool = pool or self:workers()
-			local handle = pool:run(cache, math.min(job.size, MAX_TIER), artwork.source(job.album) or {}, job.size == ORIGINAL_TIER)
+			local handle = pool:run(cache, math.min(job.size, MAX_TIER), artwork.source(job.album) or {}, job.size == ORIGINAL_TIER, job.size ~= ORIGINAL_TIER and self.look or "")
 			if handle == nil then break end
 			started += 1
 			decoding[#decoding + 1] = { job = job, handle = handle }
