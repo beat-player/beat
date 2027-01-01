@@ -1,0 +1,682 @@
+/* A Lua state for a visualizer that came with a skin, which is a program of a stranger's. It has an allocator with an
+ * end to it and a clock that is looked at every so many instructions, and everything it can reach is what
+ * `script.lua` beside the player put there. What it draws is written down here and drawn by beat afterwards, so that
+ * nothing of beat's is ever called by it. */
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#define EXPORT __declspec(dllexport)
+static double now_ms(void) {
+	LARGE_INTEGER count, rate;
+	QueryPerformanceCounter(&count);
+	QueryPerformanceFrequency(&rate);
+	return (double)count.QuadPart * 1000.0 / (double)rate.QuadPart;
+}
+#else
+#include <time.h>
+#define EXPORT __attribute__((visibility("default")))
+static double now_ms(void) {
+	struct timespec at;
+	clock_gettime(CLOCK_MONOTONIC, &at);
+	return (double)at.tv_sec * 1000.0 + (double)at.tv_nsec / 1e6;
+}
+#endif
+
+typedef struct lua_State lua_State;
+typedef struct lua_Debug lua_Debug;
+typedef int (*lua_CFunction)(lua_State*);
+typedef void (*lua_Hook)(lua_State*, lua_Debug*);
+typedef void* (*lua_Alloc)(void*, void*, size_t, size_t);
+
+#define LUA_MASKCOUNT 8
+#define LUA_TBOOLEAN 1
+#define LUA_TNUMBER 3
+#define LUA_TSTRING 4
+#define LUA_TTABLE 5
+#define LUA_TFUNCTION 6
+#define LUA_GLOBALSINDEX (-10002)
+
+/* Lua is in the program that loads this, which says where: a library can't be linked with it everywhere. */
+typedef struct script_api {
+	lua_State* (*newstate)(lua_Alloc, void*);
+	void (*close)(lua_State*);
+	void (*openlibs)(lua_State*);
+	int (*setmode)(lua_State*, int, int);
+	int (*sethook)(lua_State*, lua_Hook, int, int);
+	int (*cpcall)(lua_State*, lua_CFunction, void*);
+	int (*pcall)(lua_State*, int, int, int);
+	int (*loadbufferx)(lua_State*, const char*, size_t, const char*, const char*);
+	int (*error)(lua_State*);
+	int (*gettop)(lua_State*);
+	void (*settop)(lua_State*, int);
+	void (*pushvalue)(lua_State*, int);
+	int (*type)(lua_State*, int);
+	double (*tonumber)(lua_State*, int);
+	int (*toboolean)(lua_State*, int);
+	const char* (*tolstring)(lua_State*, int, size_t*);
+	void* (*touserdata)(lua_State*, int);
+	size_t (*objlen)(lua_State*, int);
+	void (*pushnumber)(lua_State*, double);
+	void (*pushboolean)(lua_State*, int);
+	void (*pushlstring)(lua_State*, const char*, size_t);
+	void (*pushcclosure)(lua_State*, lua_CFunction, int);
+	void (*pushlightuserdata)(lua_State*, void*);
+	void (*createtable)(lua_State*, int, int);
+	void (*getfield)(lua_State*, int, const char*);
+	void (*setfield)(lua_State*, int, const char*);
+	void (*rawgeti)(lua_State*, int, int);
+	void (*rawseti)(lua_State*, int, int);
+	int (*setfenv)(lua_State*, int);
+} script_api;
+
+static script_api A;
+
+enum { RECT, QUAD, COVER };
+enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048 };
+
+typedef struct script_shape {
+	float at[8];
+	float radius;
+	uint32_t color;
+	int32_t kind;
+} script_shape;
+
+/* What a frame is drawn from. */
+typedef struct script_frame {
+	double width, height, scale, time, dt, position, duration;
+	double left, top, right, bottom; /* What shows of it, from its own corner */
+	int32_t playing, hasCover, place;
+	double bands[BANDS];
+	const double* power; /* Of each bin, or nothing */
+	double powerScale;
+	const float* ring; /* What was heard, or nothing */
+	int32_t ringMask;
+	double heard;
+	uint32_t colors[8];
+} script_frame;
+
+typedef struct script_state {
+	lua_State* L;
+	size_t used, most;
+	double deadline;
+	int late;
+	int count;
+	script_shape* shapes;
+	const script_frame* frame;
+	double bassAverage, beat, beatAt;
+	const char* text;
+	size_t textLength;
+	const char* name;
+	char error[512];
+	char said[SAID];
+	int saidLength;
+} script_state;
+
+static const char* COLOR_NAMES[8] = { "accent", "text", "muted", "bg", "surface", "border", "cover", "faint" };
+
+static const char* PLACES[4] = { "bar", "player", "widget", "widget" };
+
+static void* allocate(void* data, void* old, size_t from, size_t to) {
+	script_state* s = data;
+	void* made;
+	if (to == 0) {
+		free(old);
+		s->used -= from;
+		return NULL;
+	}
+	if (to > from && s->used + (to - from) > s->most) return NULL;
+	made = realloc(old, to);
+	if (made != NULL) s->used += to - from;
+	return made;
+}
+
+/* One state draws at a time, on the one thread that draws. */
+static script_state* S;
+
+static int fail(lua_State* L, const char* why) {
+	A.pushlstring(L, why, strlen(why));
+	return A.error(L);
+}
+
+static void look(lua_State* L, lua_Debug* at) {
+	(void)at;
+	if (!S->late && now_ms() < S->deadline) return;
+	/* From here on every instruction fails, so that one that catches errors can't go on either. */
+	S->late = 1;
+	A.sethook(L, look, LUA_MASKCOUNT, 1);
+	fail(L, "takes too long");
+}
+
+/* Colors are numbers, 0xrrggbbaa, or strings as in a skin. */
+
+static uint32_t pack(double r, double g, double b, double a) {
+	double c[4] = { r, g, b, a };
+	uint32_t out = 0;
+	int i;
+	for (i = 0; i < 4; i++) {
+		double v = c[i] > 0 ? c[i] : 0; /* And nought for what is no number */
+		out = out << 8 | (uint32_t)((v < 1 ? v : 1) * 255.0 + 0.5);
+	}
+	return out;
+}
+
+static double number(lua_State* L, int at, double otherwise) {
+	double value;
+	if (A.type(L, at) != LUA_TNUMBER) return otherwise;
+	value = A.tonumber(L, at);
+	/* Far from the screen is as good as endless, and endless is nothing to reckon with. */
+	if (!(value == value)) return otherwise;
+	return value > 1e7 ? 1e7 : value < -1e7 ? -1e7 : value;
+}
+
+static int digit(char c) {
+	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+static uint32_t color(lua_State* L, int at) {
+	int type = A.type(L, at);
+	if (type == LUA_TNUMBER) {
+		double value = A.tonumber(L, at);
+		return value >= 0 && value <= 4294967295.0 ? (uint32_t)value : 0xffffffffu;
+	}
+	if (type == LUA_TSTRING) {
+		size_t length, i;
+		uint32_t out = 0;
+		const char* text = A.tolstring(L, at, &length);
+		if (text[0] != '#' || (length != 7 && length != 9)) fail(L, "a color is written as \"#rrggbb\" or \"#rrggbbaa\"");
+		for (i = 1; i < length; i++) {
+			int d = digit(text[i]);
+			if (d < 0) fail(L, "a color is written as \"#rrggbb\" or \"#rrggbbaa\"");
+			out = out << 4 | (uint32_t)d;
+		}
+		return length == 7 ? out << 8 | 0xff : out;
+	}
+	if (type > 0) fail(L, "a color is a number or a string");
+	return S->frame != NULL ? S->frame->colors[0] : 0xffffffffu;
+}
+
+static uint32_t faded(uint32_t c, double by) {
+	double a = (c & 0xff) * (by > 0 ? by < 1 ? by : 1 : 0);
+	return (c & 0xffffff00u) | (uint32_t)(a + 0.5);
+}
+
+static uint32_t mixed(uint32_t from, uint32_t to, double at) {
+	uint32_t out = 0;
+	int shift;
+	at = at > 0 ? at < 1 ? at : 1 : 0;
+	for (shift = 24; shift >= 0; shift -= 8) {
+		double a = from >> shift & 0xff, b = to >> shift & 0xff;
+		out |= (uint32_t)(a + (b - a) * at + 0.5) << shift;
+	}
+	return out;
+}
+
+static int l_rgb(lua_State* L) {
+	A.pushnumber(L, pack(number(L, 1, 0), number(L, 2, 0), number(L, 3, 0), number(L, 4, 1)));
+	return 1;
+}
+
+static int l_hsv(lua_State* L) {
+	double h = number(L, 1, 0), s = number(L, 2, 1), v = number(L, 3, 1), c[3];
+	int i;
+	h -= floor(h);
+	for (i = 0; i < 3; i++) {
+		double k = fmod((i == 0 ? 5 : i == 1 ? 3 : 1) + h * 6, 6), f = k < 4 - k ? k : 4 - k;
+		c[i] = v - v * s * (f < 0 ? 0 : f > 1 ? 1 : f);
+	}
+	A.pushnumber(L, pack(c[0], c[1], c[2], number(L, 4, 1)));
+	return 1;
+}
+
+static int l_fade(lua_State* L) {
+	A.pushnumber(L, faded(color(L, 1), number(L, 2, 1)));
+	return 1;
+}
+
+static int l_mix(lua_State* L) {
+	A.pushnumber(L, mixed(color(L, 1), color(L, 2), number(L, 3, 0.5)));
+	return 1;
+}
+
+/* Shapes */
+
+static script_shape* shape(int kind, uint32_t c) {
+	script_shape* made;
+	if (S->frame == NULL || S->count >= MOST_SHAPES || (c & 0xff) == 0) return NULL;
+	made = &S->shapes[S->count++];
+	made->kind = kind;
+	made->color = c;
+	made->radius = 0;
+	return made;
+}
+
+static void rect(double x, double y, double w, double h, uint32_t c, double radius) {
+	const script_frame* f = S->frame;
+	script_shape* made;
+	if (w < 0) { x += w; w = -w; }
+	if (h < 0) { y += h; h = -h; }
+	if (f == NULL || w == 0 || h == 0 || x >= f->right || y >= f->bottom || x + w <= f->left || y + h <= f->top) return;
+	made = shape(RECT, c);
+	if (made == NULL) return;
+	made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
+	if (radius > w / 2) radius = w / 2;
+	if (radius > h / 2) radius = h / 2;
+	made->radius = radius > 0 ? (float)radius : 0;
+}
+
+/* A shape of any corners that bulges nowhere inwards, with what is outside taken off. */
+static void polygon(double (*p)[2], int count, uint32_t c) {
+	const script_frame* f = S->frame;
+	double other[2][24][2], (*from)[2] = other[0], (*to)[2] = other[1];
+	double left = 1e9, right = -1e9, top = 1e9, bottom = -1e9, edges[4];
+	int i, side;
+	if (f == NULL || count < 3 || count > 16) return;
+	for (i = 0; i < count; i++) {
+		double x = p[i][0], y = p[i][1];
+		from[i][0] = x, from[i][1] = y;
+		left = x < left ? x : left, right = x > right ? x : right, top = y < top ? y : top, bottom = y > bottom ? y : bottom;
+	}
+	if (left >= f->right || right <= f->left || top >= f->bottom || bottom <= f->top) return;
+	edges[0] = f->left, edges[1] = f->right, edges[2] = f->top, edges[3] = f->bottom;
+	if (left < f->left || right > f->right || top < f->top || bottom > f->bottom) {
+		for (side = 0; side < 4 && count >= 3; side++) {
+			int axis = side / 2, out = 0;
+			double edge = edges[side], sign = side % 2 == 0 ? 1 : -1;
+			double (*swap)[2];
+			for (i = 0; i < count; i++) {
+				double *a = from[i], *b = from[(i + 1) % count];
+				double da = (a[axis] - edge) * sign, db = (b[axis] - edge) * sign;
+				if (da >= 0) { to[out][0] = a[0], to[out][1] = a[1]; out++; }
+				if ((da >= 0) != (db >= 0)) {
+					double k = da / (da - db);
+					to[out][0] = a[0] + (b[0] - a[0]) * k, to[out][1] = a[1] + (b[1] - a[1]) * k;
+					out++;
+				}
+			}
+			count = out, swap = from, from = to, to = swap;
+		}
+	}
+	for (i = 1; i + 1 < count; i += 2) {
+		int last = i + 2 < count ? i + 2 : i + 1, k;
+		int corners[4];
+		script_shape* made = shape(QUAD, c);
+		if (made == NULL) return;
+		corners[0] = 0, corners[1] = i, corners[2] = i + 1, corners[3] = last;
+		for (k = 0; k < 4; k++) made->at[k * 2] = (float)from[corners[k]][0], made->at[k * 2 + 1] = (float)from[corners[k]][1];
+	}
+}
+
+/* Edges that go across pixels are soft: less of the color on either side of a line that is a little thinner. */
+static void line(double x1, double y1, double x2, double y2, double thick, uint32_t c) {
+	double dx = x2 - x1, dy = y2 - y1, length = sqrt(dx * dx + dy * dy), nx, ny, half, soft = 0.6, p[4][2];
+	int side;
+	if (!(length > 0) || !(thick > 0)) return;
+	nx = -dy / length, ny = dx / length;
+	if (dx == 0 || dy == 0) {
+		rect(dx == 0 ? x1 - thick / 2 : x1, dy == 0 ? y1 - thick / 2 : y1, dx == 0 ? thick : dx, dy == 0 ? thick : dy, c, 0);
+		return;
+	}
+	half = thick / 2 - soft / 2;
+	if (half < 0.15) half = 0.15;
+	p[0][0] = x1 + nx * half, p[0][1] = y1 + ny * half, p[1][0] = x2 + nx * half, p[1][1] = y2 + ny * half;
+	p[2][0] = x2 - nx * half, p[2][1] = y2 - ny * half, p[3][0] = x1 - nx * half, p[3][1] = y1 - ny * half;
+	polygon(p, 4, c);
+	for (side = -1; side <= 1; side += 2) {
+		double in = half * side, past = (half + soft) * side;
+		p[0][0] = x1 + nx * in, p[0][1] = y1 + ny * in, p[1][0] = x2 + nx * in, p[1][1] = y2 + ny * in;
+		p[2][0] = x2 + nx * past, p[2][1] = y2 + ny * past, p[3][0] = x1 + nx * past, p[3][1] = y1 + ny * past;
+		polygon(p, 4, faded(c, 0.4));
+	}
+}
+
+static int l_rect(lua_State* L) {
+	rect(number(L, 1, 0), number(L, 2, 0), number(L, 3, 0), number(L, 4, 0), color(L, 5), number(L, 6, 0));
+	return 0;
+}
+
+static int l_circle(lua_State* L) {
+	double x = number(L, 1, 0), y = number(L, 2, 0), r = number(L, 3, 0);
+	if (r > 0) rect(x - r, y - r, r * 2, r * 2, color(L, 4), r);
+	return 0;
+}
+
+static int l_line(lua_State* L) {
+	line(number(L, 1, 0), number(L, 2, 0), number(L, 3, 0), number(L, 4, 0), number(L, 5, 1), color(L, 6));
+	return 0;
+}
+
+/* A part of a circle's edge, from one angle to another: 0 is to the right, and a whole turn is 2 * math.pi. */
+static int l_arc(lua_State* L) {
+	double x = number(L, 1, 0), y = number(L, 2, 0), r = number(L, 3, 0), from = number(L, 4, 0), to = number(L, 5, 6.283185307), thick = number(L, 6, 1);
+	uint32_t c = color(L, 7);
+	double turn = to - from, half = thick / 2, p[4][2];
+	int i, steps = (int)(fabs(turn) * sqrt(r > 0 ? r : 0) * 1.2) + 1;
+	if (r <= 0 || thick <= 0) return 0;
+	if (fabs(turn) > 6.283185308) turn = turn > 0 ? 6.283185307 : -6.283185307;
+	if (steps > 256) steps = 256;
+	for (i = 0; i < steps; i++) {
+		double a = from + turn * i / steps, b = from + turn * (i + 1) / steps;
+		double ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b);
+		p[0][0] = x + ca * (r - half), p[0][1] = y + sa * (r - half), p[1][0] = x + ca * (r + half), p[1][1] = y + sa * (r + half);
+		p[2][0] = x + cb * (r + half), p[2][1] = y + sb * (r + half), p[3][0] = x + cb * (r - half), p[3][1] = y + sb * (r - half);
+		polygon(p, 4, c);
+	}
+	return 0;
+}
+
+/* x1, y1, x2, y2, x3, y3[, x4, y4], color */
+static int l_triangle(lua_State* L) {
+	double p[3][2];
+	int i;
+	for (i = 0; i < 6; i++) p[i / 2][i % 2] = number(L, i + 1, 0);
+	polygon(p, 3, color(L, 7));
+	return 0;
+}
+
+static int l_quad(lua_State* L) {
+	double p[4][2];
+	int i;
+	for (i = 0; i < 8; i++) p[i / 2][i % 2] = number(L, i + 1, 0);
+	polygon(p, 4, color(L, 9));
+	return 0;
+}
+
+static int l_gradient(lua_State* L) {
+	double x = number(L, 1, 0), y = number(L, 2, 0), w = number(L, 3, 0), h = number(L, 4, 0);
+	uint32_t from = color(L, 5), to = color(L, 6);
+	int across = A.toboolean(L, 7), i, steps = (int)((across ? w : h) / 2) + 1;
+	if (w <= 0 || h <= 0) return 0;
+	if (steps > 48) steps = 48;
+	for (i = 0; i < steps; i++) {
+		/* On whole pixels, or a line shows between two. */
+		double size = across ? w : h, a = floor(size * i / steps + 0.5), b = floor(size * (i + 1) / steps + 0.5);
+		uint32_t c = mixed(from, to, steps > 1 ? (double)i / (steps - 1) : 0);
+		if (across) rect(x + a, y, b - a, h, c, 0); else rect(x, y + a, w, b - a, c, 0);
+	}
+	return 0;
+}
+
+/* Letters of five by seven squares, a column each with its top in the lowest bit, from the space up. */
+static const unsigned char LETTERS[95][5] = {
+	{0,0,0,0,0},{0,0,95,0,0},{0,7,0,7,0},{20,127,20,127,20},{36,42,127,42,18},{35,19,8,100,98},{54,73,86,32,80},{0,8,7,3,0},
+	{0,28,34,65,0},{0,65,34,28,0},{42,28,127,28,42},{8,8,62,8,8},{0,128,112,48,0},{8,8,8,8,8},{0,0,96,96,0},{32,16,8,4,2},
+	{62,81,73,69,62},{0,66,127,64,0},{114,73,73,73,70},{33,65,73,77,51},{24,20,18,127,16},{39,69,69,69,57},{60,74,73,73,49},{65,33,17,9,7},
+	{54,73,73,73,54},{70,73,73,41,30},{0,0,20,0,0},{0,64,52,0,0},{0,8,20,34,65},{20,20,20,20,20},{0,65,34,20,8},{2,1,89,9,6},
+	{62,65,93,89,78},{124,18,17,18,124},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,65,62},{127,73,73,73,65},{127,9,9,9,1},{62,65,65,81,115},
+	{127,8,8,8,127},{0,65,127,65,0},{32,64,65,63,1},{127,8,20,34,65},{127,64,64,64,64},{127,2,28,2,127},{127,4,8,16,127},{62,65,65,65,62},
+	{127,9,9,9,6},{62,65,81,33,94},{127,9,25,41,70},{38,73,73,73,50},{3,1,127,1,3},{63,64,64,64,63},{31,32,64,32,31},{63,64,56,64,63},
+	{99,20,8,20,99},{3,4,120,4,3},{97,89,73,77,67},{0,127,65,65,65},{2,4,8,16,32},{0,65,65,65,127},{4,2,1,2,4},{64,64,64,64,64},
+	{0,3,7,8,0},{32,84,84,120,64},{127,40,68,68,56},{56,68,68,68,40},{56,68,68,40,127},{56,84,84,84,24},{0,8,126,9,2},{24,164,164,156,120},
+	{127,8,4,4,120},{0,68,125,64,0},{32,64,64,61,0},{127,16,40,68,0},{0,65,127,64,0},{124,4,120,4,120},{124,8,4,4,120},{56,68,68,68,56},
+	{252,24,36,36,24},{24,36,36,24,252},{124,8,4,4,8},{72,84,84,84,36},{4,4,63,68,36},{60,64,64,32,124},{28,32,64,32,28},{60,64,48,64,60},
+	{68,40,16,40,68},{76,144,144,144,124},{68,100,84,76,68},{0,8,54,65,0},{0,0,119,0,0},{0,65,54,8,0},{2,1,2,4,2}
+};
+
+/* text, x, y, size of a square, color; says how wide it came to be */
+static int l_text(lua_State* L) {
+	size_t length, i;
+	double x, y, size;
+	uint32_t c;
+	const char* text;
+	int at = 0;
+	if (A.type(L, 1) != LUA_TSTRING && A.type(L, 1) != LUA_TNUMBER) return fail(L, "text(what, x, y, size, color) is told what to write first");
+	text = A.tolstring(L, 1, &length);
+	x = number(L, 2, 0), y = number(L, 3, 0), size = number(L, 4, 2), c = color(L, 5);
+	for (i = 0; i < length && at < MOST_TEXT; i++) {
+		unsigned char letter = (unsigned char)text[i];
+		int column, row;
+		if ((letter & 0xc0) == 0x80) continue; /* The rest of a letter it doesn't have */
+		if (letter < 32 || letter > 126) letter = '?';
+		for (column = 0; column < 5; column++) {
+			int bits = LETTERS[letter - 32][column];
+			for (row = 0; row < 8; row++) {
+				int start = row;
+				if (!(bits >> row & 1)) continue;
+				while (row < 7 && bits >> (row + 1) & 1) row++;
+				rect(x + (at * 6 + column) * size, y + start * size, size, (row - start + 1) * size, c, 0);
+			}
+		}
+		at++;
+	}
+	A.pushnumber(L, at > 0 ? (at * 6 - 1) * size : 0);
+	return 1;
+}
+
+static int l_cover(lua_State* L) {
+	double x = number(L, 1, 0), y = number(L, 2, 0), w = number(L, 3, 0), h = number(L, 4, w);
+	const script_frame* f = S->frame;
+	script_shape* made;
+	A.pushboolean(L, f != NULL && f->hasCover);
+	if (f == NULL || !f->hasCover || w <= 0 || h <= 0) return 1;
+	made = shape(COVER, 0xffffffffu);
+	if (made != NULL) made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
+	return 1;
+}
+
+static int l_print(lua_State* L) {
+	int i, top = A.gettop(L);
+	for (i = 1; i <= top + 1; i++) {
+		size_t length = 1;
+		const char* text = "\n";
+		if (i <= top) {
+			int type = A.type(L, i);
+			text = type == LUA_TSTRING || type == LUA_TNUMBER ? A.tolstring(L, i, &length) : NULL;
+			if (text == NULL) text = type == LUA_TBOOLEAN ? A.toboolean(L, i) ? "true" : "false" : type == LUA_TTABLE ? "a table" : type == LUA_TFUNCTION ? "a function" : "nil", length = strlen(text);
+		}
+		if (length > (size_t)(SAID - 1 - S->saidLength)) length = (size_t)(SAID - 1 - S->saidLength);
+		memcpy(S->said + S->saidLength, text, length);
+		S->saidLength += (int)length;
+		if (i < top && S->saidLength < SAID - 1) S->said[S->saidLength++] = ' ';
+	}
+	return 0;
+}
+
+static const struct { const char* name; lua_CFunction call; } GIVEN[] = {
+	{ "rect", l_rect }, { "circle", l_circle }, { "line", l_line }, { "arc", l_arc }, { "triangle", l_triangle }, { "quad", l_quad },
+	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "print", l_print },
+	{ "rgb", l_rgb }, { "hsv", l_hsv }, { "fade", l_fade }, { "mix", l_mix }
+};
+
+/* Everything a script can reach. Patterns are left out, since one can be written that never ends and is looked at by
+ * nothing, and so is whatever makes code out of data or data out of code. */
+static const char PRELUDE[] =
+	"local env, given, most = {}, ..., 4096\n"
+	"local type, error, rep, sort, concat = type, error, string.rep, table.sort, table.concat\n"
+	"for name, value in pairs(given) do env[name] = value end\n"
+	"for _, name in ipairs({ 'assert', 'error', 'ipairs', 'next', 'pairs', 'pcall', 'rawequal', 'rawget', 'rawset', 'select', 'tonumber', 'tostring', 'type', 'unpack', 'setmetatable' }) do env[name] = _G[name] end\n"
+	"local function some(from, names) local made = {} for _, name in ipairs(names) do made[name] = from[name] end return made end\n"
+	"env.math, env.bit = some(math, { 'abs', 'acos', 'asin', 'atan', 'atan2', 'ceil', 'cos', 'cosh', 'deg', 'exp', 'floor', 'fmod', 'frexp', 'huge', 'ldexp', 'log', 'log10', 'max', 'min', 'modf', 'pi', 'pow', 'rad', 'random', 'randomseed', 'sin', 'sinh', 'sqrt', 'tan', 'tanh' }), some(bit, { 'arshift', 'band', 'bnot', 'bor', 'bswap', 'bxor', 'lshift', 'rol', 'ror', 'rshift', 'tobit', 'tohex' })\n"
+	"env.table = some(table, { 'concat', 'insert', 'maxn', 'remove' })\n"
+	"env.table.sort = function(list, by) if type(list) ~= 'table' or #list > most then error('sort takes up to 4096', 2) end return sort(list, by) end\n"
+	"env.string = some(string, { 'byte', 'char', 'format', 'len', 'lower', 'reverse', 'sub', 'upper' })\n"
+	"env.string.rep = function(text, times) if type(text) ~= 'string' or type(times) ~= 'number' or #text * times > 65536 then error('rep makes up to 65536 letters', 2) end return rep(text, times) end\n"
+	"local meta = getmetatable('')\n"
+	"meta.__index, meta.__metatable = env.string, false\n"
+	"env._G = env\n"
+	"return env\n";
+
+static int start(lua_State* L) {
+	size_t i;
+	A.openlibs(L);
+	A.setmode(L, 0, 0); /* What is compiled runs without being looked at. */
+	if (A.loadbufferx(L, PRELUDE, sizeof(PRELUDE) - 1, "=beat", "t") != 0) return A.error(L);
+	A.createtable(L, 0, 24);
+	for (i = 0; i < sizeof(GIVEN) / sizeof(GIVEN[0]); i++) {
+		A.pushcclosure(L, GIVEN[i].call, 0);
+		A.setfield(L, -2, GIVEN[i].name);
+	}
+	if (A.pcall(L, 1, 1, 0) != 0) return A.error(L);
+	/* The frame it is handed is one table for as long as it lives. */
+	A.createtable(L, 0, 32);
+	A.createtable(L, BANDS, 0), A.setfield(L, -2, "bands");
+	A.createtable(L, SPECTRUM, 0), A.setfield(L, -2, "spectrum");
+	A.createtable(L, WAVE, 0), A.setfield(L, -2, "wave");
+	A.pushlstring(L, "", 0), A.setfield(L, -2, "title");
+	A.pushlstring(L, "", 0), A.setfield(L, -2, "artist");
+	A.pushlstring(L, "", 0), A.setfield(L, -2, "album");
+	A.setfield(L, LUA_GLOBALSINDEX, "beat_frame");
+	A.setfield(L, LUA_GLOBALSINDEX, "beat_env");
+	/* Everything the libraries put beside those two can only be reached with the globals, which no script is given. */
+	if (A.loadbufferx(L, S->text, S->textLength, S->name, "t") != 0) return A.error(L);
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_env");
+	A.setfenv(L, -2);
+	S->deadline = now_ms() + 250, S->late = 0;
+	A.sethook(L, look, LUA_MASKCOUNT, 1000);
+	if (A.pcall(L, 0, 0, 0) != 0) return A.error(L);
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_env");
+	A.getfield(L, -1, "draw");
+	if (A.type(L, -1) != LUA_TFUNCTION) return fail(L, "has no function called draw");
+	return 0;
+}
+
+static double clamp(double value) { return value > 0 ? value < 1 ? value : 1 : 0; }
+
+static void put(lua_State* L, const char* name, double value) {
+	A.pushnumber(L, value);
+	A.setfield(L, -2, name);
+}
+
+static int draw(lua_State* L) {
+	const script_frame* f = S->frame;
+	double bass = 0, mid = 0, treble = 0, level = 0, top = 1e-9;
+	int i;
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_env");
+	A.getfield(L, -1, "draw");
+	if (A.type(L, -1) != LUA_TFUNCTION) return fail(L, "has no function called draw");
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_frame");
+	for (i = 0; i < BANDS; i++) {
+		double value = f->bands[i];
+		if (i < 14) bass += value / 14; else if (i < 34) mid += value / 20; else treble += value / 14;
+		level += value / BANDS;
+	}
+	/* A beat is when the low end is well above what it lately was. */
+	if (f->playing && bass > S->bassAverage * 1.25 + 0.06 && f->time - S->beatAt > 0.18) S->beat = 1, S->beatAt = f->time;
+	else S->beat *= exp(-f->dt * 6);
+	S->bassAverage += (bass - S->bassAverage) * (1 - exp(-f->dt * 3));
+	put(L, "width", f->width), put(L, "height", f->height), put(L, "scale", f->scale), put(L, "time", f->time), put(L, "dt", f->dt);
+	put(L, "position", f->position), put(L, "duration", f->duration);
+	put(L, "bass", bass), put(L, "mid", mid), put(L, "treble", treble), put(L, "level", level), put(L, "beat", S->beat);
+	for (i = 0; i < 8; i++) put(L, COLOR_NAMES[i], f->colors[i]);
+	A.pushboolean(L, f->playing), A.setfield(L, -2, "playing");
+	A.pushlstring(L, PLACES[f->place & 3], strlen(PLACES[f->place & 3])), A.setfield(L, -2, "place");
+	A.getfield(L, -1, "bands");
+	if (A.type(L, -1) == LUA_TTABLE) for (i = 0; i < BANDS; i++) A.pushnumber(L, f->bands[i]), A.rawseti(L, -2, i + 1);
+	A.settop(L, -2);
+	A.getfield(L, -1, "spectrum");
+	if (A.type(L, -1) == LUA_TTABLE) {
+		for (i = 0; i < SPECTRUM; i++) {
+			double value = 0;
+			if (f->power != NULL && f->playing) {
+				double a = f->power[i * 2], b = f->power[i * 2 + 1 < 512 ? i * 2 + 1 : i * 2];
+				value = clamp(1 + 8.685889638 * log(sqrt(a > b ? a : b) * f->powerScale * (1 + 4.0 * i / SPECTRUM) + top) / 60);
+			}
+			A.pushnumber(L, value), A.rawseti(L, -2, i + 1);
+		}
+	}
+	A.settop(L, -2);
+	A.getfield(L, -1, "wave");
+	if (A.type(L, -1) == LUA_TTABLE) {
+		for (i = 0; i < WAVE; i++) {
+			double value = 0;
+			if (f->ring != NULL && f->playing && f->heard >= WAVE) value = f->ring[(int64_t)(f->heard - WAVE + i) & f->ringMask];
+			A.pushnumber(L, value), A.rawseti(L, -2, i + 1);
+		}
+	}
+	A.settop(L, -2);
+	if (A.pcall(L, 1, 0, 0) != 0) return A.error(L);
+	return 0;
+}
+
+static void keepError(script_state* s) {
+	size_t length = 0;
+	const char* text = A.gettop(s->L) > 0 && A.type(s->L, -1) == LUA_TSTRING ? A.tolstring(s->L, -1, &length) : NULL;
+	if (s->late) text = "takes too long";
+	else if (text == NULL) text = "stopped with an error";
+	length = strlen(text);
+	if (length > sizeof(s->error) - 1) length = sizeof(s->error) - 1;
+	memcpy(s->error, text, length);
+	s->error[length] = 0;
+}
+
+EXPORT void script_free(script_state* s) {
+	if (s == NULL) return;
+	S = s;
+	if (s->L != NULL) {
+		A.sethook(s->L, NULL, 0, 0);
+		A.close(s->L);
+	}
+	free(s->shapes);
+	free(s);
+}
+
+/* One that has an error can only be freed. */
+EXPORT script_state* script_new(const script_api* api, const char* name, const char* text, size_t length, size_t most) {
+	script_state* s = calloc(1, sizeof(script_state));
+	if (s == NULL) return NULL;
+	A = *api;
+	S = s;
+	s->most = most;
+	s->beatAt = -1;
+	s->shapes = malloc(sizeof(script_shape) * MOST_SHAPES);
+	s->L = s->shapes != NULL ? A.newstate(allocate, s) : NULL;
+	if (s->L == NULL) {
+		script_free(s);
+		return NULL;
+	}
+	s->text = text, s->textLength = length, s->name = name;
+	if (A.cpcall(s->L, start, NULL) != 0) keepError(s);
+	else A.settop(s->L, 0);
+	s->text = s->name = NULL;
+	return s;
+}
+
+static const char* NEXT[3];
+static size_t NEXT_LENGTH[3];
+
+static int describe(lua_State* L) {
+	static const char* FIELDS[3] = { "title", "artist", "album" };
+	int i;
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_frame");
+	for (i = 0; i < 3; i++) A.pushlstring(L, NEXT[i], NEXT_LENGTH[i]), A.setfield(L, -2, FIELDS[i]);
+	return 0;
+}
+
+EXPORT void script_track(script_state* s, const char* title, size_t titleLength, const char* artist, size_t artistLength, const char* album, size_t albumLength) {
+	if (s->error[0] != 0) return;
+	S = s;
+	NEXT[0] = title, NEXT[1] = artist, NEXT[2] = album;
+	NEXT_LENGTH[0] = titleLength, NEXT_LENGTH[1] = artistLength, NEXT_LENGTH[2] = albumLength;
+	if (A.cpcall(s->L, describe, NULL) != 0) keepError(s);
+	A.settop(s->L, 0);
+}
+
+/* How many shapes there are to draw, or less than none once it has an error. */
+EXPORT int script_draw(script_state* s, const script_frame* frame, double milliseconds) {
+	int failed;
+	if (s->error[0] != 0) return -1;
+	S = s;
+	s->count = 0;
+	s->frame = frame;
+	s->deadline = now_ms() + milliseconds;
+	failed = A.cpcall(s->L, draw, NULL);
+	s->frame = NULL;
+	if (failed) {
+		keepError(s);
+		return -1;
+	}
+	A.settop(s->L, 0);
+	return s->count;
+}
+
+EXPORT const script_shape* script_shapes(const script_state* s) { return s->shapes; }
+EXPORT const char* script_error(const script_state* s) { return s->error; }
+EXPORT size_t script_used(const script_state* s) { return s->used; }
+EXPORT const char* script_said(script_state* s) {
+	s->said[s->saidLength] = 0;
+	s->saidLength = 0;
+	return s->said;
+}

@@ -134,6 +134,11 @@ function theme.isPicture(value)
 	return value:match("^[^/\\:]+$") ~= nil or value:match("^[^/\\:]+/[^/\\:]+$") ~= nil
 end
 
+--- Whether this names a script a skin may bring, which lies with the pictures.
+---@param value unknown
+---@return boolean
+function theme.isScript(value) return theme.isPicture(value) and (value --[[@as string]]):match("%.lua$") ~= nil end
+
 -- What a skin can draw itself, and what it is where it doesn't: the part of the theme it is one of.
 ---@type table<string, string|true>
 local IMAGES = {
@@ -521,6 +526,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field gradients table<string, beat.GradientColour[]> # What is filled with more than one color
 ---@field picture string? # The file of the picture behind the window, in the themes folder
 ---@field pictureBlur number # From nought to one
+---@field visualizer string? # The file of the script that draws it, in the themes folder
 ---@field playInk string # What is written on a play button
 ---@field parts table<string, beat.ThemePart?> # What a part has instead of the corners and lines of the rest
 ---@field sidebar number # How wide the sidebar is while it is open, before the scale
@@ -648,6 +654,7 @@ function theme.new(name, accent, scale, look)
 		playInk = playInk,
 		picture = file?.picture or look?.picture,
 		pictureBlur = (file?.pictureBlur or look?.pictureBlur or 0) / 100,
+		visualizer = file?.visualizer,
 		corners = file?.corners or ROUNDNESS[look?.roundness or "soft"] or 1,
 		border = file?.border or look?.border or 2,
 		density = file?.density or look?.density or 1,

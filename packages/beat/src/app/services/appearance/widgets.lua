@@ -38,6 +38,7 @@ widgets.MOST = 40
 ---@field band number? # Of a fader: nought is the preamp
 ---@field lines boolean? # Tracks as plain lines
 ---@field colors string[]? # Of a visualizer, from its floor up
+---@field script string? # The file of what draws a visualizer
 ---@field isHidden boolean? # Buttons that are in a picture already: only where to press
 ---@field pad number? # In a row or a stack, around what is in it; of links and a tree, at their sides
 ---@field fill string? # And what it is filled with
@@ -241,6 +242,9 @@ local function fill(value) return type(value) == "string" and theme.isFill(value
 local function file(value) return theme.isPicture(value) and value or nil end
 
 ---@param value unknown
+local function script(value) return theme.isScript(value) and value or nil end
+
+---@param value unknown
 local function name(value) return type(value) == "string" and #value <= 80 and value ~= "" and value or nil end
 
 --- The colors of a visualizer from its floor up.
@@ -271,7 +275,7 @@ local RULES = {
 	controls = { size = { 6, 80 }, playSize = { 6, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 8, 200 }, pictures = pictures, isHidden = boolean },
 	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, icon = boolean, width = width },
 	open = { size = { 16, 80 } },
-	visualizer = { width = width, height = { 4, 300 }, colors = barColors },
+	visualizer = { width = width, height = { 4, 1200 }, colors = barColors, script = script },
 	fader = { band = { 0, 10 }, width = { 4, 200 }, height = { 16, 600 } },
 	curve = { width = width, height = { 8, 600 }, colors = barColors, color = colour },
 	drag = { width = width, height = { 1, 1200 }, edge = { corner = true } },
@@ -301,7 +305,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "band", "rows", "lines", "show", "file", "digits", "letters", "colors", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "band", "rows", "lines", "show", "file", "digits", "letters", "colors", "script", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown

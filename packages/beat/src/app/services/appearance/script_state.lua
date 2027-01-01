@@ -1,0 +1,131 @@
+-- The state a skin's visualizer runs in: see `src/native/script.c`, which makes it and keeps it in its place. A build
+-- without that library, as in a browser, has none, and beat draws its own.
+local ffi = require("ffi")
+local jit = require("jit")
+
+ffi.cdef([[
+	typedef struct beat_script_shape { float at[8]; float radius; uint32_t color; int32_t kind; } beat_script_shape;
+	typedef struct beat_script_frame {
+		double width, height, scale, time, dt, position, duration;
+		double left, top, right, bottom;
+		int32_t playing, hasCover, place;
+		double bands[48];
+		const double *power;
+		double powerScale;
+		const float *ring;
+		int32_t ringMask;
+		double heard;
+		uint32_t colors[8];
+	} beat_script_frame;
+	typedef struct beat_script_state beat_script_state;
+	beat_script_state *script_new(void *const *api, const char *name, const char *text, size_t length, size_t most);
+	void script_free(beat_script_state *state);
+	void script_track(beat_script_state *state, const char *title, size_t titleLength, const char *artist, size_t artistLength, const char *album, size_t albumLength);
+	int script_draw(beat_script_state *state, const beat_script_frame *frame, double milliseconds);
+	const beat_script_shape *script_shapes(const beat_script_state *state);
+	const char *script_error(const beat_script_state *state);
+	const char *script_said(beat_script_state *state);
+	size_t script_used(const beat_script_state *state);
+]])
+-- What the library is told of Lua, in the order of its `script_api`.
+local LUA = {
+	"lua_newstate", "lua_close", "luaL_openlibs", "luaJIT_setmode", "lua_sethook", "lua_cpcall", "lua_pcall", "luaL_loadbufferx", "lua_error",
+	"lua_gettop", "lua_settop", "lua_pushvalue", "lua_type", "lua_tonumber", "lua_toboolean", "lua_tolstring", "lua_touserdata", "lua_objlen",
+	"lua_pushnumber", "lua_pushboolean", "lua_pushlstring", "lua_pushcclosure", "lua_pushlightuserdata", "lua_createtable", "lua_getfield",
+	"lua_setfield", "lua_rawgeti", "lua_rawseti", "lua_setfenv"
+}
+
+local scriptState = {}
+
+-- How much one can hold, and how long one of its frames can take. A frame that is drawn sixty times a second has
+-- sixteen for all of the window; one that takes this long is stopped for good.
+local MOST_BYTES = 24 * 1024 * 1024
+local MOST_MS = 60
+
+local lib, api ---@type ffi.namespace*?, ffi.cdata*?
+local isTried = false
+
+---@return ffi.namespace*?
+local function open()
+	if isTried then return lib end
+	isTried = true
+	if jit.arch == "wasm32" then return nil end
+	local found, loaded = pcall(function() return ffi.load(package.searchpath("beat.lscript", package.cpath) or "beat.lscript") end)
+	if not found then
+		require("beat.log").write("warn", "skins can't have visualizers of their own: " .. tostring(loaded))
+		return nil
+	end
+	for _, name in ipairs(LUA) do pcall(ffi.cdef, "void " .. name .. "(void);") end
+	local lua = ffi.C
+	if not pcall(function() return lua.lua_pcall end) then
+		local isPhone, platform = pcall(require, "threading.android")
+		if not isPhone then return nil end
+		lua = platform.luaLibrary()
+	end
+	local table_ = ffi.new("void *[?]", #LUA)
+	for at, name in ipairs(LUA) do
+		local ok, address = pcall(function() return ffi.cast("void *", lua[name]) end)
+		if not ok or address == nil then
+			require("beat.log").write("warn", "skins can't have visualizers of their own: there is no " .. name)
+			return nil
+		end
+		table_[at - 1] = address
+	end
+	lib, api = loaded, table_
+	return lib
+end
+
+---@return beat_script_frame
+function scriptState.frame() return ffi.new("beat_script_frame") end
+
+--- Runs a script once, which is when it declares its `draw`.
+---@param name string
+---@param text string
+---@return ffi.cdata*? state
+---@return string? problem
+function scriptState.new(name, text)
+	local library = open()
+	if library == nil then return nil, "can't be run here" end
+	local handle = library.script_new(api, "=" .. name, text, #text, MOST_BYTES)
+	if handle == nil then return nil, "can't be run here" end
+	local problem = ffi.string(library.script_error(handle))
+	if problem ~= "" then
+		library.script_free(handle)
+		return nil, problem
+	end
+	return handle
+end
+
+---@param handle ffi.cdata*
+function scriptState.free(handle) assert(lib).script_free(handle) end
+
+---@param handle ffi.cdata*
+---@param title string
+---@param artist string
+---@param album string
+function scriptState.track(handle, title, artist, album) assert(lib).script_track(handle, title, #title, artist, #artist, album, #album) end
+
+--- What it draws of a frame: how many shapes, and where they are. Less than none is that it is over with it.
+---@param handle ffi.cdata*
+---@param frame beat_script_frame
+---@return number count
+---@return ffi.ptr<beat_script_shape> shapes
+function scriptState.draw(handle, frame)
+	local library = assert(lib)
+	return library.script_draw(handle, frame, MOST_MS), library.script_shapes(handle)
+end
+
+---@param handle ffi.cdata*
+---@return string
+function scriptState.problem(handle) return ffi.string(assert(lib).script_error(handle)) end
+
+--- What it printed since this was last asked.
+---@param handle ffi.cdata*
+---@return string
+function scriptState.said(handle) return ffi.string(assert(lib).script_said(handle)) end
+
+---@param handle ffi.cdata*
+---@return number bytes
+function scriptState.used(handle) return tonumber(assert(lib).script_used(handle)) --[[@as number]] end
+
+return scriptState

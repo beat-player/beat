@@ -66,6 +66,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `topbarLayout`, `sidebarLayout` | The same for the top bar and the sidebar. See below. |
 | `pages` | The same for each page and the full player. See below. |
 | `font` | A font installed on your machine, or `Quicksand`, which comes with beat and is used where there is none by that name. |
+| `visualizer` | A script that draws the visualizer, in the player bar and the full player. See [Visualizers of your own](#visualizers-of-your-own). |
 | `picture` | A picture behind the whole window: the name of a file in the skins folder, or `pictures/` and its name. |
 | `pictureBlur` | How blurred it is, from 0 to 100. |
 | `fontSize` | How big letters are, from 0.75 to 1.25, for a font that is wider or larger than others. The font picker sets it. |
@@ -229,7 +230,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder), `clear` (empty the queue), `equalizer` (its panel, with the presets) and `equalizerPower` (on or off) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
 | `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `icon`, `false` for the slider alone; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
-| `visualizer` | `width`, `height`, and `colors`: a list from the floor up, for bars in lines of color |
+| `visualizer` | `width`, `height`, `colors`: a list from the floor up, for bars in lines of color; or `script`: a file that draws it, see [Visualizers of your own](#visualizers-of-your-own) |
 | `fader` | One slider of the equalizer: `band`, 1 to 10 from the lowest up or 0 for the preamp; `width`, `height` |
 | `curve` | What the equalizer does to the sound, as a line: `width`, `height`, `color`, or `colors` from its top down |
 | `drag` | Where the window is moved by, `width` and `height`. See "A title bar of its own" |
@@ -441,3 +442,69 @@ A skin can't lock anyone out of beat:
 - Text that is almost the color of the page is written in black or white.
 - Where there is no room for a sidebar with the player in it, the player bar is there again.
 - The pages for settings, skins and plugins can't be arranged.
+
+## Visualizers of your own
+
+A skin can draw its visualizer itself, with a small program in Lua. Put it in the skins folder, or in a folder of the
+skin's in there, and name it:
+
+```json
+{ "name": "Sea", "visualizer": "sea/waves.lua" }
+```
+
+It is drawn behind the player bar and the full player. A `visualizer` widget can have another one, as its `script`, so
+a skin can have a dial here and a spectrum there. [skins/visualizers](../skins/visualizers) has six to start from.
+
+```lua
+-- Bars that are brighter the louder they are, and a flash with every beat.
+function draw(v)
+	rect(0, 0, v.width, v.height, fade(v.accent, v.beat * 0.1))
+	local wide = v.width / #v.bands
+	for i, level in ipairs(v.bands) do
+		local tall = level * v.height
+		rect((i - 1) * wide, v.height - tall, wide - 2 * v.scale, tall, fade(v.accent, 0.2 + level * 0.8), 2 * v.scale)
+	end
+end
+```
+
+`draw` is called for every frame while music plays. What is outside of it runs once, and what you keep there is still
+there the next time. Save the file, and beat shows the new one within a second. What you `print` is in beat's log.
+
+What `draw` is handed:
+
+| | |
+|---|---|
+| `width`, `height` | How much room there is, in pixels. Nothing is drawn outside of it. |
+| `scale` | How many pixels a unit of beat's own sizes is: make a line `2 * v.scale` thick, and it looks the same on every screen |
+| `time`, `dt` | Seconds since it started, and since the last frame. Move things by `speed * v.dt`. |
+| `place` | `"bar"`, `"player"`, or `"widget"` |
+| `bands` | 48 levels from the lowest sound to the highest, from 0 to 1, as beat's own bars show them |
+| `spectrum` | 256 levels, evenly from 0 to 22 kHz, for more detail |
+| `wave` | The last 512 samples that were heard, from -1 to 1 |
+| `bass`, `mid`, `treble`, `level` | How loud each part is, and all of it, from 0 to 1 |
+| `beat` | 1 the moment there is a beat, and then falling to 0 |
+| `playing`, `position`, `duration` | Whether it plays, and where it is, in seconds |
+| `title`, `artist`, `album` | What is playing |
+| `accent`, `text`, `muted`, `faint`, `bg`, `surface`, `border` | The skin's colors |
+| `cover` | The color of the cover |
+
+What it can draw with. A color is one of those, or a text like `"#5eead4"` or `"#5eead480"`; without one it is the accent.
+
+| | |
+|---|---|
+| `rect(x, y, width, height, color, radius)` | |
+| `circle(x, y, radius, color)` | |
+| `line(x1, y1, x2, y2, thickness, color)` | |
+| `arc(x, y, radius, from, to, thickness, color)` | A part of a circle's edge. 0 is to the right, and `2 * math.pi` is all the way round. |
+| `triangle(x1, y1, x2, y2, x3, y3, color)`, `quad(… x4, y4, color)` | |
+| `gradient(x, y, width, height, from, to, across)` | From the top down, or from the left with `true` |
+| `text(what, x, y, size, color)` | In letters of 5 by 7 squares, each `size` pixels wide. Gives back how wide it is. |
+| `cover(x, y, width, height)` | The cover of what is playing. `false` if there is none. |
+| `rgb(r, g, b, a)`, `hsv(h, s, v, a)` | A color from numbers between 0 and 1 |
+| `fade(color, by)`, `mix(from, to, at)` | The same color more see-through, and one between two |
+
+Of Lua there is `math`, `bit`, `table`, the simple parts of `string`, and `pairs`, `ipairs`, `pcall`, `setmetatable` and
+such. There are no files, no network, no `require` and no patterns (`string.find`, `gsub`): a skin can come from anyone,
+so a script sees nothing of beat or of your computer. One that takes longer than 60 milliseconds for a frame, more than
+24 MB, or has an error is stopped, beat says why, and its own visualizer is there again until you save the file.
+Shared skins take their scripts with them. In a browser beat always draws its own.

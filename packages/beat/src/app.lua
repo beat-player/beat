@@ -118,6 +118,7 @@ end
 ---@field backdrop beat.BackdropService
 ---@field appearance beat.AppearanceService
 ---@field themeInstall beat.ThemeInstallService
+---@field skinScripts beat.SkinScriptsService
 ---@field backup beat.BackupService
 ---@field skinIcons beat.SkinIconsService
 ---@field collections beat.CollectionsService

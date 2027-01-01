@@ -64,3 +64,20 @@ build:write("app/mark.lua", "return \"" .. toLuaLiteral(mark) .. "\"\n")
 -- `beat.app.services.system.media`: a NativeActivity APK carries no Java code of its own.
 local mediaDex = build:read("assets/media.dex")
 build:write("app/media_dex.lua", "return \"" .. toLuaLiteral(mediaDex) .. "\"\n")
+
+-- What the visualizers of skins run in (src/native/script.c). A browser has one program and no room for a second Lua in
+-- it, so there beat draws its own.
+local target = build.target
+if target:find("wasm", 1, true) == nil then
+	local isWindows = target:find("windows", 1, true) ~= nil or target:find("mingw", 1, true) ~= nil
+	local isApple = target:find("apple", 1, true) ~= nil or target:find("darwin", 1, true) ~= nil
+	local library = isWindows and "lscript.dll" or "lscript.so"
+	-- An error of Lua's goes up through it, which the tables are for.
+	local args = { "-O2", "-funwind-tables", "-o", library, "native/script.c", isApple and "-dynamiclib" or "-shared" }
+	if not isWindows then
+		args[#args + 1] = "-fPIC"
+		args[#args + 1] = "-lm"
+	end
+	build:cc(args)
+	if not build:exists(library) then error("the library for visualizers did not build: " .. library) end
+end

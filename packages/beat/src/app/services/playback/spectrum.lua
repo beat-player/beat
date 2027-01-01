@@ -123,6 +123,7 @@ end
 ---@field analysedAt number? # The heard frame the levels were last worked out for
 ---@field heardAt number? # When the heard frame last moved
 ---@field lastAnalysis number? # When the FFT last ran, which is what the analysis rate is timed by
+---@field heard number? # Which frame that was at the last step
 ---@field steppedAt number? # When `step` last ran, which is what the easing is timed by
 ---@field levels number[]
 ---@field display number[] # What the meter shows, eased toward `levels` every frame
@@ -411,6 +412,7 @@ function Spectrum:step(now, heard)
 	self.steppedAt = now
 
 	local finish = math.min(heard or self.written, self.written)
+	self.heard = finish
 
 	-- A window shown again: the tap stopped while it was hidden, so the stretch between the last
 	-- frame it fed and where the feed resumes is a gap in the ring. Until the frame being heard is
@@ -488,6 +490,15 @@ end
 function Spectrum:values()
 	return self.display
 end
+
+-- How many of them there are.
+Spectrum.BANDS = BANDS
+
+--- The power of every frequency at the last analysis, 512 from the lowest up, and what the root of one is multiplied
+--- by to be an amplitude. Written over by the next.
+---@return ffi.ptr<ffi.double> power
+---@return number scale
+function Spectrum.power() return POWER, 2 / N end
 
 function Spectrum:clear()
 	for at = 1, BANDS do self.levels[at], self.display[at] = 0, 0 end

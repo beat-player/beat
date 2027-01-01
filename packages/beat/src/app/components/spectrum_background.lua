@@ -345,6 +345,7 @@ end
 ---@field intensity number? # Scales the wash's opacity; default 1
 ---@field reach number? # How much of the bar's height the tallest bar takes; default 0.82
 ---@field bold boolean? # Few thick columns: the meter as the screen's own, not texture behind a bar
+---@field script string? # What draws it, where that is not what the skin says for all of them
 
 -- What a strip with no props of its own is built from: the bar's two ask for this on every frame.
 local DEFAULTS = {}
@@ -368,6 +369,11 @@ function spectrumBackground.view(app, props)
 	if not visualiserEnabled(app) then return div():style(style) end
 	spectrumBackground.claim(app)
 	props = props or DEFAULTS
+	local script = props.script or theme.visualizer
+	if script ~= nil then
+		local drawer = app.services.skinScripts:drawer(script, props.script ~= nil and "widget" or props.bold and "player" or "bar", props.bold and 512 or 96)
+		if drawer ~= nil then return div():style(style):canvas(drawer) end
+	end
 	local intensity = props.intensity or 1
 	local reach = props.reach or 0.82
 	local bold = props.bold == true

@@ -23,6 +23,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field said table<string, string> # And how each was written
 ---@field picture string? # The file of the one behind the window, in the folder of the themes
 ---@field pictureBlur number? # In percent
+---@field visualizer string? # The file of the script that draws it, in the same folder
 ---@field accent string? # A color, or a tone of the cover that is playing
 ---@field font string?
 ---@field fontSize number?
@@ -241,6 +242,10 @@ function files.from(id, name, data)
 		local name = type(data.picture) == "string" and data.picture or ""
 		if theme.isPicture(name) then made.picture = name end
 		if made.picture == nil and name ~= "" then wrong('"picture" should be the name of a file in the themes folder') end
+	end
+	if data.visualizer ~= nil then
+		if theme.isScript(data.visualizer) then made.visualizer = data.visualizer --[[@as string]]
+		elseif data.visualizer ~= "" then wrong('"visualizer" should be the name of a .lua file in the themes folder') end
 	end
 	if data.pictureBlur ~= nil then
 		made.pictureBlur = within(data.pictureBlur, 0, 100)

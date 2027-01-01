@@ -887,7 +887,7 @@ local function buildPlace(at)
 	elseif kind == "open" then
 		return box:children(ui.iconButton(ctx, { name = "chevronUp", size = place.width, onClick = OPEN_NOW_PLAYING, key = area.name .. ".nowPlaying" .. at }))
 	elseif kind == "visualizer" then
-		return box:children(widget.colors ~= nil and spectrumBackground.blocks(app, widget.colors) or spectrumBackground.view(app))
+		return box:children(widget.colors ~= nil and spectrumBackground.blocks(app, widget.colors) or spectrumBackground.view(app, widget.script ~= nil and widget --[[@as beat.components.SpectrumBackgroundProps]] or nil))
 	end
 	-- A row or a stack with a face of its own, under what is in it.
 	if widget.fill == "display" and theme:image("display") ~= nil then return ui.edge(box, theme:edge("display")) end
@@ -915,7 +915,7 @@ local function buildBehind()
 	local made = {} ---@type wonderland.Element[]
 	for _, widget in ipairs(widgets.barOf(theme.playerBar).behind or {}) do
 		if widget.widget == "visualizer" then
-			made[#made + 1] = spectrumBackground.view(app)
+			made[#made + 1] = spectrumBackground.view(app, widget.script ~= nil and widget --[[@as beat.components.SpectrumBackgroundProps]] or nil)
 		elseif widget.widget == "picture" then
 			local asset = app.services.backdrop:picture(assert(widget.file))
 			if asset ~= nil then made[#made + 1] = skinPicture(styles, asset, 0, 0, styles.width, metrics.playerBarHeight(theme), true) end
