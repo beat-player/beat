@@ -348,6 +348,18 @@
 ---@class beat.LetterKeysMessage: beat.MessageFields
 ---@field const type "letterKeys"
 ---@field value boolean
+---@class beat.SettingsLayoutMessage: beat.MessageFields
+---@field const type "settingsLayout"
+---@field value "list"|"sections"|"board"|"folded"
+---@class beat.SettingsSectionMessage: beat.MessageFields # Shows one section of the settings, or the list of them
+---@field const type "settingsSection"
+---@field id string?
+---@class beat.SettingsFoldMessage: beat.MessageFields
+---@field const type "settingsFold"
+---@field id string
+---@class beat.SettingsSearchMessage: beat.MessageFields
+---@field const type "settingsSearch"
+---@field value string
 ---@class beat.ThemeMessage: beat.MessageFields
 ---@field const type "theme"
 ---@field name string
@@ -793,6 +805,10 @@
 --- | beat.PauseForOtherAudioMessage
 --- | beat.MinimizeToTrayMessage
 --- | beat.LetterKeysMessage
+--- | beat.SettingsLayoutMessage
+--- | beat.SettingsSectionMessage
+--- | beat.SettingsFoldMessage
+--- | beat.SettingsSearchMessage
 --- | beat.ThemeMessage
 --- | beat.AccentMessage
 --- | beat.ToggleViewMessage

@@ -11,6 +11,7 @@ local format = require("beat.app.components.helpers.format")
 local volume = require("beat.app.components.volume")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
+local layouts = require("beat.app.components.settings_layouts")
 local settingsList = require("beat.app.components.settings_list")
 local themePicture = require("beat.app.components.theme_picture")
 local styles = require("beat.app.components.helpers.styles")
@@ -217,8 +218,19 @@ end
 
 -- What the page's builder reads, written before the memo calls it, and the height the build came
 -- to, which the scroll limit is set from on every frame whether the page was built or reused.
----@type { app: beat.App?, window: (wonderland.RenderWindow & beat.WindowCalls)?, height: number }
-local pageBuild = { app = nil, window = nil, height = 0 }
+---@type { app: beat.App?, window: (wonderland.RenderWindow & beat.WindowCalls)?, height: number, state: beat.pages.SettingsState }
+local pageBuild = { app = nil, window = nil, height = 0, state = {} }
+
+---@param app beat.App
+---@return string
+local function nameOfTheme(app)
+	local chosen = app.services.settings.values.theme
+	if chosen == "auto" then return "Automatic" end
+	for _, choice in ipairs(themePicture.choices(app)) do
+		if choice.id == chosen then return choice.name end
+	end
+	return chosen
+end
 
 --- The whole page, built when something it shows changed: see `settings.view`.
 ---@return wonderland.Element
@@ -229,7 +241,7 @@ local function buildPage()
 	local values = app.services.settings.values
 	local narrow = window.width < 560
 	local content = metrics.contentWidth(app, window.width)
-	local column = settingsList.columnWidth(app, content)
+	local column = layouts.columnWidth(app, content, ctx.mobile)
 	local inner = column - theme:px(32)
 	local stacked = settingsList.stacked(app, column)
 
@@ -277,18 +289,18 @@ local function buildPage()
 		))
 	end
 
-	local appearance, appearanceHeight = settingsList.group(app, { title = "Appearance", rows = appearanceRows, width = column })
+	---@type beat.pages.SettingsGroup[]
+	local groups = { { id = "appearance", title = "Appearance", icon = "edit", rows = appearanceRows, summary = nameOfTheme(app) } }
 
 	-- Hiding the window keeps its loop, media keys and audio alive, so only a backend that can put
 	-- an icon in the notification area offers it.
-	local windowGroup, windowHeight
 	if window.setTray ~= nil then
 		local trayButton, trayWidth = settingsList.toggle(app, {
 			on = values.minimizeToTray == true,
 			onClick = { type = "minimizeToTray", value = not values.minimizeToTray }
 		})
-		windowGroup, windowHeight = settingsList.group(app, {
-			title = "Window",
+		groups[#groups + 1] = {
+			id = "window", title = "Window", icon = "viewGrid", summary = values.minimizeToTray and "Goes to the tray" or "Stays in the taskbar",
 			rows = {
 				settingsList.rowAt(
 					app,
@@ -300,24 +312,21 @@ local function buildPage()
 					trayWidth,
 					theme:px(26)
 				)
-			},
-			width = column
-		})
+			}
+		}
 	end
 
-	local keyboardGroup, keyboardHeight
 	if not ctx.mobile then
 		local lettersButton, lettersWidth = settingsList.toggle(app, { on = values.letterKeys, onClick = { type = "letterKeys", value = not values.letterKeys } })
 		local keysWidth = theme:px(72)
-		keyboardGroup, keyboardHeight = settingsList.group(app, {
-			title = "Keyboard",
+		groups[#groups + 1] = {
+			id = "keyboard", title = "Keyboard", icon = "hand", summary = values.letterKeys and "With letter keys" or "Without letter keys",
 			rows = {
 				settingsList.rowAt(app, rowSlot(40), column, "Keys for everything", "Tab and the arrows go around, Enter presses",
 					ui.button(ctx, { label = "Show", onClick = SHOW_KEYS, height = theme:px(32), width = keysWidth }), keysWidth, theme:px(32)),
 				settingsList.rowAt(app, rowSlot(41), column, "Letter keys", "h j k l, f for labels, g and G, like in vim", lettersButton, lettersWidth, theme:px(26))
-			},
-			width = column
-		})
+			}
+		}
 	end
 
 	local buttonGap = theme:px(8)
@@ -390,7 +399,7 @@ local function buildPage()
 			libraryRows[#libraryRows + 1] = settingsList.rowAt(app, rowSlot(8 + at), column, path.basename(failure.path), failure.message)
 		end
 	end
-	local library, libraryHeight = settingsList.group(app, { title = "Library", rows = libraryRows, width = column })
+	groups[#groups + 1] = { id = "library", title = "Library", icon = "library", rows = libraryRows, summary = root ~= nil and platform.folderName(root) or "No folder chosen" }
 
 	local volumeWidth = theme:px(narrow ? 80 : 200)
 	local percentWidth = theme:px(38)
@@ -430,19 +439,19 @@ local function buildPage()
 			theme:px(26)
 		)
 	end
-	local audio, audioHeight = settingsList.group(app, {
-		title = "Audio",
-		rows = audioRows,
-		width = column
-	})
+	groups[#groups + 1] = { id = "audio", title = "Audio", icon = "volume", rows = audioRows, summary = values.isMuted and "Muted" or math.floor(values.volume * 100) .. "%" }
 
 	for at = 1, #BATTERY_OPTIONS do
 		local choice = BATTERY_OPTIONS[at]
 		choice.selected = values.batteryProfile == choice.message.value
 	end
 	local batteryControl, batteryWidth = segmentedControl(app, BATTERY_OPTIONS, stacked, inner)
-	local battery, batteryHeight = settingsList.group(app, {
-		title = "Battery",
+	local batterySummary
+	for _, choice in ipairs(BATTERY_OPTIONS) do
+		if choice.selected then batterySummary = choice.label end
+	end
+	groups[#groups + 1] = {
+		id = "battery", title = "Battery", icon = "play", summary = batterySummary,
 		rows = {
 			settingsList.rowAt(
 				app,
@@ -454,9 +463,8 @@ local function buildPage()
 				batteryWidth,
 				theme:px(settingsList.SEGMENTED_HEIGHT)
 			)
-		},
-		width = column
-	})
+		}
+	}
 
 	local lastfm = app.services.lastfm.client
 	local lastfmButton
@@ -503,8 +511,8 @@ local function buildPage()
 		on = values.lastfmEnabled == true,
 		onClick = { type = "lastfmEnabled", value = not values.lastfmEnabled }
 	})
-	local lastfmGroup, lastfmHeight = settingsList.group(app, {
-		title = "Last.fm",
+	groups[#groups + 1] = {
+		id = "lastfm", title = "Last.fm", icon = "musicalNote", summary = lastfm:statusText(),
 		rows = {
 			settingsList.rowAt(
 				app,
@@ -526,9 +534,8 @@ local function buildPage()
 				scrobblingWidth,
 				theme:px(26)
 			)
-		},
-		width = column
-	})
+		}
+	}
 
 	local pluginsRow = settingsList.rowAt(
 		app,
@@ -541,11 +548,7 @@ local function buildPage()
 		theme:px(18),
 		OPEN_PLUGINS
 	)
-	local pluginsGroup, pluginsHeight = settingsList.group(app, {
-		title = "Plugins",
-		rows = { pluginsRow },
-		width = column
-	})
+	groups[#groups + 1] = { id = "plugins", title = "Plugins", icon = "add", rows = { pluginsRow } }
 
 	local backupService = app.services.backup
 	local backupStatus = backupService:statusText()
@@ -603,7 +606,7 @@ local function buildPage()
 		backupButtonWidth,
 		theme:px(28)
 	)
-	local backupGroup, backupHeight = settingsList.group(app, { title = "Backup", rows = backupRows, width = column })
+	groups[#groups + 1] = { id = "backup", title = "Backup", icon = "folder", rows = backupRows, summary = backupStatus }
 
 	local updateService = app.services.update
 	local channel = updateService:channel()
@@ -755,56 +758,11 @@ local function buildPage()
 		linksWidth,
 		theme:px(32)
 	)
-	local about, aboutHeight = settingsList.group(app, { title = "About", rows = aboutRows, width = column })
+	groups[#groups + 1] = { id = "about", title = "About", icon = "disc", rows = aboutRows, summary = version }
 
-	local groupElements = { appearance }
-	local groupHeights = { appearanceHeight }
-	if windowGroup ~= nil then
-		groupElements[#groupElements + 1] = windowGroup
-		groupHeights[#groupHeights + 1] = windowHeight
-	end
-	if keyboardGroup ~= nil then
-		groupElements[#groupElements + 1] = keyboardGroup
-		groupHeights[#groupHeights + 1] = keyboardHeight
-	end
-	groupElements[#groupElements + 1] = library
-	groupHeights[#groupHeights + 1] = libraryHeight
-	groupElements[#groupElements + 1] = audio
-	groupHeights[#groupHeights + 1] = audioHeight
-	groupElements[#groupElements + 1] = battery
-	groupHeights[#groupHeights + 1] = batteryHeight
-	groupElements[#groupElements + 1] = lastfmGroup
-	groupHeights[#groupHeights + 1] = lastfmHeight
-	groupElements[#groupElements + 1] = pluginsGroup
-	groupHeights[#groupHeights + 1] = pluginsHeight
-	groupElements[#groupElements + 1] = backupGroup
-	groupHeights[#groupHeights + 1] = backupHeight
-	groupElements[#groupElements + 1] = about
-	groupHeights[#groupHeights + 1] = aboutHeight
-
-	local titleHeight = math.floor(theme:type("xxl") * 1.25)
-	local gap = theme:px(28)
-	local totalHeight = titleHeight
-	for at = 1, #groupHeights do totalHeight += groupHeights[at] end
-	totalHeight += gap * #groupElements
-
-	pageBuild.height = totalHeight
-
-	local titleBox = styles.of(theme, "settingsTitle", column) --[[@as { style: wonderland.StyleBuilder? }]]
-	if titleBox.style == nil then
-		titleBox.style = theme:s():w(column):h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text"))
-	end
-	local children = { text("Settings"):style(titleBox.style) }
-	for at = 1, #groupElements do children[#children + 1] = groupElements[at] end
-
-	local pageBox = styles.of(theme, "settingsColumn", totalHeight) --[[@as { style: wonderland.StyleBuilder?, column: number? }]]
-	if pageBox.style == nil or pageBox.column ~= column then
-		pageBox.column = column
-		pageBox.style = sty():column():w(column):h(totalHeight):gap(gap)
-	end
-	local pageColumn = div():style(pageBox.style):children(children)
-	if ctx.mobile then return pageColumn end
-	return div():style(sty():row():wrel(1.0):h(totalHeight):justify("center")):children({ pageColumn })
+	local element
+	element, pageBuild.height = layouts.draw(app, ctx, pageBuild.state, groups, column, content)
+	return element
 end
 
 -- Everything the page shows is read from these. Each frame writes them into `probe`; the version
@@ -815,12 +773,23 @@ local VERSION_KEYS = {
 	"minimizeToTray", "letterKeys", "root", "isMuted", "volume", "pauseForOtherAudio", "batteryProfile",
 	"lastfmEnabled", "checkUpdates", "skipped", "errors", "lastfmConnected", "lastfmAuthorizing",
 	"lastfmStatus", "backupStatus", "includePlugins", "channel", "updateStatus", "updateProgress",
-	"updateOffer", "updateError", "ripple", "privacyMeasured"
+	"updateOffer", "updateError", "ripple", "privacyMeasured", "layout", "section", "query", "folds", "focused"
 }
 ---@type table<string, unknown>
 local probe = {}
 ---@type table<string, unknown>?
 local pageVersion = nil
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@param message beat.AnyMessage
+---@return boolean?
+function settings.update(app, page, message)
+	if not layouts.update(page.state --[[@as beat.pages.SettingsState]], message) then return false end
+	if message.type == "settingsSection" then app.services.scroll:reset(app.navigator:key()) end
+	app:refresh()
+	return true
+end
 
 ---@param app beat.App
 ---@param page beat.PageInstance
@@ -854,6 +823,10 @@ function settings.view(app, page, window)
 	-- again so the guess is replaced.
 	probe.privacyMeasured = (styles.of(theme, "settingsPrivacy", 0) --[[@as beat.pages.SettingsPrivacyStyles]]).measured == true
 
+	local state = page.state --[[@as beat.pages.SettingsState]]
+	probe.layout, probe.section, probe.query, probe.folds = values.settingsLayout, state.section, state.query, state.folds
+	probe.focused = app:ui(window):focused(layouts.FIELD)
+
 	local known = pageVersion
 	local moved = known == nil
 	if known ~= nil then
@@ -871,7 +844,7 @@ function settings.view(app, page, window)
 		pageVersion = fresh
 	end
 
-	pageBuild.app, pageBuild.window = app, window
+	pageBuild.app, pageBuild.window, pageBuild.state = app, window, state
 	local element = wonderland.memo("settings.page", pageVersion, buildPage)
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, pageBuild.height))
 	return element

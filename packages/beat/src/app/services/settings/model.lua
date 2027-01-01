@@ -46,6 +46,7 @@ local settings = {}
 ---@field trackArtists boolean # Lists of tracks say who each one is by
 ---@field reduceMotion boolean
 ---@field minimizeToTray boolean # Minimizing sends the window to the tray instead of the taskbar
+---@field settingsLayout "list"|"sections"|"board"|"folded" # How the settings page is laid out
 ---@field letterKeys boolean # Letters move around and press things, as in vim
 ---@field updateChannel "release"|"nightly"|nil # nil follows the build that is installed
 ---@field checkUpdates boolean # Look for a newer build once a launch
@@ -70,6 +71,8 @@ local settings = {}
 local PLUGIN_DEFAULTS_VERSION = 3
 ---@type { name: string, since: number }[]
 local INTRODUCED = { { name = "debug", since = 2 }, { name = "discord", since = 3 } }
+
+local SETTINGS_LAYOUTS = { list = true, sections = true, board = true, folded = true }
 
 ---@type beat.Settings
 local DEFAULTS = {
@@ -109,6 +112,7 @@ local DEFAULTS = {
 	reduceMotion = false,
 	minimizeToTray = false,
 	letterKeys = true,
+	settingsLayout = "list",
 	-- Nothing is chosen at first, so a build follows its own line: a nightly keeps getting
 	-- nightlies and a release keeps getting releases until someone asks for the other one.
 	updateChannel = nil,
@@ -312,6 +316,7 @@ function settings.load(dir)
 		reduceMotion = data.reduceMotion == true,
 		minimizeToTray = data.minimizeToTray == true,
 		letterKeys = data.letterKeys ~= false,
+		settingsLayout = SETTINGS_LAYOUTS[data.settingsLayout] and data.settingsLayout or "list",
 		-- Only the two names mean anything; a file holding something else follows the build.
 		updateChannel = (data.updateChannel == "release" or data.updateChannel == "nightly") and data.updateChannel or nil,
 		checkUpdates = data.checkUpdates ~= false,

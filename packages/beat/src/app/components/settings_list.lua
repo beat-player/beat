@@ -57,6 +57,8 @@ local STACK_BELOW = 520
 ---@class beat.components.SettingsItem
 ---@field element wonderland.Element
 ---@field height number
+---@field label string?
+---@field description string?
 
 --- The width a page's settings column takes: the content width, but no wider than reads well.
 ---@param app beat.App
@@ -353,7 +355,10 @@ function settingsList.rowAt(app, item, width, label, description, control, contr
 	ROW.width, ROW.label, ROW.description = width, label, description
 	ROW.control, ROW.controlWidth, ROW.controlHeight = control, controlWidth, controlHeight
 	ROW.onClick, ROW.badge, ROW.badgeWidth = onClick, badge, badgeWidth
-	return buildRow(app, ROW, item)
+	local made = buildRow(app, ROW, item)
+	-- What a search goes by.
+	made.label, made.description = label, description
+	return made
 end
 
 ---@class beat.components.SettingsOption
@@ -414,11 +419,13 @@ function settingsList.segmented(app, props)
 		cache.settingsSegment = fresh
 		byHeight = fresh
 	end
-	local byOptions = byHeight[height]
+	-- One that was given a width is another than one as wide as its words.
+	local shape = height + (props.width or 0) * 4096
+	local byOptions = byHeight[shape]
 	if byOptions == nil then
 		---@type table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>
 		local fresh = {}
-		byHeight[height] = fresh
+		byHeight[shape] = fresh
 		byOptions = fresh
 	end
 	local byChoice = byOptions[props.options]

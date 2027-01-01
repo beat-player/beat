@@ -96,6 +96,7 @@ end
 ---@field placeholder string
 ---@field height number? # The pill's height; default px(48) on a phone, px(34) otherwise
 ---@field button beat.SearchButton? # A plugin's, where the clear mark is once something is typed
+---@field oninput (fun(value: string): beat.Message)? # What typing sends; default the search of the library
 ---@field clearMessage beat.Message? # What the clear mark sends; default a search that empties the query
 
 -- What the input is told, written again for each field: wonderland reads it and keeps nothing.
@@ -117,7 +118,7 @@ function searchField.view(ctx, props)
 	local shown = hasClear and query or (focused and " " or props.placeholder)
 	local colour = hasClear ? (ctx:color("text")) : focused and (ctx:color("text")) or (ctx:color("faint"))
 
-	inputOpts.name, inputOpts.value = props.name, query
+	inputOpts.name, inputOpts.value, inputOpts.oninput = props.name, query, props.oninput or typed
 	local input = div():style(styles.input):input(inputOpts)
 	-- The line takes the colour of the state it is in, and there are a handful of those: one style
 	-- per colour, kept with the rest of what the field built.
