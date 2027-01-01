@@ -2599,6 +2599,7 @@ end)
 test.it("opens and confirms a custom accent colour", function()
 	App:init({ scan = false })
 
+	App:act({ type = "theme", name = "midnight" })
 	App:act({ type = "open", overlay = "accent_picker" })
 	test.truthy(App:overlay("accent_picker"), "the Custom button opens the picker")
 

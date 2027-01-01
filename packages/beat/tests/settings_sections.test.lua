@@ -157,3 +157,20 @@ test.skipIf(not canRender)("settings: a button is as wide as what it says, and n
 		test.equal(require("wonderland.style").at(words.baseStyle).ellipsis, 1)
 	end)
 end)
+
+-- The pointer moves whenever it wants, also between a picture of the skin and the next frame.
+test.skipIf(not canRender)("settings: the pointer can move right after a picture of the skin was drawn", function()
+	withSettings({ 1280, 800 }, function(screen)
+		App.renderPlugin = screen.headless.plugins.render
+		screen.headless:draw()
+		for _, isKept in ipairs({ false, true }) do
+			local drawn = App.services.skinPreviews:draw(isKept)
+			test.equal(drawn ~= nil, isKept)
+			for x = 20, 1260, 124 do
+				for y = 20, 780, 95 do screen.headless:event({ name = "mouseMove", window = screen.headless.window, x = x, y = y }) end
+			end
+			if drawn ~= nil then App.renderPlugin:destroy(drawn) end
+		end
+		App.renderPlugin = nil
+	end)
+end)

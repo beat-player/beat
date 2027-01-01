@@ -175,6 +175,14 @@ function Previews:draw(isKept)
 		rawset(covers, "request", nil)
 		self.covers = asked
 	end
+	-- All windows keep their elements in one place, which now has those of the picture. The pointer can move before the
+	-- next frame, so the screen gets its own back right here.
+	local context = shown ~= nil and layout?.contexts[shown] or nil
+	if layout ~= nil and shown ~= nil and context?.screen ~= nil then
+		-- Where the pointer is gets looked up in the screen before this one, and what that was made of is gone.
+		context.screen.root = 0
+		layout:refreshView(shown)
+	end
 	if not isDrawn then require("beat.log").write("warn", "the skin could not be drawn: " .. tostring(problem)) end
 	if isDrawn and isKept then return window end
 	if render.contexts[window] ~= nil then render:destroy(window) end
@@ -302,7 +310,6 @@ function Previews:step(now)
 		self.isTaken = true
 		return false, false
 	end
-	-- Drawing it takes what the screen is made of, so that is made again after each.
 	local askedAt = self.askedAt
 	if askedAt == nil then
 		self.askedAt = now
