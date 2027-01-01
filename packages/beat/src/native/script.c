@@ -133,6 +133,9 @@ typedef struct script_state {
 	int soundCount;
 	script_zone zones[MOST_ZONES];
 	int zoneCount, enter, tracksOf, tracksHas;
+	double field[5]; /* Where one types, and how large */
+	int hasField;
+	char hint[64];
 	double bassAverage, beat, beatAt;
 	const char* text;
 	size_t textLength;
@@ -652,6 +655,21 @@ static int l_enter(lua_State* L) {
 	return 0;
 }
 
+/* field(x, y, width, height, hint, size): beat's own field for a search is there. What it says while it is empty is the hint. */
+static int l_field(lua_State* L) {
+	size_t length = 0;
+	const char* hint = A.type(L, 5) == LUA_TSTRING ? A.tolstring(L, 5, &length) : "";
+	int i;
+	if (S->frame == NULL || !(number(L, 3, 0) > 0) || !(number(L, 4, 0) > 0)) return 0;
+	for (i = 0; i < 4; i++) S->field[i] = number(L, i + 1, 0);
+	S->field[4] = number(L, 6, 0);
+	if (length >= sizeof(S->hint)) length = 0;
+	memcpy(S->hint, hint, length);
+	S->hint[length] = 0;
+	S->hasField = 1;
+	return 0;
+}
+
 /* scroll(): how far the wheel was turned since the last frame. */
 static int l_scroll(lua_State* L) {
 	S->wants |= WANTS_MOUSE;
@@ -703,7 +721,7 @@ static int l_print(lua_State* L) {
 
 static const struct { const char* name; lua_CFunction call; } GIVEN[] = {
 	{ "rect", l_rect }, { "circle", l_circle }, { "line", l_line }, { "arc", l_arc }, { "triangle", l_triangle }, { "quad", l_quad },
-	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture }, { "panel", l_panel }, { "press", l_press }, { "enter", l_enter }, { "scroll", l_scroll }, { "key", l_key }, { "tracks", l_tracks },
+	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture }, { "panel", l_panel }, { "press", l_press }, { "enter", l_enter }, { "field", l_field }, { "scroll", l_scroll }, { "key", l_key }, { "tracks", l_tracks },
 	{ "write", l_write }, { "measure", l_measure }, { "mouse", l_mouse }, { "animate", l_animate }, { "library", l_library }, { "sound", l_sound }, { "hideCursor", l_hide_cursor }, { "print", l_print },
 	{ "rgb", l_rgb }, { "hsv", l_hsv }, { "fade", l_fade }, { "mix", l_mix }
 };
@@ -885,7 +903,7 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 	int failed;
 	if (s->error[0] != 0) return -1;
 	S = s;
-	s->count = s->writtenLength = s->wants = s->soundCount = s->zoneCount = 0;
+	s->count = s->writtenLength = s->wants = s->soundCount = s->zoneCount = s->hasField = 0;
 	s->enter = -1;
 	s->rate = 0;
 	s->frame = frame;
@@ -908,6 +926,8 @@ EXPORT int script_sound(const script_state* s, int at, double* volume) {
 	*volume = s->volumes[at];
 	return s->sounds[at];
 }
+EXPORT const double* script_field(const script_state* s) { return s->hasField ? s->field : NULL; }
+EXPORT const char* script_hint(const script_state* s) { return s->hint; }
 EXPORT int script_zones(const script_state* s) { return s->zoneCount; }
 EXPORT const script_zone* script_zone_at(const script_state* s, int at) { return at >= 0 && at < s->zoneCount ? &s->zones[at] : NULL; }
 EXPORT int script_enter(const script_state* s) { return s->enter; }

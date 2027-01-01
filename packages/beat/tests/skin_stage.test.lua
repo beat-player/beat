@@ -100,16 +100,27 @@ it("only what is known is done, where it was pressed and not dragged", function(
 	App.overlays[1] = nil
 
 	App.act = act
-	local function key(name, text) return stage.key(App, { name = "keyPress", key = name, text = text }, window) end
-	test.truthy(key("a", "a"))
-	test.truthy(key("é", "é"))
+	local focus = "search"
+	local was_ = App.layoutPlugin
+	App.layoutPlugin = { getFocusedId = function() return focus end, setFocus = function(_, _, to) focus = to end }
+	local function key(name, modifiers) return stage.key(App, { name = "keyPress", key = name, modifiers = modifiers }, window) end
+	-- What a field is for stays with it.
+	for _, name in ipairs({ "a", "left", "home", "backspace", "space" }) do test.falsy(key(name)) end
+	test.falsy(key("a", { ctrl = true }))
+	test.falsy(key("down", { shift = true }))
+	test.equal(focus, "search")
+	test.truthy(key("down"))
+	test.equal(scripts.key, "down")
+	test.equal(focus, nil)
+	test.truthy(key("page-down"))
+	test.equal(scripts.key, "pagedown")
+	App:act({ type = "search", value = "a" })
 	test.equal(App.navigator.page.kind, "search")
-	test.equal(App.services.search.query, "aé")
-	test.truthy(key("backspace"))
-	test.equal(App.services.search.query, "a")
-	test.truthy(key("backspace"))
+	focus = "search"
+	test.truthy(key("escape"))
+	test.equal(App.services.search.query, "")
 	test.equal(App.navigator.page.kind, "home")
-	test.falsy(stage.key(App, { name = "keyPress", key = ",", text = ",", modifiers = { ctrl = true } }, window))
+	App.layoutPlugin = was_
 	App.repaint, App.services.library.current, App.services.scan.needsFolder = repaint, was, scan
 end)
 

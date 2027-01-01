@@ -3,6 +3,7 @@
 -- here and never more. Nothing happens without a press of the listener's own.
 local wonderland = require("wonderland")
 local metrics = require("beat.app.components.helpers.metrics")
+local searchField = require("beat.app.components.search_field")
 local scriptState = require("beat.app.services.appearance.script_state")
 
 local div, sty = wonderland.div, wonderland.sty
@@ -87,6 +88,32 @@ function stage.of(app, window)
 	return own.pages[kind] and kind or nil
 end
 
+---@param app beat.App
+---@return beat.SkinScript?
+local function scriptOf(app)
+	local own = app.services.appearance.theme.stage
+	return own ~= nil and app.services.skinScripts.known[own.file .. "\0stage"] or nil
+end
+
+---@param app beat.App
+---@return ffi.cdata*?
+local function handleOf(app) return scriptOf(app)?.handle end
+
+-- Under menus and dialogs, and over what the script draws.
+local FIELD_Z = 40
+
+--- Where the field for a search is: where the script says, and on the page of a search there always is one.
+---@param app beat.App
+---@param window { width: number }
+---@return beat.ScriptField?
+local function fieldOf(app, window)
+	local said = scriptOf(app)?.field
+	if said ~= nil or stage.of(app, window) ~= "search" then return said end
+	local theme = app.services.appearance.theme
+	local width = math.min(theme:px(360), window.width - theme:px(32))
+	return { x = math.floor((window.width - width) / 2), y = theme:px(14), width = width, height = theme:px(36), hint = "", size = 0 }
+end
+
 ---@return wonderland.StyleBuilder
 local function wholeStyle() return sty():fill():offset(0, 0) end
 local whole ---@type wonderland.StyleBuilder?
@@ -101,14 +128,15 @@ function stage.view(app, window)
 	if drawer == nil then return nil end
 	require("beat.app.components.spectrum_background").claim(app)
 	whole = whole or wholeStyle()
-	return div():style(whole):canvas(drawer)
-end
-
----@param app beat.App
----@return ffi.cdata*?
-local function handleOf(app)
-	local own = app.services.appearance.theme.stage
-	return own ~= nil and app.services.skinScripts.known[own.file .. "\0stage"]?.handle or nil
+	local drawn = div():style(whole):canvas(drawer)
+	local field = fieldOf(app, window)
+	if field == nil then return drawn end
+	return div():style(whole):children(drawn, div():style(sty():w(field.width):h(field.height):offset(field.x, field.y):z(FIELD_Z)):children(
+		searchField.view(app:ui(window), {
+			name = "search", value = app.services.search.query, width = field.width, height = field.height, textSize = field.size,
+			placeholder = field.hint ~= "" and field.hint or "Search", button = app.registry:searchButton()
+		})
+	))
 end
 
 --- What can be pressed at a point, the last of them on top.
@@ -170,6 +198,12 @@ function stage.event(app, event, window)
 		return
 	end
 	local x, y = event.x or 0, event.y or 0
+	local field = fieldOf(app, window)
+	if field ~= nil and name ~= "mouseScroll" and held == nil and x >= field.x and y >= field.y and x < field.x + field.width and y < field.y + field.height then
+		-- The field is over it, and has a pointer of its own.
+		isOver = false
+		return
+	end
 	if name == "mouseScroll" then
 		app.services.skinScripts:scrolled((event --[[@as { dy: number? }]]).dy or 0)
 		app:repaint(window)
@@ -204,52 +238,39 @@ function stage.event(app, event, window)
 	end
 end
 
-local KEYS = { up = true, down = true, left = true, right = true, pageup = true, pagedown = true, home = true, ["end"] = true }
+-- What a script hears each of them called.
+local KEYS = { up = "up", down = "down", left = "left", right = "right", ["page-up"] = "pageup", ["page-down"] = "pagedown", home = "home", ["end"] = "end" } ---@type table<string, string?>
 
---- A key, where the page is the skin's: words are a search, which the script is told of, and the rest is for it to move by.
+--- A key, where the page is the skin's: one it can move by, and return. Everything else is for the field, or the app.
 ---@param app beat.App
 ---@param event beat.AppEvent
 ---@param window wonderland.RenderWindow?
 ---@return boolean # Whether it was for the page
 function stage.key(app, event, window)
-	local page, modifiers = stage.of(app, window), event.modifiers
-	if page == nil or modifiers ~= nil and (modifiers.ctrl or modifiers.alt or modifiers.super) then return false end
-	local top = app.overlays[#app.overlays]
-	if top ~= nil and top.name ~= "now_playing" then return false end
-	local key, handle = (event.key or ""):lower(), handleOf(app)
-	if handle == nil then return false end
-	if KEYS[key] then
-		app.services.skinScripts.key = key
-		if window ~= nil then app:repaint(window) end
-		return true
-	elseif key == "return" then
-		local zone = scriptState.zones(handle) > 0 and scriptState.enter(handle) or nil
+	local page, modifiers, layout = stage.of(app, window), event.modifiers, app.layoutPlugin
+	if page == nil or window == nil or modifiers ~= nil and (modifiers.ctrl or modifiers.alt or modifiers.super or modifiers.shift) then return false end
+	local top, handle = app.overlays[#app.overlays], handleOf(app)
+	if handle == nil or top ~= nil and top.name ~= "now_playing" then return false end
+	local key = (event.key or ""):lower()
+	local isTyping = layout ~= nil and layout:getFocusedId(window) ~= nil
+	if key == "return" then
+		local zone = scriptState.enter(handle)
 		if zone == nil then return false end
 		press(app, zone, zone.x)
 		return true
-	end
-	if page == "player" or not app.services.appearance.theme.stage?.pages.search then return false end
-	local query, typed = app.services.search.query, event.text
-	if key == "backspace" and page == "search" then
-		-- The last letter, however many bytes it is.
-		local cut = #query
-		while cut > 1 and query:byte(cut) >= 128 and query:byte(cut) < 192 do cut -= 1 end
-		app:act({ type = "search", value = query:sub(1, math.max(0, cut - 1)) })
-		if cut <= 1 then app:act({ type = "back" }) end
-		return true
 	elseif key == "escape" and page == "search" then
+		if layout ~= nil then layout:setFocus(window, nil) end
 		app:act({ type = "clearSearch" })
 		app:act({ type = "back" })
 		return true
-	elseif typed ~= nil and #typed > 0 and typed:byte() > 32 and typed:byte() ~= 127 or key == "space" and page == "search" and query ~= "" then
-		if page ~= "search" then
-			query = ""
-			app:act({ type = "navigate", page = { kind = "search" } })
-		end
-		app:act({ type = "search", value = (query .. (key == "space" and " " or typed or "")):sub(1, 200) })
-		return true
 	end
-	return false
+	local way = KEYS[key]
+	-- Up and down leave a field of one line, and the others move in it.
+	if way == nil or isTyping and key ~= "up" and key ~= "down" then return false end
+	if isTyping and layout ~= nil then layout:setFocus(window, nil) end
+	app.services.skinScripts.key = way
+	app:repaint(window)
+	return true
 end
 
 return stage

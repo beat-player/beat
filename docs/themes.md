@@ -524,7 +524,8 @@ end
 | `key()` | The key that was pressed since then, if it is `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home` or `end` |
 | `tracks(album)` | What is on an album: each with an `id`, `title`, `artist`, `number`, `disc` and `duration`. `nil` for a frame after another one is asked for. |
 | `panel(x1, y1, x2, y2, x3, y3, x4, y4, album, strength, shade, left, top, right, bottom)` | A cover with its corners anywhere, from the upper left around. `album` is 0 for what plays, `shade` goes from 0, black, to 1. One that is turned far away looks right in a few strips. |
-| `v.search` | `query`, `albums` (their ids) and `tracks`. What is typed on a stage that has `search` is searched for. |
+| `field(x, y, width, height, hint, size)` | Puts beat's own search field there, with everything a text box can do. It looks as `fields` and the color `field` say. `hint` is what it says while it is empty, `size` how large its text is. Keep it in one place: moving it makes the screen again. |
+| `v.search` | `query`, `albums` (their ids) and `tracks`. Typing anywhere goes to the field. A stage that has `search` and no field gets one at the top. |
 
 | Action | |
 |---|---|

@@ -56,10 +56,11 @@ end
 ---@param height number
 ---@param focused boolean
 ---@param hasEnd boolean # Whether there is something behind the text
+---@param size number # How large the text is, or 0 for what suits the height
 ---@return beat.components.SearchFieldStyles
-local function buildStyles(ctx, width, height, focused, hasEnd)
+local function buildStyles(ctx, width, height, focused, hasEnd, size)
 	local large = height >= ctx:px(44)
-	local textSize = large and ctx:type("base") or ctx:type("sm")
+	local textSize = size > 0 and size or large and ctx:type("base") or ctx:type("sm")
 	local inner = height - ctx:px(large and 8 or 2)
 	local side = ctx:px(large and 16 or 12)
 	local iconSize = ctx:px(large and 20 or 16)
@@ -95,6 +96,7 @@ end
 ---@field width number
 ---@field placeholder string
 ---@field height number? # The pill's height; default px(48) on a phone, px(34) otherwise
+---@field textSize number?
 ---@field button beat.SearchButton? # A plugin's, where the clear mark is once something is typed
 ---@field oninput (fun(value: string): beat.Message)? # What typing sends; default the search of the library
 ---@field clearMessage beat.Message? # What the clear mark sends; default a search that empties the query
@@ -114,7 +116,7 @@ function searchField.view(ctx, props)
 	local query = props.value
 	local hasClear = query ~= ""
 	local height = props.height or ctx:px(ctx.mobile and 48 or 34)
-	local styles = cache.of(ctx, buildStyles, "searchField", props.width, height, focused, hasClear or props.button ~= nil) --[[@as beat.components.SearchFieldStyles]]
+	local styles = cache.of(ctx, buildStyles, "searchField", props.width, height, focused, hasClear or props.button ~= nil, props.textSize or 0) --[[@as beat.components.SearchFieldStyles]]
 	local shown = hasClear and query or (focused and " " or props.placeholder)
 	local colour = hasClear ? (ctx:color("text")) : focused and (ctx:color("text")) or (ctx:color("faint"))
 

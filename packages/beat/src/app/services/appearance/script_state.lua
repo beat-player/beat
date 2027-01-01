@@ -31,6 +31,8 @@ ffi.cdef([[
 	const char *script_written(const beat_script_state *state);
 	int script_wants(const beat_script_state *state, double *rate);
 	int script_sound(const beat_script_state *state, int at, double *volume);
+	const double *script_field(const beat_script_state *state);
+	const char *script_hint(const beat_script_state *state);
 	int script_zones(const beat_script_state *state);
 	const beat_script_zone *script_zone_at(const beat_script_state *state, int at);
 	int script_enter(const beat_script_state *state);
@@ -180,6 +182,14 @@ function scriptState.sound(handle, at)
 	return name >= 0 and name or nil, rate[0]
 end
 
+---@class beat.ScriptField
+---@field x number
+---@field y number
+---@field width number
+---@field height number
+---@field hint string
+---@field size number # Of its text, or 0 for what suits its height
+
 ---@class beat.ScriptZone
 ---@field x number
 ---@field y number
@@ -187,6 +197,15 @@ end
 ---@field height number
 ---@field action string
 ---@field value number?
+
+--- Where it wants the search field, or nothing where there is none.
+---@param handle ffi.cdata*
+---@return beat.ScriptField?
+function scriptState.field(handle)
+	local at = assert(lib).script_field(handle)
+	if at == nil then return nil end
+	return { x = math.floor(at[0] + 0.5), y = math.floor(at[1] + 0.5), width = math.floor(at[2] + 0.5), height = math.floor(at[3] + 0.5), hint = ffi.string(assert(lib).script_hint(handle)), size = math.max(0, math.min(96, math.floor(at[4] + 0.5))) }
+end
 
 --- How many places it said can be pressed in the frame it drew last.
 ---@param handle ffi.cdata*

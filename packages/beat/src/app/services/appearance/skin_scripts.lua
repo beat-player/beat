@@ -44,6 +44,8 @@ local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 ---@field hasMouse boolean?
 ---@field hasCursor boolean?
 ---@field hasLibrary boolean?
+---@field field beat.ScriptField? # Where it has the search field
+---@field isMoved boolean? # That is somewhere else than it was
 ---@field asked number[] # The albums whose covers it drew last, each with the size after it
 ---@field askedCount number
 ---@field tracks string? # Whose tracks it has, and of which library
@@ -358,6 +360,14 @@ local function draw(self, script, canvas, album)
 	end
 	local count, shapes = scriptState.draw(handle, frame)
 	script.askedCount = 0
+	if script.isStage and count >= 0 then
+		-- The field is a part of the screen, which has to be made again for it to be elsewhere.
+		local was, is = script.field, scriptState.field(handle)
+		if was?.x ~= is?.x or was?.y ~= is?.y or was?.width ~= is?.width or was?.height ~= is?.height or was?.hint ~= is?.hint or was?.size ~= is?.size then
+			script.field, script.isMoved = is, true
+			app:wake()
+		end
+	end
 	if count < 0 then return fail(self, script, scriptState.problem(handle)) end
 	local wantsLibrary ---@type boolean
 	script.hasMouse, script.rate, wantsLibrary, script.hasCursor = scriptState.wants(handle)
@@ -497,10 +507,11 @@ function SkinScripts:step(now)
 		skinCursor.show()
 		return false, false, false
 	end
-	local isChanged = false
+	local isChanged, isMoved = false, false
 	local isDue = self.checkedAt == nil or now - self.checkedAt >= FILES_CHECK
 	if isDue then self.checkedAt = now end
 	for _, script in pairs(self.known) do
+		if script.isMoved then script.isMoved, isMoved = nil, true end
 		if script.handle ~= nil and script.at ~= nil and now - script.at > KEEP_SECONDS then
 			scriptState.free(script.handle)
 			script.handle = nil
@@ -527,6 +538,7 @@ function SkinScripts:step(now)
 		end
 	end
 	if isChanged then self.app.services.appearance:screenChanged() end
+	isChanged = isChanged or isMoved
 	if skinCursor.isHidden() then
 		local isDrawing = self.app.services.settings.values.ownCursor ~= true
 		if isDrawing then
