@@ -188,6 +188,7 @@ Appearance.needs = { "settings", "motion", "registry" }
 ---@return beat.AppearanceService
 function Appearance.new(deps)
 	local values = deps.settings.values
+	if require("beat.app.services.appearance.included").give(values) then deps.settings:changed() end
 	local list, bytes = {}, ""
 	local read, from = files.read(nil)
 	list, bytes = read or {}, from

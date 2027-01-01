@@ -41,6 +41,7 @@ local settings = {}
 ---@field autoBy string # What an automatic theme follows: "time" or "system"
 ---@field autoLight string # The theme it is by day, or while the system is light
 ---@field autoDark string # And by night
+---@field skinsGiven string[] # Which of the skins beat comes with were put in the folder, so that one somebody deleted stays gone
 ---@field autoFrom number # When day starts, in minutes past midnight
 ---@field autoTo number # And ends
 ---@field roundArtists boolean # Artists' pictures are circles
@@ -105,6 +106,7 @@ local DEFAULTS = {
 	autoBy = "system",
 	autoLight = "day",
 	autoDark = "night",
+	skinsGiven = {},
 	autoFrom = 420,
 	autoTo = 1140,
 	roundArtists = true,
@@ -253,6 +255,21 @@ local function pluginValues(value)
 	return value
 end
 
+--- A theme by what it is called by now: there was a black one, `amoled`.
+---@param name string
+---@return string
+local function present(name) return name == "amoled" and "night" or name end
+
+---@param value unknown
+---@return string[]
+local function strings(value)
+	local made = {} ---@type string[]
+	for _, entry in ipairs((type(value) == "table" and value or {}) --[[@as unknown[] ]]) do
+		if type(entry) == "string" then made[#made + 1] = entry end
+	end
+	return made
+end
+
 ---@param dir string?
 ---@return beat.Settings
 ---@return string
@@ -279,7 +296,7 @@ function settings.load(dir)
 	---@type beat.Settings
 	local loaded = {
 		root = type(data.root) == "string" and data.root or nil,
-		theme = type(data.theme) == "string" and data.theme or DEFAULTS.theme,
+		theme = type(data.theme) == "string" and present(data.theme) or DEFAULTS.theme,
 		accent = type(data.accent) == "string" and data.accent ~= "theme" and data.accent or DEFAULTS.accent,
 		volume = math.max(0, math.min(1, number(data.volume, DEFAULTS.volume))),
 		isMuted = data.isMuted == true,
@@ -309,7 +326,8 @@ function settings.load(dir)
 		press = (data.press == "glow" or data.press == "sink" or data.press == "none") and data.press or DEFAULTS.press,
 		autoBy = (data.autoBy == "time" or data.autoBy == "system") and data.autoBy or DEFAULTS.autoBy,
 		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,
-		autoDark = type(data.autoDark) == "string" and data.autoDark or DEFAULTS.autoDark,
+		autoDark = type(data.autoDark) == "string" and present(data.autoDark) or DEFAULTS.autoDark,
+		skinsGiven = strings(data.skinsGiven),
 		autoFrom = math.max(0, math.min(1439, number(data.autoFrom, DEFAULTS.autoFrom))),
 		autoTo = math.max(0, math.min(1439, number(data.autoTo, DEFAULTS.autoTo))),
 		roundArtists = data.roundArtists ~= false,

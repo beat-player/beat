@@ -1,3 +1,4 @@
 {
-	"$schema": "https://raw.githubusercontent.com/lde-org/lye/master/schemas/lye.schema.json"
+	"$schema": "https://raw.githubusercontent.com/lde-org/lye/master/schemas/lye.schema.json",
+	"exclude": ["src/assets/**"]
 }

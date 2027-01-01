@@ -125,13 +125,13 @@ test.it("follows the clock while the theme is auto", function()
 
 		-- Its hours and its two themes are the listener's, and a day may run past midnight.
 		local on = assert(service.on)
-		on.themeAuto(service, { type = "themeAuto", dark = "amoled" })
-		test.equal(service.theme.name, "amoled")
+		on.themeAuto(service, { type = "themeAuto", dark = "night" })
+		test.equal(service.theme.name, "night")
 		on.themeAuto(service, { type = "themeAuto", from = 18 * 60, to = 2 * 60 })
 		test.equal(service.theme.name, "day")
 		hour = 2
 		on.themeAuto(service, { type = "themeAuto", light = "file:gone" })
-		test.equal(service.theme.name, "amoled")
+		test.equal(service.theme.name, "night")
 		hour = 1
 		test.truthy((service:step(startedAt + 100)))
 		test.equal(service.theme.name, "day", "a theme that is gone is the one beat has for the time of day")
@@ -201,11 +201,12 @@ test.it("follows a theme file as it is saved", function()
 	local files = require("beat.app.services.appearance.files")
 	local name = assert(files.create(service.theme, "album", 1.25, {}))
 	service:step(106)
-	test.equal(assert(service.files[1]).file, name)
-	test.equal(assert(service.files[1]).problem, nil, "the one it writes to start from has nothing wrong with it")
+	local made = assert(service:fileFor("file:" .. name:gsub("%.json$", "")))
+	test.equal(made.file, name)
+	test.equal(made.problem, nil, "the one it writes to start from has nothing wrong with it")
 
-	test.equal(assert(service.files[1]).accent, "album")
-	test.equal(assert(service.files[1]).scale, 1.25)
+	test.equal(made.accent, "album")
+	test.equal(made.scale, 1.25)
 
 	-- A theme answers for its own look, and what is changed about it is kept in its file, around
 	-- everything else that is there.

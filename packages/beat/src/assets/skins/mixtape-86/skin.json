@@ -1,0 +1,215 @@
+{
+	"name": "Mixtape 86",
+	"tags": [
+		"1986",
+		"Cassette"
+	],
+	"base": "day",
+	"corners": "soft",
+	"border": 2,
+	"font": "text.ttf",
+	"fontBold": "title.ttf",
+	"press": "sink",
+	"sidebar": 236,
+	"visualizer": "tape.lua",
+	"background": "sleeve.lua",
+	"glass": 0,
+	"glassPage": 25,
+	"colors": {
+		"accent": "#e4572e",
+		"bg": "#fbf3e2",
+		"sidebar": "#f6ead2",
+		"bar": "#2b2a33",
+		"surface": "#fffaf0",
+		"elevated": "#fffaf0",
+		"menu": "#fffaf0",
+		"button": "#17b2a6",
+		"buttonHover": "#22c9bc",
+		"buttonText": "#ffffff",
+		"field": "#ffffff",
+		"current": "#ffd16680",
+		"text": "#2b2a33",
+		"muted": "#6b6470",
+		"faint": "#9b909b",
+		"border": "#2b2a3330",
+		"hover": "#e4572e1c",
+		"active": "#e4572e38",
+		"stripe": "#f4e8cd80",
+		"play": "#e4572e",
+		"display": "#1b1a22",
+		"displayText": "#ffd166",
+		"barText": "#fbf3e2"
+	},
+	"covers": {
+		"corners": 0.5
+	},
+	"sidebarLayout": {
+		"padding": 16,
+		"gap": 12,
+		"top": [
+			"logo",
+			{
+				"widget": "links",
+				"pages": [
+					"home",
+					"library",
+					"playlists"
+				]
+			},
+			"divider",
+			{
+				"widget": "playlists",
+				"count": 8
+			}
+		]
+	},
+	"pages": {
+		"player": {
+			"align": "center",
+			"gap": 20,
+			"visualizer": false,
+			"items": [
+				{
+					"widget": "visualizer",
+					"width": 560,
+					"height": 350,
+					"script": "tape.lua"
+				},
+				{
+					"widget": "text",
+					"show": "{title}",
+					"size": "hero",
+					"weight": "bold",
+					"width": 700,
+					"align": "center"
+				},
+				{
+					"widget": "text",
+					"show": "{artist}  /  {album}",
+					"size": "lg",
+					"color": "muted",
+					"width": 700,
+					"align": "center"
+				},
+				{
+					"widget": "progress",
+					"width": 520,
+					"thickness": 4,
+					"clocks": true
+				},
+				{
+					"widget": "controls",
+					"buttons": [
+						"shuffle",
+						"previous",
+						"play",
+						"next",
+						"repeat"
+					],
+					"keys": true,
+					"size": 40,
+					"playSize": 40,
+					"keyWidth": 62,
+					"gap": 5
+				}
+			]
+		}
+	},
+	"playerBar": {
+		"height": 116,
+		"padding": 18,
+		"gap": 16,
+		"left": [
+			{
+				"widget": "visualizer",
+				"width": 164,
+				"height": 98,
+				"script": "tape.lua"
+			},
+			{
+				"widget": "stack",
+				"gap": 3,
+				"items": [
+					{
+						"widget": "text",
+						"show": "{title}",
+						"size": "md",
+						"weight": "bold",
+						"color": "#ffffff",
+						"width": 250
+					},
+					{
+						"widget": "text",
+						"show": "{artist}",
+						"color": "#ffd166",
+						"width": 250
+					},
+					{
+						"widget": "text",
+						"show": "SIDE A   {position} / {duration}",
+						"size": "sm",
+						"color": "#9a97ab",
+						"width": 250
+					}
+				]
+			}
+		],
+		"center": [
+			{
+				"widget": "stack",
+				"align": "center",
+				"gap": 10,
+				"items": [
+					{
+						"widget": "controls",
+						"buttons": [
+							"previous",
+							"play",
+							"next"
+						],
+						"keys": true,
+						"size": 34,
+						"playSize": 34,
+						"keyWidth": 58,
+						"gap": 4
+					},
+					{
+						"widget": "row",
+						"fill": "display",
+						"edge": "sunken",
+						"pad": 7,
+						"width": 330,
+						"items": [
+							{
+								"widget": "progress",
+								"width": 316,
+								"thickness": 4,
+								"color": "#ffd166"
+							}
+						]
+					}
+				]
+			}
+		],
+		"right": [
+			{
+				"widget": "controls",
+				"buttons": [
+					"shuffle",
+					"repeat"
+				],
+				"size": 24
+			},
+			{
+				"widget": "volume",
+				"slider": "open",
+				"width": 100
+			},
+			"open"
+		]
+	},
+	"marks": {
+		"playing": "reel.lua",
+		"loading": "reel.lua"
+	}
+}

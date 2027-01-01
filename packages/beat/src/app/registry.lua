@@ -325,7 +325,7 @@ local icon = require("beat-ui.icon")
 ---@class beat.ThemeDefinition
 ---@field name string
 ---@field tags string[]?
----@field base "night"|"day"|"amoled"?
+---@field base "night"|"day"?
 ---@field colors table<string, string>?
 ---@field corners "square"|"soft"|"round"|number?
 ---@field border number?

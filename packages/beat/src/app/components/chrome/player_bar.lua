@@ -1125,13 +1125,35 @@ end
 ---@param app beat.App
 ---@param props beat.components.chrome.PlayerBarProps
 ---@return wonderland.Element
-function playerBar.view(app, props)
+local function view(app, props)
 	local theme = app.services.appearance.theme
 	local styles = barStyles(theme, props.width)
 	if app.services.playback:current() == nil then return div():style(styles.empty) end
 	local bar = ui.edge(div():style(styles.bar), theme:edge("bar")):onMouseMove(hoverClearFor(app))
 	drawPlaces(app, props.ui, "playerBar", styles, bar)
 	return bar
+end
+
+---@type beat.components.chrome.PlayerBarProps
+local inkProps = {} --[[@as unknown]]
+
+---@param app beat.App
+---@param props beat.components.chrome.PlayerBarProps
+---@return wonderland.Element
+function playerBar.view(app, props)
+	local appearance = app.services.appearance
+	local theme, around = appearance.theme, app.uiContext
+	local own = theme:inBar()
+	if own == theme or around == nil then return view(app, props) end
+	-- All that is drawn in the bar asks the app what it looks like, and while it does that is the bar's own look.
+	local kept = own:cache() --[[@as table<string, unknown>]]
+	appearance.theme, app.uiContext = own, kept.context --[[@as unknown]]
+	inkProps.width, inkProps.ui = props.width, app:ui(around.window)
+	kept.context = app.uiContext
+	local ok, made = xpcall(view, debug.traceback, app, inkProps)
+	appearance.theme, app.uiContext = theme, around
+	if not ok then error(made, 0) end
+	return made --[[@as wonderland.Element]]
 end
 
 --- Draws the widgets a skin has in the top bar or the sidebar.

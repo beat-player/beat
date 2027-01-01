@@ -2409,12 +2409,12 @@ test.skipIf(not canRender)("changes theme without rebuilding the whole app", fun
 	App.services.settings.values.theme = "day"
 	App.services.appearance:change()
 	screen:draw()
-	App.services.settings.values.theme = "amoled"
+	App.services.settings.values.theme = "night"
 	App.services.settings.values.accent = "violet"
 	App.services.appearance:change()
 	screen:draw()
 
-	test.equal(App.services.appearance.theme.name, "amoled")
+	test.equal(App.services.appearance.theme.name, "night")
 	test.equal(App.services.appearance.theme.accent, "violet")
 
 	App:act({ type = "sidebarWidth", width = 320 })

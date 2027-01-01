@@ -72,25 +72,6 @@ local THEMES = {
 		danger = "#c92a2a",
 		success = "#2b8a3e",
 		warning = "#b26a00"
-	},
-	amoled = {
-		bg = "#000000",
-		sidebar = "#000000",
-		surface = "#0a0a0c",
-		elevated = "#121216",
-		hover = "#1a1a20",
-		active = "#22222a",
-		text = "#f7f7fa",
-		muted = "#a9a9b3",
-		faint = "#85858f",
-		border = "#ffffff12",
-		overlay = "#000000c8",
-		scrim = "#000000b0",
-		skeleton = "#ffffff0b",
-		sheen = "#ffffff",
-		danger = "#ff6b6b",
-		success = "#7ee787",
-		warning = "#ffc857"
 	}
 }
 
@@ -98,7 +79,7 @@ local THEMES = {
 local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent", buttonText = "text", current = "elevated" }
 
 -- Colors of what is not there unless a theme says one.
-local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, playing = true, stripe = true, edgeLight = true, edgeDark = true }
+local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, barText = true, playing = true, stripe = true, edgeLight = true, edgeDark = true }
 
 --- Those of them this theme has.
 ---@param colours table<string, string>
@@ -239,14 +220,16 @@ end
 ---@return table<string, string>
 ---@return string base
 function theme.basePalette(base)
+	-- There was a black one, which skins of before may say. Night is what it was made from.
+	if base == "amoled" then return THEMES.night, "amoled" end
 	local palette, _, name = paletteOf(THEMES[base] ~= nil and base or nil)
 	local copy = {}
 	for token, value in pairs(palette) do copy[token] = value end
 	return copy, name
 end
 
--- The three beat comes with, in the order they are offered.
-local BUILT_IN = { "night", "day", "amoled" }
+-- The two that are a part of beat, in the order they are offered. Others it comes with are files: see `included.lua`.
+local BUILT_IN = { "night", "day" }
 
 ---@return string[]
 function theme.builtIn()
@@ -1107,6 +1090,24 @@ function Theme:cache()
 		self.styleCacheMix = self.mix
 	end
 	return cache or {}
+end
+
+--- This theme as it is in a player bar whose words have a color of their own, or itself where they don't. It is another only
+--- in that, and keeps its styles for itself.
+---@return beat.Theme
+function Theme:inBar()
+	local ink = self.colors.barText
+	if ink == nil then return self end
+	local cache = self:cache()
+	local made = cache.inBar --[[@as beat.Theme?]]
+	if made ~= nil then return made end
+	local colors, plain = {}, ink:sub(1, 7)
+	for token, color in pairs(self.colors) do colors[token] = color end
+	colors.text, colors.muted, colors.faint = plain, plain .. "c8", plain .. "a0"
+	colors.hover, colors.active, colors.border = plain .. "1c", plain .. "30", plain .. "28"
+	made = setmetatable({ colors = colors, root = self, styleCache = {}, styleCacheMix = self.mix }, { __index = self }) --[[@as beat.Theme]]
+	cache.inBar = made
+	return made
 end
 
 -- The theme and accent names are the module's two tables, so the sorted lists are built once and

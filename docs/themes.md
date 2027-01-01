@@ -46,7 +46,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 |---|---|
 | `name` | What beat calls it. The file's name if you leave it out. |
 | `tags` | Up to four words on what it is, like `["Winamp"]`, shown beside its name. |
-| `base` | `night`, `day` or `amoled`. Colors you leave out come from it. |
+| `base` | `night` or `day`. Colors you leave out come from it. |
 | `corners` | `square`, `soft`, `round`, or a number from 0 to 4 that every corner is multiplied by. |
 | `border` | How thick lines are, from 0 to 6. The default is 2. |
 | `glass` | How see-through the window is, from 0 to 100, with the desktop blurred behind it. With a `picture`, it is how much of that shows through the sidebar and the player bar, on every system. Without one, it needs KDE Plasma, macOS or Windows 11; anywhere else the window is solid. |
@@ -469,6 +469,7 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 | `elevated` | Dialogs, tooltips and what a cover is before it loads |
 | `menu` | Menus and dropdowns. `elevated` if you leave it out. |
 | `button`, `buttonHover` | Buttons that aren't in the accent. `hover` and `active` if you leave them out. |
+| `barText` | What is written and drawn in the player bar, for one that is dark on a light skin or the other way round. `text` if you leave it out. |
 | `field` | Text boxes. `bg` if you leave it out. |
 | `current` | The page you are on, in the sidebar. `elevated` if you leave it out. |
 | `topbar` | Behind the search field. There is nothing there if you leave it out. |

@@ -321,7 +321,17 @@ end
 function skinArchive.unpack(from, folder, name)
 	local entries, problem = skinArchive.open(from)
 	if entries == nil then return nil, problem end
+	return skinArchive.place(entries, folder, name)
+end
 
+--- Puts a skin into the skins folder, from what is in its file.
+---@param entries table<string, { content: string? }>
+---@param folder string
+---@param name string # What its file would be called, without `.json`
+---@return string? file # The name of the skin's file
+---@return string? err
+---@return boolean? isKnown # It was there
+function skinArchive.place(entries, folder, name)
 	-- Zipped with the folder it was in, it is all one deeper.
 	local base ---@type string?
 	for entry in pairs(entries) do

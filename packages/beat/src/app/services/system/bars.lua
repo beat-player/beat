@@ -1,7 +1,7 @@
 -- The clock, battery and gesture handle Android draws over the app, and the colour they need to
 -- be read. The system keeps them white until an app asks otherwise, which leaves a day theme with
 -- white icons on a near-white page. They follow the theme's background as the crossfade paints it,
--- so day gets dark icons and night or amoled keeps light ones; a custom accent does not change the
+-- so day gets dark icons and night keeps light ones; a custom accent does not change the
 -- page behind them. Off Android this service does nothing.
 local platform = require("beat.platform")
 local dex = require("beat.app.services.system.dex")

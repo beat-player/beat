@@ -65,6 +65,21 @@ build:write("app/mark.lua", "return \"" .. toLuaLiteral(mark) .. "\"\n")
 local mediaDex = build:read("assets/media.dex")
 build:write("app/media_dex.lua", "return \"" .. toLuaLiteral(mediaDex) .. "\"\n")
 
+-- The skins beat comes with, each a folder with a skin.json and what that names. They are in the order they are offered.
+local SKINS = {
+	{ "mixtape-86", "Mixtape 86", "skin.json", "tape.lua", "reel.lua", "sleeve.lua", "text.ttf", "title.ttf", "OFL-ptsans.txt", "OFL-righteous.txt" }
+}
+local given = { "return {\n" }
+for _, skin in ipairs(SKINS) do
+	given[#given + 1] = string.format("{ id = %q, name = %q, files = {\n", skin[1], skin[2])
+	for at = 3, #skin do
+		given[#given + 1] = string.format("[%q] = { content = \"", skin[at]) .. toLuaLiteral(build:read("assets/skins/" .. skin[1] .. "/" .. skin[at])) .. "\" },\n"
+	end
+	given[#given + 1] = "} },\n"
+end
+given[#given + 1] = "}\n"
+build:write("app/included_skins.lua", table.concat(given))
+
 -- What the visualizers of skins run in (src/native/script.c). A browser has one program and no room for a second Lua in
 -- it, so there beat draws its own.
 local target = build.target

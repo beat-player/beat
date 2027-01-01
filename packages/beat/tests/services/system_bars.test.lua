@@ -9,9 +9,9 @@ test.it("puts dark icons over the day theme", function()
 	test.truthy(Bars.isLight("#ffffff"))
 end)
 
-test.it("keeps light icons over the night and amoled themes", function()
+test.it("keeps light icons over dark themes", function()
 	test.falsy(Bars.isLight("#0b0c10"), "the night background is near black")
-	test.falsy(Bars.isLight("#000000"), "amoled is black")
+	test.falsy(Bars.isLight("#000000"), "black")
 end)
 
 test.it("reads a crossfaded colour's first six digits", function()
