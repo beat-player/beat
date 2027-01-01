@@ -294,6 +294,7 @@ is required and must not be one the plugin has already used.
 Sends a message when a key is pressed and no text field has the keyboard: `"v"`, or `"ctrl+m"` for one held
 with Ctrl. The few keys beat always has, like Space and Esc, cannot be taken, and neither can one that another plugin has. Any
 of the [others](keys.md) is yours if you ask for it, unless someone has given it to something else themselves.
+With keys that have no letters, typing starts a search, and a letter you ask for can no longer be the first of one: prefer Ctrl.
 
 What your page or panel has to click is reached with the keyboard without you doing anything. Something that only
 listens to `onMouseDown`, as a list with rows to drag does, says what the keys do with its `data`:

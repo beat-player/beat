@@ -180,15 +180,120 @@ function skinArchive.open(from)
 	return entries, nil
 end
 
---- Puts a skin and what it draws with in the skins folder, under a name that isn't taken. All of it, or nothing.
+-- What a skin draws with: the bytes of a file, or those of each in a folder of icons.
+---@class beat.SkinSource
+---@field file fun(name: string): string?
+---@field folder fun(name: string): table<string, string>?
+
+---@param folder string
+---@return beat.SkinSource
+local function sourceOf(folder)
+	---@param name string
+	---@return string?
+	local function place(name)
+		if name == "" or name:find("..", 1, true) or name:find("[\\:]") or name:sub(1, 1) == "/" then return nil end
+		return path.join(folder, name)
+	end
+	return {
+		file = function(name)
+			local at = isKnownKind(name) and place(name) or nil
+			return at ~= nil and fs.isfile(at) and fs.read(at) or nil
+		end,
+		folder = function(name)
+			local at = place(name)
+			local entries = at ~= nil and fs.isdir(at) and fs.readdir(at) or nil
+			if at == nil or entries == nil then return nil end
+			local icons = {} ---@type table<string, string>
+			for entry in entries do
+				if isKnownKind(entry.name) then icons[entry.name] = fs.read(path.join(at, entry.name)) end
+			end
+			return icons
+		end
+	}
+end
+
+--- Whether two skins are the same: all they say, and what is in the files they name, whatever those are called.
+---@param one unknown
+---@param two unknown
+---@param from beat.SkinSource # Where the files of the first are
+---@param to beat.SkinSource
+---@param key unknown # What these are the value of
+---@return boolean
+local function isSame(one, two, from, to, key)
+	if type(one) ~= type(two) then return false end
+	if type(one) == "table" then
+		local first, second = one --[[@as table<unknown, unknown>]], two --[[@as table<unknown, unknown>]]
+		for name in pairs(second) do
+			if first[name] == nil then return false end
+		end
+		for name, value in pairs(first) do
+			if not isSame(value, second[name], from, to, name) then return false end
+		end
+		return true
+	end
+	if type(one) ~= "string" then return one == two end
+	local said, other = one --[[@as string]], two --[[@as string]]
+	if key == "icons" then
+		local first, second = from.folder(said), to.folder(other)
+		if first == nil or second == nil then return first == second and said == other end
+		for name in pairs(second) do
+			if first[name] == nil then return false end
+		end
+		for name, bytes in pairs(first) do
+			if second[name] ~= bytes then return false end
+		end
+		return true
+	end
+	local first, second = from.file(said), to.file(other)
+	if first == nil and second == nil then return said == other end
+	return first == second
+end
+
+--- The skin in the folder that is the same as this one, if there is one.
+---@param folder string
+---@param text string # Its file
+---@param from beat.SkinSource? # Where what it draws with is, in that folder unless this says so
+---@return string? file
+function skinArchive.find(folder, text, from)
+	local data = decode(text)
+	local entries = data ~= nil and fs.isdir(folder) and fs.readdir(folder) or nil
+	if data == nil or entries == nil then return nil end
+	local there = sourceOf(folder)
+	for entry in entries do
+		local known = entry.name:match("%.json$") ~= nil and fs.read(path.join(folder, entry.name)) or nil
+		local other = known ~= nil and decode(known) or nil
+		if other ~= nil and isSame(data, other, from or there, there, nil) then return entry.name end
+	end
+	return nil
+end
+
+--- Puts a skin and what it draws with in the skins folder, under a name that isn't taken. All of it, or nothing. One that
+--- is there already stays the only one.
 ---@param folder string
 ---@param name string # What its file would be called, without `.json`
 ---@param text fun(own: string): string # The skin's file, for the name it got, which is that of its own folder too
 ---@param contents table<string, string> # What goes into that folder
 ---@return string? file # The name of the skin's file
 ---@return string? err
+---@return boolean? isKnown # It was there
 function skinArchive.save(folder, name, text, contents)
 	fs.mkdirAll(folder)
+	local start = name .. "/"
+	local known = skinArchive.find(folder, text(name), {
+		file = function(said) return said:sub(1, #start) == start and contents[said:sub(#start + 1)] or nil end,
+		folder = function(said)
+			local under, icons = said:sub(#start + 1) .. "/", nil ---@type string, table<string, string>?
+			if said:sub(1, #start) ~= start then return nil end
+			for file, bytes in pairs(contents) do
+				if file:sub(1, #under) == under then
+					icons = icons or {}
+					icons[file:sub(#under + 1)] = bytes
+				end
+			end
+			return icons
+		end
+	})
+	if known ~= nil then return known, nil, true end
 	local own, number = name, 1
 	while fs.exists(path.join(folder, own .. ".json")) or fs.exists(path.join(folder, own)) do
 		number = number + 1
@@ -212,6 +317,7 @@ end
 ---@param name string # What its file would be called, without `.json`
 ---@return string? file # The name of the skin's file
 ---@return string? err
+---@return boolean? isKnown # It was there
 function skinArchive.unpack(from, folder, name)
 	local entries, problem = skinArchive.open(from)
 	if entries == nil then return nil, problem end
@@ -249,8 +355,9 @@ function skinArchive.unpack(from, folder, name)
 		end
 	end)
 	return skinArchive.save(folder, name, function(own)
-		for value, file in pairs(names) do names[value] = own .. "/" .. file end
-		return skinArchive.renamed(text, names)
+		local placed = {} ---@type table<string, string>
+		for value, file in pairs(names) do placed[value] = own .. "/" .. file end
+		return skinArchive.renamed(text, placed)
 	end, contents)
 end
 

@@ -283,3 +283,82 @@ test.skipIf(not canRender)("keys: the player's own screens are gone through too,
 		end
 	end)
 end)
+
+test.skipIf(not canRender)("keys: typing starts a search, and Enter goes to the field", function()
+	withApp(function(screen)
+		local search, layout = App.services.search, assert(App.layoutPlugin)
+		local function field() return layout:getFocusedId(assert(App.window)) end
+		App.services.keyboard.on.keyTemplate(App.services.keyboard, { type = "keyTemplate", value = "beat" })
+		for letter in ("vi b"):gmatch(".") do screen.key(letter == " " and "space" or letter, nil, letter) end
+		test.equal(search.query, "vi b", "a space belongs to it from the second on")
+		test.equal(App.navigator.page.kind, "search")
+		test.equal(field(), "search")
+		-- On the search it goes on, and anywhere else another one starts.
+		App:act({ type = "focus" })
+		screen.key("X", { shift = true }, "X")
+		test.equal(search.query, "vi bX")
+		App.navigator:go({ kind = "library" })
+		screen.draw()
+		screen.key("eacute", nil, "é")
+		screen.key("a", nil, "a")
+		test.equal(search.query, "éa")
+
+		App.navigator:go({ kind = "settings" })
+		screen.draw()
+		screen.key("v", nil, "v")
+		screen.key("o", nil, "o")
+		test.equal(App.navigator.page.state.query, "vo")
+		test.equal(search.query, "éa")
+
+		App.navigator:go({ kind = "library" })
+		screen.draw()
+		test.equal(field(), nil)
+		screen.key("return")
+		test.equal(field(), "search")
+		App:act({ type = "focus" })
+		App.navigator:go({ kind = "library" })
+		screen.draw()
+		screen.key("tab")
+		screen.key("return")
+		test.equal(field(), nil, "with the ring on something it presses that")
+
+		-- Letters that do something keep doing it.
+		App.services.keyboard.on.keyTemplate(App.services.keyboard, { type = "keyTemplate", value = "vim" })
+		App.keyNav:pressed()
+		App.navigator:go({ kind = "library" })
+		App.services.search.query = ""
+		screen.draw()
+		screen.key("z", nil, "z")
+		test.equal(search.query, "")
+		App.services.keyboard.on.keyTemplate(App.services.keyboard, { type = "keyTemplate", value = "beat" })
+	end)
+end)
+
+test.skipIf(not canRender)("the edge of the sidebar is dragged in to collapse it, and out to open it", function()
+	withApp(function(screen)
+		local metrics = require("beat.app.components.helpers.metrics")
+		local values, window = App.services.settings.values, assert(App.window)
+		values.sidebarCollapsed = false
+		screen.draw()
+		local function drag(from, steps)
+			local headless = screen.headless
+			App:act(headless:event({ name = "mousePress", window = window, x = from, y = 500, button = 1 }))
+			local seen = {}
+			for _, x in ipairs(steps) do
+				App:act(headless:event({ name = "mouseMove", window = window, x = x, y = 500 }))
+				headless:draw()
+				seen[#seen + 1] = metrics.sidebarWidth(App, window.width)
+			end
+			App:act(headless:event({ name = "mouseRelease", window = window, x = steps[#steps], y = 500, button = 1 }))
+			screen.draw()
+			return seen
+		end
+		test.deepEqual(drag(metrics.sidebarWidth(App, window.width) - 2, { 250, 170, 120, 90, 180, 230, 60 }), { 252, 200, 76, 76, 200, 232, 76 })
+		test.equal(values.sidebarCollapsed, true)
+		test.deepEqual(drag(74, { 100, 90 }), { 76, 76 }, "a little is nothing")
+		drag(74, { 120, 240 })
+		test.equal(values.sidebarCollapsed, false)
+		test.equal(metrics.sidebarWidth(App, window.width), 242)
+		values.sidebarWidth = 264
+	end)
+end)

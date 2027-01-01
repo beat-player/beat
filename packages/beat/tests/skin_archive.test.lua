@@ -74,7 +74,15 @@ test.it("goes into one file with all it draws with, and comes out the same somew
 	test.equal(fs.read(other .. "/" .. assert(made.images?.buttons?.pressed)), "two")
 	test.equal(fs.read(other .. "/" .. assert(made.playerBar?.left?.[1]?.file)), "one")
 	test.equal(fs.read(other .. "/" .. assert(made.icons) .. "/play.png"), "three")
-	-- And once more: the one that is there may have been worked on.
+	-- And once more: that one is there.
+	test.deepEqual({ skinArchive.unpack(target, other, "Mine") }, { "Mine.json", nil, true })
+	test.deepEqual({ skinArchive.unpack(target, other, "Download (1)") }, { "Mine.json", nil, true }, "whatever its file is called")
+	test.falsy(fs.exists(other .. "/Mine-2.json"))
+	local back = assert(skinArchive.pack(other, "Mine.json", out, "Back"))
+	test.deepEqual({ skinArchive.unpack(back, folder, "Back") }, { "mine.json", nil, true }, "the one it was made of has its pictures elsewhere")
+	-- Unless it was worked on, or one of its pictures was.
+	fs.write(other .. "/Mine/play.png", "unused")
+	fs.write(other .. "/" .. assert(made.icons) .. "/play.png", "mine")
 	test.equal(skinArchive.unpack(target, other, "Mine"), "Mine-2.json")
 	local second = files.parse("Mine-2.json", assert(fs.read(other .. "/Mine-2.json")))
 	test.truthy(assert(second.images?.buttons?.file):match("^Mine%-2/"))

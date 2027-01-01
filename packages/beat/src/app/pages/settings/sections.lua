@@ -3,23 +3,25 @@
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local settingsList = require("beat.app.components.settings_list")
+local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
 local sections = {}
 
+local STEP = 64
+
 local NAV_WIDTH, NAV_ROW, NAV_GAP, NAV_SPACE = 216, 40, 28, 26
 -- From this on both are beside each other.
 local BESIDE = 640
--- The widest rows still read well, and a section that is more than rows.
-local ROWS, WIDE = 760, 1040
+-- The widest a section is, the same for all of them.
+local WIDEST = 880
 
 ---@class beat.pages.SettingsSection
 ---@field id string
 ---@field title string
 ---@field icon string
 ---@field isPlugin boolean? # Of a plugin, so under the others with some room between
----@field isWide boolean? # More than rows, so it takes more of a wide window
 
 ---@param theme beat.Theme
 ---@param content number
@@ -31,11 +33,10 @@ function sections.isBeside(theme, content, isMobile) return not isMobile and con
 ---@param theme beat.Theme
 ---@param content number
 ---@param isMobile boolean
----@param isWide boolean?
 ---@return number
-function sections.column(theme, content, isMobile, isWide)
+function sections.column(theme, content, isMobile)
 	local room = sections.isBeside(theme, content, isMobile) and content - theme:px(NAV_WIDTH + NAV_GAP) or content
-	return math.min(theme:px(isWide and WIDE or ROWS), room)
+	return math.min(theme:px(WIDEST), room)
 end
 
 -- What is under each other: an element, and how tall it is.
@@ -156,9 +157,16 @@ end
 function sections.beside(theme, nav, navHeight, part, partHeight, shift, width)
 	local height = math.max(navHeight, partHeight)
 	shift = math.floor(math.max(0, math.min(height - navHeight, shift)))
-	return div():style(sty():row():w(width):h(height):gap(theme:px(NAV_GAP))):children(
-		div():style(sty():column():w(theme:px(NAV_WIDTH)):h(height)):scroll(-shift):children(nav), part
-	), height
+	-- It is moved by steps and what is left of one, in two boxes, so that a scroll makes a few styles and not one for each
+	-- pixel. A box that scrolls would do it too, but it would take the wheel from the page.
+	---@param by number
+	local function moved(by)
+		local kept = styles.of(theme, "settingsNavMoved", by) --[[@as { style: wonderland.StyleBuilder? }]]
+		kept.style = kept.style or sty():column():w(theme:px(NAV_WIDTH)):pad(by, 0, 0, 0)
+		return div():style(assert(kept.style))
+	end
+	local rest = shift % STEP
+	return div():style(sty():row():w(width):h(height):gap(theme:px(NAV_GAP))):children(moved(shift - rest):children(moved(rest):children(nav)), part), height
 end
 
 ---@param theme beat.Theme

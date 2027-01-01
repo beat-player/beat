@@ -157,6 +157,7 @@ end
 ---@field actions table<string, string> # By key
 ---@field starts table<string, boolean> # Keys another one follows
 ---@field keys table<string, string[]> # By action
+---@field isTyping boolean # No letter does anything, so one that is typed is for the search
 ---@field hasArrows boolean # An arrow by itself does something, until there is a ring
 
 --- A template with what somebody changed in it.
@@ -166,7 +167,7 @@ end
 function keymap.compile(id, changed)
 	local template = keymap.template(id)
 	---@type beat.Keymap
-	local made = { template = template, actions = {}, starts = {}, keys = {}, hasArrows = false }
+	local made = { template = template, actions = {}, starts = {}, keys = {}, isTyping = true, hasArrows = false }
 	for action in pairs(keymap.actions) do
 		local own = changed ~= nil and changed[action] or nil
 		local keys = type(own) == "table" and own or template.keys[action] or {}
@@ -175,6 +176,7 @@ function keymap.compile(id, changed)
 			made.actions[key] = action
 			local start = key:match("^(%S+) %S")
 			if start ~= nil then made.starts[start] = true end
+			if (start or key):find("^%w$") ~= nil then made.isTyping = false end
 			if key == "left" or key == "right" or key == "up" or key == "down" then made.hasArrows = true end
 		end
 	end

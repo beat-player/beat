@@ -18,7 +18,7 @@ local CHANGE = { type = "navigate", page = { kind = "settings", section = "plugi
 
 ---@type beat.KeysOverlay.Group
 local ALWAYS = { title = "Always", keys = {
-	{ "Tab, Shift+Tab", "To the next, or the one before" }, { "Arrows", "To what is that way" }, { "Enter", "Press it" }, { "Shift+F10, Menu", "Its menu" }, { "Esc", "Close, or go back" }, { "Page Up, Page Down", "Through the page" }, { "Home, End", "To its start or end" }
+	{ "Enter", "Search" }, 	{ "Tab, Shift+Tab", "To the next, or the one before" }, { "Arrows", "To what is that way" }, { "Enter on something", "Press it" }, { "Shift+F10, Menu", "Its menu" }, { "Esc", "Close, or go back" }, { "Page Up, Page Down", "Through the page" }, { "Home, End", "To its start or end" }
 } }
 
 -- What the panel shows, until the keys are others.
@@ -29,7 +29,12 @@ local shown ---@type { map: beat.Keymap, groups: beat.KeysOverlay.Group[] }?
 local function groupsOf(map)
 	local known = shown
 	if known ~= nil and known.map == map then return known.groups end
-	local groups = { ALWAYS } ---@type beat.KeysOverlay.Group[]
+	local always = ALWAYS
+	if map.isTyping then
+		always = { title = ALWAYS.title, keys = { { "Any letter", "Search for it" } } }
+		for _, line in ipairs(ALWAYS.keys) do always.keys[#always.keys + 1] = line end
+	end
+	local groups = { always } ---@type beat.KeysOverlay.Group[]
 	for _, group in ipairs(keymap.groups) do
 		local lines = {} ---@type string[][]
 		for _, action in ipairs(group.actions) do

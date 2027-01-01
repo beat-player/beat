@@ -25,6 +25,7 @@ local NO_WAIT = { type = "keyWait" }
 ---@field heading wonderland.StyleBuilder
 ---@field about wonderland.StyleBuilder
 ---@field row wonderland.StyleBuilder
+---@field hover wonderland.StyleBuilder
 ---@field keys wonderland.StyleBuilder
 ---@field aboutSize number
 
@@ -38,6 +39,7 @@ function keyboardSettings.view(app, ctx)
 	local uiContext = app:ui(app.window or { width = width, height = width } --[[@as wonderland.RenderWindow]])
 	local map, changed = service.map, service:changed()
 	local gap, keyHeight, rowHeight = theme:px(GAP), theme:px(KEY), theme:px(ROW)
+	local pad = theme:px(10)
 	local keysWidth = math.floor(width * 0.56)
 	local kept = styles.of(theme, "keyboardSettings", width) --[[@as beat.KeyboardSettingsStyles]]
 	if kept.name == nil then
@@ -48,7 +50,9 @@ function keyboardSettings.view(app, ctx)
 		kept.waiting = theme:s():text(theme:type("sm")):weight("semibold"):fg(theme.accentInk)
 		kept.heading = theme:s():w(width):text(theme:type("base")):weight("bold"):fg(theme:color("accent"))
 		kept.about = theme:s():text(kept.aboutSize):fg(theme:color("muted"))
-		kept.row = sty():row():w(width):h(rowHeight):align("center")
+		-- A row is wider than what is in it, so that its highlight has room around the words.
+		local function row() return sty():row():w(width + pad * 2):h(rowHeight):margin(0, -pad, 0, -pad):pad(0, pad, 0, pad):align("center") end
+		kept.row, kept.hover = row(), row():radius(theme:radius("sm", "rows")):bg(theme:color("hover"))
 		kept.keys = sty():row():w(keysWidth):h(rowHeight):gap(theme:px(6)):align("center"):justify("end")
 	end
 
@@ -103,7 +107,7 @@ function keyboardSettings.view(app, ctx)
 			else
 				for at = 1, math.min(#list, 2) do chip(keymap.name(assert(list[at])), kept.key, "button") end
 			end
-			add(div():style(kept.row):hover(sty():row():w(width):h(rowHeight):align("center"):radius(theme:radius("sm", "rows")):bg(theme:color("hover")))
+			add(div():style(kept.row):hover(kept.hover)
 				:onClick(isWaiting and NO_WAIT or { type = "keyWait", action = action.id }):children(text(action.label):style(kept.name), keys), rowHeight)
 		end
 	end

@@ -214,6 +214,7 @@
 ---@field by number?
 ---@class beat.SidebarWidthMessage: beat.MessageFields
 ---@field const type "sidebarWidth"
+---@field isFolded boolean? # It was dragged in so far that only its icons are left
 ---@field width number
 ---@class beat.ToggleSidebarMessage: beat.MessageFields
 ---@field const type "toggleSidebar"

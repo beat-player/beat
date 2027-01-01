@@ -616,7 +616,7 @@ local LASTFM = "plugin:lastfm"
 
 ---@type beat.pages.SettingsOwnSection[]
 local OWN = {
-	{ id = "appearance", title = "Appearance", icon = "edit", isWide = true, part = appearancePart, words = "skins themes accent color font scale size dark light day night picture background glass editor" },
+	{ id = "appearance", title = "Appearance", icon = "edit", part = appearancePart, words = "skins themes accent color font scale size dark light day night picture background glass editor" },
 	{ id = "general", title = "General", icon = "settings", rows = generalRows },
 	{ id = "library", title = "Library", icon = "library", rows = libraryRows },
 	{ id = "audio", title = "Audio", icon = "volume", rows = audioRows },
@@ -979,7 +979,7 @@ function settings.view(app, page, window)
 	local list = allSections(app)
 	local section = sectionOf(app, state.section)
 	if section == nil and isBeside then section = list[1] end
-	local column = sections.column(theme, content, mobile, section ~= nil and section.isWide and state.query == nil)
+	local column = sections.column(theme, content, mobile)
 	local width = isBeside and sections.besideWidth(theme, column) or column
 	local gap = theme:px(20)
 
@@ -1026,8 +1026,10 @@ function settings.view(app, page, window)
 	if isBeside then
 		navBuild = { ctx = ctx, theme = theme, list = list, shown = state.query == nil and section ~= nil and section.id or nil }
 		local nav = wonderland.memo("settings.nav", versionOf(app, window, navBuild.shown), buildNav)
-		local offset = app.services.scroll:offset(app.navigator:key())
-		part, partHeight = sections.beside(theme, nav, sections.navHeight(theme, list), part, partHeight, offset - top, width)
+		local offset, tall = app.services.scroll:offset(app.navigator:key()), sections.navHeight(theme, list)
+		-- One that is taller than the window goes along until its end is seen, and stays from there.
+		local hidden = math.max(0, tall + theme:space(20) * 2 - metrics.viewportHeight(app, window.width, window.height))
+		part, partHeight = sections.beside(theme, nav, tall, part, partHeight, offset - top - hidden, width)
 	end
 
 	local height = top + partHeight

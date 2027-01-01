@@ -818,6 +818,9 @@ function KeyNav:key(event)
 		if not target.isSeen then self:reveal(target) return true end
 		self:press(target, 1)
 		return true
+	elseif written == "return" and #app.overlays == 0 and not self:isInField() then
+		app:act({ type = "openSearch" })
+		return true
 	elseif written == "menu" or written == "shift+f10" then
 		return self:run("menu", 1)
 	elseif written == "escape" and self.isShown and map.hasArrows and #app.overlays == 0 then
@@ -829,8 +832,40 @@ function KeyNav:key(event)
 	elseif written == "home" or written == "end" then
 		self:goToEnd(written == "end")
 		return true
+	elseif map.isTyping and #app.overlays == 0 and not app.registry:hasOwnKey(written) then
+		return self:type(event)
 	end
 	return false
+end
+
+---@private
+---@return boolean
+function KeyNav:isInField()
+	local layout, window = self.app.layoutPlugin, self.app.window
+	return layout ~= nil and window ~= nil and layout:getFocusedId(window) ~= nil
+end
+
+--- Something typed where nothing takes it is the start of a search.
+---@private
+---@param event beat.AppEvent
+---@return boolean # Whether it was something to write
+function KeyNav:type(event)
+	local app, typed, modifiers = self.app, event.text, event.modifiers
+	local layout, window = app.layoutPlugin, app.window
+	if typed == nil or typed:byte() == nil or typed:byte() <= 32 or typed:byte() == 127 or layout == nil or window == nil then return false end
+	if modifiers ~= nil and (modifiers.ctrl or modifiers.alt or modifiers.super) then return false end
+	local page = app.navigator.page
+	-- What was searched for the last time makes way for it, unless that is what is on the screen.
+	local isOpen = page.kind == "search" or app.registry:page(page.kind).search ~= nil
+	app:act({ type = "openSearch" })
+	-- The field may only be there from now on, and it is the one to take the letter.
+	layout:refreshView(window)
+	page = app.navigator.page
+	local search = app.registry:page(page.kind).search
+	local length = search ~= nil and #search.value(app, page) or #app.services.search.query
+	if isOpen then layout:setCaret(window, 0, length) else layout:setCaret(window, 0, length, 0, 0) end
+	app:act(layout:key(window, event.key --[[@as string]], modifiers, typed))
+	return true
 end
 
 --- The pointer is in use.

@@ -174,3 +174,43 @@ test.skipIf(not canRender)("settings: the pointer can move right after a picture
 		App.renderPlugin = nil
 	end)
 end)
+
+test.skipIf(not canRender)("settings: every section is as wide, and the wheel over the list of them scrolls the page", function()
+	withSettings({ 1500, 560 }, function(screen)
+		local key, scroll = App.navigator:key(), App.services.scroll
+		---@return number left
+		---@return number bottom
+		local function last()
+			App.keyNav.scanned = nil
+			local left, bottom = nil, 0
+			for _, target in ipairs(assert(App.keyNav:scan()).targets) do
+				if target.mark:find("type=settingsSection", 1, true) ~= nil and target.right - target.left < 250 then
+					left = left or target.left
+					if target.isSeen then bottom = math.max(bottom, target.bottom) end
+				end
+			end
+			return assert(left), bottom
+		end
+		local first
+		for _, section in ipairs({ "appearance", "general", "audio", "plugins", "about", "plugin:keyboard", "plugin:tester" }) do
+			App:act({ type = "settingsSection", id = section })
+			screen.headless:draw()
+			local left = last()
+			first = first or left
+			test.equal(left, first, section)
+		end
+		App:act({ type = "settingsSection", id = "plugin:keyboard" })
+		screen.headless:draw()
+		screen.headless:event({ name = "mouseMove", window = screen.headless.window, x = first + 40, y = 400 })
+		local message = screen.headless:event({ name = "mouseScroll", window = screen.headless.window, dx = 0, dy = 3 })
+		test.equal(type(message) == "table" and message.type, "scroll")
+		-- The end of the list comes into view long before the end of the page does.
+		App:act({ type = "scroll", key = key, to = assert(scroll:limit(key)) / 2 })
+		screen.headless:draw()
+		local _, bottom = last()
+		App:act({ type = "scroll", key = key, to = assert(scroll:limit(key)) * 0.7 })
+		screen.headless:draw()
+		test.equal(select(2, last()), bottom, "and it stays")
+		test.truthy(bottom > 400 and bottom <= 560, "where it is seen")
+	end)
+end)

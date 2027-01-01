@@ -442,12 +442,19 @@ Appearance.on = {
 	---@param message beat.GlassTintMessage
 	glassTint = function(self, message) self:slide("glassTint", message.value) end,
 
-	--- Dragging the sidebar's edge. One that was collapsed is opened by it.
+	--- Dragging the sidebar's edge, which also opens and collapses it.
 	---@param self beat.AppearanceService
 	---@param message beat.SidebarWidthMessage
 	sidebarWidth = function(self, message)
 		local width = math.floor(math.max(200, math.min(360, message.width or 264)) + 0.5)
 		local values = self.settings.values
+		if message.isFolded then
+			if not values.sidebarCollapsed then
+				values.sidebarCollapsed = true
+				self.settings:changed()
+			end
+			return
+		end
 		if values.sidebarCollapsed then
 			values.sidebarCollapsed = false
 			self.settings:changed()

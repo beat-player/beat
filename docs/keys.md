@@ -14,7 +14,8 @@ The first arrow, or Tab, puts a ring around something. From there:
 | Esc | Close, or go back |
 | Page Up, Page Down, Home, End | Through the page |
 
-Until there is a ring, Left and Right go five seconds back and on in the song.
+Until there is a ring, Left and Right go five seconds back and on in the song, and **Enter** goes to the search field. With keys that
+have no letters of their own, such as beat's, you can also just start typing. In the settings that searches the settings.
 
 ## The rest is up to you
 

@@ -17,6 +17,8 @@ return beat.plugin({ name = "voice", version = "1.0.0", author = "beat", descrip
 		height = function(app, ctx) return select(2, require("beat.app.services.voice.settings")(app, ctx)) end
 	})
 	handle.searchButton({ icon = "microphone", message = { type = "voice:listen", custom = true } })
+	-- The letter is for keys that have letters. With the others it is the start of a search.
+	handle.key("ctrl+t", { type = "voice:listen", custom = true })
 	handle.key("v", { type = "voice:listen", custom = true })
 	handle.on("trackStarted", function()
 		if Assistant.instance ~= nil then Assistant.instance:trackStarted() end

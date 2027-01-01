@@ -84,6 +84,12 @@ function ThemeInstall:add(from, bytes)
 		self.toasts:show("That isn't a skin file", "error")
 		return
 	end
+	local known = require("beat.app.services.appearance.skin_archive").find(files.folder(), bytes)
+	if known ~= nil then
+		self.appearance:readFiles()
+		local file = self.appearance:fileFor("file:" .. known:gsub("%.json$", ""))
+		if file ~= nil then return self:putOn(file.id, file.name, true) end
+	end
 	local made, problem = files.add(name, bytes)
 	if made == nil then
 		self.toasts:show(problem or "Couldn't add that skin", "error")
@@ -96,12 +102,13 @@ end
 --- Switches to a skin that was added.
 ---@param id string
 ---@param name string
-function ThemeInstall:putOn(id, name)
+---@param isKnown boolean? # It was there already
+function ThemeInstall:putOn(id, name, isKnown)
 	-- The editor has the layouts of the skin it was opened on, and would write them into this one.
 	local editor = self.app:overlay("skin_editor")
 	if editor ~= nil then self.app:close(editor) end
 	self.app:act({ type = "theme", name = id })
-	self.toasts:show("Added " .. name, "info")
+	self.toasts:show(isKnown and "You already have " .. name .. ", so it was turned on" or "Added " .. name, "info")
 end
 
 --- How the name of a file, or of an address, ends.
@@ -164,7 +171,7 @@ function ThemeInstall:finish()
 	local worker = assert(self.worker)
 	if not worker.handle:done() then return false end
 	self.worker = nil
-	local ok, made, problem = pcall(worker.handle.join, worker.handle)
+	local ok, made, problem, isKnown = pcall(worker.handle.join, worker.handle)
 	if worker.temporary ~= nil then fs.delete(worker.temporary) end
 	if not ok or type(made) ~= "string" then
 		self.toasts:show(ok and type(problem) == "string" and problem or worker.isPacking and "Couldn't save the skin" or "Couldn't add that skin", "error")
@@ -173,7 +180,7 @@ function ThemeInstall:finish()
 	else
 		self.appearance:readFiles()
 		local file = self.appearance:fileFor("file:" .. made:gsub("%.json$", ""))
-		if file ~= nil then self:putOn(file.id, file.name) end
+		if file ~= nil then self:putOn(file.id, file.name, isKnown == true) end
 	end
 	local following = table.remove(self.waiting, 1)
 	if following ~= nil then self:importFile(following) end

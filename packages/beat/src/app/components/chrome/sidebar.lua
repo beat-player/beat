@@ -18,6 +18,9 @@ local widgets = require("beat.app.services.appearance.widgets")
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local memo = wonderland.memo
 
+-- How wide it is when it is only icons, and where a drag makes it that: halfway to the least it is otherwise.
+local FOLDED, FOLD_AT = 76, 138
+
 local sidebar = {}
 
 -- The rail's own destinations and what a click on them says: the same tables on every frame.
@@ -427,7 +430,7 @@ end
 ---@field recentCount number? # How many it was asked for
 ---@field recentRevision number? # The taxonomy revision they were asked at
 ---@field hover (fun(x: number?, relY: number): beat.Message?)?
----@field resize (fun(size: number): beat.Message)?
+---@field resize (fun(size: number): beat.Message?)?
 
 ---@type table<beat.App, beat.components.chrome.SidebarGeometry>
 local geometry = setmetatable({}, { __mode = "k" })
@@ -562,9 +565,15 @@ end
 
 --- The resize handler of one app: it reads the theme's scale as it is when the grip is dragged.
 ---@param app beat.App
----@return fun(size: number): beat.Message
+---@return fun(size: number): beat.Message?
 local function resizeHandler(app)
-	return size -> { type = "sidebarWidth", width = size / app.services.appearance.theme.scale }
+	return function(size)
+		local width, window = size / app.services.appearance.theme.scale, app.window
+		local isIn = width < FOLD_AT
+		-- It is narrow already, and maybe only because the window is.
+		if isIn and window ~= nil and metrics.isFolded(app, window.width) then return nil end
+		return { type = "sidebarWidth", width = width, isFolded = isIn }
+	end
 end
 
 --- The two callbacks the rail hands wonderland, made once per app: one reads the frame's geometry,
@@ -777,7 +786,7 @@ local function buildPlaylists()
 	local current = viewBuild.current
 	local state = stateOf(app)
 	local side, open = viewBuild.side, viewBuild.open
-	local collapsedWidth = theme:px(76)
+	local collapsedWidth = theme:px(FOLDED)
 	local railPad, rowPad, inner = viewBuild.railPad, viewBuild.rowPad, viewBuild.inner
 	local smallInk = types.sm
 	local smallLatin = 0.52
@@ -905,7 +914,7 @@ local function buildSidebar()
 	local head, list = buildPlaylists()
 	return ui.edge(div():style(rail), ctx:edge("sidebar"))
 		:resize(
-			{ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }
+			{ edge = "right", min = theme:px(FOLDED), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }
 		):onMouseMove(handlerState.hover)
 		:children({ brand, div():style(separator), nav, div():style(separator), div():style(spacer), head, list })
 end
@@ -1072,7 +1081,7 @@ local function laidOut(placed)
 	local handlerState = handlersOf(app)
 	local box = cache.of(ctx, ownRailStyle, "sidebarOwnRoot", viewBuild.side) --[[@as wonderland.StyleBuilder]]
 	local rail = ui.edge(div():style(box), ctx:edge("sidebar")):onMouseMove(handlerState.hover)
-	if not metrics.isFixed(theme, viewBuild.width) then rail:resize({ edge = "right", min = theme:px(200), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }) end
+	if not metrics.isFixed(theme, viewBuild.width) then rail:resize({ edge = "right", min = theme:px(FOLDED), max = theme:px(360), grab = theme:px(5), onchange = handlerState.resize }) end
 	playerBar.widgets(app, ctx, "sidebarLayout", placed, viewBuild.side, rail)
 	return rail
 end
@@ -1111,7 +1120,7 @@ function sidebar.view(app, props)
 	end
 	local railPad = theme:px(layout?.padding or 16)
 	local rowPad = theme:px(10)
-	local collapsedWidth = theme:px(76)
+	local collapsedWidth = theme:px(FOLDED)
 	local expandedWidth = theme:px(theme.sidebar)
 	if expandedWidth <= collapsedWidth then expandedWidth = collapsedWidth + 1 end
 	local open = openShare(side, collapsedWidth, expandedWidth)
