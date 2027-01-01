@@ -27,6 +27,7 @@ ffi.cdef([[
 	const beat_script_shape *script_shapes(const beat_script_state *state);
 	const char *script_written(const beat_script_state *state);
 	int script_wants(const beat_script_state *state, double *rate);
+	int script_sound(const beat_script_state *state, int at, double *volume);
 	void script_give(beat_script_state *state, const char *name, const char *text, size_t length);
 	typedef void (*beat_script_measure)(const char *text, int length, double size, const char *font, double *answer);
 	void script_measure(beat_script_measure call);
@@ -156,9 +157,20 @@ local rate = ffi.new("double[1]")
 ---@return boolean mouse
 ---@return number? frames # How many a second
 ---@return boolean library
+---@return boolean cursor # It draws one itself
 function scriptState.wants(handle)
 	local wants = assert(lib).script_wants(handle, rate)
-	return wants % 2 == 1, math.floor(wants / 2) % 2 == 1 and rate[0] or nil, wants >= 4
+	return wants % 2 == 1, math.floor(wants / 2) % 2 == 1 and rate[0] or nil, math.floor(wants / 4) % 2 == 1, wants >= 8
+end
+
+--- A sound it asked for in that frame, by the number of its name.
+---@param handle ffi.cdata*
+---@param at number # From nought
+---@return number? name
+---@return number volume
+function scriptState.sound(handle, at)
+	local name = assert(lib).script_sound(handle, at, rate)
+	return name >= 0 and name or nil, rate[0]
 end
 
 --- Hands it a table, as the text of one.

@@ -77,7 +77,7 @@ static script_api A;
 
 enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE, SHAPE_TEXT };
 enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048, MOST_PICTURES = 32, MOST_NAME = 96, MOST_WRITTEN = 65536, MOST_LINE = 2048 };
-enum { WANTS_MOUSE = 1, WANTS_FRAMES = 2, WANTS_LIBRARY = 4 };
+enum { WANTS_MOUSE = 1, WANTS_FRAMES = 2, WANTS_LIBRARY = 4, WANTS_CURSOR = 8, MOST_SOUNDS = 8 };
 
 typedef struct script_shape {
 	float at[8];
@@ -118,6 +118,9 @@ typedef struct script_state {
 	int writtenLength;
 	int wants;
 	double rate;
+	int sounds[MOST_SOUNDS];
+	double volumes[MOST_SOUNDS];
+	int soundCount;
 	double bassAverage, beat, beatAt;
 	const char* text;
 	size_t textLength;
@@ -569,6 +572,24 @@ static int l_animate(lua_State* L) {
 	return 0;
 }
 
+/* sound(name, volume): one the skin has. */
+static int l_sound(lua_State* L) {
+	size_t length = 0;
+	const char* name = A.type(L, 1) == LUA_TSTRING ? A.tolstring(L, 1, &length) : NULL;
+	int of = name != NULL ? named(name, length) : -1;
+	if (of < 0 || S->frame == NULL || S->soundCount >= MOST_SOUNDS) return 0;
+	S->volumes[S->soundCount] = clamp(number(L, 2, 1));
+	S->sounds[S->soundCount++] = of;
+	return 0;
+}
+
+/* hideCursor(): there is one drawn here instead. Said with every frame that draws it. */
+static int l_hide_cursor(lua_State* L) {
+	(void)L;
+	S->wants |= WANTS_MOUSE | WANTS_CURSOR;
+	return 0;
+}
+
 /* library(): all the albums, artists and playlists. There is none the first time, and it is there with the next frame. */
 static int l_library(lua_State* L) {
 	S->wants |= WANTS_LIBRARY;
@@ -597,7 +618,7 @@ static int l_print(lua_State* L) {
 static const struct { const char* name; lua_CFunction call; } GIVEN[] = {
 	{ "rect", l_rect }, { "circle", l_circle }, { "line", l_line }, { "arc", l_arc }, { "triangle", l_triangle }, { "quad", l_quad },
 	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture },
-	{ "write", l_write }, { "measure", l_measure }, { "mouse", l_mouse }, { "animate", l_animate }, { "library", l_library }, { "print", l_print },
+	{ "write", l_write }, { "measure", l_measure }, { "mouse", l_mouse }, { "animate", l_animate }, { "library", l_library }, { "sound", l_sound }, { "hideCursor", l_hide_cursor }, { "print", l_print },
 	{ "rgb", l_rgb }, { "hsv", l_hsv }, { "fade", l_fade }, { "mix", l_mix }
 };
 
@@ -778,7 +799,7 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 	int failed;
 	if (s->error[0] != 0) return -1;
 	S = s;
-	s->count = s->writtenLength = s->wants = 0;
+	s->count = s->writtenLength = s->wants = s->soundCount = 0;
 	s->rate = 0;
 	s->frame = frame;
 	s->deadline = now_ms() + milliseconds;
@@ -795,6 +816,11 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 EXPORT const script_shape* script_shapes(const script_state* s) { return s->shapes; }
 EXPORT const char* script_written(const script_state* s) { return s->written; }
 EXPORT int script_wants(const script_state* s, double* rate) { *rate = s->rate; return s->wants; }
+EXPORT int script_sound(const script_state* s, int at, double* volume) {
+	if (at < 0 || at >= s->soundCount) return -1;
+	*volume = s->volumes[at];
+	return s->sounds[at];
+}
 EXPORT void script_measure(measure_call call) { MEASURE = call; }
 
 static const char* GIVEN_NAME;

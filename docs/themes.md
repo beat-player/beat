@@ -210,6 +210,28 @@ beat draws three things over covers, and a skin can have its own for each, or no
 Each is `false` for none, a picture, or a [script](#visualizers-of-your-own). Scripts here are drawn when the window is, so they move while
 music plays or something loads.
 
+## Sounds
+
+```json
+"sounds": {
+	"press": "click.wav",
+	"hover": { "file": "tick.wav", "volume": 30 },
+	"play": "go.wav",
+	"boom": "boom.wav"
+}
+```
+
+| Name | When |
+| --- | --- |
+| `press` | Anything is pressed that has no sound of its own below |
+| `hover` | The pointer comes onto something that can be pressed |
+| `play`, `pause` | The music starts or stops |
+| `skip` | To the next or the previous track |
+| `open`, `back` | A page or a window opens, or you leave it |
+| `track` | Another track begins |
+
+Any other name is for `sound()` in a script. Up to 32 files (`.wav`, `.ogg`, `.mp3`, `.flac`, `.opus`), of which the first 6 seconds are played. They follow the volume, are silent when the music is muted, and *Sounds of the skin* in the settings turns them off.
+
 ## Sharing a skin
 
 **Share** in Settings, Appearance puts a skin and every image and icon it uses in one `.zip`. To add one, drop it on the window,
@@ -530,11 +552,15 @@ And what beat knows:
 | `queue` | `index`, `count`, `shuffle`, `["repeat"]`, and `next`: the twelve after this one, each with a `title`, `artist`, `album`, `albumId` and `duration` |
 | `sound` | `volume`, `muted`, and `equalizer`: `on`, `preset`, `preamp`, `gains`, `frequencies`, `least` and `most` |
 | `clock` | `hour`, `minute`, `second`, `day`, `month`, `year`, `weekday` (1 is Sunday), `yearday`, `unix` |
-| `app` | `page`, `overlays`, `width` and `height` of the window, `skin`, `dark`, `font`, `battery`, `still` (reduced motion is on), `version` |
+| `app` | `page`, `overlays`, `width` and `height` of the window, `sidebar` (how wide it is now) and `bar` (how tall the player bar is), `skin`, `dark`, `font`, `battery`, `still` (reduced motion is on), `version` |
 | `left`, `top` | Where in the window this is drawn |
 | `mouse()` | Four values: `x` and `y` from the corner of what you draw, whether it is pressed, and whether it is over it. What asks for it is drawn again when it moves. |
 | `library()` | `albums` (each with an `id`, `title`, `artist`, `year`, `tracks` and `duration`), `artists`, `playlists`, and how many `tracks` and seconds there are. It is `nil` the first time. |
 | `animate(times)` | Call it in `draw` to be drawn that often a second even while nothing plays, up to 60. Not with reduced motion or in the battery saver. Stop calling it when nothing moves. |
+| `sound(name, volume)` | Plays one of the skin's `sounds`. `volume` goes from 0 to 1, and is 1 if left out. |
+| `hideCursor()` | Takes the normal cursor away because this script draws its own. Call it in every frame that draws one. Only for `overlay`, on Linux and Windows. |
+
+`hideCursor()` only works while the script draws something small right where the pointer is. If it stops, fails, or leaves the pointer bare, the normal cursor is back. So it is when the window isn't in front, and *Cursor of the skin* in the settings turns it off for good.
 
 What it can draw with. A color is one of those, or a text like `"#5eead4"` or `"#5eead480"`; without one it is the accent.
 

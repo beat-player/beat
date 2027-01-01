@@ -10,7 +10,7 @@ local skinArchive = {}
 
 local MANIFEST = "skin.json"
 -- What a skin can bring. A zip from somewhere else is not to put anything else in the folder.
-local KINDS = { png = true, jpg = true, jpeg = true, bmp = true, gif = true, tga = true, ttf = true, otf = true, lua = true }
+local KINDS = { png = true, jpg = true, jpeg = true, bmp = true, gif = true, tga = true, ttf = true, otf = true, lua = true, wav = true, ogg = true, mp3 = true, flac = true, opus = true }
 local MOST_FILES, MOST_BYTES, MOST_UNPACKED = 600, 64 * 1024 * 1024, 192 * 1024 * 1024
 
 ---@param name string

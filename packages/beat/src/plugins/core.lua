@@ -33,6 +33,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.service("skinIcons", require("beat.app.services.appearance.skin_icons"))
 	handle.service("toasts", toasts)
 	handle.service("skinScripts", require("beat.app.services.appearance.skin_scripts"))
+	handle.service("skinSounds", require("beat.app.services.appearance.skin_sounds"))
 	handle.service("scroll", scroll)
 	handle.service("longText", require("beat.app.services.long_text"))
 

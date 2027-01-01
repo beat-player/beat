@@ -771,6 +771,10 @@ local function customizeAll(kit)
 	rows[#rows + 1] = switchRow(kit, "Round artist pictures", theme.roundArtists, { type = "roundArtists", value = not theme.roundArtists })
 	rows[#rows + 1] = switchRow(kit, "Artist under each track", theme.trackArtists, { type = "trackArtists", value = not theme.trackArtists })
 	rows[#rows + 1] = switchRow(kit, "Long names scroll", theme.scrollText, { type = "scrollText", value = not theme.scrollText })
+	-- Only for a skin that has any of them.
+	local values = kit.app.services.settings.values
+	if next(theme.sounds) ~= nil then rows[#rows + 1] = switchRow(kit, "Sounds of the skin", values.skinSounds, { type = "skinSounds", value = not values.skinSounds }) end
+	if theme.overlay ~= nil then rows[#rows + 1] = switchRow(kit, "Cursor of the skin", not values.ownCursor, { type = "ownCursor", value = not values.ownCursor }) end
 	rows[#rows + 1] = switchRow(kit, "Play buttons on covers", theme.coverPlay, { type = "coverPlay", value = not theme.coverPlay })
 	rows[#rows + 1] = chooseRow(kit, "Click effect", PRESSES, theme.press)
 	if file ~= nil then

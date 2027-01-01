@@ -426,6 +426,7 @@ local function nextOf(targets, from, way)
 end
 
 KeyNav.nextOf = nextOf
+KeyNav.markOf = markOf
 
 --- Moves a list on that only has the rows that are seen, where there are more of them that way. The ring goes to the next
 --- one once it is there.

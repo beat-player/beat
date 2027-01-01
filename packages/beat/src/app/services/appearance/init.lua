@@ -133,6 +133,7 @@ end
 ---@field accent fun(self: beat.AppearanceService, message: beat.AccentMessage)
 ---@field uiScale fun(self: beat.AppearanceService, message: beat.UiScaleMessage)
 ---@field roundness fun(self: beat.AppearanceService, message: beat.RoundnessMessage)
+---@field ownCursor fun(self: beat.AppearanceService, message: beat.OwnCursorMessage)
 ---@field coverPlay fun(self: beat.AppearanceService, message: beat.CoverPlayMessage)
 ---@field pressLook fun(self: beat.AppearanceService, message: beat.PressLookMessage)
 ---@field roundArtists fun(self: beat.AppearanceService, message: beat.RoundArtistsMessage)
@@ -471,6 +472,12 @@ Appearance.on = {
 		self:set("sidebarWidth", "sidebar", width, true)
 	end,
 
+	---@param self beat.AppearanceService
+	---@param message beat.OwnCursorMessage
+	ownCursor = function(self, message)
+		self.settings.values.ownCursor = message.value
+		self.settings:changed()
+	end,
 	---@param self beat.AppearanceService
 	---@param message beat.CoverPlayMessage
 	coverPlay = function(self, message) self:set("coverPlay", "playButtons", message.value) end,

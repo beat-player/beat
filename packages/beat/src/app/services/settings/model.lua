@@ -34,6 +34,8 @@ local settings = {}
 ---@field glass number # How see-through the window is, in percent
 ---@field glassPage number # And how much of that the page is
 ---@field glassTint number # How soft the blur behind it is
+---@field skinSounds boolean # Skins may make sounds
+---@field ownCursor boolean # The pointer looks as it does everywhere, whatever the skin draws
 ---@field coverPlay boolean # A play button on every cover
 ---@field press "ripple"|"glow"|"sink"|"none" # What a press looks like
 ---@field autoBy string # What an automatic theme follows: "time" or "system"
@@ -97,6 +99,8 @@ local DEFAULTS = {
 	glassPage = 60,
 	glassTint = 100,
 	coverPlay = true,
+	skinSounds = true,
+	ownCursor = false,
 	press = "ripple",
 	autoBy = "system",
 	autoLight = "day",
@@ -300,6 +304,8 @@ function settings.load(dir)
 		glassPage = math.max(0, math.min(100, number(data.glassPage, DEFAULTS.glassPage))),
 		glassTint = math.max(0, math.min(100, number(data.glassTint, DEFAULTS.glassTint))),
 		coverPlay = data.coverPlay ~= false,
+		skinSounds = data.skinSounds ~= false,
+		ownCursor = data.ownCursor == true,
 		press = (data.press == "glow" or data.press == "sink" or data.press == "none") and data.press or DEFAULTS.press,
 		autoBy = (data.autoBy == "time" or data.autoBy == "system") and data.autoBy or DEFAULTS.autoBy,
 		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,

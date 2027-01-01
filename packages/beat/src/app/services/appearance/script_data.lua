@@ -3,6 +3,7 @@
 -- that hasn't had it. They have no way to send any of it anywhere.
 local names = require("beat.music.names")
 local version = require("beat.version")
+local metrics = require("beat.app.components.helpers.metrics")
 
 local scriptData = {}
 
@@ -114,13 +115,13 @@ local PARTS = {
 	app = {
 		stamp = function(app)
 			local window, values = app.window, app.services.settings.values
-			return app.navigator.page, window?.width, window?.height, app.services.appearance.theme, values.batteryProfile, values.reduceMotion, #app.overlays, app.overlays[1]
+			return app.navigator.page, window?.width, window?.height, app.services.appearance.theme, values.batteryProfile, values.reduceMotion, #app.overlays, metrics.sidebarWidth(app, window?.width or 0)
 		end,
 		make = function(app)
 			local window, values, theme, overlays = app.window, app.services.settings.values, app.services.appearance.theme, {}
 			for at, overlay in ipairs(app.overlays) do overlays[at] = overlay.name end
 			return {
-				page = app.navigator.page.kind, overlays = overlays, width = window?.width or 0, height = window?.height or 0, skin = app.services.appearance.file?.name or theme.name, dark = theme.isDark, font = theme.fontFamily,
+				page = app.navigator.page.kind, overlays = overlays, width = window?.width or 0, height = window?.height or 0, sidebar = metrics.sidebarWidth(app, window?.width or 0), bar = metrics.bottomHeight(app, window?.width or 0), skin = app.services.appearance.file?.name or theme.name, dark = theme.isDark, font = theme.fontFamily,
 				battery = values.batteryProfile, still = values.reduceMotion == true, version = version
 			}
 		end

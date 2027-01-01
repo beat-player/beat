@@ -8,6 +8,7 @@ local ffi = require("ffi")
 local Quads = require("wonderland.util.quad_batch")
 local scriptState = require("beat.app.services.appearance.script_state")
 local scriptData = require("beat.app.services.appearance.script_data")
+local skinCursor = require("beat.app.services.appearance.skin_cursor")
 local canvasText = require("beat.app.components.helpers.canvas_text")
 local Spectrum = require("beat.app.services.playback.spectrum")
 local PcmRing = require("beat.app.services.playback.pcm")
@@ -39,6 +40,7 @@ local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 ---@field isMark boolean?
 ---@field given table<string, number> # Which of what it is told it has
 ---@field hasMouse boolean?
+---@field hasCursor boolean?
 ---@field hasLibrary boolean?
 ---@field rate number? # How often it is drawn while nothing plays
 ---@field frameId number? # The one it was last drawn in
@@ -185,6 +187,29 @@ local function load(self, script)
 	script.handle = handle
 end
 
+--- Whether something that can be seen is drawn at a point, and is no larger than a cursor is.
+---@param shapes ffi.ptr<beat_script_shape>
+---@param count number
+---@param x number
+---@param y number
+---@param reach number
+---@return boolean
+local function isAt(shapes, count, x, y, reach)
+	for at = 0, count - 1 do
+		local shape = shapes[at]
+		local one = shape.at
+		if bit.band(shape.color, 255) > 90 then
+			local left, top, right, bottom = one[0], one[1], one[0] + one[2], one[1] + one[3]
+			if shape.kind == QUAD then
+				left, top = math.min(one[0], one[2], one[4], one[6]), math.min(one[1], one[3], one[5], one[7])
+				right, bottom = math.max(one[0], one[2], one[4], one[6]), math.max(one[1], one[3], one[5], one[7])
+			end
+			if right - left < reach * 6 and bottom - top < reach * 6 and right > x - reach / 2 and left < x + reach / 2 and bottom > y - reach / 2 and top < y + reach / 2 then return true end
+		end
+	end
+	return false
+end
+
 --- Tells a script of something, unless it knows.
 ---@param self beat.SkinScriptsService
 ---@param script beat.SkinScript
@@ -262,7 +287,14 @@ local function draw(self, script, canvas, album)
 	local count, shapes = scriptState.draw(handle, frame)
 	if count < 0 then return fail(self, script, scriptState.problem(handle)) end
 	local wantsLibrary ---@type boolean
-	script.hasMouse, script.rate, wantsLibrary = scriptState.wants(handle)
+	script.hasMouse, script.rate, wantsLibrary, script.hasCursor = scriptState.wants(handle)
+	local sounds = app.services.skinSounds
+	for at = 0, 7 do
+		local name, volume = scriptState.sound(handle, at)
+		if name == nil then break end
+		if sounds ~= nil then sounds:play(nameOf(script, name), volume) end
+	end
+	if script.hasCursor and app.window ~= nil and frame.mouseInside == 1 and app.services.settings.values.ownCursor ~= true and isAt(shapes, count, mouseX, mouseY, 26 * theme.scale) then skinCursor.hide(app.window, now) end
 	script.hasLibrary = script.hasLibrary or wantsLibrary
 	script.last = nil
 	if drawn ~= nil then script.last = { frame = drawn, width = canvas.width, height = canvas.height, count = count, shapes = shapes } end
@@ -354,7 +386,10 @@ end
 ---@return boolean|number busy
 ---@return boolean repaint
 function SkinScripts:step(now)
-	if next(self.known) == nil then return false, false, false end
+	if next(self.known) == nil then
+		skinCursor.show()
+		return false, false, false
+	end
 	local isChanged = false
 	local isDue = self.checkedAt == nil or now - self.checkedAt >= FILES_CHECK
 	if isDue then self.checkedAt = now end
@@ -385,6 +420,15 @@ function SkinScripts:step(now)
 		end
 	end
 	if isChanged then self.app.services.appearance:screenChanged() end
+	if skinCursor.isHidden() then
+		local isDrawing = self.app.services.settings.values.ownCursor ~= true
+		if isDrawing then
+			isDrawing = false
+			local overlay = self.app.services.appearance.theme.overlay
+			for _, script in pairs(self.known) do isDrawing = isDrawing or script.name == overlay and script.hasCursor == true and script.handle ~= nil end
+		end
+		if not isDrawing then skinCursor.show() end
+	end
 	local rate = self:rate(now)
 	if rate == nil then return isChanged, false, false end
 	local due = (self.repaintAt or 0) + 1 / rate
@@ -394,6 +438,7 @@ function SkinScripts:step(now)
 end
 
 function SkinScripts:close()
+	skinCursor.show()
 	for _, script in pairs(self.known) do
 		if script.handle ~= nil then scriptState.free(script.handle) end
 	end

@@ -141,6 +141,15 @@ end
 ---@return boolean
 function theme.isScript(value) return type(value) == "string" and theme.isPicture(value) and value:match("%.lua$") ~= nil end
 
+--- And one that is a sound.
+---@param value unknown
+---@return boolean
+function theme.isSound(value)
+	if type(value) ~= "string" or not theme.isPicture(value) then return false end
+	local kind = value:lower():match("%.(%w+)$")
+	return kind == "wav" or kind == "ogg" or kind == "mp3" or kind == "flac" or kind == "opus"
+end
+
 --- And one that is a font's.
 ---@param value unknown
 ---@return boolean
@@ -543,6 +552,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field font string # As the skin says it: a name, or the file of one it brings
 ---@field fontBold string?
 ---@field fonts table<string, string?> # The families of the skin's other fonts, by its names for them
+---@field sounds table<string, { file: string, volume: number }>
 ---@field ownFonts table<string, { file: string, bold: string? }>? # As its file has them
 ---@field coverOpacity number # From nought to one
 ---@field coverColors string[]? # What covers are drawn in, from dark to bright
@@ -696,6 +706,7 @@ function theme.new(name, accent, scale, look)
 		font = font,
 		fontBold = file?.fontBold,
 		fonts = fonts,
+		sounds = file?.sounds or {},
 		ownFonts = file?.fonts,
 		coverOpacity = (file?.coverOpacity or 100) / 100,
 		gradients = gradients,

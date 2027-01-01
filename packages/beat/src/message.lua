@@ -276,6 +276,12 @@
 ---@field file string? # A picture or a script
 ---@field size number?
 ---@field at ("corner"|"center")?
+---@class beat.SkinSoundsMessage: beat.MessageFields
+---@field const type "skinSounds"
+---@field value boolean
+---@class beat.OwnCursorMessage: beat.MessageFields
+---@field const type "ownCursor"
+---@field value boolean
 ---@class beat.SkinMarkMessage: beat.MessageFields
 ---@field const type "skinMark"
 ---@field name beat.MarkName
@@ -798,6 +804,8 @@
 --- | beat.ResetLookMessage
 --- | beat.SkinImageMessage
 --- | beat.SkinMarkMessage
+--- | beat.SkinSoundsMessage
+--- | beat.OwnCursorMessage
 --- | beat.GlassMessage
 --- | beat.GlassPageMessage
 --- | beat.GlassTintMessage

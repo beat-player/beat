@@ -189,6 +189,11 @@ local shared
 local Haptics = {}
 Haptics.__index = Haptics
 
+--- How strong a press of this is, or nothing where it isn't one.
+---@param message beat.AnyMessage
+---@return beat.HapticsStrength?
+function Haptics.strengthOf(message) return STRENGTH[message.type] end
+
 ---@return beat.HapticsService
 function Haptics.new()
 	return setmetatable({ lastAt = nil, failed = false }, Haptics)

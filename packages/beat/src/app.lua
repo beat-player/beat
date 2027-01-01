@@ -32,6 +32,7 @@ local windowFrame = require("beat.app.services.system.window_frame")
 local Theme = require("beat.app.services.appearance.theme")
 local logo = require("beat.app.logo")
 local KeyNav = require("beat.app.key_nav")
+local skinCursor = require("beat.app.services.appearance.skin_cursor")
 local LongText = require("beat.app.services.long_text")
 local measure = require("beat.app.components.helpers.measure")
 
@@ -122,6 +123,7 @@ end
 ---@field appearance beat.AppearanceService
 ---@field themeInstall beat.ThemeInstallService
 ---@field skinScripts beat.SkinScriptsService
+---@field skinSounds beat.SkinSoundsService
 ---@field backup beat.BackupService
 ---@field skinIcons beat.SkinIconsService
 ---@field collections beat.CollectionsService
@@ -934,7 +936,13 @@ local function dispatchKeys(self, event, handler)
 	end
 	local name, window, scripts = event.name, self.window, self.services?.skinScripts
 	if (name == "mouseMove" or name == "mousePress" or name == "mouseRelease") and window ~= nil and scripts ~= nil and next(scripts.known) ~= nil and scripts:isWatching() then self:repaint(window) end
-	return dispatch(self, event, handler)
+	if name == "focusOut" or name == "mouseLeave" then skinCursor.show() end
+	local message = dispatch(self, event, handler)
+	if name == "mouseMove" then
+		skinCursor.moved(wonderland.time.now())
+		if self.services?.skinSounds ~= nil then self.services.skinSounds:moved() end
+	end
+	return message
 end
 
 ---@param event winit.Event
@@ -964,6 +972,7 @@ function App:update(message, _window)
 	-- track starting or a scan reporting should not buzz the phone. The haptics service decides
 	-- which of these messages came from a press.
 	if self.services ~= nil then self.services.haptics:message(message) end
+	if self.services?.skinSounds ~= nil then self.services.skinSounds:message(message --[[@as beat.AnyMessage]]) end
 	self:act(message)
 end
 

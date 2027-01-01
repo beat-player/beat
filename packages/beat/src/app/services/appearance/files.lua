@@ -51,6 +51,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field iconTint boolean? # False for icons in colors of their own
 ---@field playButtons boolean?
 ---@field marks table<beat.MarkName, beat.SkinMark?>?
+---@field sounds table<string, { file: string, volume: number }>?
 ---@field fonts table<string, { file: string, bold: string? }>? # More of them, by what the skin calls each
 ---@field coverOpacity number? # In percent
 ---@field pictures table<string, string?>? # Those its scripts can draw, by the name of the file without its folder
@@ -151,7 +152,26 @@ end
 
 local MOST_PICTURES = 32
 local MARKS = { "playing", "loading", "play", "cover" }
-local MOST_FONTS = 8
+local MOST_FONTS, MOST_SOUNDS = 8, 32
+
+--- The sounds of a skin, by when they are heard or by a name of its own.
+---@param said unknown
+---@param wrong fun(problem: string)
+---@return table<string, { file: string, volume: number }>?
+local function readSounds(said, wrong)
+	if type(said) ~= "table" then wrong('"sounds" should be a list like { "press": "click.wav" }') return nil end
+	local made, count = {}, 0 ---@type table<string, { file: string, volume: number }>, number
+	for name, value in pairs(said --[[@as table<string, unknown>]]) do
+		local own = (type(value) == "table" and value or { file = value }) --[[@as table<string, unknown>]]
+		count += 1
+		if type(name) ~= "string" or count > MOST_SOUNDS or not theme.isSound(own.file) or own.volume ~= nil and within(own.volume, 0, 100) == nil then
+			wrong('"sounds" takes up to 32 files that end in .wav, .ogg, .mp3, .flac or .opus, or { "file": "a.wav", "volume": 50 }')
+		else
+			made[name] = { file = own.file --[[@as string]], volume = (within(own.volume or 100, 0, 100) or 100) / 100 }
+		end
+	end
+	return next(made) ~= nil and made or nil
+end
 
 --- The fonts a skin has besides the one all is written in.
 ---@param said unknown
@@ -310,6 +330,7 @@ function files.from(id, name, data)
 		if theme.isFont(data.fontBold) then made.fontBold = data.fontBold --[[@as string]] else wrong('"fontBold" should be the name of a font file in the themes folder') end
 	end
 	if data.fonts ~= nil then made.fonts = readFonts(data.fonts, wrong) end
+	if data.sounds ~= nil then made.sounds = readSounds(data.sounds, wrong) end
 	if data.coverOpacity ~= nil then
 		made.coverOpacity = within(data.coverOpacity, 0, 100)
 		if made.coverOpacity == nil then wrong('"coverOpacity" should be a number') end
@@ -672,6 +693,11 @@ function files.create(from, accent, scale, said)
 	if from.coverColors ~= nil then table.insert(lines, #lines - 1, '	"coverColors": ' .. json.encode(from.coverColors) .. ",") end
 	if from.coverOpacity < 1 then table.insert(lines, #lines - 1, '	"coverOpacity": ' .. math.floor(from.coverOpacity * 100 + 0.5) .. ",") end
 	if from.ownFonts ~= nil then table.insert(lines, #lines - 1, '	"fonts": ' .. json.encode(from.ownFonts) .. ",") end
+	if next(from.sounds) ~= nil then
+		local said = {} ---@type table<string, { file: string, volume: number }>
+		for name, own in pairs(from.sounds) do said[name] = { file = own.file, volume = math.floor(own.volume * 100 + 0.5) } end
+		table.insert(lines, #lines - 1, '	"sounds": ' .. json.encode(said) .. ",")
+	end
 	if next(from.marks) ~= nil then table.insert(lines, #lines - 1, '	"marks": ' .. files.writeMarks(from.marks) .. ",") end
 	if next(from.pictures) ~= nil then
 		local list = {} ---@type string[]
