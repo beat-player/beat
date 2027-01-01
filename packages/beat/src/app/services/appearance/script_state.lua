@@ -4,7 +4,8 @@ local ffi = require("ffi")
 local jit = require("jit")
 
 ffi.cdef([[
-	typedef struct beat_script_shape { float at[8]; float radius; uint32_t color; int32_t kind, of, from, length; } beat_script_shape;
+	typedef struct beat_script_shape { float at[8]; float radius; uint32_t color; int32_t kind, of, from, length; float part[4]; } beat_script_shape;
+	typedef struct beat_script_zone { double x, y, width, height, value; int32_t hasValue; char action[16]; } beat_script_zone;
 	typedef struct beat_script_frame {
 		double width, height, scale, time, dt, position, duration;
 		double left, top, right, bottom;
@@ -18,6 +19,8 @@ ffi.cdef([[
 		uint32_t colors[8];
 		double mouseX, mouseY, originX, originY;
 		int32_t mouseDown, mouseInside;
+		double scrolled;
+		const char *key;
 	} beat_script_frame;
 	typedef struct beat_script_state beat_script_state;
 	beat_script_state *script_new(void *const *api, const char *name, const char *text, size_t length, size_t most);
@@ -28,6 +31,10 @@ ffi.cdef([[
 	const char *script_written(const beat_script_state *state);
 	int script_wants(const beat_script_state *state, double *rate);
 	int script_sound(const beat_script_state *state, int at, double *volume);
+	int script_zones(const beat_script_state *state);
+	const beat_script_zone *script_zone_at(const beat_script_state *state, int at);
+	int script_enter(const beat_script_state *state);
+	int script_tracks(const beat_script_state *state);
 	void script_give(beat_script_state *state, const char *name, const char *text, size_t length);
 	typedef void (*beat_script_measure)(const char *text, int length, double size, const char *font, double *answer);
 	void script_measure(beat_script_measure call);
@@ -172,6 +179,41 @@ function scriptState.sound(handle, at)
 	local name = assert(lib).script_sound(handle, at, rate)
 	return name >= 0 and name or nil, rate[0]
 end
+
+---@class beat.ScriptZone
+---@field x number
+---@field y number
+---@field width number
+---@field height number
+---@field action string
+---@field value number?
+
+--- How many places it said can be pressed in the frame it drew last.
+---@param handle ffi.cdata*
+---@return number
+function scriptState.zones(handle) return assert(lib).script_zones(handle) end
+
+--- One of them, from nought.
+---@param handle ffi.cdata*
+---@param at number
+---@return beat.ScriptZone
+function scriptState.zone(handle, at)
+	local zone = assert(lib).script_zone_at(handle, at)
+	return { x = zone.x, y = zone.y, width = zone.width, height = zone.height, action = ffi.string(zone.action), value = zone.hasValue ~= 0 and zone.value or nil }
+end
+
+--- The one the return key is for.
+---@param handle ffi.cdata*
+---@return beat.ScriptZone?
+function scriptState.enter(handle)
+	local at = assert(lib).script_enter(handle)
+	return at >= 0 and scriptState.zone(handle, at) or nil
+end
+
+--- The album whose tracks it asked for last, or nought.
+---@param handle ffi.cdata*
+---@return number
+function scriptState.tracksOf(handle) return assert(lib).script_tracks(handle) end
 
 --- Hands it a table, as the text of one.
 ---@param handle ffi.cdata*

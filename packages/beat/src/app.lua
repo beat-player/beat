@@ -32,6 +32,7 @@ local windowFrame = require("beat.app.services.system.window_frame")
 local Theme = require("beat.app.services.appearance.theme")
 local logo = require("beat.app.logo")
 local KeyNav = require("beat.app.key_nav")
+local stage = require("beat.app.stage")
 local skinCursor = require("beat.app.services.appearance.skin_cursor")
 local LongText = require("beat.app.services.long_text")
 local measure = require("beat.app.components.helpers.measure")
@@ -926,6 +927,11 @@ local function dispatchKeys(self, event, handler)
 	local keyNav = self.keyNav
 	if keyNav ~= nil then
 		if event.name == "keyPress" then
+			if stage.key(self, event, self.window) then
+				self:refresh()
+				handler:setMode("wait")
+				return nil
+			end
 			if keyNav:before(event) then
 				handler:setMode("wait")
 				return nil
@@ -938,6 +944,7 @@ local function dispatchKeys(self, event, handler)
 	if (name == "mouseMove" or name == "mousePress" or name == "mouseRelease") and window ~= nil and scripts ~= nil and next(scripts.known) ~= nil and scripts:isWatching() then self:repaint(window) end
 	if name == "focusOut" or name == "mouseLeave" then skinCursor.show() end
 	local message = dispatch(self, event, handler)
+	if message == nil then stage.event(self, event, window) end
 	if name == "mouseMove" then
 		skinCursor.moved(wonderland.time.now())
 		if self.services?.skinSounds ~= nil then self.services.skinSounds:moved() end

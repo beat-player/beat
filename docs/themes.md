@@ -489,6 +489,55 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 
 An accent too close to the page to be seen is made lighter or darker until it is.
 
+## A stage: pages that are all yours
+
+`stage` hands whole pages to one script. There is no sidebar, no bar and no list on them, only what the script draws, as large as the window:
+
+```json
+"stage": { "file": "world.lua", "pages": ["home", "library", "album", "search", "player"] }
+```
+
+`pages` takes `home`, `library`, `album`, `artist`, `playlists`, `playlist`, `search` and `player`, the full player. It is the same script on all of
+them, and it keeps what it knows, so going from one to another can be a movement. `v.app.stage` is where you are, and `v.app.id` is which album.
+The pages you leave out look as the rest of the skin says. Phones have beat's own.
+
+```lua
+-- Every album as a cover in a row, which opens when it is pressed.
+local at = 0
+function draw(v)
+	at = at - scroll() * 60
+	for i, album in ipairs((library() or { albums = {} }).albums) do
+		local x = (i - 1) * 170 - at
+		local isOver = press(x, 200, 160, 160, "album", album.id)
+		cover(x, isOver and 190 or 200, 160, 160, 1, 8, 0, 0, 1, 1, album.id)
+	end
+	press(v.width - 50, 10, 40, 40, "settings")
+	text("SET", v.width - 45, 20, 2)
+end
+```
+
+| | |
+|---|---|
+| `press(x, y, width, height, action, value)` | What is pressed there does that. Say it in every frame, the last one is on top. Gives back whether the pointer is on it. |
+| `enter()` | The return key does what the last `press` does |
+| `scroll()` | How far the wheel was turned since the last frame |
+| `key()` | The key that was pressed since then, if it is `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home` or `end` |
+| `tracks(album)` | What is on an album: each with an `id`, `title`, `artist`, `number`, `disc` and `duration`. `nil` for a frame after another one is asked for. |
+| `panel(x1, y1, x2, y2, x3, y3, x4, y4, album, strength, shade, left, top, right, bottom)` | A cover with its corners anywhere, from the upper left around. `album` is 0 for what plays, `shade` goes from 0, black, to 1. One that is turned far away looks right in a few strips. |
+| `v.search` | `query`, `albums` (their ids) and `tracks`. What is typed on a stage that has `search` is searched for. |
+
+| Action | |
+|---|---|
+| `toggle`, `next`, `previous`, `shuffle`, `repeat`, `mute` | |
+| `seek`, `volume` | To `value`, from 0 to 1, or as far across as it was pressed. They follow the pointer. |
+| `album`, `playAlbum`, `play` | Opens an album, plays one, plays a track, by the id in `value`. The right button opens its menu. |
+| `jump` | To a track of `v.queue.next`, by its place there |
+| `home`, `library`, `playlists`, `search`, `settings`, `player`, `queue`, `back`, `forward` | |
+| anything else | Nothing. The pointer is a hand over it, and what it does is up to the script. |
+
+Nothing happens without a press, and there is no way to delete or change anything. Without a `settings` that can be seen and pressed beat draws its
+own button for them, and when the script stops its own pages are back.
+
 ## When a skin goes wrong
 
 A skin can't lock anyone out of beat:

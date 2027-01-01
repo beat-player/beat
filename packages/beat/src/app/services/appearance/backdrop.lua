@@ -37,6 +37,7 @@ local KEEP_SECONDS = 1
 ---@field key string? # Which picture it is, and how blurred
 ---@field asset wonderland.Asset?
 ---@field loading { key: string, handle: threading.Handle }?
+---@field hasFonts boolean?
 ---@field pictures table<string, beat.SkinPicture> # The ones that are part of the player bar, by their names
 ---@field strips table<string, { asset: wonderland.Asset, owner: beat.Theme }>
 ---@field theme beat.Theme? # The last one that was seen
@@ -267,6 +268,14 @@ end
 ---@return boolean|number busy
 function Backdrop:step(now)
 	local appearance, assets = self.app.services.appearance, self.app.assets
+	if not self.hasFonts then
+		-- The theme the app starts with was made before there was anything to read a skin's fonts.
+		self.hasFonts = true
+		if appearance.file?.font ~= nil or appearance.file?.fonts ~= nil then
+			appearance:screenChanged()
+			return true, false
+		end
+	end
 	if assets == nil then return false, false end
 	local current = appearance.theme
 	if current ~= self.theme then

@@ -75,9 +75,9 @@ typedef struct script_api {
 
 static script_api A;
 
-enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE, SHAPE_TEXT };
+enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE, SHAPE_TEXT, SHAPE_PANEL };
 enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048, MOST_PICTURES = 32, MOST_NAME = 96, MOST_WRITTEN = 65536, MOST_LINE = 2048 };
-enum { WANTS_MOUSE = 1, WANTS_FRAMES = 2, WANTS_LIBRARY = 4, WANTS_CURSOR = 8, MOST_SOUNDS = 8 };
+enum { WANTS_MOUSE = 1, WANTS_FRAMES = 2, WANTS_LIBRARY = 4, WANTS_CURSOR = 8, MOST_SOUNDS = 8, MOST_ZONES = 512, MOST_ACTION = 16 };
 
 typedef struct script_shape {
 	float at[8];
@@ -86,7 +86,15 @@ typedef struct script_shape {
 	int32_t kind;
 	int32_t of; /* Which picture, which font, or whose cover */
 	int32_t from, length; /* Where what is written is among all of it */
+	float part[4]; /* Of a cover that is not a box: how much of it */
 } script_shape;
+
+/* Where something can be pressed, and what that does. */
+typedef struct script_zone {
+	double x, y, width, height, value;
+	int32_t hasValue;
+	char action[MOST_ACTION];
+} script_zone;
 
 /* What a frame is drawn from. */
 typedef struct script_frame {
@@ -102,6 +110,8 @@ typedef struct script_frame {
 	uint32_t colors[8];
 	double mouseX, mouseY, originX, originY;
 	int32_t mouseDown, mouseInside;
+	double scrolled;
+	const char* key; /* The one pressed since the last, or nothing */
 } script_frame;
 
 typedef struct script_state {
@@ -121,6 +131,8 @@ typedef struct script_state {
 	int sounds[MOST_SOUNDS];
 	double volumes[MOST_SOUNDS];
 	int soundCount;
+	script_zone zones[MOST_ZONES];
+	int zoneCount, enter, tracksOf, tracksHas;
 	double bassAverage, beat, beatAt;
 	const char* text;
 	size_t textLength;
@@ -132,7 +144,7 @@ typedef struct script_state {
 
 static const char* COLOR_NAMES[8] = { "accent", "text", "muted", "bg", "surface", "border", "cover", "faint" };
 
-static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay", "playing", "loading", "play", "pause", "cover" };
+static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay", "playing", "loading", "play", "pause", "cover", "stage" };
 enum { PLACE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]) };
 
 static void* allocate(void* data, void* old, size_t from, size_t to) {
@@ -497,6 +509,31 @@ static int l_cover(lua_State* L) {
 	return 1;
 }
 
+/* panel(x1, y1, x2, y2, x3, y3, x4, y4, album, strength, shade, left, top, right, bottom): a cover with its corners anywhere,
+ * which is what one that is seen from the side is. The corners go round from the upper left. */
+static int l_panel(lua_State* L) {
+	int album = (int)number(L, 9, 0), has = S->frame != NULL && (S->frame->hasCover || album > 0), i;
+	double strength = clamp(number(L, 10, 1)), shade = clamp(number(L, 11, 1));
+	const script_frame* f = S->frame;
+	float at[8], left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
+	script_shape* made;
+	A.pushboolean(L, has);
+	if (!has || strength <= 0) return 1;
+	for (i = 0; i < 8; i++) at[i] = (float)number(L, i + 1, 0);
+	for (i = 0; i < 8; i += 2) {
+		left = at[i] < left ? at[i] : left, right = at[i] > right ? at[i] : right;
+		top = at[i + 1] < top ? at[i + 1] : top, bottom = at[i + 1] > bottom ? at[i + 1] : bottom;
+	}
+	if (!(left < f->right && right > f->left && top < f->bottom && bottom > f->top)) return 1;
+	i = (int)(shade * 255 + 0.5);
+	made = shape(SHAPE_PANEL, (uint32_t)i << 24 | (uint32_t)i << 16 | (uint32_t)i << 8 | (uint32_t)(strength * 255 + 0.5));
+	if (made == NULL) return 1;
+	made->of = album;
+	memcpy(made->at, at, sizeof(at));
+	for (i = 0; i < 4; i++) made->part[i] = (float)clamp(number(L, 12 + i, i < 2 ? 0 : 1));
+	return 1;
+}
+
 /* picture(file, x, y, width, height, strength, radius, left, top, right, bottom) */
 static int l_picture(lua_State* L) {
 	size_t length = 0;
@@ -590,6 +627,55 @@ static int l_hide_cursor(lua_State* L) {
 	return 0;
 }
 
+/* press(x, y, width, height, action, value): what is pressed there does that. Whether the pointer is on it. */
+static int l_press(lua_State* L) {
+	const script_frame* f = S->frame;
+	size_t length = 0;
+	const char* action = A.type(L, 5) == LUA_TSTRING ? A.tolstring(L, 5, &length) : NULL;
+	double x = number(L, 1, 0), y = number(L, 2, 0), w = number(L, 3, 0), h = number(L, 4, 0);
+	script_zone* made;
+	S->wants |= WANTS_MOUSE;
+	if (action == NULL) return fail(L, "press(x, y, width, height, action, value) is told what it does");
+	if (f == NULL || length == 0 || length >= MOST_ACTION || !(w > 0) || !(h > 0) || S->zoneCount >= MOST_ZONES) return 0;
+	made = &S->zones[S->zoneCount++];
+	made->x = x, made->y = y, made->width = w, made->height = h;
+	made->hasValue = A.type(L, 6) == LUA_TNUMBER, made->value = number(L, 6, 0);
+	memcpy(made->action, action, length + 1);
+	A.pushboolean(L, f->mouseInside && f->mouseX >= x && f->mouseY >= y && f->mouseX < x + w && f->mouseY < y + h);
+	return 1;
+}
+
+/* enter(): the key does what the last place said to be pressed does. */
+static int l_enter(lua_State* L) {
+	(void)L;
+	S->enter = S->zoneCount - 1;
+	return 0;
+}
+
+/* scroll(): how far the wheel was turned since the last frame. */
+static int l_scroll(lua_State* L) {
+	S->wants |= WANTS_MOUSE;
+	A.pushnumber(L, S->frame != NULL ? S->frame->scrolled : 0);
+	return 1;
+}
+
+/* key(): which of the keys one moves by was pressed since the last frame. */
+static int l_key(lua_State* L) {
+	if (S->frame == NULL || S->frame->key == NULL) return 0;
+	A.pushlstring(L, S->frame->key, strlen(S->frame->key));
+	return 1;
+}
+
+/* tracks(album): what is on one, with a frame after it was asked for. */
+static int l_tracks(lua_State* L) {
+	int album = (int)number(L, 1, 0);
+	if (album <= 0) return 0;
+	S->tracksOf = album;
+	if (S->tracksHas != album) return 0;
+	A.getfield(L, LUA_GLOBALSINDEX, "beat_tracks");
+	return 1;
+}
+
 /* library(): all the albums, artists and playlists. There is none the first time, and it is there with the next frame. */
 static int l_library(lua_State* L) {
 	S->wants |= WANTS_LIBRARY;
@@ -617,7 +703,7 @@ static int l_print(lua_State* L) {
 
 static const struct { const char* name; lua_CFunction call; } GIVEN[] = {
 	{ "rect", l_rect }, { "circle", l_circle }, { "line", l_line }, { "arc", l_arc }, { "triangle", l_triangle }, { "quad", l_quad },
-	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture },
+	{ "gradient", l_gradient }, { "text", l_text }, { "cover", l_cover }, { "picture", l_picture }, { "panel", l_panel }, { "press", l_press }, { "enter", l_enter }, { "scroll", l_scroll }, { "key", l_key }, { "tracks", l_tracks },
 	{ "write", l_write }, { "measure", l_measure }, { "mouse", l_mouse }, { "animate", l_animate }, { "library", l_library }, { "sound", l_sound }, { "hideCursor", l_hide_cursor }, { "print", l_print },
 	{ "rgb", l_rgb }, { "hsv", l_hsv }, { "fade", l_fade }, { "mix", l_mix }
 };
@@ -645,7 +731,7 @@ static int start(lua_State* L) {
 	A.openlibs(L);
 	A.setmode(L, 0, 0); /* What is compiled runs without being looked at. */
 	if (A.loadbufferx(L, PRELUDE, sizeof(PRELUDE) - 1, "=beat", "t") != 0) return A.error(L);
-	A.createtable(L, 0, 24);
+	A.createtable(L, 0, 32);
 	for (i = 0; i < sizeof(GIVEN) / sizeof(GIVEN[0]); i++) {
 		A.pushcclosure(L, GIVEN[i].call, 0);
 		A.setfield(L, -2, GIVEN[i].name);
@@ -799,7 +885,8 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 	int failed;
 	if (s->error[0] != 0) return -1;
 	S = s;
-	s->count = s->writtenLength = s->wants = s->soundCount = 0;
+	s->count = s->writtenLength = s->wants = s->soundCount = s->zoneCount = 0;
+	s->enter = -1;
 	s->rate = 0;
 	s->frame = frame;
 	s->deadline = now_ms() + milliseconds;
@@ -821,6 +908,10 @@ EXPORT int script_sound(const script_state* s, int at, double* volume) {
 	*volume = s->volumes[at];
 	return s->sounds[at];
 }
+EXPORT int script_zones(const script_state* s) { return s->zoneCount; }
+EXPORT const script_zone* script_zone_at(const script_state* s, int at) { return at >= 0 && at < s->zoneCount ? &s->zones[at] : NULL; }
+EXPORT int script_enter(const script_state* s) { return s->enter; }
+EXPORT int script_tracks(const script_state* s) { return s->tracksOf; }
 EXPORT void script_measure(measure_call call) { MEASURE = call; }
 
 static const char* GIVEN_NAME;
@@ -832,6 +923,11 @@ static int give(lua_State* L) {
 	if (A.pcall(L, 0, 1, 0) != 0) return A.error(L);
 	if (strcmp(GIVEN_NAME, "library") == 0) {
 		A.setfield(L, LUA_GLOBALSINDEX, "beat_library");
+		return 0;
+	}
+	if (strcmp(GIVEN_NAME, "tracks") == 0) {
+		A.setfield(L, LUA_GLOBALSINDEX, "beat_tracks");
+		S->tracksHas = S->tracksOf;
 		return 0;
 	}
 	A.getfield(L, LUA_GLOBALSINDEX, "beat_frame");

@@ -25,6 +25,7 @@ local mobileNav = require("beat.app.components.chrome.mobile_nav")
 local scanStatus = require("beat.app.components.chrome.scan_status")
 local toasts = require("beat.app.components.chrome.toasts")
 local popup = require("beat.app.components.popup")
+local stage = require("beat.app.stage")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -490,8 +491,9 @@ end
 ---@param uiCtx beat.ui.Context
 ---@param frame wonderland.Element
 ---@param isArranged boolean? # In the skin editor, where nothing in it is pressed
+---@param isStage boolean? # The skin draws all of it
 ---@return wonderland.Element
-local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame, isArranged)
+local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, frame, isArranged, isStage)
 	-- The layers go straight into the root as they are made, rather than through a list the frame
 	-- would make and throw away.
 	local backdrop = app.services.backdrop
@@ -500,7 +502,7 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		or cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
 	local root = div():style(rootBox)
 	local theme = app.services.appearance.theme
-	if theme.background ~= nil then
+	if theme.background ~= nil and not isStage then
 		-- Drawn by the skin, and in time with the music where that is shown at all.
 		local drawer = app.services.skinScripts:drawer(theme.background, "background", 512)
 		if drawer ~= nil then
@@ -542,8 +544,8 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		local tooltip = sidebar.tooltip(app, chromeProps --[[@as beat.components.chrome.SidebarTooltipProps]])
 		if tooltip ~= nil then root:children(tooltip) end
 	end
-	if not mobile and not app.services.appearance.theme.hasTitleBar then windowParts.edges(app, uiCtx, width, height, root) end
-	if not mobile and not isArranged and not topbar.hasSettings(app) and not sidebar.hasSettings(app) then root:children(wayOut(app, uiCtx, width)) end
+	if not mobile and not isStage and not app.services.appearance.theme.hasTitleBar then windowParts.edges(app, uiCtx, width, height, root) end
+	if not mobile and not isArranged and not isStage and not topbar.hasSettings(app) and not sidebar.hasSettings(app) then root:children(wayOut(app, uiCtx, width)) end
 	return root
 end
 
@@ -556,6 +558,7 @@ function shell.view(app, window, isArranged)
 	local assets = app.assets
 	if assets ~= nil then app.services.covers:use(assets) end
 	app.services.covers:beginFrame()
+	if app.services.skinScripts ~= nil then app.services.skinScripts:keepCovers() end
 	-- A picture of the skin has covers of its own, which are read along with these.
 	if app.services.skinPreviews.covers ~= nil then app.services.skinPreviews:hasCovers() end
 	app.services.playback:beginView()
@@ -577,15 +580,17 @@ function shell.view(app, window, isArranged)
 	-- One still on its way up, or going back down, is drawn over the page instead.
 	---@type beat.OverlayInstance?
 	local rising
+	-- Where a skin draws the page itself, its player is a place in that.
+	local staged = isArranged ~= true and stage.view(app, window) or nil
 	local risen = 0
 	for at = 1, #app.leaving do
 		local overlay = app.leaving[at]
-		if app.registry:overlay(overlay.name).fullscreen then rising = overlay end
+		if staged == nil and app.registry:overlay(overlay.name).fullscreen then rising = overlay end
 	end
 	for at = #app.overlays, 1, -1 do
 		local overlay = app.overlays[at]
 		local surface = app.registry:overlay(overlay.name)
-		if surface.fullscreen and surface.view ~= nil then
+		if surface.fullscreen and surface.view ~= nil and not (staged ~= nil and overlay.name == "now_playing") then
 			if overlay.key ~= nil and app.services.motion.clock:get(overlay.key, 1) < 1 then
 				rising = overlay
 				break
@@ -616,6 +621,17 @@ function shell.view(app, window, isArranged)
 		if toastLayer == nil then return card end
 		local layer = div():style(fillStyle(uiCtx)):children(card)
 		return layer:children(toastLayer)
+	end
+
+	if staged ~= nil then
+		windowParts.take(app, window, false)
+		local root = rootView(app, false, 0, width, height, height, uiCtx, staged, isArranged, true)
+		if not stage.hasSettings(app, window) then root:children(wayOut(app, uiCtx, width)) end
+		local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
+		if toastLayer ~= nil then root:children(toastLayer) end
+		addOverlays(app, window, 1, uiCtx, root)
+		app.services.covers:sweep()
+		return root
 	end
 
 	local surface = app.registry:page(page.kind)

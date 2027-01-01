@@ -4,6 +4,8 @@
 local names = require("beat.music.names")
 local version = require("beat.version")
 local metrics = require("beat.app.components.helpers.metrics")
+-- How much of what a search found is told.
+local FOUND_ALBUMS, FOUND_TRACKS, MOST_TRACKS = 300, 60, 1000
 
 local scriptData = {}
 
@@ -115,15 +117,33 @@ local PARTS = {
 	app = {
 		stamp = function(app)
 			local window, values = app.window, app.services.settings.values
-			return app.navigator.page, window?.width, window?.height, app.services.appearance.theme, values.batteryProfile, values.reduceMotion, #app.overlays, metrics.sidebarWidth(app, window?.width or 0)
+			return app.navigator.page, window?.width, window?.height, app.services.appearance.theme, values.batteryProfile, values.reduceMotion, (#app.overlays) * 2 + (require("beat.app.stage").isPlayer(app) and 1 or 0), metrics.sidebarWidth(app, window?.width or 0)
 		end,
 		make = function(app)
 			local window, values, theme, overlays = app.window, app.services.settings.values, app.services.appearance.theme, {}
 			for at, overlay in ipairs(app.overlays) do overlays[at] = overlay.name end
 			return {
-				page = app.navigator.page.kind, overlays = overlays, width = window?.width or 0, height = window?.height or 0, sidebar = metrics.sidebarWidth(app, window?.width or 0), bar = metrics.bottomHeight(app, window?.width or 0), skin = app.services.appearance.file?.name or theme.name, dark = theme.isDark, font = theme.fontFamily,
+				page = app.navigator.page.kind, id = (app.navigator.page --[[@as { id: number? }]]).id, stage = require("beat.app.stage").of(app, window), overlays = overlays, width = window?.width or 0, height = window?.height or 0, sidebar = metrics.sidebarWidth(app, window?.width or 0), bar = metrics.bottomHeight(app, window?.width or 0), skin = app.services.appearance.file?.name or theme.name, dark = theme.isDark, font = theme.fontFamily,
 				battery = values.batteryProfile, still = values.reduceMotion == true, version = version
 			}
+		end
+	},
+	search = {
+		stamp = function(app)
+			local isOpen = app.navigator.page.kind == "search"
+			return isOpen, isOpen and app.services.search.query, app.services.library.current?.version
+		end,
+		make = function(app)
+			if app.navigator.page.kind ~= "search" or app.services.search.query == "" then return { query = "", albums = {}, tracks = {} } end
+			local albums, _, tracks = app.services.search:results()
+			local found, songs = {}, {}
+			for at = 1, math.min(FOUND_ALBUMS, #albums) do found[at] = assert(albums[at]).id end
+			for at = 1, math.min(FOUND_TRACKS, #tracks) do
+				local track = assert(tracks[at])
+				songs[at] = briefly(track)
+				songs[at].id = track.id
+			end
+			return { query = app.services.search.query, albums = found, tracks = songs }
 		end
 	},
 	library = {
@@ -149,6 +169,20 @@ local PARTS = {
 		end
 	}
 }
+
+--- What is on an album, in its order.
+---@param app beat.App
+---@param id number
+---@return string
+function scriptData.tracks(app, id)
+	local album, made = app.services.library.current?.albumById[id], {}
+	for at, track in ipairs(album?.tracks or {}) do
+		if at > MOST_TRACKS then break end
+		made[at] = briefly(track)
+		made[at].id, made[at].number, made[at].disc = track.id, track.number, track.disc
+	end
+	return scriptData.text(made)
+end
 
 -- What every script has without asking. The library can be large, so that one is asked for.
 scriptData.ALWAYS = { "track", "queue", "sound", "clock", "app" }

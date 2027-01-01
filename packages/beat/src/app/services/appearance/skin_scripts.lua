@@ -17,10 +17,10 @@ local PcmRing = require("beat.app.services.playback.pcm")
 local FILES_CHECK = 1
 local KEEP_SECONDS = 30
 local MOST_BYTES = 256 * 1024
-local RECT, QUAD, COVER, PICTURE = 0, 1, 2, 3
+local RECT, QUAD, COVER, PICTURE, PANEL = 0, 1, 2, 3, 5
 local TOKENS = { "accent", "text", "muted", "bg", "surface", "border", "accent", "faint" }
 local COVER_COLOR = 6
-local PLACES = { bar = 0, player = 1, widget = 2, background = 3, overlay = 4, playing = 5, loading = 6, play = 7, pause = 8, cover = 9 }
+local PLACES = { bar = 0, player = 1, widget = 2, background = 3, overlay = 4, playing = 5, loading = 6, play = 7, pause = 8, cover = 9, stage = 10 }
 -- These are small and many at once: those of a frame that are the same size are run once.
 local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 
@@ -38,10 +38,15 @@ local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 ---@field at number? # When it last drew
 ---@field cover wonderland.Asset?
 ---@field isMark boolean?
+---@field isStage boolean?
+---@field key string? # What its frame points at
 ---@field given table<string, number> # Which of what it is told it has
 ---@field hasMouse boolean?
 ---@field hasCursor boolean?
 ---@field hasLibrary boolean?
+---@field asked number[] # The albums whose covers it drew last, each with the size after it
+---@field askedCount number
+---@field tracks string? # Whose tracks it has, and of which library
 ---@field rate number? # How often it is drawn while nothing plays
 ---@field frameId number? # The one it was last drawn in
 ---@field since number
@@ -56,6 +61,8 @@ local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 ---@field checkedAt number?
 ---@field data beat.ScriptData
 ---@field repaintAt number?
+---@field turned number # How far the wheel was since the stage was drawn
+---@field key string? # And which key was pressed
 local SkinScripts = {}
 SkinScripts.__index = SkinScripts
 SkinScripts.needs = { "app", "toasts" }
@@ -63,7 +70,7 @@ SkinScripts.needs = { "app", "toasts" }
 ---@param deps { app: beat.App, toasts: beat.ToastsService }
 ---@return beat.SkinScriptsService
 function SkinScripts.new(deps)
-	local self = setmetatable({ app = deps.app, toasts = deps.toasts, known = {}, data = scriptData.new(deps.app) }, SkinScripts)
+	local self = setmetatable({ app = deps.app, toasts = deps.toasts, known = {}, turned = 0, data = scriptData.new(deps.app) }, SkinScripts)
 	scriptState.measure = function(text, size, font)
 		local family, weight = self:font(font)
 		return canvasText.measure(deps.app, family, weight, size, text)
@@ -125,6 +132,49 @@ local function pictured(canvas, asset, shape)
 	batch.hasImages = true
 end
 
+-- The most pieces a slanted cover is cut into, each way.
+local MOST_CELLS = 48
+
+--- A cover with its corners anywhere. What is drawn is a part of the picture as wide and as tall as the box around a shape,
+--- upright whatever the shape is, so it is cut into pieces that lean by less than a pixel each.
+---@param canvas wonderland.Canvas
+---@param asset wonderland.Asset
+---@param shape beat_script_shape
+local function slanted(canvas, asset, shape)
+	local store, whole, at, part = canvas.store, asset.uv, shape.at, shape.part
+	local batch, halfWidth, halfHeight, left, top = store.batch, store.halfWidth, store.halfHeight, store.left, store.top
+	local u0, v0, u1, v1 = whole?.u0 or 0, whole?.v0 or 0, whole?.u1 or 1, whole?.v1 or 1
+	local wide, tall = u1 - u0, v1 - v0
+	local fromU, fromV, partU, partV = u0 + part[0] * wide, v0 + part[1] * tall, (part[2] - part[0]) * wide, (part[3] - part[1]) * tall
+	local ax, ay, bx, by = left + at[0], top + at[1], left + at[2], top + at[3]
+	local cx, cy, dx, dy = left + at[4], top + at[5], left + at[6], top + at[7]
+	local columns = math.max(1, math.min(MOST_CELLS, math.ceil(math.max(math.abs(by - ay), math.abs(cy - dy)))))
+	local rows = math.max(1, math.min(MOST_CELLS, math.ceil(math.max(math.abs(dx - ax), math.abs(cx - bx)))))
+	local color, texture, z = bit.tobit(bit.bswap(shape.color)) % 4294967296, asset.texture, store.z
+	for column = 0, columns - 1 do
+		local l, r = column / columns, (column + 1) / columns
+		-- The upper and the lower end of both sides of this column.
+		local lax, lay, ldx, ldy = ax + (bx - ax) * l, ay + (by - ay) * l, dx + (cx - dx) * l, dy + (cy - dy) * l
+		local rax, ray, rdx, rdy = ax + (bx - ax) * r, ay + (by - ay) * r, dx + (cx - dx) * r, dy + (cy - dy) * r
+		for row = 0, rows - 1 do
+			local t, b = row / rows, (row + 1) / rows
+			batch:points(
+				(lax + (ldx - lax) * t) / halfWidth - 1, 1 - (lay + (ldy - lay) * t) / halfHeight, (rax + (rdx - rax) * t) / halfWidth - 1, 1 - (ray + (rdy - ray) * t) / halfHeight,
+				(rax + (rdx - rax) * b) / halfWidth - 1, 1 - (ray + (rdy - ray) * b) / halfHeight, (lax + (ldx - lax) * b) / halfWidth - 1, 1 - (lay + (ldy - lay) * b) / halfHeight,
+				z, color, texture
+			)
+			local instance = batch.instances[batch.quads - 1]
+			-- One that is seen in a mirror has its parts the other way round.
+			local upper, lower = t, b
+			if dy < ay then upper, lower = b, t end
+			local from, to = Quads.uv(fromU + partU * l, fromV + partV * upper), Quads.uv(fromU + partU * r, fromV + partV * lower)
+			instance.u0, instance.v0 = bit.band(from, 0xffff), bit.rshift(from, 16)
+			instance.u1, instance.v1 = bit.band(to, 0xffff), bit.rshift(to, 16)
+		end
+	end
+	batch.hasImages = true
+end
+
 ---@param self beat.SkinScriptsService
 ---@param script beat.SkinScript
 ---@param canvas wonderland.Canvas
@@ -150,8 +200,14 @@ local function replay(self, script, canvas, shapes, count)
 				z, bit.tobit(bit.bswap(rgba)) % 4294967296, white
 			)
 		elseif kind == COVER then
-			local asset = shape.of > 0 and self.app.services.covers:request({ id = shape.of }, math.min(512, math.max(c, d))) or shape.of == 0 and script.cover or nil
+			local asset = shape.of > 0 and self:albumCover(script, shape.of, math.max(c, d)) or shape.of == 0 and script.cover or nil
 			if asset ~= nil then pictured(canvas, asset, shape) end
+		elseif kind == PANEL then
+			-- Of a part that is moved by itself, the cover is as large as all of it would be.
+			local part = shape.part
+			local size = math.max(math.abs(shape.at[2] - a) / math.max(0.01, part[2] - part[0]), math.abs(shape.at[7] - b) / math.max(0.01, part[3] - part[1]))
+			local asset = shape.of > 0 and self:albumCover(script, shape.of, size) or shape.of == 0 and script.cover or nil
+			if asset ~= nil then slanted(canvas, asset, shape) end
 		elseif kind == PICTURE then
 			local asset = self:picture(nameOf(script, shape.of))
 			if asset ~= nil then pictured(canvas, asset, shape) end
@@ -179,7 +235,7 @@ local function load(self, script)
 	local file = path.join(paths.file("themes"), script.name)
 	local stat = fs.stat(file)
 	script.modified = stat?.modifyTime
-	script.theme, script.trackId, script.isFailed, script.pictures, script.last, script.given = nil, nil, nil, {}, nil, {}
+	script.theme, script.trackId, script.isFailed, script.pictures, script.last, script.given, script.tracks = nil, nil, nil, {}, nil, {}, nil
 	local text = stat ~= nil and stat.size <= MOST_BYTES and fs.read(file) or nil
 	if text == nil then return fail(self, script, "can't be read") end
 	local handle, problem = scriptState.new(path.basename(script.name), text)
@@ -252,6 +308,22 @@ local function draw(self, script, canvas, album)
 	local mouseX, mouseY = pointer ~= nil and pointer.x - store.left or -1, pointer ~= nil and pointer.y - store.top or -1
 	frame.originX, frame.originY, frame.mouseX, frame.mouseY = store.left, store.top, mouseX, mouseY
 	frame.mouseDown, frame.mouseInside = pointer?.pressed and 1 or 0, mouseX >= 0 and mouseY >= 0 and mouseX < canvas.width and mouseY < canvas.height and 1 or 0
+	if script.isStage then
+		-- It is under whatever is open, and the wheel and the keys are for it alone.
+		local top = app.overlays[#app.overlays]
+		if top ~= nil and top.name ~= "now_playing" then frame.mouseInside = 0 end
+		tell(self, script, "search", frameId)
+		frame.scrolled, self.turned = self.turned, 0
+		frame.key, script.key, self.key = self.key, self.key, nil
+		local id = scriptState.tracksOf(handle)
+		if id > 0 then
+			local tracks = id .. ":" .. tostring(app.services.library.current?.version)
+			if script.tracks ~= tracks then
+				script.tracks = tracks
+				scriptState.give(handle, "tracks", scriptData.tracks(app, id))
+			end
+		end
+	end
 	frame.width, frame.height, frame.scale = canvas.width, canvas.height, theme.scale
 	frame.time, frame.dt = frame.time + math.min(since, 0.1), math.min(since, 0.1)
 	frame.left, frame.top = math.max(0, store.clip.left - store.left), math.max(0, store.clip.top - store.top)
@@ -285,6 +357,7 @@ local function draw(self, script, canvas, album)
 		scriptState.track(handle, track?.title or "", track?.artist or "", track?.album or "")
 	end
 	local count, shapes = scriptState.draw(handle, frame)
+	script.askedCount = 0
 	if count < 0 then return fail(self, script, scriptState.problem(handle)) end
 	local wantsLibrary ---@type boolean
 	script.hasMouse, script.rate, wantsLibrary, script.hasCursor = scriptState.wants(handle)
@@ -320,6 +393,40 @@ function SkinScripts:font(name)
 	return theme.fonts[own] or theme.fontFamily, isBold > 0 and 700 or 400
 end
 
+--- The cover of an album a script draws.
+---@private
+---@param script beat.SkinScript
+---@param id number
+---@param size number
+---@return wonderland.Asset?
+function SkinScripts:albumCover(script, id, size)
+	local album = self.app.services.library.current?.albumById[id]
+	if album == nil then return nil end
+	size = math.min(512, size)
+	local at = script.askedCount
+	script.asked[at + 1], script.asked[at + 2], script.askedCount = id, size, at + 2
+	return self.app.services.covers:request(album, size)
+end
+
+--- Asks again for the covers that were drawn: what the page being made doesn't ask for is given back, and it knows
+--- nothing of what a script draws on it.
+function SkinScripts:keepCovers()
+	local now, library = require("wonderland").time.now(), self.app.services.library.current
+	if library == nil then return end
+	for _, script in pairs(self.known) do
+		if script.askedCount > 0 and script.at ~= nil and now - script.at < 1 then
+			for at = 1, script.askedCount, 2 do
+				local album = library.albumById[script.asked[at]]
+				if album ~= nil then self.app.services.covers:request(album, assert(script.asked[at + 1])) end
+			end
+		end
+	end
+end
+
+--- The wheel was turned over the stage.
+---@param by number
+function SkinScripts:scrolled(by) self.turned = self.turned + by end
+
 --- What draws the cover of an album, for a skin that does that itself.
 ---@param name string
 ---@param album beat.CoverAlbum
@@ -354,7 +461,7 @@ function SkinScripts:drawer(name, place, size)
 	local script = self.known[key]
 	if script == nil then
 		local made ---@type beat.SkinScript
-		made = { name = name, isMark = IS_MARK[place], pictures = {}, given = {}, since = 0, frame = scriptState.frame(), draw = function(canvas) draw(self, made, canvas) end }
+		made = { name = name, isMark = IS_MARK[place], isStage = place == "stage", pictures = {}, given = {}, asked = {}, askedCount = 0, since = 0, frame = scriptState.frame(), draw = function(canvas) draw(self, made, canvas) end }
 		made.frame.place = PLACES[place] or 0
 		self.known[key] = made
 		script = made

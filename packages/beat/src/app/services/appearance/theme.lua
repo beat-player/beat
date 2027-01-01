@@ -141,6 +141,13 @@ end
 ---@return boolean
 function theme.isScript(value) return type(value) == "string" and theme.isPicture(value) and value:match("%.lua$") ~= nil end
 
+---@class beat.SkinStage
+---@field file string
+---@field pages table<string, boolean>
+
+-- The pages a skin can draw all of. The settings, skins and plugins stay beat's own, so there is always a way back.
+theme.STAGES = { home = true, library = true, album = true, artist = true, playlists = true, playlist = true, search = true, player = true } ---@type table<unknown, boolean?>
+
 --- And one that is a sound.
 ---@param value unknown
 ---@return boolean
@@ -553,6 +560,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field fontBold string?
 ---@field fonts table<string, string?> # The families of the skin's other fonts, by its names for them
 ---@field sounds table<string, { file: string, volume: number }>
+---@field stage beat.SkinStage?
 ---@field ownFonts table<string, { file: string, bold: string? }>? # As its file has them
 ---@field coverOpacity number # From nought to one
 ---@field coverColors string[]? # What covers are drawn in, from dark to bright
@@ -707,6 +715,7 @@ function theme.new(name, accent, scale, look)
 		fontBold = file?.fontBold,
 		fonts = fonts,
 		sounds = file?.sounds or {},
+		stage = file?.stage,
 		ownFonts = file?.fonts,
 		coverOpacity = (file?.coverOpacity or 100) / 100,
 		gradients = gradients,

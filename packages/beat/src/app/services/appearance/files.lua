@@ -52,6 +52,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field playButtons boolean?
 ---@field marks table<beat.MarkName, beat.SkinMark?>?
 ---@field sounds table<string, { file: string, volume: number }>?
+---@field stage beat.SkinStage? # A script that is all of some pages
 ---@field fonts table<string, { file: string, bold: string? }>? # More of them, by what the skin calls each
 ---@field coverOpacity number? # In percent
 ---@field pictures table<string, string?>? # Those its scripts can draw, by the name of the file without its folder
@@ -458,6 +459,20 @@ function files.from(id, name, data)
 	for _, area in ipairs(widgets.ORDER) do
 		if data[area] ~= nil then made[area] = widgets.parse(data[area], wrong, area) end
 	end
+	if data.stage ~= nil then
+		local said = (type(data.stage) == "table" and data.stage or {}) --[[@as table<string, unknown>]]
+		local pages, count = {}, 0 ---@type table<string, boolean>, number
+		for _, name in ipairs((type(said.pages) == "table" and said.pages or {}) --[[@as unknown[] ]]) do
+			if theme.STAGES[name] then
+				pages[name --[[@as string]]] = true
+				count += 1
+			else
+				wrong('"stage" can\'t be for ' .. tostring(name))
+			end
+		end
+		if theme.isScript(said.file) and count > 0 then made.stage = { file = said.file --[[@as string]], pages = pages }
+		else wrong('"stage" should be like { "file": "world.lua", "pages": ["home", "album"] }') end
+	end
 	if data.pages ~= nil then made.pages = widgets.parsePages(data.pages, wrong) end
 	-- Without a bar the music is stopped somewhere else, or there is one.
 	if made.playerBar?.isHidden and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, |widget| -> widget.widget == "controls") == nil) then made.playerBar.isHidden = nil end
@@ -693,6 +708,12 @@ function files.create(from, accent, scale, said)
 	if from.coverColors ~= nil then table.insert(lines, #lines - 1, '	"coverColors": ' .. json.encode(from.coverColors) .. ",") end
 	if from.coverOpacity < 1 then table.insert(lines, #lines - 1, '	"coverOpacity": ' .. math.floor(from.coverOpacity * 100 + 0.5) .. ",") end
 	if from.ownFonts ~= nil then table.insert(lines, #lines - 1, '	"fonts": ' .. json.encode(from.ownFonts) .. ",") end
+	if from.stage ~= nil then
+		local pages = {} ---@type string[]
+		for name in pairs(from.stage.pages) do pages[#pages + 1] = name end
+		table.sort(pages)
+		table.insert(lines, #lines - 1, '	"stage": ' .. json.encode({ file = from.stage.file, pages = pages }) .. ",")
+	end
 	if next(from.sounds) ~= nil then
 		local said = {} ---@type table<string, { file: string, volume: number }>
 		for name, own in pairs(from.sounds) do said[name] = { file = own.file, volume = math.floor(own.volume * 100 + 0.5) } end
