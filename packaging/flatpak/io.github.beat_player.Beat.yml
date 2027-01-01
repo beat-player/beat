@@ -17,6 +17,8 @@ finish-args:
   - --device=dri
   # Audio goes through ALSA, which the runtime routes to the session's sound server.
   - --socket=pulseaudio
+  # The icon beside the clock.
+  - --talk-name=org.kde.StatusNotifierWatcher
   # Last.fm and the update check.
   - --share=network
   # The music. beat only reads it; a folder anywhere in home, or on a mounted drive, can be chosen.

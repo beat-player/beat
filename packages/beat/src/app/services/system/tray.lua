@@ -42,12 +42,13 @@ end
 ---@param icon { width: number, height: number, rgba: string }
 ---@param current beat.Track?
 ---@param playing boolean
+---@return boolean # False where the desktop has no place for it
 local function put(self, window, icon, current, playing)
 	local tooltip = "beat"
 	if current ~= nil then
 		tooltip = current.artist ~= "" ? (current.title .. " – " .. current.artist) : current.title
 	end
-	window:setTray(
+	local isShown = window:setTray(
 		{
 			icon = { width = icon.width, height = icon.height, rgba = icon.rgba },
 			tooltip = tooltip,
@@ -66,6 +67,7 @@ local function put(self, window, icon, current, playing)
 	self.artist = current?.artist
 	self.playing = playing
 	self.icon = icon
+	return isShown ~= false
 end
 
 --- Keeps the icon in step with what is loaded and playing. Only while it is showing: a window
@@ -83,12 +85,13 @@ function Tray:update()
 	if icon == nil then return end
 	local sameTrack = current?.id == self.trackId and current?.title == self.title and current?.artist == self.artist
 	if icon == self.icon and sameTrack and playing == self.playing then return end
-	put(self, window, icon, current, playing)
+	-- A panel that went away takes the icon with it, and the window would be out of reach.
+	if not put(self, window, icon, current, playing) then self:show(window) end
 end
 
 --- A minimized window goes off the screen and the taskbar, with its loop, media keys and sound
 --- still running, and the icon that brings it back goes into the notification area. False when
---- the setting is off or the backend has no tray, and the window is left alone.
+--- the setting is off or the desktop has no tray, and the window is left alone.
 ---@param window wonderland.RenderWindow & beat.WindowCalls
 ---@return boolean
 function Tray:minimize(window)
@@ -98,9 +101,12 @@ function Tray:minimize(window)
 	if icon == nil then return false end
 	local current = self.playback:current()
 	local playing = self.playback.player:isPlaying()
+	if not put(self, window, icon, current, playing) then
+		if window.removeTray ~= nil then window:removeTray() end
+		return false
+	end
 	window:hide()
 	self.shown = true
-	put(self, window, icon, current, playing)
 	return true
 end
 

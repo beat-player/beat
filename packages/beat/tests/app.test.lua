@@ -2541,6 +2541,27 @@ test.it("keeps the decoded logo only while the tray shows it", function()
 	App.services.playback.player:close()
 end)
 
+test.it("only hides a window behind an icon that is there", function()
+	App:init({ scan = false })
+	local tray = App.services.tray
+	App.services.settings.values.minimizeToTray = true
+	local hasPanel, isHidden, hasIcon = false, false, false
+	local window = {
+		setTray = function() hasIcon = hasPanel return hasPanel end, removeTray = function() hasIcon = false end,
+		hide = function() isHidden = true end, show = function() isHidden = false end
+	}
+	test.falsy(tray:minimize(window))
+	test.falsy(isHidden, "a desktop without a panel keeps the window")
+
+	hasPanel = true
+	test.truthy(tray:minimize(window))
+	test.truthy(isHidden)
+	tray:show(window)
+	test.falsy(isHidden)
+	test.falsy(hasIcon)
+	App.services.playback.player:close()
+end)
+
 test.it("stops a page at the scroll limit it was given", function()
 	App:init({ scan = false })
 	local key = App.navigator:key()
