@@ -31,6 +31,8 @@ platform.maxScale = (platform.android or platform.ios) and 1 or 1.5
 ---@field density number # Physical pixels per density-independent pixel (1 on a desktop)
 ---@field top number # Physical pixels the status bar and camera cutout cover at the top
 ---@field bottom number # Physical pixels the navigation bar or home indicator covers at the bottom
+---@field left number? # And at the sides, which a phone held sideways has the camera and the buttons at
+---@field right number?
 
 ---@type beat.platform.Screen?
 local screen
@@ -38,6 +40,7 @@ local screen
 --- What `platform.readKeyboard` last said while a field had the keyboard, and nought without one.
 platform.keyboard = 0
 
+---@type beat.platform.Screen
 local NEUTRAL = { density = 1, top = 0, bottom = 0 }
 
 ---@return beat.platform.Screen
@@ -69,20 +72,83 @@ local function readAndroidScreen()
 	return values --[[@as beat.platform.Screen]]
 end
 
+-- android.view.WindowInsets.Type: the bars and the camera's part of the screen.
+local INSETS_BARS = 7 + 128
+
+-- Which way round the phone was when what covers it was last read, and when to look once more: what the system says
+-- is for the old way for a moment after the window has turned.
+---@type { width: number, height: number, again: number, upright: beat.platform.Screen? }
+local turned = { width = 0, height = 0, again = 0 }
+
+--- What covers a phone that lies on its side, where the heights of the bars say nothing about it.
+---@param upright beat.platform.Screen
+---@return beat.platform.Screen?
+local function readSides(upright)
+	local android = AndroidApi.load()
+	if android == nil then return nil end
+	local jni = android.jni
+	local activity = assert(android.activity())
+	local sides = jni.frame(function()
+		local window = jni.call(activity.clazz, "android/app/Activity", "getWindow", "()Landroid/view/Window;", "object")
+		local decor = jni.call(window, "android/view/Window", "getDecorView", "()Landroid/view/View;", "object")
+		local insets = jni.call(decor, "android/view/View", "getRootWindowInsets", "()Landroid/view/WindowInsets;", "object")
+		if insets == nil then return nil end
+		if activity.sdkVersion >= 30 then
+			local all = jni.call(insets, "android/view/WindowInsets", "getInsets", "(I)Landroid/graphics/Insets;", "object", INSETS_BARS)
+			---@param name string
+			local function side(name) return platform.intOf(jni, all, "android/graphics/Insets", name) end
+			return { left = side("left"), top = side("top"), right = side("right"), bottom = side("bottom") }
+		end
+		---@param name string
+		local function side(name) return tonumber(jni.call(insets, "android/view/WindowInsets", "getSystemWindowInset" .. name, "()I", "int")) or 0 end
+		return { left = side("Left"), top = side("Top"), right = side("Right"), bottom = side("Bottom") }
+	end)
+	if sides == nil then return nil end
+	return { density = upright.density, top = sides.top, bottom = sides.bottom, left = sides.left, right = sides.right }
+end
+
+--- Notices that the phone was turned. Upright nothing is as it wasn't before; on its side the bars are somewhere else.
+---@param window { width: number, height: number }
+---@param now number
+---@return boolean changed
+function platform.followTurn(window, now)
+	local isSame = window.width == turned.width and window.height == turned.height
+	if isSame and (turned.again <= 0 or now < turned.again) then return false end
+	local known = platform.screen()
+	turned.upright = turned.upright or known
+	turned.width, turned.height = window.width, window.height
+	local isSideways = window.width > window.height
+	turned.again = not isSame and isSideways and now + 0.25 or 0
+	local upright = turned.upright
+	local next = isSideways and readSides(upright) or upright
+	if next.top == known.top and next.bottom == known.bottom and next.left == known.left and next.right == known.right then return false end
+	screen = next
+	return true
+end
+
+--- Whether what covers the screen is to be looked at again, for which a view is built.
+---@param now number
+---@return boolean
+function platform.isTurning(now) return turned.again > 0 and now >= turned.again end
+
 --- Takes the density and the bars from the window, which is where iOS and macOS say them: they are
 --- not known before it exists, and turning the phone, or another screen, changes them. Asked before every view, so it answers
 --- from three comparisons when nothing changed.
----@param window { scale: number?, insets: { top: number, bottom: number }? }
+---@param window { scale: number?, insets: { top: number, bottom: number, left: number?, right: number? }? }
+---@param now number
 ---@return boolean changed
-function platform.followWindow(window)
+function platform.followWindow(window, now)
+	if platform.android then return platform.followTurn(window --[[@as { width: number, height: number }]], now) end
 	if jit.os ~= "OSX" and not platform.ios and not platform.web then return false end
-	local density, insets = window.scale, window.insets or NEUTRAL
+	local density = window.scale
+	---@type { top: number, bottom: number, left: number?, right: number? }
+	local insets = window.insets or NEUTRAL
 	if density == nil then return false end
 	local known = screen
-	if known ~= nil and known.density == density and known.top == insets.top and known.bottom == insets.bottom then
+	if known ~= nil and known.density == density and known.top == insets.top and known.bottom == insets.bottom and known.left == insets.left and known.right == insets.right then
 		return false
 	end
-	screen = { density = density, top = insets.top, bottom = insets.bottom }
+	screen = { density = density, top = insets.top, bottom = insets.bottom, left = insets.left, right = insets.right }
 	return true
 end
 
@@ -106,7 +172,7 @@ local INSETS_IME = 8
 ---@param class string
 ---@param name string
 ---@return number
-local function intOf(jni, object, class, name)
+function platform.intOf(jni, object, class, name)
 	local env = ffi.cast("struct beat_jni_env*", jni.env())
 	local functions = env.functions
 	local fieldId = ffi.cast("void*(*)(void*, void*, const char*, const char*)", functions[GET_FIELD_ID])
@@ -131,13 +197,13 @@ function platform.readKeyboard()
 			local insets = jni.call(decor, "android/view/View", "getRootWindowInsets", "()Landroid/view/WindowInsets;", "object")
 			if insets == nil then return 0 end
 			local ime = jni.call(insets, "android/view/WindowInsets", "getInsets", "(I)Landroid/graphics/Insets;", "object", INSETS_IME)
-			return intOf(jni, ime, "android/graphics/Insets", "bottom")
+			return platform.intOf(jni, ime, "android/graphics/Insets", "bottom")
 		end
 		-- Before Android 11 it is only known by what it leaves of the window.
 		local frame = jni.new("android/graphics/Rect", "()V")
 		jni.call(decor, "android/view/View", "getWindowVisibleDisplayFrame", "(Landroid/graphics/Rect;)V", "void", frame)
 		local whole = jni.call(decor, "android/view/View", "getHeight", "()I", "int") --[[@as number]]
-		local covered = whole - intOf(jni, frame, "android/graphics/Rect", "bottom")
+		local covered = whole - platform.intOf(jni, frame, "android/graphics/Rect", "bottom")
 		return covered > whole * 0.15 and covered or 0
 	end)
 	return height or 0
@@ -155,7 +221,7 @@ function platform.readNight()
 	local mode = jni.frame(function()
 		local resources = jni.call(activity, "android/content/Context", "getResources", "()Landroid/content/res/Resources;", "object")
 		local configuration = jni.call(resources, "android/content/res/Resources", "getConfiguration", "()Landroid/content/res/Configuration;", "object")
-		return intOf(jni, configuration, "android/content/res/Configuration", "uiMode")
+		return platform.intOf(jni, configuration, "android/content/res/Configuration", "uiMode")
 	end)
 	if mode == nil then return nil end
 	return bit.band(mode, UI_MODE_NIGHT_MASK) == UI_MODE_NIGHT_YES

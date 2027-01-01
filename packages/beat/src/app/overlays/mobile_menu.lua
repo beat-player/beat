@@ -67,6 +67,12 @@ local mobileMenu = { light = true, leaves = true }
 -- The tab bar's own height, which the menu sits on; see `beat.components.chrome.mobileNav`.
 local NAV_HEIGHT = 58
 
+local SCROLL = "mobileMenu"
+---@param by number?
+---@param to number?
+---@return beat.ScrollMessage
+local function onScroll(by, to) return { type = "scroll", key = SCROLL, by = by, to = to } end
+
 -- What a tap on a plugin's destination says, by the registration that made it: the menu is built
 -- again on every frame while it is open, and the registration is the same record throughout.
 ---@type table<beat.NavEntry, beat.NavigateMessage>
@@ -148,6 +154,8 @@ function mobileMenu.view(app, _overlay, window)
 		rows[#rows + 1] = entry(app, ctx, rowWidth, destination.icon, destination.title, navMessage(destination))
 	end
 	local height = padding * 2 + theme:px(44) * #rows + theme:px(2) * (#rows - 1)
+	local isTooTall = height > window.height - theme:px(24)
+	if isTooTall then height = window.height - theme:px(24) end
 
 	-- The menu stands on the tab bar, its point over the middle of the More tab, and as far right
 	-- as the window lets it go while still covering that tab.
@@ -159,6 +167,13 @@ function mobileMenu.view(app, _overlay, window)
 	local point = theme:px(8)
 	local total = height + point
 	local y = navTop - total - theme:px(2)
+	-- On its side the tabs are on the left, and the menu is beside the last of them.
+	local isLandscape = metrics.landscape(app, window.width)
+	if isLandscape then
+		total = height
+		x = metrics.sidebarWidth(app, window.width) + theme:px(2)
+		y = math.max(edge, math.min(window.height - inset - height - edge, mobileNav.railMore(ctx, window.height) - height / 2))
+	end
 
 	local panel = ui.edge(div(), theme:edge("menus"))
 		:style(
@@ -167,7 +182,8 @@ function mobileMenu.view(app, _overlay, window)
 				, "menu"):border(theme:stroke("menus"), theme:color("border"))
 				:shadow(0, theme:px(12), theme:px(30), "#00000080")
 		):onClick({ type = "keep" })
-		:children(rows)
+		:children(isTooTall and div():style(sty():column():w(rowWidth):hrel(1.0):gap(theme:px(2))):scroll(app.services.scroll:offset(SCROLL)):onScroll(onScroll):children(rows) or rows)
+	if isTooTall then app.services.scroll:setLimit(SCROLL, padding * 2 + theme:px(44) * #rows + theme:px(2) * (#rows - 1) - height) end
 
 	-- The point under the panel, over the tab: what says which control the menu belongs to.
 	local pointX = tabCentre - x
@@ -182,12 +198,12 @@ function mobileMenu.view(app, _overlay, window)
 				popup.view(
 					app,
 					{
-						panel = div():style(sty():column():w(width):h(total)):children({ panel, arrow }),
+						panel = isLandscape and panel or div():style(sty():column():w(width):h(total)):children({ panel, arrow }),
 						x = x,
 						y = y,
 						width = width,
 						height = total,
-						grows = "up"
+						grows = isLandscape and "down" or "up"
 					}
 				)
 			}

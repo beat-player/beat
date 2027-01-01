@@ -289,6 +289,9 @@ local function toolPanel(app, panel, x, width, height, room)
 	local gap = theme:px(6)
 	local below = height + gap <= room.below or room.below >= room.above
 	local y = room.top + (below and (room.rowHeight + gap) or -(height + gap))
+	-- Where neither side has room, as on a phone on its side, it is over the row rather than cut off.
+	if below then y = math.max(room.top - room.above, math.min(y, room.top + room.rowHeight + room.below - height)) end
+	if not below then y = math.max(room.top - room.above, y) end
 	return popup.view(app, { panel = panel, x = x, y = y, width = width, height = height, grows = below and "down" or "up" })
 end
 
@@ -616,13 +619,16 @@ end
 ---@param theme beat.Theme
 ---@param top number
 ---@param side number
+---@param left number # What the system covers at the sides
+---@param right number
 ---@return wonderland.StyleBuilder
-local function contentStyle(theme, top, side)
+local function contentStyle(theme, top, side, left, right)
 	local bySide = styles.of(theme, "nowPlayingContent", top)
-	local style = bySide[side]
+	local key = side + left * 4096 + right * 16777216
+	local style = bySide[key]
 	if style == nil then
-		style = sty():fill():column():pad(top, side, side, side):gap(theme:space(16))
-		bySide[side] = style
+		style = sty():fill():column():pad(top, side + right, side, side + left):gap(theme:space(16))
+		bySide[key] = style
 	end
 	return style
 end
@@ -946,6 +952,9 @@ function nowPlaying.view(app, overlay, window, isArranged)
 	local state = overlay.state
 	local mobile = metrics.mobile(app, window.width)
 	local stacked = mobile and window.height >= theme:px(560)
+	-- On its side the cover is as tall as the phone, and everything else is beside it.
+	local isLandscape = metrics.landscape(app, window.width)
+	local leftInset, rightInset = metrics.sides()
 	local track = app.services.playback:current()
 	---@type beat.Album?
 	local album
@@ -955,12 +964,12 @@ function nowPlaying.view(app, overlay, window, isArranged)
 		((theme:space(10))),
 		math.min(((theme:space(28))), math.floor(window.width * 0.03), math.floor(window.height * 0.03))
 	)
-	local availableWidth = window.width - margin * 2
+	local availableWidth = window.width - margin * 2 - leftInset - rightInset
 	-- A full-screen overlay starts at the window's edge, but Android draws the status bar over it:
 	-- the header has to clear the same inset the shell's pages sit under.
 	local topInset = metrics.insets()
 	local availableHeight = window.height - margin * 2 - topInset
-	local mainPad = math.min(theme:space(32), math.max(theme:px(12), math.floor(availableHeight * 0.06)))
+	local mainPad = math.min(theme:space(32), isLandscape and 0 or math.max(theme:px(12), math.floor(availableHeight * 0.06)))
 	local gap = theme:space(32)
 	local desiredProgress = window.width >= 1240 ? (theme:px(600)) : (theme:px(380))
 	local compact = availableHeight < theme:px(430)
@@ -973,7 +982,7 @@ function nowPlaying.view(app, overlay, window, isArranged)
 	-- The FFT belongs to the window, not to the padded content: the content's gutter only
 	-- positions the controls, while the background bars run to every edge.
 	local root = div():style(screen.screen):children(spectrumBackground.view(app, SPECTRUM))
-	local content = div():style(contentStyle(theme, margin + topInset, margin))
+	local content = div():style(contentStyle(theme, margin + topInset, margin, leftInset, rightInset))
 
 	if track ~= nil and album ~= nil then
 		local coverSize
@@ -986,14 +995,15 @@ function nowPlaying.view(app, overlay, window, isArranged)
 			progressWidth = math.max(theme:px(160), availableWidth - mainPad * 2)
 		else
 			coverSize = math.min(theme:px(390), math.floor(availableWidth * 0.27), math.floor(availableHeight * 0.43))
+			if isLandscape then coverSize = math.min(availableHeight, math.floor(availableWidth * 0.42)) end
 			local maxText = availableWidth - coverSize - gap
 			if maxText < theme:px(180) then
 				coverSize = math.max(theme:px(64), availableWidth - gap - theme:px(180))
 				maxText = availableWidth - coverSize - gap
 			end
-			progressWidth = math.max(theme:px(160), math.min(desiredProgress, maxText))
+			progressWidth = isLandscape and maxText or math.max(theme:px(160), math.min(desiredProgress, maxText))
 		end
-		local stageHeight = math.min(theme:px(340), math.max(theme:px(220), availableHeight - screen.toolRowHeight - mainPad * 2))
+		local stageHeight = isLandscape and availableHeight or math.min(theme:px(340), math.max(theme:px(220), availableHeight - screen.toolRowHeight - mainPad * 2))
 
 		local transport = math.max(0.7, math.min(1, progressWidth / theme:px(240)))
 		local controlGap = theme:px(10 * transport)
@@ -1038,7 +1048,7 @@ function nowPlaying.view(app, overlay, window, isArranged)
 			coverX = coverX / 2
 			coverY = margin + topInset + mainPad + (availableHeight - mainPad * 2 - coverSize - stageGap - textHeight) / 2
 		else
-			coverX = (coverX - gap - progressWidth) / 2
+			coverX = (coverX - gap - progressWidth + leftInset - rightInset) / 2
 			coverY = margin + topInset + (availableHeight - coverSize) / 2
 		end
 		local t = popup.progress(app)

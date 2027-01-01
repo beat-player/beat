@@ -9,6 +9,7 @@ local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local ui = require("beat-ui")
 local cover = require("beat.app.components.cover")
 local format = require("beat.app.components.helpers.format")
+local platform = require("beat.platform")
 local metrics = require("beat.app.components.helpers.metrics")
 local searchField = require("beat.app.components.search_field")
 local settingsList = require("beat.app.components.settings_list")
@@ -495,6 +496,8 @@ end
 ---@param gap number
 ---@param barWidth number
 ---@param window wonderland.RenderWindow
+---@param left number # What the system covers at the sides
+---@param right number
 ---@return beat.PlaylistAdderFrame
 local function adderFrame(
 	theme,
@@ -510,7 +513,9 @@ local function adderFrame(
 	pad,
 	gap,
 	barWidth,
-	window
+	window,
+	left,
+	right
 )
 	local byKey = styleCache.of(theme, "playlistAdderFrame", width)
 	local frame = byKey[0] --[[@as beat.PlaylistAdderFrame?]]
@@ -545,7 +550,7 @@ local function adderFrame(
 		header = sty():row():wrel(1.0):h(headerHeight):gap(theme:px(8)):align("center"),
 		list = scrollBar.style(theme, sty():column():w(content):h(listHeight), 6, 32),
 		panel = theme:fill(sty()
-			:w(width):h(total + under):column():pad(edge, edge, edge + under, edge):gap(gap):radius(radius)
+			:w(width):h(total + under):column():pad(edge, edge + right, edge + under, edge + left):gap(gap):radius(radius)
 			, "elevated"):border(theme:stroke("dialogs"), theme:color("border"))
 			:shadow(0, theme:px(14), theme:px(36), "#00000080"),
 		sheetBox = sty():w(width):h(total + inset),
@@ -606,13 +611,18 @@ function playlistAdder.view(app, overlay, window)
 	local width = sheet and window.width or ctx:panelWidth(520)
 	local pad = theme:px(sheet and 20 or 18)
 	local gap = theme:px(sheet and 14 or 12)
-	local content = width - pad * 2
+	local left, right = 0, 0
+	if sheet then left, right = metrics.sides() end
+	local content = width - pad * 2 - left - right
+	-- On its side with a keyboard up a phone has room for the field and what it finds.
+	local isTight = platform.keyboard > 0 and metrics.landscape(app, window.width)
 	local headerHeight = theme:px(28)
 	local searchHeight = theme:px(sheet and 46 or 38)
 	local toggleHeight = theme:px(34)
 	local sectionHeight = theme:px(20)
 	local barWidth = scrollBar.width(theme, 6)
 	local inset = metrics.bottomCover()
+	local fixed = pad * 2 + searchHeight + gap + (isTight and 0 or headerHeight + toggleHeight + sectionHeight + gap * 3)
 
 	local count = state.mode == "albums" and #albums or #tracks
 	local contentStyles = adderStyles(theme, content)
@@ -627,9 +637,8 @@ function playlistAdder.view(app, overlay, window)
 		listWidth = content
 	else
 		fullHeight = count * rowHeight
-		local fixed = pad * 2 + headerHeight + searchHeight + toggleHeight + sectionHeight + gap * 4
 		local available = window.height - fixed - (sheet and inset or theme:px(24))
-		local listMax = math.max(rowHeight * 2, math.min(theme:px(sheet and 420 or 380), available))
+		local listMax = math.max(rowHeight * (isTight and 1 or 2), math.min(theme:px(sheet and 420 or 380), available))
 		listHeight = math.min(fullHeight, listMax)
 		scrollMax = math.max(0, fullHeight - listHeight)
 		listWidth = scrollMax > 0 and (content - barWidth) or content
@@ -639,7 +648,7 @@ function playlistAdder.view(app, overlay, window)
 		first, last, top = app.services.scroll.slices(count, 1, rowHeight, offset, listHeight)
 	end
 
-	local total = pad * 2 + headerHeight + searchHeight + toggleHeight + sectionHeight + listHeight + gap * 4
+	local total = fixed + listHeight
 	local radius = theme:radius("lg", "dialogs")
 	local under = sheet and (inset + radius) or 0
 	local frame = adderFrame(
@@ -656,7 +665,9 @@ function playlistAdder.view(app, overlay, window)
 		pad,
 		gap,
 		barWidth,
-		window
+		window,
+		left,
+		right
 	)
 
 	local list
@@ -783,7 +794,7 @@ function playlistAdder.view(app, overlay, window)
 	)
 
 	local panel = ui.edge(div(), theme:edge("dialogs"))
-		:style(frame.panel):onClick({ type = "keep" }):children({ header, search, segment, section, list })
+		:style(frame.panel):onClick({ type = "keep" }):children(isTight and { search, list } or { header, search, segment, section, list })
 	if sheet then panel = div():style(frame.sheetBox):children({ panel }) end
 
 	return div()

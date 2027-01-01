@@ -58,8 +58,25 @@ function metrics.bottomCover()
 	return math.max(platform.screen().bottom, platform.keyboard)
 end
 
+-- The widest the column of tabs beside a page is, on a phone that is held sideways, without the camera's part of it.
+local RAIL = 64
+-- A window lower than this is a phone on its side: with bars over and under it a page would be half of it.
+local SHORT = 480
+
+--- What the system covers at the sides, which a phone has on its side: the camera and the buttons.
+---@return number left
+---@return number right
+function metrics.sides()
+	local screen = platform.screen()
+	return screen.left or 0, screen.right or 0
+end
+
 ---@class beat.components.metrics.Sizes
 ---@field window number?
+---@field height number?
+---@field landscape boolean # A phone on its side, with its tabs beside the page
+---@field right number # What the system covers on the right of that
+---@field left number
 ---@field theme beat.Theme
 ---@field collapsed boolean?
 ---@field settingWidth number
@@ -112,10 +129,16 @@ local function sizesFor(app, width)
 	local values = app.services.settings.values
 	local theme = app.services.appearance.theme
 	local memo = sizes[app]
-	if memo == nil or memo.window ~= width or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar then
-		local mobile = width ~= nil and not theme.isDesktop and metrics.isNarrow(theme, width)
+	local window, screen = app.window, platform.screen()
+	local height = window ~= nil and window.width == width and window.height or nil
+	local left, right = screen.left or 0, screen.right or 0
+	if memo == nil or memo.window ~= width or memo.height ~= height or memo.left ~= left or memo.right ~= right or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar then
+		local landscape = width ~= nil and height ~= nil and not theme.isDesktop and width > height and height < theme:px(SHORT)
+		local mobile = landscape or width ~= nil and not theme.isDesktop and metrics.isNarrow(theme, width)
 		local sidebar = 0
-		if width ~= nil and not mobile then
+		if landscape then
+			sidebar = left + theme:px(RAIL)
+		elseif width ~= nil and not mobile then
 			if metrics.isFolded(app, width) then
 				sidebar = theme:px(76)
 			else
@@ -126,6 +149,10 @@ local function sizesFor(app, width)
 		local pad = mobile and theme:space(16) or math.max(theme:space(32), theme:px(theme.parts.panels?.gap or 0) + theme:space(16))
 		memo = {
 			window = width,
+			height = height,
+			landscape = landscape,
+			left = left,
+			right = right,
 			theme = theme,
 			collapsed = values.sidebarCollapsed,
 			settingWidth = theme.sidebar,
@@ -136,7 +163,7 @@ local function sizesFor(app, width)
 			-- the right padding, so the page body (`shell.lua`, a bar of px(8) unless a skin has a wider one) leaves a page that
 			-- much less than its two paddings do. A column as wide as this ends at the edge text may
 			-- be drawn to; one 8 px wider had its right-aligned labels cut on a phone.
-			content = width ~= nil and (width - sidebar - pad * 2 - scrollBar.width(theme, 8)) or 0,
+			content = width ~= nil and (width - sidebar - pad * 2 - scrollBar.width(theme, 8) - (landscape and right or 0)) or 0,
 			-- A phone has no top bar: its page begins under the status bar. A desktop keeps the
 			-- bar that holds the search field and settings.
 			topbar = mobile and (metrics.insets()) or (theme:px(theme.topbarLayout?.height or 64) + (metrics.insets())),
@@ -156,6 +183,12 @@ end
 function metrics.mobile(app, width)
 	return sizesFor(app, width).mobile
 end
+
+--- Whether this is a phone on its side: one with its tabs beside the page rather than under it.
+---@param app beat.App
+---@param width number
+---@return boolean
+function metrics.landscape(app, width) return sizesFor(app, width).landscape end
 
 ---@param app beat.App
 ---@param width number?
@@ -202,6 +235,8 @@ function metrics.bottomHeight(app, width)
 	local _, inset = metrics.insets()
 	if sizesFor(app, width).mobile then
 		local player = (app.services.playback:current()) ~= nil ? (theme:px(64)) : 0
+		-- On its side the tabs are beside the page, and the bar that is swiped home from is under the player.
+		if sizesFor(app, width).landscape then return player + inset end
 		return player + theme:px(58) + inset
 	end
 	return ((app.services.playback:current()) ~= nil and metrics.hasBar(app, width) ? metrics.playerBarHeight(theme) : 0) + inset

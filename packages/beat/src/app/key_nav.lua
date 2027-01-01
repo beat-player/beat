@@ -25,7 +25,7 @@ local MAX_PLACES = 40
 
 -- A press on these isn't one of something: the ground behind a panel, the panel itself, and the window's own buttons, which
 -- the desktop has keys for.
-local PASSED_OVER = { dismiss = true, keep = true, windowAction = true }
+local PASSED_OVER = { dismiss = "ground", keep = "panel", windowAction = "window" }
 
 ---@class beat.KeyNav.Pane # A box that scrolls
 ---@field left number
@@ -130,6 +130,8 @@ local function scan(ctx)
 	-- Everything that takes a press, which may be on top of something else that does.
 	local covers = {} ---@type { left: number, top: number, right: number, bottom: number, z: number, order: number }[]
 	local order = 0
+	local whole = screen:node(assert(ctx.root))
+	local rootArea = whole.width * whole.height
 
 	---@param index number
 	---@param parentX number
@@ -150,7 +152,10 @@ local function scan(ctx)
 				kind, mark = "field", "field:" .. tostring(elements.nameOf(element))
 			elseif element.onclick ~= 0 then
 				local message = messages[element.onclick]
-				if type(message) == "table" and not PASSED_OVER[message.type] then kind, mark = "press", markOf(message) end
+				local isGround = message ~= nil and PASSED_OVER[(message --[[@as { type: string }]]).type]
+				-- A button that closes says the same as the ground behind a panel does.
+				if isGround == "ground" and node.width * node.height < rootArea / 8 then isGround = nil end
+				if type(message) == "table" and not isGround then kind, mark = "press", markOf(message) end
 			elseif bit.band(flags, SLIDE) ~= 0 then
 				kind, mark = "slider", "slider"
 			end

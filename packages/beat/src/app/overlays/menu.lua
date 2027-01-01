@@ -332,6 +332,16 @@ end
 --- A menu of fixed entries: the shuffle button's modes and the skip button's groups. Both belong
 --- to the player rather than to a plugin, so they share this row drawing and differ only in their
 --- entries, their messages and which row, if any, is marked as the one in use.
+--- How tall a line of a menu is: less than it would like to be where the window is too low for all of them, as that of a
+--- phone on its side is.
+---@param theme beat.Theme
+---@param window { height: number }
+---@param count number
+---@return number
+local function rowHeightFor(theme, window, count)
+	return math.min(theme:space(34), math.floor((window.height - theme:px(8) * 4 - theme:px(2) * (count - 1)) / math.max(1, count)))
+end
+
 ---@param app beat.App
 ---@param state beat.MenuState
 ---@param window wonderland.RenderWindow
@@ -344,12 +354,12 @@ local function fixedView(app, state, window, entries, messages, widthUnits, acti
 	local theme = app.services.appearance.theme
 	local ctx = app:ui(window)
 	local width = theme:px(widthUnits)
-	local rowHeight = theme:space(34)
 	local padding = theme:px(8)
 	local gap = theme:px(2)
 	local count = #entries
-	local height = padding * 2 + count * rowHeight + (count - 1) * gap
 	local margin = theme:px(8)
+	local rowHeight = rowHeightFor(theme, window, count)
+	local height = padding * 2 + count * rowHeight + (count - 1) * gap
 	local x = math.max(margin, math.min(state.x, window.width - width - margin))
 	local y = math.max(margin, math.min(state.y, window.height - height - margin))
 	local styles = menuStyles(theme, width, height)
@@ -509,8 +519,8 @@ function menu.view(app, overlay, window)
 	local theme = app.services.appearance.theme
 	local uiCtx = app:ui(window)
 	local width = theme:px(WIDTH[state.menu] or 218)
-	local rowHeight = theme:space(34)
 	local count = #entries + (rating ~= nil and 1 or 0)
+	local rowHeight = rowHeightFor(theme, window, count)
 	local height = theme:px(8) * 2 + rowHeight * count + theme:px(2) * math.max(0, count - 1)
 	local margin = theme:px(8)
 	local x = math.max(margin, math.min(state.x, window.width - width - margin))

@@ -12,6 +12,7 @@ local measure = require("beat.app.components.helpers.measure")
 local metrics = require("beat.app.components.helpers.metrics")
 local platform = require("beat.platform")
 local popup = require("beat.app.components.popup")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local styles = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -49,8 +50,17 @@ local dialog = {}
 ---@field parts wonderland.Element[]
 ---@field height number # Of the parts and the gaps before them
 ---@field fields table<string, number> # Where each named field is, from the top of the first part's gap
+---@field left number # What the system covers of a sheet at the sides
+---@field right number
 local Dialog = {}
 Dialog.__index = Dialog
+
+-- Which dialog each name was last drawn for, so one that is opened again starts at its top.
+---@type table<string, beat.OverlayInstance>
+local opened = setmetatable({}, { __mode = "v" })
+-- The field the on-screen keyboard is up for, once its dialog was scrolled to it.
+---@type string?
+local typedIn
 
 ---@class beat.components.DialogStyles
 ---@field header wonderland.StyleBuilder
@@ -64,11 +74,12 @@ Dialog.__index = Dialog
 ---@param theme beat.Theme
 ---@param width number
 ---@param sheet boolean
+---@param sides number # What the system covers of it beside what is in it
 ---@return beat.components.DialogStyles
-local function stylesFor(theme, width, sheet)
-	local kept = styles.of(theme, sheet and "dialogSheet" or "dialog", width) --[[@as beat.components.DialogStyles]]
+local function stylesFor(theme, width, sheet, sides)
+	local kept = styles.of(theme, sheet and "dialogSheet" or "dialog", width + sides * 65536) --[[@as beat.components.DialogStyles]]
 	if kept.panels == nil then
-		local inner = width - theme:px(PAD) * 2 - theme:stroke("dialogs") * 2
+		local inner = width - theme:px(PAD) * 2 - theme:stroke("dialogs") * 2 - sides
 		kept.panels = {}
 		kept.header = sty():row():w(inner):h(theme:px(CLOSE_SIZE)):align("center"):justify("space-between")
 		kept.title = theme:s():w(inner):text(theme:type("lg")):weight("bold"):fg(theme:color("text")):ellipsis()
@@ -90,16 +101,39 @@ function dialog.new(app, window, wanted, sheet)
 	local ctx = app:ui(window)
 	local stands = sheet == true and ctx.mobile
 	local width = stands and window.width or ctx:panelWidth(wanted)
+	local left, right = 0, 0
+	if stands then left, right = metrics.sides() end
 	return setmetatable({
 		app = app,
 		window = window,
 		width = width,
-		inner = width - ctx.theme:px(PAD) * 2 - ctx:stroke("dialogs") * 2,
+		inner = width - ctx.theme:px(PAD) * 2 - ctx:stroke("dialogs") * 2 - left - right,
+		left = left,
+		right = right,
 		sheet = stands,
 		parts = {},
 		height = 0,
 		fields = {}
 	}, Dialog)
+end
+
+--- A part of the panel that is filled like the panel itself, for one that has two of them beside each other.
+---@param width number
+---@return beat.components.Dialog
+function Dialog:part(width)
+	return setmetatable({ app = self.app, window = self.window, width = width, inner = width, left = 0, right = 0, sheet = self.sheet, parts = {}, height = 0, fields = {} }, Dialog)
+end
+
+--- Puts two of those beside each other.
+---@param one beat.components.Dialog
+---@param other beat.components.Dialog
+function Dialog:beside(one, other)
+	local gap = self.app.services.appearance.theme:px(GAP)
+	local height = math.max(one.height, other.height) - gap
+	self:add(div():style(sty():row():w(self.inner):h(height):justify("space-between")):children(
+		div():style(sty():column():w(one.inner):gap(gap)):children(one.parts),
+		div():style(sty():column():w(other.inner):gap(gap)):children(other.parts)
+	), height)
 end
 
 --- The next thing in the panel, `inner` wide at most.
@@ -120,7 +154,7 @@ end
 ---@param tone "danger"? # Default muted
 function Dialog:copy(value, tone)
 	local theme = self.app.services.appearance.theme
-	local kept = stylesFor(theme, self.width, self.sheet)
+	local kept = stylesFor(theme, self.width, self.sheet, self.left + self.right)
 	local style = tone == "danger" and kept.danger or kept.copy
 	local size = theme:type("sm")
 	local lines = measure.wrap(self.app, value, style, size, self.inner, 6)
@@ -184,7 +218,7 @@ function Dialog:view(props)
 	local theme = self.app.services.appearance.theme
 	local ctx = self.app:ui(self.window)
 	local sheet = self.sheet
-	local kept = stylesFor(theme, self.width, sheet)
+	local kept = stylesFor(theme, self.width, sheet, self.left + self.right)
 
 	local header = div():style(kept.header):children(
 		text(props.title):style(props.closable and kept.shortTitle or kept.title)
@@ -196,6 +230,11 @@ function Dialog:view(props)
 	local pad = theme:px(PAD)
 	local height = pad * 2 + theme:stroke("dialogs") * 2 + theme:px(CLOSE_SIZE) + self.height
 	if props.actions ~= nil then height += theme:px(GAP) + theme:px(BUTTON_HEIGHT) end
+	-- One that is taller than the window is scrolled between its heading and its buttons.
+	local room = self.window.height - (metrics.insets()) - (sheet and metrics.bottomCover() or platform.keyboard) - theme:px(sheet and 0 or 16)
+	local over = height - room
+	-- With hardly any left between those, what is typed in is moved into sight with all of the panel instead.
+	if over > 0 and self.height - theme:px(GAP) - over >= theme:px(FIELD_HEIGHT + 20) then height = room else over = 0 end
 	-- A sheet clears the gesture bar and its lower corners are pushed past the edge it stands on.
 	local inset = metrics.bottomCover()
 	local radius = theme:radius("xl", "dialogs")
@@ -203,13 +242,41 @@ function Dialog:view(props)
 	local panelStyle = kept.panels[height + under]
 	if panelStyle == nil then
 		panelStyle = theme:fill(sty()
-			:w(self.width):h(height + under):column():pad(pad, pad, pad + under, pad):gap(theme:px(GAP)):radius(radius)
+			:w(self.width):h(height + under):column():pad(pad, pad + self.right, pad + under, pad + self.left):gap(theme:px(GAP)):radius(radius)
 			, "elevated"):border(theme:stroke("dialogs"), theme:color("border"))
 			:shadow(0, theme:px(16), theme:px(42), "#00000080")
 		kept.panels[height + under] = panelStyle
 	end
 	local panel = ui.edge(div():style(panelStyle), theme:edge("dialogs")):onClick(KEEP):children(header)
-	panel:children(self.parts)
+	if over > 0 then
+		local name = "dialog:" .. (self.app.drawing?.name or props.title)
+		local scroll = self.app.services.scroll
+		if self.app.drawing ~= nil and opened[name] ~= self.app.drawing then
+			opened[name] = self.app.drawing
+			scroll:reset(name)
+		end
+		scroll:setLimit(name, over)
+		-- The field that is typed in is brought into sight once, and then it is whoever scrolls that says.
+		local layout = self.app.layoutPlugin
+		local focused = platform.keyboard > 0 and layout ~= nil and layout.getFocusedId ~= nil and layout:getFocusedId(self.window) or nil
+		local field = focused ~= nil and self.fields[focused] or nil
+		if field == nil then
+			typedIn = nil
+		elseif typedIn ~= focused or opened.typed ~= self.app.drawing then
+			typedIn, opened.typed = focused, self.app.drawing
+			local top, seen = field - theme:px(GAP), self.height - theme:px(GAP) - over
+			local offset = scroll:offset(name)
+			if top < offset or top + theme:px(FIELD_HEIGHT) > offset + seen then
+				scroll.offsets[name], scroll.targets[name] = math.max(0, math.min(over, top + theme:px(FIELD_HEIGHT) + theme:px(10) - seen)), nil
+			end
+		end
+		-- The bar is in the margin, so what is scrolled is as wide as it was.
+		local box = sty():column():w(self.inner + pad):h(self.height - theme:px(GAP) - over):gap(theme:px(GAP)):pad(0, pad - scrollBar.width(theme, 5), 0, 0)
+		panel:children(scrollBar.draw(theme, div():style(scrollBar.style(theme, box, 5, 28)):scroll(math.min(over, scroll:offset(name)))
+			:onScroll(|by, to| -> { type = "scroll", key = name, by = by, to = to, max = over })):children(self.parts))
+	else
+		panel:children(self.parts)
+	end
 	if props.actions ~= nil then panel:children(div():style(kept.actions):children(props.actions)) end
 	if sheet then
 		panel = div():style(sty():w(self.width):h(height + inset)):children(panel)

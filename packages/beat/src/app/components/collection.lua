@@ -332,7 +332,7 @@ function collection.view(app, props)
 	local ratings = app.registry:hasPlugin("ratings")
 	-- A phone's album header is the cover, large, with the title block beneath it -- there is no
 	-- rail beside it to sit against, and the cover is the page's one picture.
-	local phoneHero = mobile and props.phoneHero == true
+	local phoneHero = mobile and props.phoneHero == true and not metrics.landscape(app, window.width)
 	local stacked = mobile and (phoneHero or window.height >= theme:px(560))
 	local content = metrics.contentWidth(app, window.width)
 	local coverSize
@@ -341,7 +341,7 @@ function collection.view(app, props)
 	elseif stacked then
 		coverSize = math.min(theme:px(150), content)
 	elseif mobile then
-		coverSize = math.min(theme:px(120), math.floor(content * 0.25))
+		coverSize = math.min(theme:px(metrics.landscape(app, window.width) and 168 or 120), math.floor(content * 0.25))
 	else
 		coverSize = math.min(theme:px(224), math.floor(content * 0.32))
 	end
@@ -368,7 +368,7 @@ function collection.view(app, props)
 	elseif stacked then
 		heroHeight = coverSize + coverGap + actionsGap + infoHeight
 	else
-		heroHeight = coverSize + (theme:space(mobile ? 70 : 90))
+		heroHeight = metrics.landscape(app, window.width) and math.max(coverSize, infoHeight) + theme:space(12) or coverSize + theme:space(mobile ? 70 : 90)
 	end
 	local hasTracks = #props.tracks > 0
 	local rowHeight = metrics.trackRowHeight(theme, mobile)

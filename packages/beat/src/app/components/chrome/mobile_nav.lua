@@ -301,6 +301,74 @@ local function addTabs(app, ctx, theme, width, bar)
 	end
 end
 
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@param left number # What the camera covers
+---@param top number
+---@param bottom number
+---@return wonderland.StyleBuilder
+local function railStyle(ctx, width, height, left, top, bottom)
+	return sty():column():size(width, height):offset(0, 0):z(70):pad(top + ctx:px(6), 0, bottom + ctx:px(6), left):justify("space-between"):align("center"):bg(ctx:color("bar"))
+end
+
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return { cell: wonderland.StyleBuilder, pill: wonderland.StyleBuilder, hover: wonderland.StyleBuilder, active: wonderland.StyleBuilder, activeHover: wonderland.StyleBuilder }
+local function railTabStyles(ctx, width, height)
+	---@param fill string
+	local function pill(fill)
+		return sty():row():size(width - ctx:px(12), math.min(height - ctx:px(4), ctx:px(PILL_HEIGHT))):align("center"):justify("center"):radius(ctx:radius("full")):bg(fill)
+	end
+	return {
+		cell = sty():row():size(width, height):align("center"):justify("center"), pill = pill(ctx:color("accent", 0)), hover = pill(ctx:color("hover")),
+		active = pill(ctx:color("accent", 0.16)), activeHover = pill(ctx:color("accent", 0.22))
+	}
+end
+
+--- The same tabs beside the page, for a phone on its side: icons only, as tall as the window.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.Element
+function mobileNav.rail(app, ctx, width, height)
+	local theme = app.services.appearance.theme
+	local left = metrics.sides()
+	local top, bottom = metrics.insets()
+	local rail = div():style(cache.of(ctx, railStyle, "mobileNavRail", width, height, left, top, bottom) --[[@as wonderland.StyleBuilder]]):blockPointer()
+	local cell = math.floor((height - top - bottom - ctx:px(12)) / #OWN_ITEMS)
+	local set = cache.of(ctx, railTabStyles, "mobileNavRailTab", width - left, cell)
+	local active, size = activeTab(app), theme:px(ICON_SIZE)
+	for at, item in ipairs(OWN_ITEMS) do
+		local isActive = at == active
+		local colour = theme:color(isActive and "accent" or "muted")
+		local mark
+		if item.kind == "more" then
+			moreState.size, moreState.colour = size, colour
+			mark = div():style(moreBox(size)):canvas(drawMore)
+		else
+			mark = ui.icon(ctx, { name = item.icon, size = size, colour = colour })
+		end
+		local action = item.kind == "search" and app.navigator.page.kind == "search" and FOCUS_SEARCH or item.message
+		rail:children(div():style(set.cell):onClick(action):children(
+			ui.ripple(div():style(isActive and set.active or set.pill):hover(isActive and set.activeHover or set.hover):clip():onClick(action):children(mark), item.key, colour)
+		))
+	end
+	return rail
+end
+
+--- Where the middle of its More tab is, from the top.
+---@param ctx beat.ui.Context
+---@param height number
+---@return number
+function mobileNav.railMore(ctx, height)
+	local top, bottom = metrics.insets()
+	local pad = ctx:px(6)
+	return height - bottom - pad - math.floor((height - top - bottom - pad * 2) / #OWN_ITEMS / 2)
+end
+
 ---@class beat.components.chrome.MobileNavBuild
 ---@field app beat.App
 ---@field ctx beat.ui.Context

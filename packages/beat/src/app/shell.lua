@@ -326,10 +326,11 @@ end
 ---@param bodyHeight number
 ---@param pad number
 ---@param top number # Room above the first of the content: none under a pinned header, which has its own
+---@param right number? # And what the system covers beside it
 ---@return wonderland.StyleBuilder
-local function pageBodyStyle(ctx, bodyHeight, pad, top)
+local function pageBodyStyle(ctx, bodyHeight, pad, top, right)
 	return scrollBar.style(ctx.theme --[[@as beat.Theme]], sty()
-		:column():wrel(1.0):h(bodyHeight):pad(top, pad, metrics.pageEnd(ctx.theme), pad):gap(ctx:space(18)), 8, 40)
+		:column():wrel(1.0):h(bodyHeight):pad(top, pad + (right or 0), metrics.pageEnd(ctx.theme), pad):gap(ctx:space(18)), 8, 40)
 end
 
 --- The box a page's pinned header sits in: the page's own top margin above it and a gap below.
@@ -405,6 +406,14 @@ local function mainStyle(ctx, pageHeight, rightWidth, topInset)
 	return style
 end
 
+--- The player beside the tabs of a phone on its side.
+---@param ctx beat.ui.Context
+---@param width number
+---@param rail number
+---@param height number
+---@return wonderland.StyleBuilder
+local function railRowStyle(ctx, width, rail, height) return sty():row():w(width):h(height):pad(0, 0, 0, rail) end
+
 ---@param ctx beat.ui.Context
 ---@param pageHeight number
 ---@return wonderland.StyleBuilder
@@ -462,7 +471,16 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 	local rootBox = picture ~= nil and cache.of(uiCtx, pictureStyle, "shellPicture", picture.texture, width, height, picture.width, picture.height)
 		or cache.of(uiCtx, rootStyle, "shellRoot") --[[@as wonderland.StyleBuilder]]
 	local root = div():style(rootBox):children(frame)
-	if mobile then
+	if metrics.landscape(app, width) then
+		local rail = metrics.sidebarWidth(app, width)
+		if bar > 0 then
+			chromeProps.width, chromeProps.ui = width - rail, uiCtx
+			root:children(div():style(cache.of(uiCtx, railRowStyle, "shellRailRow", width, rail, uiCtx:px(64)) --[[@as wonderland.StyleBuilder]]):children(
+				playerBar.mobile(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]])
+			))
+		end
+		root:children(mobileNav.rail(app, uiCtx, rail, height))
+	elseif mobile then
 		if bar > 0 then
 			chromeProps.width, chromeProps.ui = width, uiCtx
 			root:children(playerBar.mobile(app, chromeProps --[[@as beat.components.chrome.PlayerBarProps]]))
@@ -579,6 +597,7 @@ function shell.view(app, window, isArranged)
 	local pageRoom = bodyHeight - gap * 2 - head
 	local pad = metrics.pad(app, width)
 	local scroll = pageScroll:offset(pageKey)
+	local isLandscape = metrics.landscape(app, width)
 
 	local motion = app.services.motion
 	---@type wonderland.StyleBuilder?
@@ -595,7 +614,7 @@ function shell.view(app, window, isArranged)
 	-- resize or a page that scrolls asks for the same one again. A page with a pinned header gives
 	-- that header the top of the box, and only what is under it scrolls.
 	local headerBox = header ~= nil and metrics.headerBox(app, headerHeight) or 0
-	local bodyStyle = cache.of(uiCtx, pageBodyStyle, "shellPageBody", pageRoom - headerBox, pad, header ~= nil and 0 or theme:space(20)) --[[@as wonderland.StyleBuilder]]
+	local bodyStyle = cache.of(uiCtx, pageBodyStyle, "shellPageBody", pageRoom - headerBox, pad, header ~= nil and 0 or theme:space(20), isLandscape and select(2, metrics.sides()) or 0) --[[@as wonderland.StyleBuilder]]
 
 	local pageBody = scrollBar.draw(theme, div():style(bodyStyle):scroll(scroll):onScroll(send.scroll)):children(content)
 	if header ~= nil then
@@ -617,7 +636,7 @@ function shell.view(app, window, isArranged)
 
 	-- The rail is the one part of the content box that moves: its width eases while it opens or
 	-- closes, and the page takes what is left, so both follow the same number every frame.
-	local side = mobile and 0 or sidebar.width(app, width)
+	local side = isLandscape and metrics.sidebarWidth(app, width) or mobile and 0 or sidebar.width(app, width)
 	local rightWidth = width - side
 	local topInset = mobile and metrics.topbarInset(app, width) or 0
 	local mainBox = cache.of(uiCtx, mainStyle, "shellMain", pageHeight, rightWidth, topInset) --[[@as wonderland.StyleBuilder]]
@@ -642,7 +661,10 @@ function shell.view(app, window, isArranged)
 
 	local frameBox = cache.of(uiCtx, frameStyle, "shellFrame", pageHeight) --[[@as wonderland.StyleBuilder]]
 	local frame = div():style(frameBox)
-	if not mobile then
+	if isLandscape then
+		-- The tabs are drawn beside all of it, so they are as tall as the window.
+		frame:children(div():style(cache.of(uiCtx, sheetBoxStyle, "shellRailRoom", side, pageHeight) --[[@as wonderland.StyleBuilder]]))
+	elseif not mobile then
 		chromeProps.width, chromeProps.height, chromeProps.ui, chromeProps.side = width, pageHeight, uiCtx, side
 		frame:children(sidebar.view(app, chromeProps --[[@as beat.components.chrome.SidebarProps]]))
 	end

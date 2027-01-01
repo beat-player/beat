@@ -429,7 +429,11 @@ local function build(app, page, window, only, width, hasHeading)
 	-- widened to the promise this page makes: the smart lists read as a row, not a column.
 	local gap = theme:space(16)
 	local columns = metrics.gridColumns(app, content)
-	columns = mobile and math.min(2, columns) or math.max(4, columns)
+	if metrics.landscape(app, window.width) then
+		columns = math.max(2, math.min(5, math.floor((content + gap) / (theme:px(120) + gap))))
+	else
+		columns = mobile and math.min(2, columns) or math.max(4, columns)
+	end
 	local tileWidth = math.max(theme:px(120), math.floor((content - gap * (columns - 1)) / columns))
 	newTileProps.width, newTileProps.mobile, newTileProps.ui = tileWidth, mobile, ctx
 	local tileHeight = tile.height(app, newTileProps)

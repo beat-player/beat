@@ -6,6 +6,7 @@
 -- clicked.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local metrics = require("beat.app.components.helpers.metrics")
 local dialog = require("beat.app.components.dialog")
 local slider = require("beat.app.components.slider")
 local popup = require("beat.app.components.popup")
@@ -531,7 +532,11 @@ function equalizer.view(app, overlay, window)
 	local service = app.services.equalizer
 	local state = overlay.state
 	local sheet = ctx.mobile
-	local body = dialog.new(app, window, 600, true)
+	local panel = dialog.new(app, window, 600, true)
+	-- On a phone on its side the faders are beside the rest: they can't be scrolled, as they are what a finger moves.
+	local isLandscape = metrics.landscape(app, window.width)
+	local gutter = theme:px(20)
+	local body = isLandscape and panel:part(math.floor((panel.inner - gutter) * 0.54)) or panel
 	local content = body.inner
 	if not service:isOn() then
 		local tall = theme:px(38)
@@ -541,6 +546,9 @@ function equalizer.view(app, overlay, window)
 	-- The stage: the curve, and a column over each band that is dragged up and down.
 	local stageHeight = theme:px(window.height < theme:px(600) and 120 or (sheet and 220 or 190))
 	local thumb = theme:px(sheet and 22 or 16)
+	if isLandscape then
+		stageHeight = math.max(theme:px(120), math.min(theme:px(260), window.height - (metrics.insets()) - metrics.bottomCover() - theme:px(24 * 2 + 32 + 16 * 2 + 8) - theme:type("sm") * 2 - body.height))
+	end
 	local kept = stageStyles(theme, service, content, stageHeight, thumb)
 	local gains = service:gains()
 	kept.stage.values, kept.stage.gains = service:curve(), gains
@@ -561,9 +569,15 @@ function equalizer.view(app, overlay, window)
 	body:add(div():style(kept.box):clip():canvas(kept.stage.draw):children(columns), stageHeight)
 	body:add(div():style(kept.labels):children(labels), kept.labelsHeight)
 
+	local faderPart = body
+	if isLandscape then
+		body = panel:part(panel.inner - gutter - content)
+		content = body.inner
+	end
+
 	-- The presets wrap in rows of equal chips, and the last chip saves the bands as a new one.
 	local presets = service:presets()
-	local chipHeight = theme:px(sheet and 38 or 34)
+	local chipHeight = theme:px(isLandscape and 34 or sheet and 38 or 34)
 	local chipGap = theme:px(8)
 	local perRow = math.max(3, math.min(5, math.floor((content + chipGap) / (theme:px(100) + chipGap))))
 	local chipWidth = math.floor((content - chipGap * (perRow - 1)) / perRow)
@@ -683,7 +697,8 @@ function equalizer.view(app, overlay, window)
 		)
 	end
 
-	return body:view({ title = "Equalizer", closable = true, z = 130 })
+	if isLandscape then panel:beside(faderPart, body) end
+	return panel:view({ title = "Equalizer", closable = true, z = 130 })
 end
 
 return equalizer

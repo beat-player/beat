@@ -1157,6 +1157,7 @@ function App:tick(now, window)
 	end
 
 	if #self.leaving > 0 and self:sweepLeaving() then changed = true end
+	if platform.isTurning(now) then changed = true end
 	if self.keyNav.awaited ~= nil and self.keyNav:settle(changed or self.services.scroll.animating) then changed = true end
 	local held = self.held
 	if held ~= nil then
@@ -1205,7 +1206,7 @@ end
 ---@return wonderland.Element
 function App:view(window, assets)
 	self.window = window
-	if platform.followWindow(window) then self.services.appearance:screenChanged() end
+	if platform.followWindow(window, wonderland.time.now()) then self.services.appearance:screenChanged() end
 	self:setIcon(window)
 	self:setGlass(window)
 	self:takeMediaKeys(window)
