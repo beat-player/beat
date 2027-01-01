@@ -88,7 +88,7 @@ keymap.templates = {
 		id = "beat", name = "beat", about = "Few keys alone, so a slip does nothing. The rest is with Ctrl.",
 		keys = {
 			togglePlay = { "space" }, next = { "ctrl+right" }, previous = { "ctrl+left" }, seekBack = { "shift+left" }, seekOn = { "shift+right" },
-			seekFarBack = { "ctrl+shift+left" }, seekFarOn = { "ctrl+shift+right" }, volumeUp = { "ctrl+up" }, volumeDown = { "ctrl+down" }, mute = { "ctrl+m" },
+			seekFarBack = { "ctrl+shift+left" }, seekFarOn = { "ctrl+shift+right" }, volumeUp = { "ctrl+up" }, volumeDown = { "ctrl+down" }, mute = { IS_MAC and "ctrl+shift+m" or "ctrl+m" }, -- Cmd+M is for the window on a Mac
 			shuffle = { "ctrl+s" }, ["repeat"] = { "ctrl+r" },
 			home = { "ctrl+1" }, library = { "ctrl+2" }, playlists = { "ctrl+3" }, folders = { "ctrl+4" }, nowPlaying = { "ctrl+5" }, queue = { "ctrl+6" }, equalizer = { "ctrl+7" }, skins = { "ctrl+8" },
 			settings = { "ctrl+," }, search = { "ctrl+f", "/" }, back = { "alt+left" }, forward = { "alt+right" }, sidebar = { "ctrl+b" }, keys = { "f1", "?" },

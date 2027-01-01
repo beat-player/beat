@@ -75,7 +75,7 @@ typedef struct script_api {
 
 static script_api A;
 
-enum { RECT, QUAD, COVER };
+enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER };
 enum { BANDS = 48, SPECTRUM = 256, WAVE = 512, MOST_SHAPES = 16384, MOST_TEXT = 256, SAID = 2048 };
 
 typedef struct script_shape {
@@ -260,7 +260,7 @@ static void rect(double x, double y, double w, double h, uint32_t c, double radi
 	if (w < 0) { x += w; w = -w; }
 	if (h < 0) { y += h; h = -h; }
 	if (f == NULL || w == 0 || h == 0 || x >= f->right || y >= f->bottom || x + w <= f->left || y + h <= f->top) return;
-	made = shape(RECT, c);
+	made = shape(SHAPE_RECT, c);
 	if (made == NULL) return;
 	made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
 	if (radius > w / 2) radius = w / 2;
@@ -303,7 +303,7 @@ static void polygon(double (*p)[2], int count, uint32_t c) {
 	for (i = 1; i + 1 < count; i += 2) {
 		int last = i + 2 < count ? i + 2 : i + 1, k;
 		int corners[4];
-		script_shape* made = shape(QUAD, c);
+		script_shape* made = shape(SHAPE_QUAD, c);
 		if (made == NULL) return;
 		corners[0] = 0, corners[1] = i, corners[2] = i + 1, corners[3] = last;
 		for (k = 0; k < 4; k++) made->at[k * 2] = (float)from[corners[k]][0], made->at[k * 2 + 1] = (float)from[corners[k]][1];
@@ -452,7 +452,7 @@ static int l_cover(lua_State* L) {
 	script_shape* made;
 	A.pushboolean(L, f != NULL && f->hasCover);
 	if (f == NULL || !f->hasCover || w <= 0 || h <= 0) return 1;
-	made = shape(COVER, 0xffffffffu);
+	made = shape(SHAPE_COVER, 0xffffffffu);
 	if (made != NULL) made->at[0] = (float)x, made->at[1] = (float)y, made->at[2] = (float)w, made->at[3] = (float)h;
 	return 1;
 }

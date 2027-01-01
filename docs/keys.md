@@ -21,7 +21,7 @@ Until there is a ring, Left and Right go five seconds back and on in the song.
 **Settings, Keyboard** has keys for everything else. Start with a template: beat's own, or those of a player you already know.
 Then change any of them by clicking it and pressing another key. Backspace leaves it without one. Each template keeps its own changes.
 
-On a Mac, Ctrl is Cmd.
+On a Mac, Ctrl is Cmd, and beat's own key for mute is Cmd+Shift+M.
 
 | | beat | Spotify | YouTube Music | Winamp | MusicBee | Vim |
 | --- | --- | --- | --- | --- | --- | --- |
