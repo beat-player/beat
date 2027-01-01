@@ -121,7 +121,15 @@ local function applyScroll(self, message)
 	end
 
 	local to = tonumber(message.to)
-	if to ~= nil then
+	if to ~= nil and message.glide then
+		-- Said by a key: where it is going, and it gets there the way a wheel does.
+		self.offsets[key], self.targets[key] = offset, clampScroll(to)
+		if not self.animating then
+			self.velocities[key] = START_KICK * STIFFNESS * (self.targets[key] - offset)
+			self.lastAt, self.animating = time.now(), true
+		end
+		return
+	elseif to ~= nil then
 		-- A bar dragged is already where the pointer put it: chasing it would make the thumb lag
 		-- the hand moving it.
 		offset = clampScroll(to)

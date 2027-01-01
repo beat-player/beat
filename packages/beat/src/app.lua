@@ -31,6 +31,7 @@ local platform = require("beat.platform")
 local windowFrame = require("beat.app.services.system.window_frame")
 local Theme = require("beat.app.services.appearance.theme")
 local logo = require("beat.app.logo")
+local KeyNav = require("beat.app.key_nav")
 
 -- Beat's own plugins, by module name under `beat.plugins`. Each registers the services, pages and
 -- overlays of one feature; outside plugins are loaded after them, from the config directory's
@@ -191,6 +192,7 @@ end
 ---@class beat.App: wonderland.App
 ---@field window (wonderland.RenderWindow & beat.WindowCalls)?
 ---@field assets wonderland.Assets?
+---@field keyNav beat.KeyNav # The ring that keys move, and the labels
 ---@field glass boolean? # Whether the window was last asked to be see-through
 ---@field darkTitle boolean? # And its title bar dark
 ---@field navigator beat.Navigator # The page showing and the pages back and forward of it
@@ -569,6 +571,7 @@ function App:init(opts)
 
 	self.overlays, self.leaving, self.held = {}, {}, nil
 	self.navigator = Navigator.new(self)
+	self.keyNav = KeyNav.new(self)
 
 	-- Until the cache from the last scan is in, the scan and the session wait rather than treating
 	-- the empty library as a library without songs.
@@ -904,11 +907,31 @@ end
 -- the loop's two calls into the app are where such an error is caught.
 local dispatch, handle = App.dispatch, App.handle
 
+--- The keys that go around a field come before the field does.
+---@param self beat.App
+---@param event winit.Event
+---@param handler winit.EventManager
+---@return beat.AnyMessage?
+local function dispatchKeys(self, event, handler)
+	local keyNav = self.keyNav
+	if keyNav ~= nil then
+		if event.name == "keyPress" then
+			if keyNav:before(event) then
+				handler:setMode("wait")
+				return nil
+			end
+		elseif event.name == "mousePress" then
+			keyNav:pressed()
+		end
+	end
+	return dispatch(self, event, handler)
+end
+
 ---@param event winit.Event
 ---@param handler winit.EventManager
 ---@return beat.AnyMessage?
 function App:dispatch(event, handler)
-	local ok, message = xpcall(dispatch, examine, self, event, handler)
+	local ok, message = xpcall(dispatchKeys, examine, self, event, handler)
 	if ok then return message end
 	recover(self, message --[[@as beat.Failure]])
 	return nil
@@ -1031,6 +1054,7 @@ function App:event(event, handler)
 			local press = self.registry:overlay(top.name).key
 			if press ~= nil then message = press(self, top, event.key, event.modifiers) end
 		end
+		if message == nil and event.name == "keyPress" and self.keyNav:key(event) then return nil end
 		message = message or inputMessage(event, self.registry)
 		if message ~= nil then self:act(message) end
 		if name == "keyPress" then self:refresh() end
@@ -1133,6 +1157,7 @@ function App:tick(now, window)
 	end
 
 	if #self.leaving > 0 and self:sweepLeaving() then changed = true end
+	if self.keyNav.awaited ~= nil and self.keyNav:settle(changed or self.services.scroll.animating) then changed = true end
 	local held = self.held
 	if held ~= nil then
 		if not held(now) then self.held = nil end
@@ -1190,7 +1215,9 @@ function App:view(window, assets)
 	local assets = assets --[[@as wonderland.Assets]]
 	self.assets = assets
 	self.services.covers:use(assets)
-	return shell.view(self, window)
+	local screen = shell.view(self, window)
+	local keyNav = self.keyNav
+	return (keyNav.isShown or keyNav.hints ~= nil) and keyNav:over(screen) or screen
 end
 
 return App

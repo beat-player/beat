@@ -46,6 +46,7 @@ local settings = {}
 ---@field trackArtists boolean # Lists of tracks say who each one is by
 ---@field reduceMotion boolean
 ---@field minimizeToTray boolean # Minimizing sends the window to the tray instead of the taskbar
+---@field letterKeys boolean # Letters move around and press things, as in vim
 ---@field updateChannel "release"|"nightly"|nil # nil follows the build that is installed
 ---@field checkUpdates boolean # Look for a newer build once a launch
 ---@field lastfmSessionKey string
@@ -107,6 +108,7 @@ local DEFAULTS = {
 	compactLists = false,
 	reduceMotion = false,
 	minimizeToTray = false,
+	letterKeys = true,
 	-- Nothing is chosen at first, so a build follows its own line: a nightly keeps getting
 	-- nightlies and a release keeps getting releases until someone asks for the other one.
 	updateChannel = nil,
@@ -309,6 +311,7 @@ function settings.load(dir)
 		compactLists = data.compactLists == true,
 		reduceMotion = data.reduceMotion == true,
 		minimizeToTray = data.minimizeToTray == true,
+		letterKeys = data.letterKeys ~= false,
 		-- Only the two names mean anything; a file holding something else follows the build.
 		updateChannel = (data.updateChannel == "release" or data.updateChannel == "nightly") and data.updateChannel or nil,
 		checkUpdates = data.checkUpdates ~= false,

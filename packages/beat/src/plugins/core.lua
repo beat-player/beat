@@ -46,6 +46,7 @@ return beat.plugin({ name = "core", version = "1.0.0", author = "beat", descript
 	handle.overlay("theme_font", "beat.app.overlays.theme_font")
 	handle.overlay("theme_part", "beat.app.overlays.theme_part")
 	handle.overlay("menu", menu)
+	handle.overlay("keys", "beat.app.overlays.keys")
 	handle.overlay("menu_bar", "beat.app.overlays.menu_bar")
 	handle.overlay("mobile_menu", mobileMenu)
 	handle.overlay("confirm_leave", confirmLeave)

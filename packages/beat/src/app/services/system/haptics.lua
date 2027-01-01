@@ -85,6 +85,7 @@ local STRENGTH = {
 	reduceMotion = "tick",
 	batteryProfile = "tick",
 	minimizeToTray = "tick",
+	letterKeys = "tick",
 	updateChannel = "tick",
 	checkForUpdates = "tick",
 	checkUpdates = "tick",

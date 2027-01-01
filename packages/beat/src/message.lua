@@ -210,6 +210,7 @@
 ---@field key string
 ---@field max number?
 ---@field to number?
+---@field glide boolean? # Goes to `to` like a wheel does, rather than being there
 ---@field by number?
 ---@class beat.SidebarWidthMessage: beat.MessageFields
 ---@field const type "sidebarWidth"
@@ -343,6 +344,9 @@
 ---@field value beat.BatteryProfile
 ---@class beat.MinimizeToTrayMessage: beat.MessageFields
 ---@field const type "minimizeToTray"
+---@field value boolean
+---@class beat.LetterKeysMessage: beat.MessageFields
+---@field const type "letterKeys"
 ---@field value boolean
 ---@class beat.ThemeMessage: beat.MessageFields
 ---@field const type "theme"
@@ -788,6 +792,7 @@
 --- | beat.ReduceMotionMessage
 --- | beat.PauseForOtherAudioMessage
 --- | beat.MinimizeToTrayMessage
+--- | beat.LetterKeysMessage
 --- | beat.ThemeMessage
 --- | beat.AccentMessage
 --- | beat.ToggleViewMessage

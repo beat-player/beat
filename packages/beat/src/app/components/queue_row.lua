@@ -152,6 +152,7 @@ end
 ---@field drag beat.QueueDrag?
 ---@field swipe beat.QueueSwipe?
 ---@field removeMessage table? # What the remove button sends for this row
+---@field keys beat.KeyNav.Keys? # What the keyboard does with it, which has no use for the gestures of the list
 
 --- One row, in whatever state the overlay is in. The table is the overlay's and its fields are
 --- written again for each row, because the element is what outlives the call and the props do not.
@@ -203,6 +204,7 @@ function queueRow.view(props)
 
 	local row = div():style(style)
 	if hover ~= nil then row:hover(hover) end
+	if props.keys ~= nil then row:data(props.keys) end
 	return row:children(children)
 end
 

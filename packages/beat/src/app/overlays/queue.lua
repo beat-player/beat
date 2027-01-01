@@ -97,6 +97,26 @@ local function removeFor(index)
 	return message
 end
 
+-- What the keyboard does with each place, kept by it too.
+---@type table<number, beat.KeyNav.Keys>
+local rowKeys = {}
+
+---@param track beat.Track
+---@param index number
+---@return beat.KeyNav.Keys
+local function keysFor(track, index)
+	local keys = rowKeys[index]
+	if keys == nil then
+		---@param by number
+		---@return beat.QueueMoveMessage
+		local function move(by) return { type = "queueMove", from = index, to = math.max(1, index + by) } end
+		keys = { press = jumpFor(track) --[[@as beat.AnyMessage]], remove = removeFor(index) --[[@as beat.AnyMessage]], move = move }
+		rowKeys[index] = keys
+	end
+	keys.press = jumpFor(track) --[[@as beat.AnyMessage]]
+	return keys
+end
+
 --- Where a point in the list's box is in its content: a row's place and how far into it the point
 --- is, whatever the list is scrolled to.
 ---@param state beat.QueueState
@@ -529,6 +549,7 @@ function queuePanel.view(app, overlay, window)
 				props.track = track
 				props.index = at
 				props.removeMessage = removeFor(at)
+				props.keys = keysFor(track, at)
 				list[#list + 1] = queueRow.view(props)
 			end
 		end
@@ -539,7 +560,7 @@ function queuePanel.view(app, overlay, window)
 			if track ~= nil then
 				props.track = track
 				props.index = drag.index
-				props.drag = drag
+				props.drag, props.keys = drag, nil
 				list[#list + 1] = queueRow.view(props)
 			end
 		end

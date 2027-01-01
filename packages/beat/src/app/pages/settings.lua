@@ -81,6 +81,7 @@ local missingDescription = ""
 
 local CHOOSE_FOLDER = { type = "chooseFolder" }
 local RESCAN = { type = "rescan" }
+local SHOW_KEYS = { type = "open", overlay = "keys" }
 ---@type beat.NavigateMessage
 local OPEN_THEMES = { type = "navigate", page = { kind = "themes" } }
 ---@type beat.EditSkinMessage
@@ -299,6 +300,21 @@ local function buildPage()
 					trayWidth,
 					theme:px(26)
 				)
+			},
+			width = column
+		})
+	end
+
+	local keyboardGroup, keyboardHeight
+	if not ctx.mobile then
+		local lettersButton, lettersWidth = settingsList.toggle(app, { on = values.letterKeys, onClick = { type = "letterKeys", value = not values.letterKeys } })
+		local keysWidth = theme:px(72)
+		keyboardGroup, keyboardHeight = settingsList.group(app, {
+			title = "Keyboard",
+			rows = {
+				settingsList.rowAt(app, rowSlot(40), column, "Keys for everything", "Tab and the arrows go around, Enter presses",
+					ui.button(ctx, { label = "Show", onClick = SHOW_KEYS, height = theme:px(32), width = keysWidth }), keysWidth, theme:px(32)),
+				settingsList.rowAt(app, rowSlot(41), column, "Letter keys", "h j k l, f for labels, g and G, like in vim", lettersButton, lettersWidth, theme:px(26))
 			},
 			width = column
 		})
@@ -747,6 +763,10 @@ local function buildPage()
 		groupElements[#groupElements + 1] = windowGroup
 		groupHeights[#groupHeights + 1] = windowHeight
 	end
+	if keyboardGroup ~= nil then
+		groupElements[#groupElements + 1] = keyboardGroup
+		groupHeights[#groupHeights + 1] = keyboardHeight
+	end
 	groupElements[#groupElements + 1] = library
 	groupHeights[#groupHeights + 1] = libraryHeight
 	groupElements[#groupElements + 1] = audio
@@ -792,7 +812,7 @@ end
 -- page built for the last one instead of making its two hundred elements and their props again.
 local VERSION_KEYS = {
 	"app", "theme", "mix", "width", "content", "mobile", "tray", "files", "album", "chosen", "reduceMotion",
-	"minimizeToTray", "root", "isMuted", "volume", "pauseForOtherAudio", "batteryProfile",
+	"minimizeToTray", "letterKeys", "root", "isMuted", "volume", "pauseForOtherAudio", "batteryProfile",
 	"lastfmEnabled", "checkUpdates", "skipped", "errors", "lastfmConnected", "lastfmAuthorizing",
 	"lastfmStatus", "backupStatus", "includePlugins", "channel", "updateStatus", "updateProgress",
 	"updateOffer", "updateError", "ripple", "privacyMeasured"
@@ -819,6 +839,7 @@ function settings.view(app, page, window)
 	probe.mobile, probe.tray = app:ui(window).mobile, window.setTray ~= nil
 	probe.files, probe.album, probe.chosen = appearance.files, appearance.albumColour, values.theme
 	probe.reduceMotion, probe.minimizeToTray, probe.root = values.reduceMotion, values.minimizeToTray, values.root
+	probe.letterKeys = values.letterKeys
 	probe.isMuted, probe.volume, probe.pauseForOtherAudio = values.isMuted, values.volume, values.pauseForOtherAudio
 	probe.batteryProfile, probe.lastfmEnabled, probe.checkUpdates = values.batteryProfile, values.lastfmEnabled, values.checkUpdates
 	probe.skipped, probe.errors = app.services.scan.skipped, app.services.scan.errors

@@ -277,7 +277,19 @@ is required and must not be one the plugin has already used.
 ### `handle.key(key, message)`
 
 Sends a message when a key is pressed and no text field has the keyboard: `"v"`, or `"ctrl+m"` for one held
-with Ctrl. Beat's own keys cannot be taken, and neither can one that another plugin has.
+with Ctrl. Beat's own keys cannot be taken, and neither can one that another plugin has. A [letter key](keys.md) is
+yours if you ask for it, but people who know vim will miss it.
+
+What your page or panel has to click is reached with the keyboard without you doing anything. Something that only
+listens to `onMouseDown`, as a list with rows to drag does, says what the keys do with its `data`:
+
+```lua
+div():data({
+	press = { type = "jumpTrack", trackId = track.id },           -- Enter
+	remove = { type = "queueRemove", index = index },             -- x or Delete
+	move = function(by) return { type = "queueMove", from = index, to = index + by } end -- J and K
+})
+```
 
 ```lua
 handle.key("v", { type = "my-plugin:listen", custom = true })

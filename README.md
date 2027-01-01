@@ -70,6 +70,11 @@ Flatpak: `flatpak install --user beat-linux-x86-64.flatpak`. It updates by insta
 | `/`                 | Search              |
 | `Ctrl` + `,`        | Settings            |
 | `Ctrl` + `O`        | Choose a folder     |
+| Arrows, `Tab`, `Enter` | Go around and press |
+| `h` `j` `k` `l`, `f` | The same, as in vim |
+| `?`                 | All the others      |
+
+Everything can be done without a mouse: see [docs/keys.md](docs/keys.md).
 
 ## Performance
 
