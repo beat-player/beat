@@ -117,6 +117,7 @@ end
 ---@field albumAccent beat.AlbumAccentService
 ---@field backdrop beat.BackdropService
 ---@field appearance beat.AppearanceService
+---@field themeInstall beat.ThemeInstallService
 ---@field backup beat.BackupService
 ---@field skinIcons beat.SkinIconsService
 ---@field collections beat.CollectionsService
@@ -941,9 +942,8 @@ local function setFileDrag(app, dragging)
 	app:refresh()
 end
 
---- Files dropped on the window. A folder builds a library wherever it is dropped, and a backup is
---- a zip, and nothing else beat takes is: it is offered for restoring, and the backup service says
---- so when the zip is not one of its own. Anything else is the page's to take.
+--- Files dropped on the window. A folder builds a library wherever it is dropped, a backup is offered
+--- for restoring, and skins are added. Anything else is the page's to take.
 ---@param app beat.App
 ---@param paths string[]
 local function dropFiles(app, paths)
@@ -953,16 +953,23 @@ local function dropFiles(app, paths)
 			return
 		end
 	end
+	local hasSkin = false
 	for _, path in ipairs(paths) do
-		if path:sub(-4):lower() == ".zip" and fs.isfile(path) then
-			app:act({ type = "backupOpen", path = path })
-			return
+		if fs.isfile(path) and app.services.themeInstall:isSkinFile(path) then
+			-- Both are a zip. One that is neither is for the backup service to say so.
+			if path:sub(-4):lower() == ".zip" and not require("beat.app.services.appearance.skin_archive").isSkin(path) then
+				app:act({ type = "backupOpen", path = path })
+				return
+			end
+			app:act({ type = "themeImport", path = path })
+			hasSkin = true
 		end
 	end
+	if hasSkin then return end
 	local page = app.navigator.page
 	local surface = app.registry:page(page.kind)
 	if surface.drop ~= nil and surface.drop(app, page, paths) then return end
-	app:act({ type = "toast", text = "Drop a folder to build a library", tone = "error" })
+	app:act({ type = "toast", text = "Drop a folder of music, or a skin", tone = "error" })
 end
 
 --- What the window's own events mean to the app, as messages: the app decides nothing here.

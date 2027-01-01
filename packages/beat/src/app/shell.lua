@@ -39,6 +39,9 @@ local OPEN_SETTINGS = { type = "navigate", page = { kind = "settings" } }
 local transitionCache = {}
 local TRANSITION_STEPS = 16
 
+---@type beat.DropHint
+local DROP_HINT = { icon = "add", title = "Drop it here", copy = "A skin, or a folder of music" }
+
 -- The performance overlay's surface is drawn without being opened, so it is handed the state it
 -- would have had: one table for every frame, rather than one made to be thrown away.
 ---@type beat.OverlayInstance
@@ -663,9 +666,9 @@ function shell.view(app, window, isArranged)
 	local toastLayer = toasts.view(app, toastProps --[[@as { window: wonderland.RenderWindow }]])
 	if toastLayer ~= nil then root:children(toastLayer) end
 
-	-- What a file drag over the window is about to do on the page showing: only pages that act on
-	-- a drop draw the full-page overlay.
-	local drop = app.fileDrag and surface.dropHint ~= nil and surface.dropHint(app, page) or nil
+	-- What a file drag over the window is about to do: what the page showing does with it, or what
+	-- can be dropped anywhere.
+	local drop = app.fileDrag and (surface.dropHint ~= nil and surface.dropHint(app, page) or DROP_HINT) or nil
 	if drop ~= nil then
 		local dropBox = cache.of(uiCtx, dropOverlayStyle, "shellFileDropOverlay")
 		local dropFrame = cache.of(uiCtx, dropFrameStyle, "shellFileDropFrame")

@@ -3,7 +3,7 @@
 local threading = require("threading")
 local beat = require("beat")
 
-return beat.plugin({ name = "winamp", version = "1.0.0", author = "beat", description = "Adds classic Winamp skins, .wsz files, on the Skins page", requires = { core = "^1.0.0" }, setup = function(handle)
+return beat.plugin({ name = "winamp", version = "1.0.0", author = "beat", description = "Lets you add classic Winamp skins, .wsz files", requires = { core = "^1.0.0" }, setup = function(handle)
 	handle.service("winamp:skins", {
 		needs = { "themeInstall", "settingsValues" },
 		---@param deps { themeInstall: beat.ThemeInstallService, settingsValues: beat.Settings }

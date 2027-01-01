@@ -267,7 +267,7 @@ test.it("follows a theme file as it is saved", function()
 	local ThemeInstall = require("beat.app.services.appearance.theme_install")
 	local said = ""
 	local asked = {} --[[@as beat.HttpRequest]]
-	local app = { act = function(_, message) assert((on --[[@as table<string, fun(self: beat.AppearanceService, message: beat.AnyMessage)>]])[message.type])(service, message) end } --[[@as unknown]]
+	local app = { overlay = function() end, act = function(_, message) assert((on --[[@as table<string, fun(self: beat.AppearanceService, message: beat.AnyMessage)>]])[message.type])(service, message) end } --[[@as unknown]]
 	local http = { active = {}, queue = {}, new = function() end, request = function(_, request) asked = request end } --[[@as unknown]]
 	local install = ThemeInstall.new({
 		app = app --[[@as beat.App]],

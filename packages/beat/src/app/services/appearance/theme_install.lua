@@ -43,6 +43,7 @@ local PICTURES = { "png", "jpg", "jpeg", "bmp", "gif", "tga" }
 ---@field window fun(): winit.Window?
 ---@field pick beat.FolderPick?
 ---@field formats table<string, beat.SkinFormat> # Skins of other apps that are turned into beat's, by how their files end
+---@field waiting string[] # Files of skins to add once the one that is being opened is
 ---@field sharing beat.ThemeFile? # The skin a folder is being chosen for
 ---@field worker { handle: threading.Handle, isPacking: boolean, temporary: string? }? # A skin that is being zipped or opened
 ---@field isPicture boolean? # Whether that is for a picture
@@ -60,7 +61,8 @@ function ThemeInstall.new(deps)
 		http = deps.http,
 		toasts = deps.toasts,
 		window = deps.window,
-		formats = {}
+		formats = {},
+		waiting = {}
 	}, ThemeInstall)
 end
 
@@ -88,8 +90,18 @@ function ThemeInstall:add(from, bytes)
 		return
 	end
 	self.appearance:readFiles()
-	self.app:act({ type = "theme", name = made.id })
-	self.toasts:show("Added " .. made.name, "info")
+	self:putOn(made.id, made.name)
+end
+
+--- Switches to a skin that was added.
+---@param id string
+---@param name string
+function ThemeInstall:putOn(id, name)
+	-- The editor has the layouts of the skin it was opened on, and would write them into this one.
+	local editor = self.app:overlay("skin_editor")
+	if editor ~= nil then self.app:close(editor) end
+	self.app:act({ type = "theme", name = id })
+	self.toasts:show("Added " .. name, "info")
 end
 
 --- How the name of a file, or of an address, ends.
@@ -161,11 +173,10 @@ function ThemeInstall:finish()
 	else
 		self.appearance:readFiles()
 		local file = self.appearance:fileFor("file:" .. made:gsub("%.json$", ""))
-		if file ~= nil then
-			self.app:act({ type = "theme", name = file.id })
-			self.toasts:show("Added " .. file.name, "info")
-		end
+		if file ~= nil then self:putOn(file.id, file.name) end
 	end
+	local following = table.remove(self.waiting, 1)
+	if following ~= nil then self:importFile(following) end
 	return true
 end
 
@@ -201,7 +212,10 @@ function ThemeInstall:importFile(file)
 		self.toasts:show("Couldn't read " .. path.basename(file), "error")
 		return
 	end
-	if bytes:sub(1, 2) == "PK" then return self:unpack(file, file) end
+	if bytes:sub(1, 2) == "PK" then
+		if self.worker ~= nil then self.waiting[#self.waiting + 1] = file else self:unpack(file, file) end
+		return
+	end
 	self:add(file, bytes)
 end
 

@@ -149,6 +149,22 @@ local function sizeOf(bytes)
 	return count, total
 end
 
+-- How much of the end of a zip is looked at for what is in it: the list of its files is there.
+local LIST_BYTES = 256 * 1024
+
+--- Whether a zip is a skin, without opening it. A backup is one too, and can have skins in it.
+---@param from string
+---@return boolean
+function skinArchive.isSkin(from)
+	local file = io.open(from, "rb")
+	if file == nil then return false end
+	local size = file:seek("end") or 0
+	file:seek("set", math.max(0, size - LIST_BYTES))
+	local list = file:read("*a") or ""
+	file:close()
+	return list:find(MANIFEST, 1, true) ~= nil and list:find("beat-backup.json", 1, true) == nil
+end
+
 --- Reads all that is in a zip, unless it comes to more than a skin does.
 ---@param from string
 ---@return table<string, { content: string? }>? entries # By where each is in it

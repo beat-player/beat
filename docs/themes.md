@@ -13,7 +13,7 @@ skin's file as you go. The skins beat comes with stay as they are: editing one m
 has its own list of what can be changed on that page.
 
 To add one someone else made, paste a link to its `.zip` or `.json` file on the Skins page (a GitHub link to the file
-works), choose a file, or drop one on the page. beat puts it in the folder above and switches to it.
+works), choose a file there, or drop one anywhere on the window. beat puts it in the folder above and switches to it.
 
 On a computer, classic Winamp skins (`.wsz`) can be added the same way. Each becomes a skin of beat's that you can edit.
 The Winamp plugin's settings say how the next one looks: large, small, or redrawn in beat's own shapes with the skin's

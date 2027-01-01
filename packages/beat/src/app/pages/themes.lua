@@ -109,17 +109,13 @@ local THEME_DROP = { icon = "add", title = "Drop a skin or a picture", copy = "A
 ---@return beat.DropHint
 function themes.dropHint() return THEME_DROP end
 
---- A theme file dropped on this page is added to the themes folder.
+--- A picture dropped on this page goes behind the window. Skins are taken everywhere, before a page is asked.
 ---@param app beat.App
 ---@param _page beat.PageInstance
 ---@param paths string[]
 ---@return boolean
 function themes.drop(app, _page, paths)
 	for _, path in ipairs(paths) do
-		if fs.isfile(path) and app.services.themeInstall:isSkinFile(path) then
-			app:act({ type = "themeImport", path = path })
-			return true
-		end
 		if fs.isfile(path) and ThemeInstall.isPictureFile(path) then
 			app:act({ type = "pictureImport", path = path })
 			return true

@@ -44,7 +44,7 @@ function settings.view(app, ctx)
 	})
 	return div():style(sty():column():w(ctx.width):h(row * 2 + theme:px(GAP)):gap(theme:px(GAP))):children(
 		line("How the next one looks", looks),
-		line("Add a .wsz, or drop it on the Skins page", ui.button(app:ui(app.window or { width = ctx.width, height = ctx.width }), { label = "Choose file", onClick = PICK, width = wide, height = theme:px(32) }))
+		line("Add a .wsz, or drop it on the window", ui.button(app:ui(app.window or { width = ctx.width, height = ctx.width }), { label = "Choose file", onClick = PICK, width = wide, height = theme:px(32) }))
 	)
 end
 
