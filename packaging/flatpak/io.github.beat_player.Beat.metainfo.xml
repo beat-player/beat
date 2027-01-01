@@ -15,7 +15,7 @@
     </p>
     <ul>
       <li>Albums, artists, playlists and tags, with smart playlists made from tags</li>
-      <li>A five-band equalizer and a live spectrum</li>
+      <li>A ten-band equalizer and a live spectrum</li>
       <li>Last.fm scrobbling</li>
       <li>Plugins written in Lua</li>
     </ul>
