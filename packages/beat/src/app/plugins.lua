@@ -19,7 +19,8 @@ local OPTIONAL = {
 	musicbrainz = true,
 	debug = true,
 	voice = true,
-	discord = true
+	discord = true,
+	winamp = true
 }
 
 --- Whether a built-in plugin can be switched off.

@@ -23,8 +23,8 @@
 - **Tiny.** One 4 MB executable. No runtime, no browser.
 - **Fast scans.** Covers and tracks show up while the library is still scanning, even on network drives.
 - **Tags and smart playlists.** Tag tracks, build playlists from rules, or add tracks by hand.
-- **Five-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
-- **Make it yours.** Change every color, or make them all from the cover that's playing. A theme is one small file. See [docs/themes.md](docs/themes.md).
+- **Ten-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
+- **Make it yours.** Change every color, or make them all from the cover that's playing. A skin is one small file, and classic Winamp skins (`.wsz`) work too. See [docs/themes.md](docs/themes.md).
 - **MusicBrainz matching.** Right-click an album or track to fill in its tags and cover, and see every change before it is written.
 - **Last.fm scrobbling.**
 - **Voice control.** Press `V` and say what you want to hear, or turn on "Hey beat". It runs on your device and nothing you say leaves it. English only, not on iOS.

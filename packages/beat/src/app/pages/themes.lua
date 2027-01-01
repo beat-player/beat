@@ -125,7 +125,7 @@ function themes.drop(app, _page, paths)
 			return true
 		end
 	end
-	app:act({ type = "toast", text = "Drop a skin, a .zip or a .json, or a picture", tone = "error" })
+	app:act({ type = "toast", text = "Drop a skin, a ." .. table.concat(app.services.themeInstall:extensions(), " or .") .. ", or a picture", tone = "error" })
 	return true
 end
 
