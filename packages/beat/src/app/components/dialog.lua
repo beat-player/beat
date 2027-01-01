@@ -260,10 +260,11 @@ function Dialog:view(props)
 		local layout = self.app.layoutPlugin
 		local focused = platform.keyboard > 0 and layout ~= nil and layout.getFocusedId ~= nil and layout:getFocusedId(self.window) or nil
 		local field = focused ~= nil and self.fields[focused] or nil
-		if field == nil then
+		local drawing = self.app.drawing
+		if field == nil or drawing == nil then
 			typedIn = nil
-		elseif typedIn ~= focused or opened.typed ~= self.app.drawing then
-			typedIn, opened.typed = focused, self.app.drawing
+		elseif typedIn ~= focused or opened.typed ~= drawing then
+			typedIn, opened.typed = focused, drawing
 			local top, seen = field - theme:px(GAP), self.height - theme:px(GAP) - over
 			local offset = scroll:offset(name)
 			if top < offset or top + theme:px(FIELD_HEIGHT) > offset + seen then

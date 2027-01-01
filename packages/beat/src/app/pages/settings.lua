@@ -441,15 +441,14 @@ local function buildPage()
 	end
 	groups[#groups + 1] = { id = "audio", title = "Audio", icon = "volume", rows = audioRows, summary = values.isMuted and "Muted" or math.floor(values.volume * 100) .. "%" }
 
+	---@type string?
+	local batterySummary
 	for at = 1, #BATTERY_OPTIONS do
 		local choice = BATTERY_OPTIONS[at]
 		choice.selected = values.batteryProfile == choice.message.value
-	end
-	local batteryControl, batteryWidth = segmentedControl(app, BATTERY_OPTIONS, stacked, inner)
-	local batterySummary
-	for _, choice in ipairs(BATTERY_OPTIONS) do
 		if choice.selected then batterySummary = choice.label end
 	end
+	local batteryControl, batteryWidth = segmentedControl(app, BATTERY_OPTIONS, stacked, inner)
 	groups[#groups + 1] = {
 		id = "battery", title = "Battery", icon = "play", summary = batterySummary,
 		rows = {

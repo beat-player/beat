@@ -186,7 +186,7 @@ end
 ---@field show (fun(self: wonderland.RenderWindow))? # Back on screen, restored and in front
 ---@field setBackHandled (fun(self: wonderland.RenderWindow, handled: boolean))? # Android: the back gesture is the app's, as a keyPress of "back"
 ---@field setTextInputHandler (fun(self: wonderland.RenderWindow, handler: fun(enabled: boolean): boolean?))? # Android: a program's own editor takes the on-screen keyboard from the window
----@field setTray (fun(self: wonderland.RenderWindow, tray: winit.Tray))? # The notification-area icon and its menu
+---@field setTray (fun(self: wonderland.RenderWindow, tray: winit.Tray): boolean?)? # The notification-area icon and its menu; false where there is no place for it
 ---@field removeTray (fun(self: wonderland.RenderWindow))? # Takes the icon away
 
 ---@class beat.App: wonderland.App

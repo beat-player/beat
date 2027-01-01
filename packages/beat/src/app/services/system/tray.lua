@@ -96,7 +96,8 @@ end
 ---@return boolean
 function Tray:minimize(window)
 	if not self.settings.values.minimizeToTray then return false end
-	if window.hide == nil or window.setTray == nil then return false end
+	local hide = window.hide
+	if hide == nil or window.setTray == nil then return false end
 	local icon = logo()
 	if icon == nil then return false end
 	local current = self.playback:current()
@@ -105,7 +106,7 @@ function Tray:minimize(window)
 		if window.removeTray ~= nil then window:removeTray() end
 		return false
 	end
-	window:hide()
+	hide(window)
 	self.shown = true
 	return true
 end
