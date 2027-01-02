@@ -13,7 +13,7 @@ local folder = paths.file("themes")
 local it = jit.arch == "wasm32" and test.skip or test.it
 
 it("are put in the folder once, and one that was deleted stays gone", function()
-	local values = { skinsGiven = {} }
+	local values = { skinsGiven = {}, skinsPlaced = {} }
 	test.truthy(included.give(values))
 	for _, file in ipairs((files.read(nil))) do test.equal(file.problem, nil) end
 	test.truthy(fs.exists(folder .. "/mixtape-86.json"))
@@ -22,11 +22,40 @@ it("are put in the folder once, and one that was deleted stays gone", function()
 	fs.delete(folder .. "/mixtape-86.json")
 	test.falsy(included.give(values))
 	test.falsy(fs.exists(folder .. "/mixtape-86.json"))
+	fs.rmdir(folder .. "/mixtape-86")
+end)
+
+it("are replaced by a newer one unless somebody changed them", function()
+	local skin = require("beat.app.included_skins")[1]
+	local tape, version = skin.files["tape.lua"].content, skin.version
+	local at = folder .. "/mixtape-86/tape.lua"
+	local values = { skinsGiven = {}, skinsPlaced = {} }
+	test.truthy(included.give(values))
+
+	skin.files["tape.lua"].content, skin.version = tape .. "-- newer", "aaaaaaaa"
+	test.truthy(included.give(values))
+	test.equal(fs.read(at), tape .. "-- newer")
+	test.falsy(fs.exists(folder .. "/mixtape-86.old"))
+	test.falsy(included.give(values), "and only once")
+
+	fs.write(at, "-- mine")
+	skin.files["tape.lua"].content, skin.version = tape, "bbbbbbbb"
+	test.truthy(included.give(values))
+	test.equal(fs.read(at), "-- mine")
+	skin.version = "cccccccc"
+	test.truthy(included.give(values))
+	test.equal(fs.read(at), "-- mine", "and not with the one after it either")
+
+	fs.delete(folder .. "/mixtape-86.json")
+	skin.version = version
+	test.truthy(included.give(values))
+	test.falsy(fs.exists(folder .. "/mixtape-86.json"), "one that was deleted stays gone")
+	fs.rmdir(folder .. "/mixtape-86")
 end)
 
 it("leave one of the same name alone", function()
 	fs.write(folder .. "/mine.json", '{ "name": "Mixtape 86" }')
-	local values = { skinsGiven = {} }
+	local values = { skinsGiven = {}, skinsPlaced = {} }
 	test.truthy(included.give(values))
 	test.deepEqual(values.skinsGiven, { "mixtape-86" })
 	test.falsy(fs.exists(folder .. "/mixtape-86.json"))

@@ -72,10 +72,13 @@ local SKINS = {
 local given = { "return {\n" }
 for _, skin in ipairs(SKINS) do
 	given[#given + 1] = string.format("{ id = %q, name = %q, files = {\n", skin[1], skin[2])
+	local sum = 5381
 	for at = 3, #skin do
-		given[#given + 1] = string.format("[%q] = { content = \"", skin[at]) .. toLuaLiteral(build:read("assets/skins/" .. skin[1] .. "/" .. skin[at])) .. "\" },\n"
+		local content = build:read("assets/skins/" .. skin[1] .. "/" .. skin[at])
+		for byte = 1, #content do sum = (sum * 33 + content:byte(byte)) % 4294967296 end
+		given[#given + 1] = string.format("[%q] = { content = \"", skin[at]) .. toLuaLiteral(content) .. "\" },\n"
 	end
-	given[#given + 1] = "} },\n"
+	given[#given + 1] = string.format("}, version = \"%08x\" },\n", sum)
 end
 given[#given + 1] = "}\n"
 build:write("app/included_skins.lua", table.concat(given))

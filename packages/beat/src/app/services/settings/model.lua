@@ -42,6 +42,7 @@ local settings = {}
 ---@field autoLight string # The theme it is by day, or while the system is light
 ---@field autoDark string # And by night
 ---@field skinsGiven string[] # Which of the skins beat comes with were put in the folder, so that one somebody deleted stays gone
+---@field skinsPlaced table<string, string> # And as what, so that one nobody changed is replaced by a newer one
 ---@field autoFrom number # When day starts, in minutes past midnight
 ---@field autoTo number # And ends
 ---@field roundArtists boolean # Artists' pictures are circles
@@ -107,6 +108,7 @@ local DEFAULTS = {
 	autoLight = "day",
 	autoDark = "night",
 	skinsGiven = {},
+	skinsPlaced = {},
 	autoFrom = 420,
 	autoTo = 1140,
 	roundArtists = true,
@@ -261,6 +263,16 @@ end
 local function present(name) return name == "amoled" and "night" or name end
 
 ---@param value unknown
+---@return table<string, string>
+local function placed(value)
+	local known = {} ---@type table<string, string>
+	for id, said in pairs(type(value) == "table" and value or {}) do
+		if type(id) == "string" and type(said) == "string" then known[id] = said end
+	end
+	return known
+end
+
+---@param value unknown
 ---@return string[]
 local function strings(value)
 	local made = {} ---@type string[]
@@ -328,6 +340,7 @@ function settings.load(dir)
 		autoLight = type(data.autoLight) == "string" and data.autoLight or DEFAULTS.autoLight,
 		autoDark = type(data.autoDark) == "string" and present(data.autoDark) or DEFAULTS.autoDark,
 		skinsGiven = strings(data.skinsGiven),
+		skinsPlaced = placed(data.skinsPlaced),
 		autoFrom = math.max(0, math.min(1439, number(data.autoFrom, DEFAULTS.autoFrom))),
 		autoTo = math.max(0, math.min(1439, number(data.autoTo, DEFAULTS.autoTo))),
 		roundArtists = data.roundArtists ~= false,
