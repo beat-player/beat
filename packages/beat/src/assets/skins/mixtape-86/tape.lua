@@ -13,10 +13,11 @@ local function reel(x, y, hub, tape, angle)
 end
 
 function draw(v)
-	local h = math.min(v.height * (v.place == "player" and 0.62 or 0.98), v.width / 1.62)
-	local w, x, y = h * 1.58, 0, 0
-	x, y = (v.width - w) / 2, (v.height - h) / 2
-	if v.place == "bar" then return end
+	-- A phone's player has its own things where the tape would be.
+	if v.place == "bar" or v.place == "player" then return end
+	local h = math.min(v.height * 0.98, v.width / 1.62)
+	local w = h * 1.58
+	local x, y = (v.width - w) / 2, (v.height - h) / 2
 	local at = v.duration > 0 and math.min(1, v.position / v.duration) or 0
 	rect(x, y, w, h, "#e9dfc9", h * 0.07)
 	rect(x + h * 0.02, y + h * 0.02, w - h * 0.04, h - h * 0.04, "#2b2a33", h * 0.06)

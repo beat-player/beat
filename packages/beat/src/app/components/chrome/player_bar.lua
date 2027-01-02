@@ -1137,24 +1137,31 @@ end
 ---@type beat.components.chrome.PlayerBarProps
 local inkProps = {} --[[@as unknown]]
 
+--- Draws the bar in the colors of its words, where a skin has some for them.
+---@param draw fun(app: beat.App, props: beat.components.chrome.PlayerBarProps): wonderland.Element
 ---@param app beat.App
 ---@param props beat.components.chrome.PlayerBarProps
 ---@return wonderland.Element
-function playerBar.view(app, props)
+local function inInk(draw, app, props)
 	local appearance = app.services.appearance
 	local theme, around = appearance.theme, app.uiContext
 	local own = theme:inBar()
-	if own == theme or around == nil then return view(app, props) end
+	if own == theme or around == nil then return draw(app, props) end
 	-- All that is drawn in the bar asks the app what it looks like, and while it does that is the bar's own look.
 	local kept = own:cache() --[[@as table<string, unknown>]]
 	appearance.theme, app.uiContext = own, kept.context --[[@as unknown]]
 	inkProps.width, inkProps.ui = props.width, app:ui(around.window)
 	kept.context = app.uiContext
-	local ok, made = xpcall(view, debug.traceback, app, inkProps)
+	local ok, made = xpcall(draw, debug.traceback, app, inkProps)
 	appearance.theme, app.uiContext = theme, around
 	if not ok then error(made, 0) end
 	return made --[[@as wonderland.Element]]
 end
+
+---@param app beat.App
+---@param props beat.components.chrome.PlayerBarProps
+---@return wonderland.Element
+function playerBar.view(app, props) return inInk(view, app, props) end
 
 --- Draws the widgets a skin has in the top bar or the sidebar.
 ---@param app beat.App
@@ -1398,7 +1405,7 @@ end
 ---@param app beat.App
 ---@param props beat.components.chrome.PlayerBarProps
 ---@return wonderland.Element
-function playerBar.mobile(app, props)
+local function mobileView(app, props)
 	local width = props.width
 	local ctx = props.ui
 	local theme = app.services.appearance.theme
@@ -1482,6 +1489,11 @@ function playerBar.mobile(app, props)
 	spectrumBackground.claim(app)
 	return element
 end
+
+---@param app beat.App
+---@param props beat.components.chrome.PlayerBarProps
+---@return wonderland.Element
+function playerBar.mobile(app, props) return inInk(mobileView, app, props) end
 
 playerBar.CLICKS = CLICKS
 
