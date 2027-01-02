@@ -72,7 +72,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: lde-org/setup-lde@v2
+      - uses: lde-org/setup-lde@master
         with:
           version: nightly
 
@@ -260,7 +260,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: lde-org/setup-lde@v2
+      - uses: lde-org/setup-lde@master
         with:
           version: nightly
 
