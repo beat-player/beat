@@ -47,7 +47,7 @@ ffi.cdef([[
 ]])
 -- What the library is told of Lua, in the order of its `script_api`.
 local LUA = {
-	"lua_newstate", "lua_close", "luaL_openlibs", "luaJIT_setmode", "lua_sethook", "lua_cpcall", "lua_pcall", "luaL_loadbufferx", "lua_error",
+	"luaL_newstate", "lua_getallocf", "lua_setallocf", "lua_close", "luaL_openlibs", "luaJIT_setmode", "lua_sethook", "lua_cpcall", "lua_pcall", "luaL_loadbufferx", "lua_error",
 	"lua_gettop", "lua_settop", "lua_pushvalue", "lua_type", "lua_tonumber", "lua_toboolean", "lua_tolstring", "lua_touserdata", "lua_objlen",
 	"lua_pushnumber", "lua_pushboolean", "lua_pushlstring", "lua_pushcclosure", "lua_pushlightuserdata", "lua_createtable", "lua_getfield",
 	"lua_setfield", "lua_rawgeti", "lua_rawseti", "lua_setfenv"

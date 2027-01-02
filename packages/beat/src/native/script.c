@@ -42,7 +42,9 @@ typedef void* (*lua_Alloc)(void*, void*, size_t, size_t);
 
 /* Lua is in the program that loads this, which says where: a library can't be linked with it everywhere. */
 typedef struct script_api {
-	lua_State* (*newstate)(lua_Alloc, void*);
+	lua_State* (*newstate)(void);
+	lua_Alloc (*getallocf)(lua_State*, void**);
+	void (*setallocf)(lua_State*, lua_Alloc, void*);
 	void (*close)(lua_State*);
 	void (*openlibs)(lua_State*);
 	int (*setmode)(lua_State*, int, int);
@@ -116,7 +118,9 @@ typedef struct script_frame {
 
 typedef struct script_state {
 	lua_State* L;
-	size_t used, most;
+	ptrdiff_t used, most;
+	lua_Alloc allocate; /* Of Lua itself. */
+	void* allocator;
 	double deadline;
 	int late;
 	int count;
@@ -150,17 +154,15 @@ static const char* COLOR_NAMES[8] = { "accent", "text", "muted", "bg", "surface"
 static const char* PLACES[] = { "bar", "player", "widget", "background", "overlay", "playing", "loading", "play", "pause", "cover", "stage" };
 enum { PLACE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]) };
 
+/* Counts what Lua's own allocator gives. malloc() is no use to it on ARM, where its addresses can be too high for
+ * Lua. What the state was made of isn't counted, so there can be less than nothing. */
 static void* allocate(void* data, void* old, size_t from, size_t to) {
 	script_state* s = data;
+	ptrdiff_t more = (ptrdiff_t)to - (ptrdiff_t)from;
 	void* made;
-	if (to == 0) {
-		free(old);
-		s->used -= from;
-		return NULL;
-	}
-	if (to > from && s->used + (to - from) > s->most) return NULL;
-	made = realloc(old, to);
-	if (made != NULL) s->used += to - from;
+	if (more > 0 && s->used + more > s->most) return NULL;
+	made = s->allocate(s->allocator, old, from, to);
+	if (made != NULL || to == 0) s->used += more;
 	return made;
 }
 
@@ -851,6 +853,8 @@ EXPORT void script_free(script_state* s) {
 	S = s;
 	if (s->L != NULL) {
 		A.sethook(s->L, NULL, 0, 0);
+		/* It only gives its memory back as a whole if it is asked by its own name. */
+		A.setallocf(s->L, s->allocate, s->allocator);
 		A.close(s->L);
 	}
 	free(s->shapes);
@@ -863,14 +867,16 @@ EXPORT script_state* script_new(const script_api* api, const char* name, const c
 	if (s == NULL) return NULL;
 	A = *api;
 	S = s;
-	s->most = most;
+	s->most = (ptrdiff_t)most;
 	s->beatAt = -1;
 	s->shapes = malloc(sizeof(script_shape) * MOST_SHAPES);
-	s->L = s->shapes != NULL ? A.newstate(allocate, s) : NULL;
+	s->L = s->shapes != NULL ? A.newstate() : NULL;
 	if (s->L == NULL) {
 		script_free(s);
 		return NULL;
 	}
+	s->allocate = A.getallocf(s->L, &s->allocator);
+	A.setallocf(s->L, allocate, s);
 	s->text = text, s->textLength = length, s->name = name;
 	if (A.cpcall(s->L, start, NULL) != 0) keepError(s);
 	else A.settop(s->L, 0);
@@ -971,7 +977,7 @@ EXPORT void script_give(script_state* s, const char* name, const char* text, siz
 /* What a picture is called, by the number its shape has for a radius. */
 EXPORT const char* script_picture(const script_state* s, int at) { return at >= 0 && at < s->pictureCount ? s->pictures[at] : ""; }
 EXPORT const char* script_error(const script_state* s) { return s->error; }
-EXPORT size_t script_used(const script_state* s) { return s->used; }
+EXPORT size_t script_used(const script_state* s) { return s->used > 0 ? (size_t)s->used : 0; }
 EXPORT const char* script_said(script_state* s) {
 	s->said[s->saidLength] = 0;
 	s->saidLength = 0;
