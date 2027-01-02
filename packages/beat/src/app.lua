@@ -119,6 +119,7 @@ end
 --- The app's services by name, each one made before everything that needs it.
 ---@class beat.Services
 ---@field albumAccent beat.AlbumAccentService
+---@field artistPictures beat.ArtistPicturesService
 ---@field backdrop beat.BackdropService
 ---@field appearance beat.AppearanceService
 ---@field themeInstall beat.ThemeInstallService
@@ -134,6 +135,7 @@ end
 ---@field files beat.FilesService
 ---@field haptics beat.HapticsService
 ---@field http beat.HttpService
+---@field imagePick beat.ImagePickService
 ---@field longText beat.LongTextService
 ---@field skinPreviews beat.SkinPreviewsService
 ---@field keyboard beat.KeyboardService? # When its plugin is on

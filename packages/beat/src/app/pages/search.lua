@@ -97,6 +97,20 @@ local function tagAction(tag)
 	return known
 end
 
+---@type table<beat.Artist, table>
+local artistMenus = setmetatable({}, { __mode = "k" })
+
+---@param artist beat.Artist
+---@return table
+local function artistMenu(artist)
+	local known = artistMenus[artist]
+	if known == nil then
+		known = { type = "open", overlay = "menu", menu = "artist", id = artist.id }
+		artistMenus[artist] = known
+	end
+	return known
+end
+
 ---@param artist beat.Artist
 ---@return table
 local function artistAction(artist)
@@ -666,7 +680,7 @@ function searchPage.view(app, page, window)
 		for at = artistFirst, artistLast do
 			local artist = artists[at]
 			if artist ~= nil then
-				local top = artist.albums[1]
+				local top = app.services.artistPictures:of(artist)
 				local art
 				if top ~= nil then
 					artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = top, math.min(theme:px(44), artistRowHeight - theme:px(6)), theme:artistRadius("sm")
@@ -677,7 +691,7 @@ function searchPage.view(app, page, window)
 				children[#children + 1] = div()
 					:style(artistBox.row)
 					:hover(artistBox.hover)
-					:onClick(artistAction(artist))
+					:onClick(artistAction(artist)):onContextMenu(artistMenu(artist))
 					:children(art, text(artist.name):style(artistBox.name))
 			end
 		end
@@ -846,9 +860,9 @@ searchPage.parts = {
 			local look = artistStyles(ctx, theme:artistRadius("sm"))
 			for at = 1, math.min(#assert(found).artists, widget.rows or 10) do
 				local artist = assert(assert(found).artists[at])
-				local album = artist.albums[1]
+				local album = app.services.artistPictures:of(artist)
 				artistCoverProps.album, artistCoverProps.size, artistCoverProps.radius = album, math.min(theme:px(44), rowHeight - theme:px(6)), theme:artistRadius("sm")
-				column:children(div():style(look.row):hover(look.hover):onClick(artistAction(artist)):children(
+				column:children(div():style(look.row):hover(look.hover):onClick(artistAction(artist)):onContextMenu(artistMenu(artist)):children(
 					album ~= nil and cover.view(app, artistCoverProps --[[@as beat.components.CoverProps]]) or div():style(look.art), text(artist.name):style(look.name)
 				))
 			end

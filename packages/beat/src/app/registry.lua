@@ -127,6 +127,7 @@ local icon = require("beat-ui.icon")
 --- `App:overlay`).
 ---@class beat.OverlayStates
 ---@field accent_picker beat.AccentPickerState
+---@field artist_picture beat.ArtistPictureState
 ---@field backup_restore beat.BackupRestoreState
 ---@field confirm_leave beat.OverlayState
 ---@field confirm_action beat.ConfirmActionState
@@ -173,12 +174,13 @@ local icon = require("beat-ui.icon")
 ---@field gone (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What it still drew with until it had left, given back
 
 --- What a context-menu action is made for. A menu sets the one field it was opened on — an album,
---- a track, a playlist — and a callback reads that field; the menu name says which one is there.
+--- a track, a playlist, an artist — and a callback reads that field; the menu name says which one is there.
 ---@class beat.MenuContext
 ---@field [string] unknown?
 ---@field album beat.Album?
 ---@field track beat.Track?
 ---@field playlist beat.Playlist?
+---@field artist beat.Artist?
 
 --- A destination in the sidebar and the phone's tabs, after the built-in ones. Its page is
 --- route-like rather than a `beat.Route`: a plugin names a kind of its own (`bandcamp:search`).

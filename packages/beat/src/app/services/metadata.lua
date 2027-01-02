@@ -9,14 +9,9 @@
 -- allowed, they are written again, and denied, their tracks keep the tags they had.
 local path = require("path")
 local threading = require("threading")
-local Picker = require("beat.app.services.system.picker")
-local platform = require("beat.platform")
 local artwork = require("beat.music.artwork")
 local artworkCache = require("beat.music.artwork_cache")
 local Storage = require("beat.app.services.system.storage")
-
--- How often a dialog still waiting for an answer is checked.
-local PICK_INTERVAL = 0.25
 
 ---@class beat.MetadataJob
 ---@field trackId number
@@ -32,15 +27,12 @@ local PICK_INTERVAL = 0.25
 ---@field covers beat.CoversService
 ---@field toasts beat.ToastsService
 ---@field storage beat.StorageService
----@field emit fun(message: beat.Message)
----@field window fun(): winit.Window?
 ---@field jobs beat.MetadataJob[]
 ---@field nextJob number
 ---@field pool threading.Pool?
 ---@field handle threading.PoolHandle?
 ---@field running beat.MetadataJob?
 ---@field task beat.Task?
----@field pick beat.FolderPick? # The cover image dialog, while it is open
 ---@field written number
 ---@field failures string[]
 ---@field refused beat.MetadataJob[] # Writes the phone refused, to ask about once the rest are done
@@ -49,7 +41,7 @@ local PICK_INTERVAL = 0.25
 ---@field denied number? # Writes the person would not allow, in this run
 local Metadata = {}
 Metadata.__index = Metadata
-Metadata.needs = { "app", "library", "playback", "tasks", "covers", "toasts", "storage", "emit", "window" }
+Metadata.needs = { "app", "library", "playback", "tasks", "covers", "toasts", "storage" }
 
 ---@class beat.StaleCovers
 ---@field files string[] # Cached covers the old picture was kept in
@@ -84,7 +76,7 @@ local function writeFile(file, changes, stale)
 	return true, info, stat?.modifyTime
 end
 
----@param deps { app: beat.App?, library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, storage: beat.StorageService, emit: fun(message: beat.Message), window: fun(): winit.Window? }
+---@param deps { app: beat.App?, library: beat.LibraryService, playback: beat.PlaybackService, tasks: beat.TasksService, covers: beat.CoversService, toasts: beat.ToastsService, storage: beat.StorageService }
 ---@return beat.MetadataService
 function Metadata.new(deps)
 	return setmetatable({
@@ -95,15 +87,12 @@ function Metadata.new(deps)
 		covers = deps.covers,
 		toasts = deps.toasts,
 		storage = deps.storage,
-		emit = deps.emit,
-		window = deps.window,
 		jobs = {},
 		nextJob = 1,
 		pool = nil,
 		handle = nil,
 		running = nil,
 		task = nil,
-		pick = nil,
 		written = 0,
 		failures = {},
 		refused = {},
@@ -319,30 +308,6 @@ end
 function Metadata:step(now)
 	local changed = false
 	local busy = false
-	local pick = self.pick
-	if pick ~= nil then
-		local chosen, status = Picker.poll(pick)
-		if chosen ~= nil then
-			self.pick = nil
-			self.emit({ type = "coverPicked", path = chosen })
-			changed = true
-		elseif status ~= nil then
-			self.pick = nil
-			if status == "no-picker" then
-				self.toasts:show(
-					platform.android and "No document picker is available on this device"
-						or "No file picker is available on this device",
-					"error"
-				)
-			elseif status == "failed" then
-				self.toasts:show("Could not read that file", "error")
-			end
-			changed = true
-		else
-			busy = PICK_INTERVAL
-		end
-	end
-
 	local handle = self.handle
 	if handle ~= nil then
 		if not handle:done() then
@@ -377,29 +342,10 @@ function Metadata:step(now)
 end
 
 function Metadata:close()
-	self:closePick()
 	if self.handle ~= nil then pcall(self.handle.join, self.handle) end
 	self.handle = nil
 	if self.pool ~= nil then self.pool:close() end
 	self.pool = nil
-end
-
---- Opens the system file dialog for a cover image. Its answer is read in `step`, the way the
---- equalizer's profile import reads its own.
-function Metadata:pickCover()
-	if self.pick ~= nil then return end
-	self.pick = Picker.startFile(self.window(), {
-		title = "Choose cover image",
-		filters = { { name = "Images", extensions = { "png", "jpg", "jpeg" } } }
-	})
-end
-
-function Metadata:closePick()
-	local pick = self.pick
-	if pick ~= nil then
-		self.pick = nil
-		Picker.cancel(pick)
-	end
 end
 
 --- The app is leaving. A write that is nearly finished gets a moment: a file is rewritten whole,
@@ -409,7 +355,6 @@ end
 --- it joins the worker, which is the wait this exists to avoid. A file whose write did finish is
 --- read again by the next scan, which compares its modified time.
 function Metadata:release()
-	self:closePick()
 	local handle = self.handle
 	if handle ~= nil then
 		for _ = 1, 40 do
@@ -443,12 +388,6 @@ Metadata.on = {
 			self.task = self.tasks:start({ title = "Writing tags", progress = 0 })
 		end
 		if self.handle == nil and not self.asking then startNext(self) end
-	end,
-
-	---@param self beat.MetadataService
-	---@param _message beat.CoverPickMessage
-	coverPick = function(self, _message)
-		self:pickCover()
 	end
 }
 

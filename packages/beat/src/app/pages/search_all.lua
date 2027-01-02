@@ -329,18 +329,19 @@ local function build(app, page, window, only, own, above)
 		for at = first, last do
 			local artist = artists[at]
 			if artist ~= nil then
+				local album = app.services.artistPictures:of(artist)
 				list[#list + 1] = div()
 					:style(sty():row():wrel(1.0):h(rowHeight):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows")))
 					:hover(
 						sty()
 							:row():wrel(1.0):h(rowHeight):gap(theme:px(12)):align("center"):radius(theme:radius("sm", "rows"))
 							:bg(theme:color("hover"))
-					):onClick({ type = "navigate", page = { kind = "artist", id = artist.id } })
+					):onClick({ type = "navigate", page = { kind = "artist", id = artist.id } }):onContextMenu({ type = "open", overlay = "menu", menu = "artist", id = artist.id })
 					:children(
 						{
-							artist.albums[1] ~= nil and cover.view(
+							album ~= nil and cover.view(
 								app,
-								{ album = artist.albums[1], size = theme:px(44), radius = theme:artistRadius("sm") }
+								{ album = album, size = theme:px(44), radius = theme:artistRadius("sm") }
 							) or div():style(sty():size(theme:px(44), theme:px(44)):radius(theme:artistRadius("sm")):bg(theme:color("elevated"))),
 							text(artist.name):style(theme:s():text(theme:type("base")):weight("semibold"):fg(theme:color("text")):ellipsis())
 						}

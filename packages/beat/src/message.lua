@@ -511,6 +511,15 @@
 ---@field kind "album"|"track"
 ---@field id number
 ---@field path string? # An image already dropped on the page, for the cover
+---@class beat.OpenArtistPictureMessage: beat.MessageFields
+---@field const type "open"
+---@field overlay "artist_picture"
+---@field id number
+---@field path string? # An image already dropped on the page
+---@class beat.ArtistPictureMessage: beat.MessageFields
+---@field const type "artistPicture"
+---@field id number
+---@field path string? # Nothing for the cover of their first album
 ---@class beat.CreatePlaylistMessage: beat.MessageFields
 ---@field const type "createPlaylist"
 ---@class beat.CreateTagMessage: beat.MessageFields
@@ -899,6 +908,8 @@
 --- | beat.OpenTagDialogMessage
 --- | beat.OpenCoverMessage
 --- | beat.OpenMetadataEditorMessage
+--- | beat.OpenArtistPictureMessage
+--- | beat.ArtistPictureMessage
 --- | beat.CreatePlaylistMessage
 --- | beat.CreateTagMessage
 --- | beat.DeleteTrackMessage

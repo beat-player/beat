@@ -11,6 +11,7 @@ local artwork = require("beat.music.artwork")
 local platform = require("beat.platform")
 local cover = require("beat.app.components.cover")
 local dialog = require("beat.app.components.dialog")
+local imagePreview = require("beat.app.components.image_preview")
 local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -101,7 +102,7 @@ local FOCUS = {
 ---@field album beat.Album? # Whose cover is shown until another is chosen
 ---@field cover string? # The image that was chosen for it
 ---@field coverError string?
----@field preview { path: string, size: number, assets: wonderland.Assets, asset: wonderland.Asset? }? # That image, while it is shown
+---@field preview beat.components.ImagePreview? # That image, while it is shown
 ---@field rewriteLabel string? # The line under an album's fields, made with the dialog
 
 ---@param value unknown
@@ -134,34 +135,6 @@ local function choose(state, file)
 	else
 		state.coverError = "Choose a JPEG or PNG image"
 	end
-end
-
----@param state beat.MetadataEditorState
-local function dropPreview(state)
-	local kept = state.preview
-	state.preview = nil
-	if kept ~= nil and kept.asset ~= nil then kept.assets:release(kept.asset) end
-end
-
---- The chosen image at the size it is shown, made once.
----@param app beat.App
----@param state beat.MetadataEditorState
----@param size number
----@return wonderland.Asset?
-local function previewOf(app, state, size)
-	local file, assets, kept = state.cover, app.assets, state.preview
-	if file == nil or assets == nil then return nil end
-	if kept ~= nil and kept.path == file and kept.size == size and kept.assets == assets then return kept.asset end
-	dropPreview(state)
-	kept = { path = file, size = size, assets = assets }
-	state.preview = kept
-	local decoded = artwork.load(file)
-	if decoded == nil then return nil end
-	local fitted = artwork.fit(decoded, size)
-	decoded:close()
-	local isDone, uploaded = pcall(assets.upload, assets, fitted)
-	if isDone then kept.asset = uploaded --[[@as wonderland.Asset]] else fitted:close() end
-	return kept.asset
 end
 
 ---@class beat.MetadataEditorOverlay: beat.OverlaySurface
@@ -240,7 +213,7 @@ end
 
 ---@param _app beat.App
 ---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
-function editor.gone(_app, overlay) dropPreview(overlay.state) end
+function editor.gone(_app, overlay) imagePreview.drop(overlay.state) end
 
 --- The fields that changed, as tag changes; nil and the reason when one cannot be written.
 ---@param state beat.MetadataEditorState
@@ -317,7 +290,7 @@ local function coverRow(app, ctx, state, width)
 	local theme = ctx.theme
 	local side, gap, radius = theme:px(COVER_SIZE), theme:px(16), theme:radius("md", "covers")
 	local picture ---@type wonderland.Element
-	local asset = previewOf(app, state, side)
+	local asset = imagePreview.of(app, state, state.cover, side)
 	if asset ~= nil then
 		picture = div():style(sty():size(side, side):radius(radius):image(asset.texture, asset.uv))
 	elseif state.cover == nil and state.album ~= nil then

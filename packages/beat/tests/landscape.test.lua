@@ -72,7 +72,7 @@ test.skipIf(not canRender)("landscape: everything there is to press is on the sc
 			for _, overlay in ipairs({
 				{ overlay = "now_playing" }, { overlay = "equalizer" }, { overlay = "mobile_menu" }, { overlay = "playlist_dialog" }, { overlay = "tag_dialog" }, { overlay = "confirm_leave" }, { overlay = "accent_picker" },
 				{ overlay = "metadata_editor", kind = "track", id = album.tracks[1].id }, { overlay = "tag_picker", id = album.tracks[1].id }, { overlay = "playlist_picker", kind = "track", id = album.tracks[1].id },
-				{ overlay = "playlist_adder", id = playlist.id }, { overlay = "theme_font" }, { overlay = "menu", menu = "shuffle" }, { overlay = "menu", menu = "skip" }, { overlay = "sort_menu" }, { overlay = "keys" }
+				{ overlay = "playlist_adder", id = playlist.id }, { overlay = "theme_font" }, { overlay = "artist_picture", id = 1 }, { overlay = "menu", menu = "shuffle" }, { overlay = "menu", menu = "skip" }, { overlay = "sort_menu" }, { overlay = "keys" }
 			}) do
 				local name = overlay.overlay --[[@as string]]
 				overlay.type = "open"

@@ -237,7 +237,7 @@ An outside plugin names its overlay `"my-plugin:card"`.
 
 ### `handle.action(action)`
 
-Adds an entry to a context menu. The menu is `"album"`, `"track"` or `"playlist"`; `message` is a
+Adds an entry to a context menu. The menu is `"album"`, `"track"`, `"artist"` or `"playlist"`; `message` is a
 message table or a function `(ctx, app) -> message` evaluated when the menu opens. From
 `src/plugins/metadata.lua`:
 
@@ -252,7 +252,7 @@ handle.action({
 })
 ```
 
-`ctx` carries `album`, `track` or `playlist` for the item the menu was opened on; `tone = "danger"`
+`ctx` carries `album`, `track`, `artist` or `playlist` for the item the menu was opened on; `tone = "danger"`
 styles destructive entries. `quick = true` puts it among the icons at the top of the menu instead of in
 the list, and its title is shown when the pointer is on it: for the few things done all the time.
 

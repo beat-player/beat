@@ -29,7 +29,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field at { theme: beat.Theme, width: number, height: number, x: number, y: number, style: wonderland.StyleBuilder }? # The box that places the panel, kept for this opening
 
 -- Each menu keeps the width it had when it was its own overlay: enough for its longest entry.
-local WIDTH = { album = 218, track = 210, playlist = 196, shuffle = 210, skip = 210, skin = 190 }
+local WIDTH = { album = 218, track = 210, artist = 190, playlist = 196, shuffle = 210, skip = 210, skin = 190 }
 
 -- The glyph column of a menu row. Every row leads with the same square, whether or not a plugin
 -- gave its action an icon, so the titles line up down the menu.
@@ -92,6 +92,13 @@ local CONTEXT = {
 	playlist = function(app, id)
 		local playlist = app.services.collections.taxonomy:playlist(id)
 		return playlist ~= nil ? { playlist = playlist } : nil
+	end,
+	---@param app beat.App
+	---@param id number
+	artist = function(app, id)
+		local library = app.services.library.current
+		local artist = library ~= nil ? (library:artist(id)) : nil
+		return artist ~= nil ? { artist = artist } : nil
 	end
 }
 
