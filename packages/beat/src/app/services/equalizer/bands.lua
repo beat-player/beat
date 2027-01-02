@@ -36,6 +36,8 @@ equalizer.preampCeiling = 12
 ---@type beat.EqualizerPreset[]
 equalizer.presets = {
 	{ id = "flat", name = "Flat", gains = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+	-- What this one is, is another for each song: see `listen.lua`.
+	{ id = "auto", name = "Auto", gains = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
 	{ id = "speaker", name = "Speaker", gains = { 4, 0.5, 0.5, 0, -1, 1.5, 0.5, 1.5, 1.5, 1.5 } },
 	{ id = "lowBass", name = "Low Bass", gains = { 8, 1.5, 1, 0, 0, 0, 0, 0, 0, 0 } },
 	{ id = "highBass", name = "High Bass", gains = { 2, 4, 4, 0.5, 2, 0, 0, 0, 0, 0 } },

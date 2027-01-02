@@ -8,6 +8,9 @@ local path = require("path")
 local bands = require("beat.app.services.equalizer.bands")
 local autoeq = require("beat.app.services.equalizer.autoeq")
 local Picker = require("beat.app.services.system.picker")
+local listen = require("beat.app.services.equalizer.listen")
+local threading = require("threading")
+local time = require("wonderland").time
 
 --- The messages this service answers, each with the handler that takes it.
 ---@class beat.EqualizerHandlers
@@ -39,6 +42,11 @@ local Picker = require("beat.app.services.system.picker")
 ---@field pick beat.FolderPick? # The profile file dialog, while it is open
 ---@field bandTable treble.Equalizer.Bands? # What the player was last given, preamp included
 ---@field curveValues number[]? # The response the panel draws, made with the bands
+---@field listening { path: string, handle: threading.Handle }? # The song that is listened to, for the automatic preset
+---@field known table<string, number[]> # What that came to, by the song's file
+---@field knownCount number
+---@field shapedFor string? # The song it is shaped for, or on the way to be
+---@field glide { from: number[], to: number[], start: number, at: number }?
 ---@field presetsCache beat.EqualizerService.PresetsCache? # The panel's list, kept until a saved preset changes
 local Equalizer = {}
 Equalizer.__index = Equalizer
@@ -56,6 +64,11 @@ local LOAD_LIMIT = 32
 -- How often a dialog that is still open is asked for its answer. It is a file check, not a frame
 -- of work, and the native chooser is on a thread of its own.
 local PICK_INTERVAL = 0.25
+
+-- How long the automatic preset takes from the shape of one song to that of the next, and in how many steps.
+local GLIDE_SECONDS, GLIDE_STEPS = 1.2, 12
+-- How often it is looked whether a song has been listened to, and how many are kept in mind.
+local LISTEN_INTERVAL, MOST_KNOWN = 0.05, 500
 
 ---@param deps {
 --- settings: beat.SettingsService,
@@ -83,6 +96,8 @@ function Equalizer.new(deps)
 		pick = nil,
 		bandTable = nil,
 		curveValues = nil,
+		known = {},
+		knownCount = 0,
 		presetsCache = nil
 	}, Equalizer)
 
@@ -144,6 +159,12 @@ end
 function Equalizer:apply()
 	local values = self.settings.values
 	local bank = bands.combine(values.equalizerGains, values.equalizerPreamp, values.equalizerProfile)
+	if values.equalizerPreset == "auto" then
+		-- Nobody is there to turn it down for what this brings up.
+		local most = 0
+		for _, value in ipairs(bands.shape(bands.bands(values.equalizerGains))) do most = math.max(most, value) end
+		bank.preamp = math.max(bands.preampFloor, (bank.preamp or 0) - most)
+	end
 	self.bandTable = bank
 	self.curveValues = bands.shape(bank)
 	-- Nothing for it to do is nothing it is given.
@@ -369,13 +390,81 @@ function Equalizer:clearProfile()
 	self.settings:changed()
 end
 
+--- Has a song listened to, unless it was. One at a time.
+---@private
+---@param path string
+function Equalizer:hear(path)
+	if self.known[path] ~= nil or self.listening ~= nil then return end
+	local ok, handle = pcall(threading.spawn, function() return require("beat.app.services.equalizer.listen").file(path) end)
+	if not ok then return self:learn(path, nil) end
+	local thread = handle --[[@as threading.Handle]]
+	thread:giveFile(path)
+	self.listening = { path = path, handle = thread }
+end
+
+--- One that can't be listened to is left as it is.
+---@private
+---@param path string
+---@param levels number[]?
+function Equalizer:learn(path, levels)
+	if self.knownCount >= MOST_KNOWN then self.known, self.knownCount = {}, 0 end
+	self.known[path], self.knownCount = levels ~= nil and listen.gains(levels) or bands.presetGains("flat"), self.knownCount + 1
+end
+
+--- The automatic preset: shapes the sound for the song that plays, and has the one after it listened to meanwhile.
+---@private
+---@return boolean? changed
+---@return number? busy
+function Equalizer:follow()
+	local values = self.settings.values
+	local listening = self.listening
+	if listening ~= nil and listening.handle:done() then
+		self.listening = nil
+		local ok, levels = pcall(listening.handle.join, listening.handle)
+		self:learn(listening.path, ok and type(levels) == "table" and levels --[[@as number[] ]] or nil)
+		listening = nil
+	end
+	local player = self.playback.player
+	local track = player:current()
+	if values.equalizerPreset ~= "auto" or values.equalizerOff == true or track == nil then
+		self.shapedFor, self.glide = nil, nil
+		return nil, listening ~= nil and LISTEN_INTERVAL or nil
+	end
+
+	local wanted = self.known[track.path]
+	if wanted == nil then
+		if player:isPlaying() then self:hear(track.path) end
+	elseif self.shapedFor ~= track.path then
+		self.shapedFor = track.path
+		self.glide = { from = bands.sanitize(values.equalizerGains), to = wanted, start = time.now(), at = 0 }
+	elseif player:isPlaying() then
+		local queue = player.queue
+		local following = queue ~= nil and queue:upcomingAt(1) or nil
+		if following ~= nil then self:hear(following.path) end
+	end
+
+	local glide = self.glide
+	if glide == nil then return nil, self.listening ~= nil and LISTEN_INTERVAL or nil end
+	local at = math.min(GLIDE_STEPS, math.floor((time.now() - glide.start) / GLIDE_SECONDS * GLIDE_STEPS) + 1)
+	if at > glide.at then
+		glide.at = at
+		local gains = {}
+		for band, from in ipairs(glide.from) do gains[band] = from + (assert(glide.to[band]) - from) * at / GLIDE_STEPS end
+		values.equalizerGains = gains
+		self:apply()
+		if at == GLIDE_STEPS then self.glide = nil end
+		return true, GLIDE_SECONDS / GLIDE_STEPS
+	end
+	return nil, GLIDE_SECONDS / GLIDE_STEPS
+end
+
 --- Reads the file dialog's answer once it is written. A dialog left open or one this platform does
 --- not have reports through the status `poll` gives, the same way a folder pick does.
 ---@param _now number
 ---@return boolean? changed
 ---@return number? busy
 function Equalizer:step(_now)
-	if self.pick == nil then return nil end
+	if self.pick == nil then return self:follow() end
 	local chosen, status = Picker.poll(self.pick)
 	if chosen ~= nil then
 		self.pick = nil
@@ -432,6 +521,7 @@ function Equalizer:select(id)
 	if preset == nil then return end
 	local values = self.settings.values
 	values.equalizerPreset, values.equalizerOff = preset.id, nil
+	self.shapedFor, self.glide = nil, nil
 	values.equalizerGains = bands.copyGains(preset.gains)
 	self:apply()
 	self.settings:changed()

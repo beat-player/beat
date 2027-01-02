@@ -159,7 +159,7 @@ local EARLY_READS = 8
 ---@param path string
 ---@return treble.Source? source
 ---@return string? err
-local function open(path)
+function Prefetch.open(path)
 	if platform.web then
 		local browser = require("beat.app.services.system.browser")
 		for _ = 1, EARLY_READS do
@@ -180,7 +180,7 @@ end
 ---@param events threading.Channel
 ---@param startFrame number
 function Prefetch.run(path, commands, events, startFrame)
-	local source, err = open(path)
+	local source, err = Prefetch.open(path)
 	if source == nil then
 		events:push({ kind = "error", message = err or "the audio file could not be opened" })
 		commands:wait(WAIT_MS)
