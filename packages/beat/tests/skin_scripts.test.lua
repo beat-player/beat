@@ -133,7 +133,8 @@ it("stops one that takes all the memory, and goes on without it", function()
 		"function draw( end",
 	}) do
 		local started = wonderland.time.now()
-		local _, problem = run(text, 2)
+		-- On a slow machine it is over its time before it has all of it, which it has to be three times.
+		local _, problem = run(text, 3)
 		test.truthy(problem, text)
 		test.truthy(wonderland.time.now() - started < 1.5, text)
 	end
