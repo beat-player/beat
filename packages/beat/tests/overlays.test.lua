@@ -858,6 +858,57 @@ test.skipIf(not canRender)("the album and track menus both open the picker", fun
 	App.layoutPlugin = previousLayout
 end)
 
+test.skipIf(not canRender)("what is done all the time is at the top of a menu by its icon, and says what it is under the pointer", function()
+	local screen, library, previousLayout = openApp()
+	local album = assert(library.albums[1])
+	local track = assert(album.tracks[1])
+	for _, y in ipairs({ 300, 0 }) do
+		for _, one in ipairs({ { "track", track.id, "Play now" }, { "album", album.id, "Play album" } }) do
+			App:act({ type = "open", overlay = "menu", menu = one[1], id = one[2], x = 400, y = y })
+			App.services.motion.clock:set(assert(App:overlay("menu")).key, 1)
+			screen:draw()
+			local wanted = {
+				function(message) return message.restart == true end,
+				function(message) return message.overlay == "playlist_picker" end,
+				function(message) return message.overlay == "tag_picker" end,
+				function(message) return message.overlay == "metadata_editor" end
+			}
+			local before, step
+			for _, is in ipairs(wanted) do
+				local place = assert(rectOf(screen, is), "it is in the menu of a " .. one[1])
+				if before ~= nil then
+					test.equal(place.y, before.y, "beside each other")
+					test.truthy(step == nil or math.abs(place.x - before.x - step) <= 1, "as far apart")
+					step = place.x - before.x
+				end
+				before = place
+			end
+			local queue = assert(rectOf(screen, function(message) return message.type == "queueTrack" or message.type == "queueAlbum" and not message.next end))
+			test.truthy(queue.y > before.y, "the others are under them")
+			test.falsy(hasText(screen, one[3]), "only its icon")
+			local x, at = middleOf(assert(rectOf(screen, wanted[1])))
+			screen:event({ name = "mouseMove", window = screen.window, x = x, y = at })
+			screen:draw()
+			test.truthy(hasText(screen, one[3]), "and its name under the pointer")
+			test.truthy(App:overlay("menu"), "which does not close the menu")
+			x, at = middleOf(queue)
+			screen:event({ name = "mouseMove", window = screen.window, x = x, y = at })
+			screen:draw()
+			test.falsy(hasText(screen, one[3]), "gone with it")
+			App:act({ type = "dismiss" })
+		end
+	end
+	local added
+	App.services.playback.player.addToQueue = function(_, tracks) added = tracks end
+	App:act({ type = "queueTrack", id = track.id })
+	test.equal(#added, 1)
+	test.equal(added[1], track)
+	App.services.playback.player.addToQueue = nil
+	App.services.playback.player:close()
+	screen:close()
+	App.layoutPlugin = previousLayout
+end)
+
 -- A track row on a manual playlist page can be taken out of it where the listener pointed, the
 -- write lands in tags.json at once, and the undo puts the same track back on the same row.
 test.skipIf(not canRender)("a playlist row's menu removes that row and persists it", function()

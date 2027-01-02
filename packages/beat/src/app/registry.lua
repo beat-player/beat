@@ -203,6 +203,7 @@ local icon = require("beat-ui.icon")
 ---@field icon string? # A glyph name from beat-ui's icon component, drawn beside the title
 ---@field order number?
 ---@field tone string? # A colour name from the theme; `danger` is the one built-in menus use
+---@field quick boolean? # Among the icons at the top of the menu, with the title over it under the pointer
 ---@field when (fun(ctx: beat.MenuContext, app: beat.App): boolean?)?
 ---@field message beat.AnyMessage|fun(ctx: beat.MenuContext, app: beat.App): beat.AnyMessage?
 
@@ -214,6 +215,7 @@ local icon = require("beat-ui.icon")
 ---@field icon string?
 ---@field order number
 ---@field tone string?
+---@field quick boolean
 ---@field when (fun(ctx: table, app: beat.App): boolean?)?
 ---@field message beat.AnyMessage|fun(ctx: table, app: beat.App): beat.AnyMessage?
 ---@field plugin beat.Plugin
@@ -226,6 +228,7 @@ local icon = require("beat-ui.icon")
 ---@field icon string?
 ---@field message beat.AnyMessage
 ---@field tone string?
+---@field quick boolean? # Shown as an icon at the top
 
 --- An action of a menu as it is built: the registration, its message and its place.
 ---@class beat.MenuActionSlot
@@ -746,6 +749,7 @@ function Registry:addAction(action, plugin)
 	if action.icon ~= nil and type(action.icon) ~= "string" then error("an action's icon must be a glyph name", 0) end
 	if action.order ~= nil and type(action.order) ~= "number" then error("an action's order must be a number", 0) end
 	if action.tone ~= nil and type(action.tone) ~= "string" then error("an action's tone must be a theme colour", 0) end
+	if action.quick and action.icon == nil then error("a quick action needs an icon", 0) end
 	if action.when ~= nil and type(action.when) ~= "function" then error("an action's when must be a function", 0) end
 	if type(action.message) ~= "table" and type(action.message) ~= "function" then
 		error("an action needs a message or a function that makes one", 0)
@@ -757,6 +761,7 @@ function Registry:addAction(action, plugin)
 		icon = action.icon,
 		order = action.order or 100,
 		tone = action.tone,
+		quick = action.quick == true,
 		when = action.when,
 		message = action.message,
 		plugin = plugin,
@@ -1337,7 +1342,8 @@ function Registry:actions(menu, ctx)
 			title = item.entry.title,
 			icon = item.entry.icon,
 			message = item.message,
-			tone = item.entry.tone
+			tone = item.entry.tone,
+			quick = item.entry.quick
 		}
 	end
 	return actions

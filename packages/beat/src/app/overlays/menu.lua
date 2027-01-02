@@ -1,11 +1,12 @@
 -- One context menu for every list in the app. The open message names the menu and the thing it is
 -- for; the entries are whatever the registry has for that menu, in order. A plugin adds an entry
 -- by registering an action rather than by writing a second menu, so the look and the closing rules
--- stay in one place. A menu whose subject has a rating leads with its stars: they set a value
+-- stay in one place. The quick ones are icons beside each other at the top, named under the pointer. A menu whose subject has a rating leads with its stars: they set a value
 -- rather than open something, so they are a row of their own instead of an action.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local popup = require("beat.app.components.popup")
+local tooltip = require("beat.app.components.tooltip")
 local styleCache = require("beat.app.components.helpers.styles")
 local metrics = require("beat.app.components.helpers.metrics")
 local platform = require("beat.platform")
@@ -18,6 +19,10 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field source string? # For a page's shuffle menu, the kind of thing `id` names
 ---@field messages table[]? # The fixed entries' messages, built when the menu opens
 ---@field entries beat.MenuAction[]? # The registry actions the menu shows, built when it opens
+---@field quick beat.MenuAction[]? # And those at the top of it, by their icons
+---@field over (fun(): beat.AnyMessage?)[]? # What the pointer over each of these says
+---@field off (fun(): beat.AnyMessage?)? # And anywhere else
+---@field hint number? # The one whose name is shown
 ---@field rating { value: number, onRate: fun(stars: number): table }? # Its stars, when the subject has them
 ---@field x number
 ---@field y number
@@ -207,6 +212,7 @@ end
 ---@field ratingLabel wonderland.StyleBuilder
 ---@field dangerRow wonderland.StyleBuilder
 ---@field dangerHover wonderland.StyleBuilder
+---@field quick { row: wonderland.StyleBuilder, rule: wonderland.StyleBuilder, count: number, cell: wonderland.StyleBuilder, hover: wonderland.StyleBuilder }? # The icons at the top, for as many as there were last
 ---@field panel wonderland.StyleBuilder
 ---@field frame wonderland.StyleBuilder
 ---@field risen wonderland.StyleBuilder # Holds a panel part way out against the bottom of its place
@@ -337,9 +343,67 @@ end
 ---@param theme beat.Theme
 ---@param window { height: number }
 ---@param count number
+---@param besides number? # What else is in the menu
 ---@return number
-local function rowHeightFor(theme, window, count)
-	return math.min(theme:space(34), math.floor((window.height - theme:px(8) * 4 - theme:px(2) * (count - 1)) / math.max(1, count)))
+local function rowHeightFor(theme, window, count, besides)
+	return math.min(theme:space(34), math.floor((window.height - theme:px(8) * 4 - theme:px(2) * (count - 1) - (besides or 0)) / math.max(1, count)))
+end
+
+--- The quick entries: their icons beside each other, each with as much room as the others, and a line under them.
+---@param ctx beat.ui.Context
+---@param theme beat.Theme
+---@param styles beat.MenuStyles
+---@param state beat.MenuState
+---@param height number
+---@param rule number # The line with the room around it
+---@return wonderland.Element row
+---@return wonderland.Element rule
+local function quickRow(ctx, theme, styles, state, height, rule)
+	local quick, over = assert(state.quick), assert(state.over)
+	local kept = styles.quick
+	if kept == nil or kept.count ~= #quick then
+		local inner, gap = styles.width - theme:px(8) * 2, theme:px(2)
+		local wide = math.floor((inner - gap * (#quick - 1)) / #quick)
+		local function cell() return sty():size(wide, height):row():align("center"):justify("center"):radius(theme:radius("sm", "rows")) end
+		kept = {
+			count = #quick, row = sty():row():w(inner):h(height):justify("space-between"), cell = cell(), hover = cell():bg(theme:color("hover")),
+			rule = sty():w(inner):h(rule):row():align("center")
+		}
+		styles.quick = kept
+	end
+	local row = div():style(kept.row)
+	for at = 1, #quick do
+		local entry = quick[at]
+		local made = div():style(kept.cell):hover(kept.hover):onClick(entry.message):onMouseMove(over[at])
+		ui.ripple(made, nil, theme:color("text"))
+		row:children(made:children(ui.icon(ctx, { name = assert(entry.icon), size = theme:px(20), colour = theme:color(state.hint == at and "text" or "muted") })))
+	end
+	return row, div():style(kept.rule):children(div():style(sty():w(styles.width - theme:px(8) * 2):h(math.max(1, theme:px(1))):bg(theme:color("border"))))
+end
+
+--- The name of the icon the pointer is on, over the menu or, where there is no room for it, under the icons.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param state beat.MenuState
+---@param width number
+---@param height number # Of the icons
+---@param x number # Of the menu
+---@param y number
+---@param window wonderland.RenderWindow
+---@return wonderland.Element?
+local function hintView(app, ctx, state, width, height, x, y, window)
+	local at = state.hint
+	local t, leaving = popup.progress(app)
+	if at == nil or leaving or t < 1 then return nil end
+	local theme = app.services.appearance.theme
+	local quick = assert(state.quick)
+	local box, wide, tall = tooltip.view(app, ctx, assert(quick[at]).title)
+	local pad, margin = theme:px(8), theme:px(8)
+	local middle = x + pad + (width - pad * 2) * (at - 0.5) / #quick
+	local left = math.max(margin, math.min(math.floor(middle - wide / 2), window.width - wide - margin))
+	local top = y - tall - theme:px(4)
+	if top < margin then top = y + pad + height + theme:px(4) end
+	return div():style(sty():w(wide):h(tall):offset(left, top):z(1)):children(box)
 end
 
 ---@param app beat.App
@@ -466,7 +530,11 @@ function menu.new(app, params)
 	-- The entries are the registry's, and its visibility tests and message builders are the
 	-- plugin's: they are asked once when the menu opens, as the shuffle menu's messages are, rather
 	-- than on every frame the light panel is drawn.
-	local entries = app.registry:actions(menuName, item)
+	local entries, quick = {}, {} ---@type beat.MenuAction[], beat.MenuAction[]
+	for _, entry in ipairs(app.registry:actions(menuName, item)) do
+		local list = entry.quick and quick or entries
+		list[#list + 1] = entry
+	end
 	-- A track menu opened on a manual playlist page can take its subject out of that list. The
 	-- entry is the menu's own rather than a plugin's: the playlist page is where the row and its
 	-- place come from, and this is the one menu that has a row to remove.
@@ -484,14 +552,28 @@ function menu.new(app, params)
 	-- registered, and the data Collections keeps is left alone for when the plugin comes back.
 	local rating = rateWith ~= nil and app.registry:hasPlugin("ratings") and rateWith(app, item) or nil
 	---@type beat.MenuState
-	return {
-		menu = menuName,
-		id = id,
-		x = x,
-		y = y,
-		entries = entries,
-		rating = rating
-	}
+	local state = { menu = menuName, id = id, x = x, y = y, entries = entries, rating = rating }
+	if #quick > 0 then
+		-- Only a pointer that came to another one is a message, as each is a frame.
+		---@param at number?
+		---@return fun(): beat.AnyMessage?
+		local function pointTo(at)
+			return function() return state.hint ~= at and { type = "menuHint", custom = true, at = at } --[[@as beat.AnyMessage]] or nil end
+		end
+		state.quick, state.over, state.off = quick, {}, pointTo(nil)
+		for at = 1, #quick do state.over[at] = pointTo(at) end
+	end
+	return state
+end
+
+---@param app beat.App
+---@param overlay beat.OverlayInstance<beat.MenuState>
+---@param message beat.AnyMessage
+function menu.update(app, overlay, message)
+	if message.type ~= "menuHint" then return false end
+	overlay.state.hint = message.at
+	app:refresh()
+	return true
 end
 
 ---@param app beat.App
@@ -520,16 +602,22 @@ function menu.view(app, overlay, window)
 	local uiCtx = app:ui(window)
 	local width = theme:px(WIDTH[state.menu] or 218)
 	local count = #entries + (rating ~= nil and 1 or 0)
-	local rowHeight = rowHeightFor(theme, window, count)
-	local height = theme:px(8) * 2 + rowHeight * count + theme:px(2) * math.max(0, count - 1)
+	-- The icons are a row that is a little taller, and the line under them.
+	local hasQuick = state.quick ~= nil
+	local more, rule = hasQuick and theme:space(6) or 0, hasQuick and theme:px(7) or 0
+	if hasQuick then count += 1 end
+	local besides = hasQuick and more + rule + theme:px(2) or 0
+	local rowHeight = rowHeightFor(theme, window, count, besides)
+	local height = theme:px(8) * 2 + rowHeight * count + theme:px(2) * math.max(0, count - 1) + besides
 	local margin = theme:px(8)
 	local x = math.max(margin, math.min(state.x, window.width - width - margin))
 	local y = math.max(margin, math.min(state.y, window.height - height - margin))
 	local styles = menuStyles(theme, width, height)
 
 	local rows = {}
+	if hasQuick then rows[1], rows[2] = quickRow(uiCtx, theme, styles, state, rowHeight + more, rule) end
 	if rating ~= nil then
-		rows[1] = div()
+		rows[#rows + 1] = div()
 			:style(styles.ratingRow)
 			:children(
 				{
@@ -562,7 +650,13 @@ function menu.view(app, overlay, window)
 
 	local panel = ui.edge(div():style(styles.panel), app.services.appearance.theme:edge("menus")):onClick({ type = "keep" }):children(rows)
 
-	return framed(app, state, styles, panel, width, height, x, y)
+	local frame = framed(app, state, styles, panel, width, height, x, y)
+	if hasQuick then
+		frame:onMouseMove(state.off)
+		local hint = hintView(app, uiCtx, state, width, rowHeight + more, x, y, window)
+		if hint ~= nil then frame:children(hint) end
+	end
+	return frame
 end
 
 return menu

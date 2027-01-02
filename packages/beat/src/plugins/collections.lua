@@ -33,6 +33,6 @@ return beat.plugin({ name = "collections", version = "1.0.0", author = "beat", d
 	handle.overlay("tag_dialog", tagDialog)
 	handle.overlay("tag_delete", tagDelete)
 
-	openActions(handle, "tag_picker", "tag", 25, "Tag album", "Tag track")
+	openActions(handle, "tag_picker", "tag", 25, "Tag album", "Tag track", nil, true)
 	handle.action({ menu = "playlist", title = "Delete playlist", icon = "close", order = 10, tone = "danger", when = |ctx| -> ctx.playlist ~= nil and not ctx.playlist.builtin and ctx.playlist.autoTagId == nil, message = |ctx| -> { type = "deletePlaylist", id = assert(ctx.playlist).id } })
 end })

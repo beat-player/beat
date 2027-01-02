@@ -104,6 +104,9 @@
 ---@field const type "queueAlbum"
 ---@field id number
 ---@field next boolean?
+---@class beat.QueueTrackMessage: beat.MessageFields
+---@field const type "queueTrack"
+---@field id number
 ---@class beat.PlaylistAddAlbumMessage: beat.MessageFields
 ---@field const type "playlistAddAlbum"
 ---@field id number
@@ -502,12 +505,12 @@
 ---@field const type "open"
 ---@field overlay "cover_view"
 ---@field id number
----@class beat.OpenCoverPickerMessage: beat.MessageFields
+---@class beat.OpenMetadataEditorMessage: beat.MessageFields
 ---@field const type "open"
----@field overlay "cover_picker"
+---@field overlay "metadata_editor"
 ---@field kind "album"|"track"
 ---@field id number
----@field path string? # An image already dropped on the page
+---@field path string? # An image already dropped on the page, for the cover
 ---@class beat.CreatePlaylistMessage: beat.MessageFields
 ---@field const type "createPlaylist"
 ---@class beat.CreateTagMessage: beat.MessageFields
@@ -620,8 +623,6 @@
 ---@class beat.CoverPickedMessage: beat.MessageFields
 ---@field const type "coverPicked"
 ---@field path string?
----@class beat.CoverSaveMessage: beat.MessageFields
----@field const type "coverSave"
 ---@class beat.PickAccentMessage: beat.MessageFields
 ---@field const type "pickAccent"
 ---@field value string
@@ -772,6 +773,7 @@
 --- | beat.PlayPlaylistTrackMessage
 --- | beat.JumpTrackMessage
 --- | beat.QueueAlbumMessage
+--- | beat.QueueTrackMessage
 --- | beat.PlaylistAddAlbumMessage
 --- | beat.PlaylistAddTrackMessage
 --- | beat.PlaylistRemoveAlbumMessage
@@ -896,7 +898,7 @@
 --- | beat.OpenTagPickerMessage
 --- | beat.OpenTagDialogMessage
 --- | beat.OpenCoverMessage
---- | beat.OpenCoverPickerMessage
+--- | beat.OpenMetadataEditorMessage
 --- | beat.CreatePlaylistMessage
 --- | beat.CreateTagMessage
 --- | beat.DeleteTrackMessage
@@ -939,7 +941,6 @@
 --- | beat.WriteMetadataMessage
 --- | beat.CoverPickMessage
 --- | beat.CoverPickedMessage
---- | beat.CoverSaveMessage
 --- | beat.PickAccentMessage
 --- | beat.ConfirmAccentMessage
 --- | beat.LastfmConnectMessage

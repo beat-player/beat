@@ -247,12 +247,14 @@ handle.action({
 	title = "Edit metadata",
 	icon = "edit",
 	order = 60,
+	quick = true,
 	message = |ctx| -> { type = "open", overlay = "metadata_editor", kind = "album", id = assert(ctx.album).id }
 })
 ```
 
 `ctx` carries `album`, `track` or `playlist` for the item the menu was opened on; `tone = "danger"`
-styles destructive entries.
+styles destructive entries. `quick = true` puts it among the icons at the top of the menu instead of in
+the list, and its title is shown when the pointer is on it: for the few things done all the time.
 
 ### `handle.nav(entry)`
 

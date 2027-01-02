@@ -43,14 +43,15 @@ return beat.plugin({ name = "library", version = "1.0.0", author = "beat", descr
 	handle.overlay("cover_view", coverView)
 	handle.overlay("track_delete", trackDelete)
 
-	openActions(handle, "playlist_picker", "playlists", 20, "Add to playlist")
+	openActions(handle, "playlist_picker", "playlists", 20, "Add to playlist", nil, nil, true)
 
-	handle.action({ menu = "album", title = "Play album", icon = "play", order = 10, message = |ctx| -> { type = "playAlbum", id = assert(ctx.album).id, restart = true } })
+	handle.action({ menu = "album", title = "Play album", icon = "play", order = 10, quick = true, message = |ctx| -> { type = "playAlbum", id = assert(ctx.album).id, restart = true } })
 	handle.action({ menu = "album", title = "Play next", icon = "next", order = 30, message = |ctx| -> { type = "queueAlbum", id = assert(ctx.album).id, next = true } })
 	handle.action({ menu = "album", title = "Add to queue", icon = "queue", order = 40, message = |ctx| -> { type = "queueAlbum", id = assert(ctx.album).id } })
 	handle.action({ menu = "album", title = "Delete duplicates", icon = "close", order = 70, tone = "danger", when = |ctx| -> platform.changesMusic() and ctx.album ~= nil and #duplicates.find(ctx.album.tracks) > 0, message = |ctx| -> { type = "deleteDuplicates", id = assert(ctx.album).id } })
 	handle.action({ menu = "album", title = "Delete album", icon = "close", order = 90, tone = "danger", when = platform.changesMusic, message = |ctx| -> { type = "deleteAlbum", id = assert(ctx.album).id } })
 
-	handle.action({ menu = "track", title = "Play now", icon = "play", order = 10, message = |ctx| -> { type = "playTrack", trackId = assert(ctx.track).id, restart = true } })
+	handle.action({ menu = "track", title = "Play now", icon = "play", order = 10, quick = true, message = |ctx| -> { type = "playTrack", trackId = assert(ctx.track).id, restart = true } })
+	handle.action({ menu = "track", title = "Add to queue", icon = "queue", order = 40, message = |ctx| -> { type = "queueTrack", id = assert(ctx.track).id } })
 	handle.action({ menu = "track", title = "Delete track", icon = "close", order = 90, tone = "danger", when = platform.changesMusic, message = |ctx| -> { type = "deleteTrack", id = assert(ctx.track).id } })
 end })

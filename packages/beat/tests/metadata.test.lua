@@ -116,14 +116,14 @@ local function childAt(parent, at)
 end
 
 --- The field rows of an open editor, as the view builds them: the dialog's panel holds the heading
---- first, then a column of one row per field. The element arena is a frame, so this is asked once per frame.
+--- first, then the cover and a column of one row per field. The element arena is a frame, so this is asked once per frame.
 ---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
 ---@return wonderland.Element[], beat.Theme
 local function fieldRows(overlay)
 	local editor = require("beat.app.overlays.metadata_editor")
 	element.beginFrame()
 	local root = editor.view(App, overlay, { width = 1200, height = 720 })
-	local column = childAt(childAt(root, 1), 2)
+	local column = childAt(childAt(root, 1), 3)
 	local rows = {}
 	for at = 1, #overlay.state.fields do rows[at] = childAt(column, at) end
 	return rows, App.services.appearance.theme
@@ -346,7 +346,7 @@ test.it("writes the same cover into every track of an album", function()
 	fs.rmdir(folder)
 end)
 
-test.it("opens the cover picker, previews a dropped image, and saves it", function()
+test.it("opens the editor with an image dropped on an album, previews it, and saves it with what was typed", function()
 	App:init({ scan = false })
 	local folder, file = copyFixture()
 	local library = Library.new(folder)
@@ -366,17 +366,25 @@ test.it("opens the cover picker, previews a dropped image, and saves it", functi
 	local png = writePng(coverPath, 30, 90, 220)
 
 	App:event({ name = "fileDrop", paths = { coverPath } })
-	local overlay = assert(App:overlay("cover_picker"), "dropping an image on the album opens the cover picker")
-	---@cast overlay beat.OverlayInstance<beat.CoverPickerState>
+	local overlay = assert(App:overlay("metadata_editor"), "dropping an image on the album opens its editor")
+	assert(isMetadataOverlay(overlay))
 	test.equal(overlay.state.kind, "album")
-	test.equal(overlay.state.path, coverPath)
-	local picker = require("beat.app.overlays.cover_picker")
+	test.equal(overlay.state.cover, coverPath)
+	local editor = require("beat.app.overlays.metadata_editor")
 	local element = require("wonderland.element")
 	element.beginFrame()
-	local view = picker.view(App, overlay, { width = 1200, height = 720 })
+	local view = editor.view(App, overlay, { width = 1200, height = 720 })
 	test.truthy(view ~= nil)
-	App:act({ type = "coverSave" })
-	test.equal(App:overlay("cover_picker"), nil, "confirming closes the picker")
+	-- Something else is said about, and another one dropped leaves what was typed.
+	App:act({ type = "metadataDraft", field = "genre", value = "Ambient" })
+	App:act({ type = "coverPicked", path = file })
+	test.equal(overlay.state.cover, coverPath)
+	test.truthy(overlay.state.coverError)
+	App:event({ name = "fileDrop", paths = { coverPath } })
+	test.equal(App:overlay("metadata_editor"), overlay)
+	test.equal(overlay.state.coverError, nil)
+	App:act({ type = "metadataSave" })
+	test.equal(App:overlay("metadata_editor"), nil, "saving closes it")
 	test.truthy(App.services.metadata.task ~= nil, "the write started")
 
 	local window = { width = 1200, height = 720, shouldRedraw = false }
@@ -385,6 +393,7 @@ test.it("opens the cover picker, previews a dropped image, and saves it", functi
 	test.equal(App.services.metadata.task, nil, "the write finished")
 	local tags = assert(audio.tags(file))
 	test.equal(tags.picture and tags.picture.data, png)
+	test.equal(tags.genre, "Ambient")
 	os.remove(coverPath)
 	fs.rmdir(folder)
 end)
