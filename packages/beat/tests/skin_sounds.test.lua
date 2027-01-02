@@ -42,6 +42,38 @@ test.it("a sound is brought to the mixer's rate, and sounds together do not brea
 	test.equal(out[10], 3999)
 end)
 
+test.it("a device that takes much at once never runs dry, also while a file is read", function()
+	for _, bite in ipairs({ 256, 1024, 2048, 4096 }) do
+		local held, holes, isPlaying = 0, 0, false
+		local stream = {
+			avail = function() return 7200 - held end,
+			delay = function() return isPlaying and held or 0 end,
+			write = function(_, _, frames)
+				held = held + frames
+				if held >= 6720 then isPlaying = true end
+				return frames
+			end
+		}
+		local feed, due, most = mixer.newFeed(), 0, 0
+		local function pass()
+			mixer.feed(stream, {}, ffi.new("int16_t[?]", 960), feed)
+			if not isPlaying then return end
+			due = due + 240
+			if due < bite then return end
+			due = 0
+			if held < bite then holes = holes + 1 end
+			held = math.max(0, held - bite)
+			most = held
+		end
+		for _ = 1, 400 do pass() end
+		test.equal(holes, 0, "bites of " .. bite)
+		test.truthy(most < 2400, "no more than needed is waiting: " .. most)
+		local passes = 0
+		mixer.read(paths.file("themes") .. "/loud/a.wav", function() passes = passes + 1 end)
+		test.truthy(passes >= 2)
+	end
+end)
+
 test.it("only what was pressed is heard, and another stands in for what the skin has not", function()
 	fresh()
 	App:update({ type = "togglePlay" })
