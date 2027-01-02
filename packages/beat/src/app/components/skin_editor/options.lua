@@ -385,6 +385,7 @@ end
 local function whole(kit)
 	local app, theme = kit.app, kit.theme
 	local appearance = app.services.appearance
+	opens(kit, "Take this page from another skin", nil, edit("taking", { value = true, part = "page" }))
 	local chosen, names = appearance:accentChoice(), appearance:accents()
 	local tall, gap = theme:px(34), theme:px(6)
 	local size = math.min(theme:px(26), math.floor((kit.most - gap * (#names - 1)) / #names))
@@ -448,6 +449,46 @@ local function imageRows(kit, name)
 	opens(kit, "Remove the image", nil, edit("imageSet", { name = name }))
 end
 
+--- What can be had from elsewhere for a part of the window, and taken from it.
+---@param kit beat.components.SkinEditorKit
+---@param isPage boolean
+local function exchange(kit, isPage)
+	opens(kit, isPage and "Take this page from another skin" or "Take it from another skin", nil, edit("taking", { value = true }))
+	opens(kit, "Copy all of it", "Ctrl+A, Ctrl+C", edit("copyAll"))
+	opens(kit, "Paste", "Ctrl+V", edit("paste"))
+end
+
+--- The other skins that have something of their own for a part of the window.
+---@param kit beat.components.SkinEditorKit
+---@param area beat.WidgetArea
+function options.taking(kit, area)
+	local theme, now = kit.theme, widgets.write(assert(kit.state.layouts[area]))
+	local sources = options.sources(kit.app, area)
+	local words = theme:s():text(theme:type("sm")):fg(theme:color("muted"))
+	local line = math.ceil(theme:type("sm") * 1.4)
+	local said = sources[1] ~= nil and "Press one to see it here. Undo goes back." or "No other skin has this part of its own."
+	local lines = measure.wrap(kit.app, said, words, theme:type("sm"), kit.most, 3)
+	local block = div():style(sty():column():w(kit.most):h(#lines * line))
+	for _, each in ipairs(lines) do block:children(div():style(sty():row():h(line):align("center")):children(text(each):style(words))) end
+	kit.list[#kit.list + 1] = { element = block, height = #lines * line }
+	for _, source in ipairs(sources) do
+		opens(kit, source.name, widgets.write(source.layout) == now and "Is here" or nil, edit("takeFrom", { id = source.id }))
+	end
+end
+
+---@param app beat.App
+---@param area beat.WidgetArea
+---@return { id: string, name: string, layout: beat.PlayerBarLayout }[]
+function options.sources(app, area)
+	local made, kind, appearance = {}, widgets.pageOf(area), app.services.appearance ---@type { id: string, name: string, layout: beat.PlayerBarLayout }[], string?, beat.AppearanceService
+	for _, file in ipairs(appearance.files) do
+		local layout = (kind ~= nil and file.pages?.[kind] or kind == nil and file[area] or nil) --[[@as beat.PlayerBarLayout?]]
+		if layout ~= nil and file ~= appearance.file and file.id ~= appearance.file?.id then made[#made + 1] = { id = file.id, name = file.name, layout = layout } end
+	end
+	table.sort(made, |one, other| -> one.name:lower() < other.name:lower())
+	return made
+end
+
 --- One part of the skin.
 ---@param kit beat.components.SkinEditorKit
 ---@param name string
@@ -456,6 +497,7 @@ local function ofPart(kit, name)
 	local area = options.areaOf(kit.state)
 	local layout = (area ~= nil and kit.state.layouts[area] or nil) --[[@as beat.PlayerBarLayout?]]
 	local isPage = area ~= nil and widgets.pageOf(area) ~= nil
+	if layout ~= nil then exchange(kit, isPage) end
 	colourRows(kit, part.colors)
 	if layout ~= nil and part.area == "playerBar" then
 		amount(kit, "Height", "height", metrics.playerBarHeight(theme) / theme.scale, 48, 180)
@@ -506,6 +548,7 @@ function options.fill(kit)
 	local app, theme, state = kit.app, kit.theme, kit.state
 	local widget = state.chosen
 	if widget == nil then
+		if state.picked ~= nil then return end
 		if state.part == "skin" then whole(kit) else ofPart(kit, state.part) end
 		return
 	end

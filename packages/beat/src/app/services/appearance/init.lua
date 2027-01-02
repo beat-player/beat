@@ -17,6 +17,7 @@ local links = require("beat.app.services.system.links")
 local platform = require("beat.platform")
 local model = require("beat.app.services.settings.model")
 
+local json = require("json")
 local time = wonderland.time
 
 local FADE_TIME = 0.22
@@ -684,6 +685,23 @@ function Appearance:fileFor(id)
 		if file.id == id then return file end
 	end
 	return nil
+end
+
+--- Has the fonts that widgets of another skin are written in, unless this one has its own by that name.
+---@param from beat.ThemeFile
+---@param wanted table<string, true?>
+function Appearance:takeFonts(from, wanted)
+	local file = self.file
+	if file == nil or file.plugin ~= nil then return end
+	local own, isOther = file.fonts or {}, false
+	for name in pairs(wanted) do
+		local font = from.fonts?.[name]
+		if font ~= nil and own[name] == nil then own[name], isOther = font, true end
+	end
+	if not isOther then return end
+	file.fonts = own
+	self:edit(file, { key = "fonts", value = json.encode(own), isRaw = true })
+	self:screenChanged()
 end
 
 --- Reads the theme files again where one of them is not what it was.

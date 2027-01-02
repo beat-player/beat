@@ -316,6 +316,13 @@ top, and drag widgets from the left onto it or into the sidebar and the bars, ar
 change it, its colors and its corners on the right. The arrow keys move what you clicked by a pixel (ten with Shift), Delete
 removes it, and Ctrl+Z undoes.
 
+Hold Shift and click to choose several widgets, or draw a box around them; Ctrl+A chooses all of that part of the window. They
+are moved and removed together. Ctrl+C copies them and Ctrl+V puts them after what is chosen, in this skin or another. What is
+copied is the same text a skin's file has, so you can paste it there or send it to someone too.
+
+To have a page, a bar or the sidebar the way another skin has it, click it and press **Take this page from another skin** on the
+right. Its pictures stay in that skin's folder.
+
 When the window is too narrow, texts and the progress bar get shorter first. Then widgets are left out, the least
 important ones first, and never the controls.
 

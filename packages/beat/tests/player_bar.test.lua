@@ -431,6 +431,96 @@ if canRender then
 		themes.setFiles({})
 	end)
 
+	---@param state beat.SkinEditorState
+	---@return beat.Widget[]
+	local function selectionOf(state) return state.picked or state.chosen ~= nil and { state.chosen } or {} end
+
+	---@param screen wonderland.Headless
+	---@param key string
+	---@param modifiers table?
+	local function press(screen, key, modifiers)
+		App:event({ name = "keyPress", window = screen.window, key = key, modifiers = modifiers } --[[@as beat.AppEvent]])
+		screen:draw()
+	end
+
+	test.it("several are chosen with Shift or a box around them, and go together", function()
+		local screen, state = editing()
+		local shift = { shift = true }
+		screen:click(at(state, "cover"))
+		screen:event({ name = "keyPress", window = screen.window, key = "shift", modifiers = shift })
+		screen:click(at(state, "open"))
+		screen:draw()
+		test.equal(named(state.picked), "cover open")
+		screen:click(at(state, "open"))
+		test.equal(state.picked, nil)
+		test.equal(state.chosen?.widget, "cover", "pressed again it is let go of")
+		screen:click(at(state, "open"))
+		screen:event({ name = "keyRelease", window = screen.window, key = "shift", modifiers = {} })
+		screen:draw()
+		local x, y = at(state, "cover")
+		local toX, toY = at(state, "controls")
+		screen:drag(x, y, toX + 60, toY)
+		screen:draw()
+		test.equal(named(state.layouts.playerBar?.left), "text")
+		test.equal(named(state.layouts.playerBar?.center), "controls cover open")
+		test.equal(named(state.picked), "cover open")
+		press(screen, "delete")
+		test.equal(named(state.layouts.playerBar?.center), "controls")
+		press(screen, "z", { ctrl = true })
+		test.equal(named(state.layouts.playerBar?.center), "controls cover open")
+
+		-- Around the text alone, from where nothing is.
+		local bar ---@type beat.components.SkinArea?
+		for _, area in ipairs(state.areas) do if area.name == "playerBar" then bar = area end end
+		x, y = at(state, "text")
+		screen:drag(math.floor(state.sceneX) + 3, math.floor(state.sceneY + assert(bar).y + 2), toX, y)
+		screen:draw()
+		test.equal(state.box, nil)
+		test.truthy(state.picked ~= nil and named(state.picked):find("text", 1, true) ~= nil and named(state.picked):find("controls", 1, true) ~= nil)
+		App:act({ type = "barEdit", custom = true, action = "wrap" })
+		test.equal(named(state.layouts.playerBar?.left), "row(text controls)")
+		test.equal(named(state.layouts.playerBar?.center), "cover open")
+		App:act({ type = "barEdit", custom = true, action = "cancel" })
+		screen:close()
+		themes.setFiles({})
+	end)
+
+	test.it("widgets are copied as a skin has them, and pasted where they can be", function()
+		local screen, state = editing()
+		App.clipboard = screen.clipboard
+		local ctrl = { ctrl = true }
+		screen:click(at(state, "text"))
+		press(screen, "a", ctrl)
+		test.equal(named(state.picked), "cover text controls open")
+		press(screen, "c", ctrl)
+		test.equal(named(assert(barEdit.read(assert(screen.clipboard:getText())))), "cover text controls open")
+		press(screen, "x", ctrl)
+		test.equal(barEdit.count(assert(state.layouts.playerBar)), 0)
+		press(screen, "z", ctrl)
+		screen:click(at(state, "open"))
+		press(screen, "v", ctrl)
+		test.equal(named(state.layouts.playerBar?.right), "open cover text controls open")
+		test.equal(state.layouts.playerBar?.right?.[3]?.width, 120)
+		test.truthy(state.layouts.playerBar?.right?.[3] ~= state.layouts.playerBar?.left?.[2])
+		-- What a bar can't have, what is not there and what is no widget.
+		for said, left in pairs({ ['[{ "widget": "part", "part": "songs" }, "volume"]'] = "volume", ['{ "left": ["cover"], "right": ["nonsense"] }'] = "cover", ['[{ "widget": "picture", "file": "gone/bee.png" }]'] = "", ["hello"] = "", ["[1, 2]"] = "", ["{"] = "", ['["search"]'] = "" }) do
+			local before = named(state.layouts.playerBar?.right)
+			screen.clipboard:setText(said)
+			press(screen, "v", ctrl)
+			if left == "" then
+				test.equal(named(state.layouts.playerBar?.right), before, said)
+			else
+				test.equal(named(selectionOf(state)), left, said)
+				press(screen, "z", ctrl)
+				screen:click(at(state, "open"))
+			end
+		end
+		App.clipboard = nil
+		App:act({ type = "barEdit", custom = true, action = "cancel" })
+		screen:close()
+		themes.setFiles({})
+	end)
+
 	test.it("keys nudge, remove and undo, and the app is as it was afterwards", function()
 		local screen, state = editing()
 		---@param key string
@@ -571,6 +661,52 @@ if canRender then
 		end
 		error("no " .. kind .. " in the " .. area)
 	end
+
+	---@param screen wonderland.Headless
+	---@param key string
+	---@param modifiers table?
+	local function press(screen, key, modifiers)
+		App:event({ name = "keyPress", window = screen.window, key = key, modifiers = modifiers } --[[@as beat.AppEvent]])
+		screen:draw()
+	end
+
+	test.it("a page is taken from another skin, with its fonts, and undone", function()
+		fs.mkdirAll(files.folder())
+		local other = files.folder() .. "/other.json"
+		fs.write(other, '{ "name": "Other", "fonts": { "pop": "Serif" }, "pages": { "library": { "gap": 7, "items": [{ "widget": "text", "show": "{page}", "font": "pop" }, { "widget": "part", "part": "songs" }] } } }')
+		local screen, state = editingPlain()
+		App:act({ type = "barEdit", custom = true, action = "scene", value = "library" })
+		screen:draw()
+		local before = named(state.layouts["page:library"]?.items)
+		App:act({ type = "barEdit", custom = true, action = "taking", value = true, part = "page" })
+		screen:draw()
+		local sources = require("beat.app.components.skin_editor.options").sources(App, "page:library")
+		local isThere = false
+		for _, source in ipairs(sources) do
+			isThere = isThere or source.name == "Other"
+			test.truthy(source.id ~= "file:whole")
+		end
+		test.truthy(isThere)
+		App:act({ type = "barEdit", custom = true, action = "takeFrom", id = "file:other" })
+		screen:draw()
+		test.equal(state.isTaking, true)
+		test.equal(named(state.layouts["page:library"]?.items), "text part")
+		test.equal(state.layouts["page:library"]?.gap, 7)
+		App.services.appearance:flush()
+		local saved = files.parse("whole.json", assert(fs.read(files.folder() .. "/whole.json")))
+		test.equal(saved.problem, nil)
+		test.equal(saved.fonts?.pop?.file, "Serif")
+		test.equal(saved.pages?.library?.gap, 7)
+		test.equal(App.services.appearance:fileFor("file:other")?.pages?.library?.items?.[1] ~= saved.pages?.library?.items?.[1], true)
+		press(screen, "z", { ctrl = true })
+		test.equal(named(state.layouts["page:library"]?.items), before)
+		App.services.appearance:flush()
+		saved = files.parse("whole.json", assert(fs.read(files.folder() .. "/whole.json")))
+		test.equal(saved.pages, nil)
+		test.equal(saved.fonts, nil)
+		fs.delete(other)
+		done(screen)
+	end)
 
 	test.it("a widget goes from one part of the window to another, and only what changed is written", function()
 		local screen, state = editingPlain()
@@ -718,7 +854,7 @@ if canRender then
 			screen:draw()
 		end
 		local trial = assert(state.trial)
-		test.equal(trial.layouts.sidebarLayout?.top?.[2], trial.shown)
+		test.truthy(trial.shown[assert(trial.layouts.sidebarLayout?.top?.[2])])
 		test.equal(App.services.appearance.file?.sidebarLayout, nil)
 		test.equal(state.layouts.sidebarLayout?.top?.[2]?.widget, "divider")
 		local covers = 0
