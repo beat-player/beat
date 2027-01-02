@@ -594,12 +594,10 @@ function Covers:step(now)
 		local cache = job.album.coverCache
 		if cache == nil then
 			-- Nothing has ever been cached for this album, so there is no file to make again and
-			-- no path to put one at: a placeholder until a scan reads the folder. Still a store
-			-- and a rebuild, so it waits its turn like a decoded cover.
-			if stored then break end
+			-- no path to put one at: a placeholder until a scan reads the folder. That is what is
+			-- drawn while a cover is on its way, too, so the view is as it was.
 			started += 1
-			if self:finish(job, assets, true, nil) then changed = true end
-			stored = true
+			self:finish(job, assets, true, nil)
 		else
 			pool = pool or self:workers()
 			local handle = pool:run(cache, math.min(job.size, MAX_TIER), artwork.source(job.album) or {}, job.size == ORIGINAL_TIER, job.size ~= ORIGINAL_TIER and self.look or "")

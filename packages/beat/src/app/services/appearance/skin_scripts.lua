@@ -29,6 +29,8 @@ local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 ---@field modified number?
 ---@field handle ffi.cdata*? # Nothing once it has failed, and beat's own is drawn
 ---@field problem string? # Not said yet
+---@field coverOf number? # Whose cover it was given, and for how large a place
+---@field coverSize number?
 ---@field isFailed boolean? # It isn't tried again before it is saved again
 ---@field frame beat_script_frame
 ---@field theme beat.Theme? # Whose colors the frame has
@@ -103,28 +105,34 @@ local function nameOf(script, at)
 	return name
 end
 
+-- A `beat_script_shape` as so many numbers of four bytes, and which of them is what. Its corners are the first eight.
+local WORDS, RADIUS, COLOR, KIND, OF, FROM, LENGTH, PART = ffi.sizeof("beat_script_shape") / 4, 8, 9, 10, 11, 12, 13, 14
+local FLOATS, INTEGERS = ffi.typeof("const float *"), ffi.typeof("const int32_t *")
+
 --- A picture or a part of it, as see-through and as round as it is told.
 ---@param canvas wonderland.Canvas
 ---@param asset wonderland.Asset
----@param shape beat_script_shape
-local function pictured(canvas, asset, shape)
-	local store, whole, at = canvas.store, asset.uv, shape.at
+---@param f ffi.ptr<number> # All shapes, as numbers
+---@param n ffi.ptr<number> # The same as whole ones
+---@param at number # Where the shape is in there
+local function pictured(canvas, asset, f, n, at)
+	local store, whole = canvas.store, asset.uv
 	local clip, batch, halfWidth, halfHeight = store.clip, store.batch, store.halfWidth, store.halfHeight
-	local left, top = store.left + at[0], store.top + at[1]
-	local right, bottom = left + at[2], top + at[3]
+	local left, top = store.left + f[at], store.top + f[at + 1]
+	local right, bottom = left + f[at + 2], top + f[at + 3]
 	local l, t, r, b = math.max(left, clip.left), math.max(top, clip.top), math.min(right, clip.right), math.min(bottom, clip.bottom)
 	if r <= l or b <= t then return end
 	local u0, v0, u1, v1 = whole?.u0 or 0, whole?.v0 or 0, whole?.u1 or 1, whole?.v1 or 1
 	local across, down = u1 - u0, v1 - v0
-	u0, v0, u1, v1 = u0 + at[4] * across, v0 + at[5] * down, u0 + at[6] * across, v0 + at[7] * down
-	local perX, perY = (u1 - u0) / at[2], (v1 - v0) / at[3]
+	u0, v0, u1, v1 = u0 + f[at + 4] * across, v0 + f[at + 5] * down, u0 + f[at + 6] * across, v0 + f[at + 7] * down
+	local perX, perY = (u1 - u0) / f[at + 2], (v1 - v0) / f[at + 3]
 	local request = batch.request
 	request.left, request.top, request.right, request.bottom = l / halfWidth - 1, 1 - t / halfHeight, r / halfWidth - 1, 1 - b / halfHeight
-	request.z, request.texture, request.colour = store.z, asset.texture, bit.tobit(bit.bswap(shape.color))
+	request.z, request.texture, request.colour = store.z, asset.texture, bit.tobit(bit.bswap(n[at + COLOR]))
 	request.uv0, request.uv1 = Quads.uv(u0 + (l - left) * perX, v0 + (t - top) * perY), Quads.uv(u0 + (r - left) * perX, v0 + (b - top) * perY)
 	request.own, request.blur, request.border, request.spread = 0, 0, 0, 0
-	if shape.radius > 0 then
-		request.radius, request.band, request.hasBand, request.hasBox = shape.radius, 1, 1, 1
+	if f[at + RADIUS] > 0 then
+		request.radius, request.band, request.hasBand, request.hasBox = f[at + RADIUS], 1, 1, 1
 		request.boxLeft, request.boxTop, request.boxRight, request.boxBottom = left / halfWidth - 1, 1 - top / halfHeight, right / halfWidth - 1, 1 - bottom / halfHeight
 		request.clipLeft, request.clipTop, request.clipRight, request.clipBottom = 0, 0, 0, 0
 		batch:roundQuadFrom()
@@ -141,18 +149,21 @@ local MOST_CELLS = 48
 --- upright whatever the shape is, so it is cut into pieces that lean by less than a pixel each.
 ---@param canvas wonderland.Canvas
 ---@param asset wonderland.Asset
----@param shape beat_script_shape
-local function slanted(canvas, asset, shape)
-	local store, whole, at, part = canvas.store, asset.uv, shape.at, shape.part
+---@param f ffi.ptr<number> # All shapes, as numbers
+---@param n ffi.ptr<number> # The same as whole ones
+---@param at number
+local function slanted(canvas, asset, f, n, at)
+	local store, whole = canvas.store, asset.uv
+	local part0, part1, part2, part3 = f[at + PART], f[at + PART + 1], f[at + PART + 2], f[at + PART + 3]
 	local batch, halfWidth, halfHeight, left, top = store.batch, store.halfWidth, store.halfHeight, store.left, store.top
 	local u0, v0, u1, v1 = whole?.u0 or 0, whole?.v0 or 0, whole?.u1 or 1, whole?.v1 or 1
 	local wide, tall = u1 - u0, v1 - v0
-	local fromU, fromV, partU, partV = u0 + part[0] * wide, v0 + part[1] * tall, (part[2] - part[0]) * wide, (part[3] - part[1]) * tall
-	local ax, ay, bx, by = left + at[0], top + at[1], left + at[2], top + at[3]
-	local cx, cy, dx, dy = left + at[4], top + at[5], left + at[6], top + at[7]
+	local fromU, fromV, partU, partV = u0 + part0 * wide, v0 + part1 * tall, (part2 - part0) * wide, (part3 - part1) * tall
+	local ax, ay, bx, by = left + f[at], top + f[at + 1], left + f[at + 2], top + f[at + 3]
+	local cx, cy, dx, dy = left + f[at + 4], top + f[at + 5], left + f[at + 6], top + f[at + 7]
 	local columns = math.max(1, math.min(MOST_CELLS, math.ceil(math.max(math.abs(by - ay), math.abs(cy - dy)))))
 	local rows = math.max(1, math.min(MOST_CELLS, math.ceil(math.max(math.abs(dx - ax), math.abs(cx - bx)))))
-	local color, texture, z = bit.tobit(bit.bswap(shape.color)) % 4294967296, asset.texture, store.z
+	local color, texture, z = bit.tobit(bit.bswap(n[at + COLOR])) % 4294967296, asset.texture, store.z
 	for column = 0, columns - 1 do
 		local l, r = column / columns, (column + 1) / columns
 		-- The upper and the lower end of both sides of this column.
@@ -186,37 +197,38 @@ local function replay(self, script, canvas, shapes, count)
 	local store = canvas.store
 	local batch, left, top = store.batch, store.left, store.top
 	local halfWidth, halfHeight, z, white = store.halfWidth, store.halfHeight, store.z, store.white
-	for at = 0, count - 1 do
-		local shape = shapes[at]
-		local kind, rgba = shape.kind, shape.color
-		local a, b, c, d = shape.at[0], shape.at[1], shape.at[2], shape.at[3]
+	-- Read as plain numbers: a shape, or a list in one, that is looked at by its name is an object each time, and there are
+	-- thousands of them in a second.
+	local f, n = ffi.cast(FLOATS, shapes) --[[@as ffi.ptr<number>]], ffi.cast(INTEGERS, shapes) --[[@as ffi.ptr<number>]]
+	for at = 0, (count - 1) * WORDS, WORDS do
+		local kind, rgba, of = n[at + KIND], n[at + COLOR], n[at + OF]
+		local a, b, c, d = f[at], f[at + 1], f[at + 2], f[at + 3]
 		if kind == RECT then
 			color.r, color.g, color.b, color.a = bit.band(bit.rshift(rgba, 24), 255) / 255, bit.band(bit.rshift(rgba, 16), 255) / 255, bit.band(bit.rshift(rgba, 8), 255) / 255, bit.band(rgba, 255) / 255
-			canvas:rect(a, b, c, d, color, shape.radius)
+			canvas:rect(a, b, c, d, color, f[at + RADIUS])
 		elseif kind == QUAD then
-			local e, f, g, h = shape.at[4], shape.at[5], shape.at[6], shape.at[7]
+			local e, g, h, i = f[at + 4], f[at + 5], f[at + 6], f[at + 7]
 			-- The frame's colors have their bytes the other way round.
 			batch:points(
 				(left + a) / halfWidth - 1, 1 - (top + b) / halfHeight, (left + c) / halfWidth - 1, 1 - (top + d) / halfHeight,
-				(left + e) / halfWidth - 1, 1 - (top + f) / halfHeight, (left + g) / halfWidth - 1, 1 - (top + h) / halfHeight,
+				(left + e) / halfWidth - 1, 1 - (top + g) / halfHeight, (left + h) / halfWidth - 1, 1 - (top + i) / halfHeight,
 				z, bit.tobit(bit.bswap(rgba)) % 4294967296, white
 			)
 		elseif kind == COVER then
-			local asset = shape.of > 0 and self:albumCover(script, shape.of, math.max(c, d)) or shape.of == 0 and script.cover or nil
-			if asset ~= nil then pictured(canvas, asset, shape) end
+			local asset = of > 0 and self:albumCover(script, of, math.max(c, d)) or of == 0 and script.cover or nil
+			if asset ~= nil then pictured(canvas, asset, f, n, at) end
 		elseif kind == PANEL then
 			-- Of a part that is moved by itself, the cover is as large as all of it would be.
-			local part = shape.part
-			local size = math.max(math.abs(shape.at[2] - a) / math.max(0.01, part[2] - part[0]), math.abs(shape.at[7] - b) / math.max(0.01, part[3] - part[1]))
-			local asset = shape.of > 0 and self:albumCover(script, shape.of, size) or shape.of == 0 and script.cover or nil
-			if asset ~= nil then slanted(canvas, asset, shape) end
+			local size = math.max(math.abs(c - a) / math.max(0.01, f[at + PART + 2] - f[at + PART]), math.abs(f[at + 7] - b) / math.max(0.01, f[at + PART + 3] - f[at + PART + 1]))
+			local asset = of > 0 and self:albumCover(script, of, size) or of == 0 and script.cover or nil
+			if asset ~= nil then slanted(canvas, asset, f, n, at) end
 		elseif kind == PICTURE then
-			local asset = self:picture(nameOf(script, shape.of))
-			if asset ~= nil then pictured(canvas, asset, shape) end
+			local asset = self:picture(nameOf(script, of))
+			if asset ~= nil then pictured(canvas, asset, f, n, at) end
 		else
-			local family, weight = self:font(shape.of >= 0 and nameOf(script, shape.of) or "")
-			local words = ffi.string(scriptState.written(assert(script.handle)) --[[@as ffi.ptr<number>]] + shape.from, shape.length)
-			canvasText.draw(canvas, self.app, family, weight, words, a, b, c, bit.tobit(bit.bswap(rgba)), d, shape.at[4])
+			local family, weight = self:font(of >= 0 and nameOf(script, of) or "")
+			local words = ffi.string(scriptState.written(assert(script.handle)) --[[@as ffi.ptr<number>]] + n[at + FROM], n[at + LENGTH])
+			canvasText.draw(canvas, self.app, family, weight, words, a, b, c, bit.tobit(bit.bswap(rgba)), d, f[at + 4])
 		end
 	end
 end
@@ -253,14 +265,15 @@ end
 ---@param reach number
 ---@return boolean
 local function isAt(shapes, count, x, y, reach)
-	for at = 0, count - 1 do
-		local shape = shapes[at]
-		local one = shape.at
-		if bit.band(shape.color, 255) > 90 then
-			local left, top, right, bottom = one[0], one[1], one[0] + one[2], one[1] + one[3]
-			if shape.kind == QUAD then
-				left, top = math.min(one[0], one[2], one[4], one[6]), math.min(one[1], one[3], one[5], one[7])
-				right, bottom = math.max(one[0], one[2], one[4], one[6]), math.max(one[1], one[3], one[5], one[7])
+	local f, n = ffi.cast(FLOATS, shapes) --[[@as ffi.ptr<number>]], ffi.cast(INTEGERS, shapes) --[[@as ffi.ptr<number>]]
+	for at = 0, (count - 1) * WORDS, WORDS do
+		if bit.band(n[at + COLOR], 255) > 90 then
+			local a, b, c, d = f[at], f[at + 1], f[at + 2], f[at + 3]
+			local left, top, right, bottom = a, b, a + c, b + d
+			if n[at + KIND] == QUAD then
+				local e, g, h, i = f[at + 4], f[at + 5], f[at + 6], f[at + 7]
+				left, top = math.min(a, c, e, h), math.min(b, d, g, i)
+				right, bottom = math.max(a, c, e, h), math.max(b, d, g, i)
 			end
 			if right - left < reach * 6 and bottom - top < reach * 6 and right > x - reach / 2 and left < x + reach / 2 and bottom > y - reach / 2 and top < y + reach / 2 then return true end
 		end
@@ -334,7 +347,8 @@ local function draw(self, script, canvas, album)
 	frame.playing = isPlaying and 1 or 0
 	frame.position, frame.duration = playback.player:position() or 0, track?.duration or 0
 	local display = spectrum:values()
-	for band = 1, Spectrum.BANDS do frame.bands[band - 1] = display[band] or 0 end
+	local bands = frame.bands
+	for band = 1, Spectrum.BANDS do bands[band - 1] = display[band] or 0 end
 	frame.power, frame.powerScale = Spectrum.power()
 	-- What is in the numbers by now was made smaller by the loudest lately, as the bands are.
 	frame.powerScale = frame.powerScale / math.max(0.002, spectrum.top)
@@ -424,6 +438,9 @@ function SkinScripts:keepCovers()
 	local now, library = require("wonderland").time.now(), self.app.services.library.current
 	if library == nil then return end
 	for _, script in pairs(self.known) do
+		-- One that is over all of the screen is given its cover when the others have been counted already.
+		local own = script.coverOf ~= nil and script.at ~= nil and now - script.at < 1 and library.albumById[script.coverOf] or nil
+		if own ~= nil then self.app.services.covers:request(own, assert(script.coverSize)) end
 		if script.askedCount > 0 and script.at ~= nil and now - script.at < 1 then
 			for at = 1, script.askedCount, 2 do
 				local album = library.albumById[script.asked[at]]
@@ -480,7 +497,9 @@ function SkinScripts:drawer(name, place, size)
 	end
 	if script.isFailed then return nil end
 	local track = self.app.services.playback:current()
-	script.cover = track ~= nil and self.app.services.covers:request({ id = track.albumId }, math.min(512, size)) or nil
+	local album = track ~= nil and self.app.services.library.current?.albumById[track.albumId] or nil
+	script.cover = album ~= nil and self.app.services.covers:request(album, math.min(512, size)) or nil
+	script.coverOf, script.coverSize = album?.id, math.min(512, size)
 	return script.draw
 end
 
