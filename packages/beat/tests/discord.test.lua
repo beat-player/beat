@@ -67,23 +67,65 @@ test.it("has a button only when it goes somewhere", function()
 	test.equal(assert(assert(presence.of(settings({ button = "own", buttonUrl = "https://me.example", buttonLabel = "My page" }), song(), true, 0)).button).label, "My page")
 end)
 
+--- Catalogs that say what they are told to, by what is in the address.
+---@param answers table<string, { status: number, body: unknown }>
+local function catalogs(answers)
+	local asked = {} ---@type string[]
+	return Covers.new({ request = function(_, request)
+		asked[#asked + 1] = request.url
+		for part, answer in pairs(answers) do
+			if request.url:find(part, 1, true) then return request.onDone({ status = answer.status, body = type(answer.body) == "string" and answer.body or json.encode(answer.body) }) end
+		end
+		request.onDone({ status = 0 })
+	end } --[[@as beat.HttpService]]), asked
+end
+local NONE = { status = 200, body = { data = {}, results = {}, ["release-groups"] = {} } }
+
 test.it("finds the cover of the album and not of another", function()
-	local body = json.encode({ results = {
-		{ artistName = "Someone", collectionName = "Rio", artworkUrl100 = "https://a/100x100bb.jpg" },
-		{ artistName = "Duran Duran", collectionName = "Rio (Collector's Edition)", artworkUrl100 = "https://b/100x100bb.jpg" }
-	} })
-	test.equal(Covers.pick(body, "Duran Duran", "Rio (2009 Remaster)"), "https://b/512x512bb.jpg")
-	test.equal(Covers.pick(body, "Duran Duran", "Notorious"), nil)
-	test.equal(Covers.pick(json.encode({ results = { { artistName = "a-ha", collectionName = "Hunting High & Low (Remastered)", artworkUrl100 = "https://c/100x100bb.jpg" } } }), "a-ha", "Hunting High and Low"), "https://c/512x512bb.jpg")
-	test.equal(Covers.pick("<html>", "Duran Duran", "Rio"), nil)
-	local asked, found = {}, 0
-	local covers = Covers.new({ request = function(_, request) asked[#asked + 1] = request end } --[[@as beat.HttpService]])
-	for _ = 1, 3 do test.equal(covers:of(song(), function() found = found + 1 end), nil) end
-	test.equal(#asked, 1, "it is asked for once")
-	test.truthy(asked[1].url:find("term=Duran%20Duran%20Rio", 1, true) == #asked[1].url - 23, "without the name of the edition")
-	asked[1].onDone({ status = 200, body = body })
-	test.equal(found, 1)
-	test.equal(covers:of(song(), function() end), "https://b/512x512bb.jpg")
+	local function pick(artist, album, by, name) return Covers.pick({ { artist = "Someone", album = album, address = "no" }, { artist = by, album = name, address = "yes" } }, artist, album)?.address end
+	test.equal(pick("Duran Duran", "Rio (2009 Remaster)", "Duran Duran", "Rio (Collector's Edition)"), "yes")
+	test.equal(pick("a-ha", "Hunting High and Low", "a-ha", "Hunting High & Low (Remastered)"), "yes")
+	test.equal(pick("Kanye West feat. God", "Yeezus", "Kanye West", "Yeezus"), "yes")
+	test.equal(pick("Ariabl’eyeS", "終劇のロマネスク", "Ariabl'eyeS", "終劇のロマネスク"), "yes")
+	test.equal(pick("a‐ha", "Hunting High and Low", "a-ha", "Hunting High and Low"), "yes")
+	test.equal(pick("Duran Duran", "Notorious", "Duran Duran", "Rio"), nil)
+end)
+
+test.it("asks one catalog after the other until one has it, and then no more", function()
+	local covers, asked = catalogs({
+		["api.deezer.com"] = NONE, ["itunes.apple.com"] = NONE,
+		["musicbrainz.org"] = { status = 200, body = { ["release-groups"] = { { id = "abc", title = "Rio", ["artist-credit"] = { { name = "Duran Duran" } } } } } },
+		["release-group/abc"] = { status = 200, body = { images = { { front = false, thumbnails = { ["500"] = "http://back" } }, { front = true, thumbnails = { ["500"] = "http://front" } } } } }
+	})
+	test.equal(covers:of(song(), 100), "https://front")
+	test.equal(#asked, 4)
+	test.truthy(asked[1]:find("q=Duran%20Duran%20Rio", 1, true) == #asked[1] - 20, "without the name of the edition")
+	local address, at = covers:of(song(), 101)
+	test.equal(address, "https://front")
+	test.equal(at, nil)
+	test.equal(#asked, 4)
+end)
+
+test.it("asks those again that didn't answer, and only those", function()
+	local answers = { ["api.deezer.com"] = NONE, ["itunes.apple.com"] = { status = 429, body = "" }, ["musicbrainz.org"] = { status = 503, body = "" } }
+	local covers, asked = catalogs(answers)
+	local address, at = covers:of(song(), 100)
+	test.equal(address, nil)
+	test.equal(at, 115)
+	test.equal(#asked, 3)
+	covers:of(song(), 110)
+	test.equal(#asked, 3, "not before its time")
+	answers["itunes.apple.com"] = { status = 200, body = { results = { { artistName = "Duran Duran", collectionName = "Rio", artworkUrl100 = "https://b/100x100bb.jpg" } } } }
+	test.equal(covers:of(song(), 115), "https://b/512x512bb.jpg")
+	test.equal(#asked, 4)
+	-- One nobody has is not asked for again. Deezer says it is busy in an answer like any other.
+	local none, count = catalogs({ ["api.deezer.com"] = NONE, ["itunes.apple.com"] = NONE, ["musicbrainz.org"] = NONE })
+	local _, never = none:of(song(), 100)
+	test.equal(never, nil)
+	none:of(song(), 9999)
+	test.equal(#count, 3)
+	local _, later = catalogs({ ["api.deezer.com"] = { status = 200, body = { error = { code = 4 } } }, ["itunes.apple.com"] = NONE, ["musicbrainz.org"] = NONE }):of(song(), 100)
+	test.equal(later, 115)
 end)
 
 if ffi.os ~= "Windows" then
@@ -214,6 +256,32 @@ if ffi.os ~= "Windows" then
 		own:step(200)
 		own:step(201)
 		test.equal(own.status, "waiting")
+		own:close()
+		discord.close()
+	end)
+
+	test.it("tells the cover once it is found, and once", function()
+		local discord = fake()
+		local own = service()
+		local waiting ---@type function?
+		own.covers.http = { request = function(_, request) waiting = request.onDone end } --[[@as any]]
+		own:step(100)
+		discord.accept()
+		discord.hear()
+		discord.say(1, { cmd = "DISPATCH", evt = "READY", data = {} })
+		own:step(101)
+		own:step(102)
+		local _, said = discord.hear()
+		test.equal(said.args.activity.assets.large_image, presence.LOGO)
+		local _, busy = own:step(102.5)
+		test.truthy(type(busy) == "number" and busy < 1, "it isn't asleep when the answer comes")
+		assert(waiting)({ status = 200, body = json.encode({ data = { { title = "Rio", artist = { name = "Duran Duran" }, cover_big = "https://d/rio.jpg" } } }) })
+		own:step(103)
+		_, said = discord.hear()
+		test.equal(said.args.activity.assets.large_image, "https://d/rio.jpg")
+		local before = own.nonce
+		for at = 104, 130 do own:step(at) end
+		test.equal(own.nonce, before)
 		own:close()
 		discord.close()
 	end)

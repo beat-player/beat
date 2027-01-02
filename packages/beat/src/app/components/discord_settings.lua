@@ -16,7 +16,7 @@ local PAD, ART, CARD_HEIGHT, WITH_BUTTON, CARD_WIDTH, LIST_WIDTH, LIST_HEIGHT = 
 local ROW, GAP, LABEL, STATUS, NOTE = 34, 10, 130, 40, 18
 local NOTES = {
 	"Lines can have {title}, {artist}, {album} and {year}.",
-	"Album covers are looked up on Apple Music.",
+	"Album covers are looked up on Deezer, Apple Music and MusicBrainz.",
 	"Discord doesn't show you your own button. Others see it."
 }
 

@@ -29,6 +29,8 @@ local JUMP = 2
 ---@field retryAt number
 ---@field sentAt number[] # When the last few were
 ---@field dueAt number? # When what is new is told
+---@field coverAt number? # When the cover is looked at again
+---@field cover string? # The one that is shown
 ---@field trackId number?
 ---@field isPlaying boolean?
 ---@field startedAt number
@@ -59,13 +61,15 @@ function Discord:applicationId()
 end
 
 --- What is shown of the song that is on now.
+---@param now number
 ---@return beat.discord.Shown?
-function Discord:shown()
+function Discord:shown(now)
 	local track = self.playback:current()
 	if track == nil then return nil end
 	local values = self:values()
-	local cover = values.cover == "album" and self.covers:of(track, function() self.dueAt = self.dueAt or 0 end) or nil
-	return presence.of(values, track, self.isPlaying == true, self.startedAt, cover)
+	self.cover, self.coverAt = nil, nil
+	if values.cover == "album" then self.cover, self.coverAt = self.covers:of(track, now) end
+	return presence.of(values, track, self.isPlaying == true, self.startedAt, self.cover)
 end
 
 function Discord:disconnect()
@@ -153,7 +157,12 @@ function Discord:step(now)
 	local hasChanged = status ~= self.status or person ~= self.person or problem ~= self.problem
 	if self.status ~= "connected" then return hasChanged, self.ipc ~= nil and 0.1 or isPlaying and RETRY or false end
 
-	if self.dueAt == nil then return hasChanged, false end
+	if self.dueAt == nil and self.coverAt ~= nil and now >= self.coverAt then
+		local cover = self.cover
+		self:shown(now)
+		if self.cover ~= cover then self.dueAt = now end
+	end
+	if self.dueAt == nil then return hasChanged, self.coverAt ~= nil and self.coverAt - now or false end
 	if now < self.dueAt then return hasChanged, self.dueAt - now end
 	local sent = self.sentAt
 	if #sent >= MOST and now - assert(sent[1]) < WITHIN then
@@ -161,13 +170,13 @@ function Discord:step(now)
 		return hasChanged, self.dueAt - now
 	end
 	self.dueAt = nil
-	local shown = self:shown()
+	local shown = self:shown(now)
 	if shown ~= nil or self.sent then
 		self:tell(shown)
 		sent[#sent + 1] = now
 		if #sent > MOST then table.remove(sent, 1) end
 	end
-	return hasChanged, false
+	return hasChanged, self.coverAt ~= nil and self.coverAt - now or false
 end
 
 --- What was shown goes with the app.
