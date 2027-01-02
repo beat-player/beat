@@ -9,6 +9,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local SORT_OPTIONS = {
 	{ key = "title", label = "Title" },
 	{ key = "artist", label = "Artist" },
+	{ key = "albumArtist", label = "Album artist" },
 	{ key = "year", label = "Year" },
 	{ key = "recent", label = "Recently added" },
 	{ key = "modified", label = "File last modified" }
@@ -74,11 +75,14 @@ function sortMenu.view(app, overlay, window)
 				:shadow(0, theme:px(12), theme:px(32), "#00000070")
 		):onClick({ type = "keep" }):children(rows)
 
+	-- Under its button, or as far up as it takes for all of it to be on a low screen.
+	local height = (theme:space(32) + theme:px(2)) * #SORT_OPTIONS + theme:px(10)
+	local top = math.max(theme:px(8), math.min(theme:px(window.width < 560 ? 156 : 138), window.height - height - theme:px(8)))
 	return div()
 		:style(
 			sty()
 				:fill():offset(0, 0):z(70):column():align("end")
-				:pad(((theme:px(window.width < 560 ? 156 : 138))), metrics.pad(app), 0, 0)
+				:pad(top, metrics.pad(app), 0, 0)
 		):children((popup.fold(app, panel, panelWidth, theme:px(#SORT_OPTIONS * 34 + 10), "down")))
 end
 

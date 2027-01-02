@@ -195,6 +195,7 @@ local function orderOf(app, page) return page.by == "recent" and (page.state.sor
 local SORT_LABELS = {
 	title = "Title",
 	artist = "Artist",
+	albumArtist = "Album artist",
 	year = "Year",
 	recent = "Recently added",
 	modified = "File modified"
@@ -551,7 +552,7 @@ local function build(app, page, window, only, width, from)
 		local widths = lines.columns
 		column:children(div():style(sty():h(headHeight)):children(columnHead.view(app, ctx, {
 			{ label = "Album", width = widths.title, message = SORTS.title, sorted = sort == "title" },
-			{ label = "Artist", width = widths.artist, message = SORTS.artist, sorted = sort == "artist" },
+			{ label = "Artist", width = widths.artist, message = SORTS.artist, sorted = sort == "artist" or sort == "albumArtist" },
 			{ label = "Year", width = widths.year, message = SORTS.year, sorted = sort == "year" },
 			{ label = "Tracks", width = widths.count },
 			{ label = "Length", width = widths.duration }

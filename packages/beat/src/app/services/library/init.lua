@@ -764,6 +764,15 @@ local function byArtist(a, b)
 	return sortTitles[a] < sortTitles[b]
 end
 
+--- One artist's albums as they came out, those with no year last.
+local function byAlbumArtist(a, b)
+	local aa, ba = sortArtists[a], sortArtists[b]
+	if aa ~= ba then return aa < ba end
+	local ay, by = (a.year or 0) > 0 and a.year or math.huge, (b.year or 0) > 0 and b.year or math.huge
+	if ay ~= by then return ay < by end
+	return sortTitles[a] < sortTitles[b]
+end
+
 local function byYear(a, b)
 	local ay, by = a.year or 0, b.year or 0
 	if ay ~= by then return ay > by end
@@ -812,6 +821,8 @@ function LibraryService:sorted(order)
 	sortTitles, sortArtists = titles, artists
 	if order == "artist" then
 		table.sort(albums, byArtist)
+	elseif order == "albumArtist" then
+		table.sort(albums, byAlbumArtist)
 	elseif order == "year" then
 		table.sort(albums, byYear)
 	elseif order == "modified" then
