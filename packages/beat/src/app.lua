@@ -43,11 +43,10 @@ local measure = require("beat.app.components.helpers.measure")
 local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "debug", "keyboard" }
 -- It downloads the library it recognises speech with, which iOS runs none of and a store doesn't allow.
 if edition.outsidePlugins and not platform.ios then BUILT_IN[#BUILT_IN + 1] = "voice" end
--- Only there does a Discord run beside it that can be told, and is there room for a Winamp skin.
-if not platform.android and not platform.ios and not platform.web then
-	BUILT_IN[#BUILT_IN + 1] = "discord"
-	BUILT_IN[#BUILT_IN + 1] = "winamp"
-end
+-- There is no room for a Winamp skin on a phone.
+if not platform.android and not platform.ios then BUILT_IN[#BUILT_IN + 1] = "winamp" end
+-- Only a desktop has a Discord running beside beat that can be told.
+if not platform.android and not platform.ios and not platform.web then BUILT_IN[#BUILT_IN + 1] = "discord" end
 
 -- What the window's keys, media keys and tray menu items ask for: by event, the field of it that
 -- names the input, and the message each input sends. The tray's playback items are the same

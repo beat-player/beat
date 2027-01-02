@@ -9,7 +9,7 @@ local wonderland = require("wonderland")
 local paths = require("beat.paths")
 local state = require("beat.app.services.appearance.script_state")
 
-local it = jit.arch == "wasm32" and test.skip or test.it
+local it = test.it
 
 local function frame()
 	local made = state.frame()
@@ -100,10 +100,20 @@ it("stops one that goes on forever, however it does", function()
 		"function draw(v) setmetatable(v, { __newindex = function() while true do end end }) v.bands = nil v.width = nil end",
 	}) do
 		local started = wonderland.time.now()
-		local _, problem = run(text, 3)
+		-- It takes three frames in a row, and the last of these is only too slow from its second on.
+		local _, problem = run(text, 5)
 		test.truthy(problem?.find(problem, "takes too long", 1, true), text .. ": " .. tostring(problem))
 		test.truthy(wonderland.time.now() - started < 1, text)
 	end
+end)
+
+it("goes on with one that was too slow once", function()
+	local handle = assert(state.new("slow.lua", "local n = 0 function draw(v) n = n + 1 if n == 2 then while true do end end rect(0, 0, n, 1, v.accent) end"))
+	local frame = frame()
+	local counts = {}
+	for turn = 1, 4 do counts[turn] = (state.draw(handle, frame)) end
+	test.deepEqual(counts, { 1, 0, 1, 1 })
+	state.free(handle)
 end)
 
 it("stops one that takes all the memory, and goes on without it", function()

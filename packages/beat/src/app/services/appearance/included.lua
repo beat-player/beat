@@ -3,7 +3,6 @@
 local fs = require("fs")
 local path = require("path")
 local md5 = require("beat.music.md5")
-local platform = require("beat.platform")
 local files = require("beat.app.services.appearance.files")
 local skinArchive = require("beat.app.services.appearance.skin_archive")
 
@@ -61,8 +60,6 @@ end
 ---@param values beat.Settings
 ---@return boolean changed
 function included.give(values)
-	-- A browser can't run what they draw with.
-	if platform.web then return false end
 	local given, isChanged = {}, false ---@type table<string, boolean>, boolean
 	for _, id in ipairs(values.skinsGiven) do given[id] = true end
 	local names ---@type table<string, boolean>?

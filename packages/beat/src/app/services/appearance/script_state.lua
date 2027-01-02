@@ -1,5 +1,5 @@
--- The state a skin's visualizer runs in: see `src/native/script.c`, which makes it and keeps it in its place. A build
--- without that library, as in a browser, has none, and beat draws its own.
+-- The state a skin's visualizer runs in: see `src/native/script.c`, which makes it and keeps it in its place. Where that
+-- library can't be loaded there is none, and beat draws its own.
 local ffi = require("ffi")
 local jit = require("jit")
 
@@ -84,11 +84,16 @@ end
 local function open()
 	if isTried then return lib end
 	isTried = true
-	if jit.arch == "wasm32" then return nil end
 	local found, loaded = pcall(function() return ffi.load(package.searchpath("beat.lscript", package.cpath) or "beat.lscript") end)
 	if not found then
 		require("beat.log").write("warn", "skins can't have visualizers of their own: " .. tostring(loaded))
 		return nil
+	end
+	-- In a browser it has found them itself.
+	if jit.arch == "wasm32" then
+		lib = loaded
+		pcall(function() loaded.script_measure(ffi.cast("beat_script_measure", answer)) end)
+		return lib
 	end
 	for _, name in ipairs(LUA) do pcall(ffi.cdef, "void " .. name .. "(void);") end
 	local lua = ffi.C

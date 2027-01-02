@@ -10,7 +10,7 @@ local included = require("beat.app.services.appearance.included")
 local state = require("beat.app.services.appearance.script_state")
 
 local folder = paths.file("themes")
-local it = jit.arch == "wasm32" and test.skip or test.it
+local it = test.it
 
 it("are put in the folder once, and one that was deleted stays gone", function()
 	local values = { skinsGiven = {}, skinsPlaced = {} }

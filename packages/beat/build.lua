@@ -83,19 +83,16 @@ end
 given[#given + 1] = "}\n"
 build:write("app/included_skins.lua", table.concat(given))
 
--- What the visualizers of skins run in (src/native/script.c). A browser has one program and no room for a second Lua in
--- it, so there beat draws its own.
+-- What the visualizers of skins run in (src/native/script.c).
 local target = build.target
-if target:find("wasm", 1, true) == nil then
-	local isWindows = target:find("windows", 1, true) ~= nil or target:find("mingw", 1, true) ~= nil
-	local isApple = target:find("apple", 1, true) ~= nil or target:find("darwin", 1, true) ~= nil
-	local library = isWindows and "lscript.dll" or "lscript.so"
-	-- An error of Lua's goes up through it, which the tables are for.
-	local args = { "-O2", "-funwind-tables", "-o", library, "native/script.c", isApple and "-dynamiclib" or "-shared" }
-	if not isWindows then
-		args[#args + 1] = "-fPIC"
-		args[#args + 1] = "-lm"
-	end
-	build:cc(args)
-	if not build:exists(library) then error("the library for visualizers did not build: " .. library) end
+local isWindows = target:find("windows", 1, true) ~= nil or target:find("mingw", 1, true) ~= nil
+local isApple = target:find("apple", 1, true) ~= nil or target:find("darwin", 1, true) ~= nil
+local library = isWindows and "lscript.dll" or "lscript.so"
+-- An error of Lua's goes up through it, which the tables are for.
+local args = { "-O2", "-funwind-tables", "-o", library, "native/script.c", isApple and "-dynamiclib" or "-shared" }
+if not isWindows then
+	args[#args + 1] = "-fPIC"
+	args[#args + 1] = "-lm"
 end
+build:cc(args)
+if not build:exists(library) then error("the library for visualizers did not build: " .. library) end

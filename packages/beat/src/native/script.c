@@ -75,6 +75,44 @@ typedef struct script_api {
 	int (*setfenv)(lua_State*, int);
 } script_api;
 
+#ifdef __wasm__
+/* In a browser it is all one program, where they are found by their names. */
+extern lua_State* luaL_newstate(void);
+extern lua_Alloc lua_getallocf(lua_State*, void**);
+extern void lua_setallocf(lua_State*, lua_Alloc, void*);
+extern void lua_close(lua_State*);
+extern void luaL_openlibs(lua_State*);
+extern int luaJIT_setmode(lua_State*, int, int);
+extern int lua_sethook(lua_State*, lua_Hook, int, int);
+extern int lua_cpcall(lua_State*, lua_CFunction, void*);
+extern int lua_pcall(lua_State*, int, int, int);
+extern int luaL_loadbufferx(lua_State*, const char*, size_t, const char*, const char*);
+extern int lua_error(lua_State*);
+extern int lua_gettop(lua_State*);
+extern void lua_settop(lua_State*, int);
+extern void lua_pushvalue(lua_State*, int);
+extern int lua_type(lua_State*, int);
+extern double lua_tonumber(lua_State*, int);
+extern int lua_toboolean(lua_State*, int);
+extern const char* lua_tolstring(lua_State*, int, size_t*);
+extern void* lua_touserdata(lua_State*, int);
+extern size_t lua_objlen(lua_State*, int);
+extern void lua_pushnumber(lua_State*, double);
+extern void lua_pushboolean(lua_State*, int);
+extern void lua_pushlstring(lua_State*, const char*, size_t);
+extern void lua_pushcclosure(lua_State*, lua_CFunction, int);
+extern void lua_pushlightuserdata(lua_State*, void*);
+extern void lua_createtable(lua_State*, int, int);
+extern void lua_getfield(lua_State*, int, const char*);
+extern void lua_setfield(lua_State*, int, const char*);
+extern void lua_rawgeti(lua_State*, int, int);
+extern void lua_rawseti(lua_State*, int, int);
+extern int lua_setfenv(lua_State*, int);
+static const script_api HERE = {
+	luaL_newstate, lua_getallocf, lua_setallocf, lua_close, luaL_openlibs, luaJIT_setmode, lua_sethook, lua_cpcall, lua_pcall, luaL_loadbufferx, lua_error, lua_gettop, lua_settop, lua_pushvalue, lua_type, lua_tonumber, lua_toboolean, lua_tolstring, lua_touserdata, lua_objlen, lua_pushnumber, lua_pushboolean, lua_pushlstring, lua_pushcclosure, lua_pushlightuserdata, lua_createtable, lua_getfield, lua_setfield, lua_rawgeti, lua_rawseti, lua_setfenv
+};
+#endif
+
 static script_api A;
 
 enum { SHAPE_RECT, SHAPE_QUAD, SHAPE_COVER, SHAPE_PICTURE, SHAPE_TEXT, SHAPE_PANEL };
@@ -122,7 +160,7 @@ typedef struct script_state {
 	lua_Alloc allocate; /* Of Lua itself. */
 	void* allocator;
 	double deadline;
-	int late;
+	int late, slow; /* Over its time in this frame, and how many in a row were. */
 	int count;
 	script_shape* shapes;
 	const script_frame* frame;
@@ -865,7 +903,12 @@ EXPORT void script_free(script_state* s) {
 EXPORT script_state* script_new(const script_api* api, const char* name, const char* text, size_t length, size_t most) {
 	script_state* s = calloc(1, sizeof(script_state));
 	if (s == NULL) return NULL;
+#ifdef __wasm__
+	(void)api;
+	A = HERE;
+#else
 	A = *api;
+#endif
 	S = s;
 	s->most = (ptrdiff_t)most;
 	s->beatAt = -1;
@@ -916,10 +959,18 @@ EXPORT int script_draw(script_state* s, const script_frame* frame, double millis
 	s->deadline = now_ms() + milliseconds;
 	failed = A.cpcall(s->L, draw, NULL);
 	s->frame = NULL;
+	/* The machine may have been busy with something else. One that is always too slow is over. */
+	if (failed && s->late && ++s->slow < 3) {
+		A.settop(s->L, 0);
+		s->late = s->count = 0;
+		A.sethook(s->L, look, LUA_MASKCOUNT, 1000);
+		return 0;
+	}
 	if (failed) {
 		keepError(s);
 		return -1;
 	}
+	s->slow = 0;
 	A.settop(s->L, 0);
 	return s->count;
 }

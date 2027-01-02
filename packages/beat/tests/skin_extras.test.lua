@@ -14,7 +14,7 @@ local coverPixels = require("beat.music.cover_pixels")
 
 local EXAMPLES = "../../docs/visualizers"
 
-local it = jit.arch == "wasm32" and test.skip or test.it
+local it = test.it
 it("skins: the example scripts run, loud and silent, large and tiny", function()
 	local ran = 0
 	for entry in assert(fs.readdir(EXAMPLES)) do

@@ -177,7 +177,7 @@ function onboarding.view(app, page, window, browserView)
 		local done, total = app.services.scan:looking()
 		local primary = ui.button(
 			ctx,
-			{ label = done ~= nil and ("Looking: %d of %d"):format(done, total or done) or "Choose music folder", onClick = CHOOSE_FOLDER, variant = "primary", width = buttonWidth, height = theme:px(40) }
+			{ label = done ~= nil and ("Looking: %d of %d"):format(done, total or done) or platform.web and app.services.scan.pick ~= nil and "Waiting for your browser" or "Choose music folder", onClick = CHOOSE_FOLDER, variant = "primary", width = buttonWidth, height = theme:px(40) }
 		)
 		local browse = canBrowse
 			and ui.button(ctx, { label = BROWSE_LABEL, onClick = BROWSE_FOLDERS, variant = "quiet", height = theme:px(32) }) or nil

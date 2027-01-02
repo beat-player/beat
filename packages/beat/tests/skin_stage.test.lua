@@ -9,7 +9,7 @@ local stage = require("beat.app.stage")
 local files = require("beat.app.services.appearance.files")
 local state = require("beat.app.services.appearance.script_state")
 
-local it = jit.arch == "wasm32" and test.skip or test.it
+local it = test.it
 local SCRIPT = [[
 function draw(v)
 	press(0, 0, 100, 100, "album", 7)
