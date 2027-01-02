@@ -1,5 +1,6 @@
 -- What can be done to the bars and the sidebar while they are arranged by hand: finding a widget in them, taking one out,
 -- putting one in, and where one that is held over them would go. Only the layout is changed; nothing here draws.
+local json = require("json")
 local widgets = require("beat.app.services.appearance.widgets")
 
 local barEdit = {}
@@ -54,6 +55,22 @@ barEdit.KINDS = {
 	{ label = "Equalizer curve", short = "Curve", icon = "equalizer", make = { widget = "curve", width = 240, height = 60 } }
 }
 
+--- All there are to take, those of plugins among them.
+---@return beat.WidgetKind[]
+function barEdit.kinds()
+	local made, added = {}, {} ---@type beat.WidgetKind[], string[]
+	for at, kind in ipairs(barEdit.KINDS) do made[at] = kind end
+	for kind in pairs(widgets.added) do added[#added + 1] = kind end
+	table.sort(added)
+	for _, kind in ipairs(added) do
+		local definition = assert(widgets.definitionOf(kind))
+		local make = { widget = kind } --[[@as table<string, unknown>]]
+		for key, value in pairs(definition.make or {}) do make[key] = value end
+		made[#made + 1] = { label = definition.label, short = definition.short, icon = definition.icon, make = make --[[@as beat.Widget]] }
+	end
+	return made
+end
+
 local NAMES = { row = "Side by side", stack = "Stacked", free = "Free", rating = "Rating", fader = "Fader", drag = "Window handle" } ---@type table<string, string?>
 for _, kind in ipairs(barEdit.KINDS) do NAMES[kind.make.widget] = NAMES[kind.make.widget] or kind.label end
 
@@ -63,7 +80,7 @@ barEdit.labels = {}
 
 ---@param widget beat.Widget
 ---@return string
-function barEdit.name(widget) return widget.part ~= nil and (barEdit.labels[widget.part] or widget.part) or NAMES[widget.widget] or widget.widget end
+function barEdit.name(widget) return widget.part ~= nil and (barEdit.labels[widget.part] or widget.part) or NAMES[widget.widget] or widgets.definitionOf(widget.widget)?.label or widget.widget end
 
 ---@generic T
 ---@param value T
@@ -133,6 +150,8 @@ local function countIn(list)
 	return count
 end
 
+barEdit.countIn = countIn
+
 --- How many there are, boxes and what is in them.
 ---@param layout beat.PlayerBarLayout
 ---@return number
@@ -190,24 +209,146 @@ function barEdit.move(layouts, widget, slot)
 	tidyAll(layouts)
 end
 
---- What there would be with a widget where a slot says, or without it, and what the widget is in that.
+--- Takes several out at once.
 ---@param layouts beat.SkinLayouts
----@param widget beat.Widget
+---@param some beat.Widget[]
+function barEdit.removeAll(layouts, some)
+	for _, widget in ipairs(some) do
+		local list, index = barEdit.find(layouts, widget)
+		if list ~= nil and index ~= nil then table.remove(list, index) end
+	end
+	tidyAll(layouts)
+end
+
+--- Puts several where a slot says, after each other.
+---@param layouts beat.SkinLayouts
+---@param some beat.Widget[]
+---@param slot beat.BarSlot
+function barEdit.moveAll(layouts, some, slot)
+	-- What is taken out before it moves the place they go to, so something stands there meanwhile.
+	local mark = { widget = "spacer" } ---@type beat.Widget
+	table.insert(slot.list, math.min(slot.index, #slot.list + 1), mark)
+	for _, widget in ipairs(some) do
+		local list, index = barEdit.find(layouts, widget)
+		if list ~= nil and index ~= nil then table.remove(list, index) end
+	end
+	for at, widget in ipairs(slot.list) do
+		if widget == mark then
+			table.remove(slot.list, at)
+			for index, own in ipairs(some) do table.insert(slot.list, at + index - 1, own) end
+			break
+		end
+	end
+	tidyAll(layouts)
+end
+
+--- Those of some widgets that are in the layouts, in the order they are in there. One in a box that is among them too is a part
+--- of that.
+---@param layouts beat.SkinLayouts
+---@param has table<beat.Widget, boolean?>
+---@return beat.Widget[]
+function barEdit.picked(layouts, has)
+	local made = {} ---@type beat.Widget[]
+	---@param list beat.Widget[]
+	local function walk(list)
+		for _, widget in ipairs(list) do
+			if has[widget] then made[#made + 1] = widget elseif widget.items ~= nil then walk(widget.items) end
+		end
+	end
+	local areas = {} ---@type string[]
+	for area in pairs(layouts) do areas[#areas + 1] = area end
+	table.sort(areas)
+	for _, area in ipairs(areas) do
+		for _, group in ipairs(widgets.GROUPS) do walk((layouts[area] --[[@as beat.PlayerBarLayout]])[group] --[[@as beat.Widget[]?]] or {}) end
+	end
+	return made
+end
+
+--- All there is in a part of the window, without what is behind it.
+---@param layout beat.PlayerBarLayout
+---@return beat.Widget[]
+function barEdit.all(layout)
+	local made = {} ---@type beat.Widget[]
+	for _, group in ipairs(widgets.GROUPS) do
+		if group ~= "behind" then
+			for _, widget in ipairs(layout[group] --[[@as beat.Widget[]?]] or {}) do made[#made + 1] = widget end
+		end
+	end
+	return made
+end
+
+--- What a box that is drawn over the window has in it: each widget it touches, and boxes of those only where all of them is in it.
+---@param spots beat.BarSpot[]
+---@param area beat.WidgetArea
+---@param left number
+---@param top number
+---@param right number
+---@param bottom number
+---@return table<beat.Widget, boolean?>
+function barEdit.within(spots, area, left, top, right, bottom)
+	local has = {} ---@type table<beat.Widget, boolean?>
+	for _, spot in ipairs(spots) do
+		local widget = spot.widget
+		if widget ~= nil and spot.area == area then
+			local isIn = spot.x < right and spot.x + spot.width > left and spot.y < bottom and spot.y + spot.height > top
+			if widget.items ~= nil then isIn = spot.x >= left and spot.x + spot.width <= right and spot.y >= top and spot.y + spot.height <= bottom end
+			if isIn then has[widget] = true end
+		end
+	end
+	return has
+end
+
+--- Reads widgets that were copied, as a skin's file has them: a list, one of them, or all of a part of the window.
+---@param said string
+---@return beat.Widget[]? # As they say, whatever that is
+function barEdit.read(said)
+	local ok, value = pcall(|| -> json.decode(said):unpack())
+	if not ok or type(value) ~= "table" then return nil end
+	local fields = value --[[@as table<string, unknown>]]
+	if type(fields.widget) == "string" then return { fields --[[@as beat.Widget]] } end
+	if fields[1] ~= nil then return value --[[@as beat.Widget[] ]] end
+	local made = {} ---@type beat.Widget[]
+	for _, group in ipairs(widgets.GROUPS) do
+		if group ~= "behind" and type(fields[group]) == "table" then
+			for _, widget in ipairs(fields[group] --[[@as beat.Widget[] ]]) do made[#made + 1] = widget end
+		end
+	end
+	return made[1] ~= nil and made or nil
+end
+
+--- The names of the fonts some widgets are written in.
+---@param list beat.Widget[]
+---@param into table<string, true?>
+---@return table<string, true?>
+function barEdit.fontsOf(list, into)
+	for _, widget in ipairs(list) do
+		if widget.font ~= nil then into[widget.font] = true end
+		if widget.items ~= nil then barEdit.fontsOf(widget.items, into) end
+	end
+	return into
+end
+
+--- What there would be with widgets where a slot says, or without them, and what those are in that.
+---@param layouts beat.SkinLayouts
+---@param some beat.Widget[]
 ---@param slot beat.BarSlot? # Nothing for taken out
 ---@return beat.SkinLayouts
----@return beat.Widget
-function barEdit.tried(layouts, widget, slot)
-	local made = {} ---@type table<unknown, unknown>
+---@return table<beat.Widget, true?>
+function barEdit.tried(layouts, some, slot)
+	local made, own, shown = {}, {}, {} ---@type table<unknown, unknown>, beat.Widget[], table<beat.Widget, true?>
 	local copy = traced(layouts, made) --[[@as beat.SkinLayouts]]
-	local own = (made[widget] or barEdit.copy(widget)) --[[@as beat.Widget]]
-	-- One whose picture is still to be picked is the room for one.
-	if own.widget == "picture" and own.file == nil then own = { widget = "spacer", width = 40 } end
-	if slot == nil then
-		barEdit.remove(copy, own)
-	else
-		barEdit.move(copy, own, { list = made[slot.list] --[[@as beat.Widget[] ]], index = slot.index, x = 0, y = 0, width = 0, height = 0 })
+	for at, widget in ipairs(some) do
+		local mine = (made[widget] or barEdit.copy(widget)) --[[@as beat.Widget]]
+		-- One whose picture is still to be picked is the room for one.
+		if mine.widget == "picture" and mine.file == nil then mine = { widget = "spacer", width = 40 } end
+		own[at], shown[mine] = mine, true
 	end
-	return copy, own
+	if slot == nil then
+		barEdit.removeAll(copy, own)
+	else
+		barEdit.moveAll(copy, own, { list = made[slot.list] --[[@as beat.Widget[] ]], index = slot.index, x = 0, y = 0, width = 0, height = 0 })
+	end
+	return copy, shown
 end
 
 --- Adds a new one beside another, or where there is most room for one in a part of the window.
@@ -231,13 +372,22 @@ end
 
 --- Puts a box around a widget, which others can then be put in.
 ---@param layouts beat.SkinLayouts
----@param widget beat.Widget
+---@param widget beat.Widget # The first of them, where the box goes
+---@param others beat.Widget[]? # All of them, if there are more
 ---@return beat.Widget? box
-function barEdit.wrap(layouts, widget)
+function barEdit.wrap(layouts, widget, others)
 	local list, index = barEdit.find(layouts, widget)
 	if list == nil or index == nil then return nil end
 	local box = { widget = "row", pad = 6, fill = "display", edge = "sunken", items = { widget } } ---@type beat.Widget
 	list[index] = box
+	for at, other in ipairs(others or {}) do
+		local from, where = barEdit.find(layouts, other)
+		if other ~= widget and from ~= nil and where ~= nil then
+			table.remove(from, where)
+			table.insert(assert(box.items), math.min(at, #assert(box.items) + 1), other)
+		end
+	end
+	if others ~= nil then tidyAll(layouts) end
 	return box
 end
 

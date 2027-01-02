@@ -56,6 +56,7 @@ local STRENGTH = {
 	jumpTrack = "tap",
 	-- The queue and the playlists: adding something is a confirmed action.
 	queueAlbum = "tap",
+	queueTrack = "tap",
 	playlistAddAlbum = "tap",
 	playlistAddTrack = "tap",
 	addToPlaylist = "tap",

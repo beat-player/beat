@@ -1,11 +1,17 @@
--- Editing the tags of a track, or the ones an album's tracks share. The dialog keeps a draft of
+-- Editing the tags and the cover of a track, or the ones an album's tracks share. The dialog keeps a draft of
 -- each field; saving sends only the fields that differ from what the library showed, so a field
 -- left alone is never rewritten from the library's idea of it (a title made from a file name, an
 -- album artist filled in from the artist). An emptied field removes the tag. The writing itself is
 -- the metadata service's.
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local path = require("path")
+local winit = require("winit")
+local artwork = require("beat.music.artwork")
+local platform = require("beat.platform")
+local cover = require("beat.app.components.cover")
 local dialog = require("beat.app.components.dialog")
+local imagePreview = require("beat.app.components.image_preview")
 local styleCache = require("beat.app.components.helpers.styles")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -93,6 +99,10 @@ local FOCUS = {
 ---@field fields beat.MetadataField[]
 ---@field initial table<string, string>
 ---@field draft table<string, string>
+---@field album beat.Album? # Whose cover is shown until another is chosen
+---@field cover string? # The image that was chosen for it
+---@field coverError string?
+---@field preview beat.components.ImagePreview? # That image, while it is shown
 ---@field rewriteLabel string? # The line under an album's fields, made with the dialog
 
 ---@param value unknown
@@ -116,11 +126,22 @@ local function shared(tracks, key)
 	return first
 end
 
+--- Takes an image for the cover, or says what is wrong with it.
+---@param state beat.MetadataEditorState
+---@param file string
+local function choose(state, file)
+	if artwork.isCoverImage(file) then
+		state.cover, state.coverError = file, nil
+	else
+		state.coverError = "Choose a JPEG or PNG image"
+	end
+end
+
 ---@class beat.MetadataEditorOverlay: beat.OverlaySurface
 local editor = { leaves = true }
 
 ---@param app beat.App
----@param params { kind: string?, id: number? }
+---@param params { kind: string?, id: number?, path: string? }
 ---@return beat.MetadataEditorState?
 function editor.new(app, params)
 	local library = app.services.library.current
@@ -134,6 +155,7 @@ function editor.new(app, params)
 		state = {
 			kind = "track",
 			heading = "Edit track",
+			album = library:album(track.albumId),
 			trackIds = { track.id },
 			fields = TRACK_FIELDS,
 			initial = {
@@ -156,6 +178,7 @@ function editor.new(app, params)
 		state = {
 			kind = "album",
 			heading = "Edit album",
+			album = album,
 			trackIds = ids,
 			fields = ALBUM_FIELDS,
 			initial = {
@@ -171,6 +194,7 @@ function editor.new(app, params)
 		return nil
 	end
 
+	if type(params.path) == "string" then choose(state, params.path) end
 	for key, value in pairs(state.initial) do state.draft[key] = value end
 	local firstField = state.fields[1]
 	if firstField ~= nil then
@@ -186,6 +210,10 @@ end
 function editor.close(app, _overlay)
 	app:focusField(nil)
 end
+
+---@param _app beat.App
+---@param overlay beat.OverlayInstance<beat.MetadataEditorState>
+function editor.gone(_app, overlay) imagePreview.drop(overlay.state) end
 
 --- The fields that changed, as tag changes; nil and the reason when one cannot be written.
 ---@param state beat.MetadataEditorState
@@ -208,6 +236,7 @@ local function changesOf(state)
 			end
 		end
 	end
+	if state.cover ~= nil then changes.cover = state.cover end
 	return changes
 end
 
@@ -231,6 +260,11 @@ function editor.update(app, overlay, message)
 	if message.type == "metadataDraft" then
 		overlay.state.draft[message.field] = message.value or ""
 		app:refresh()
+	elseif message.type == "coverPicked" then
+		if type(message.path) == "string" and message.path ~= "" then
+			choose(overlay.state, message.path)
+			app:refresh()
+		end
 	elseif message.type == "metadataSave" then
 		save(app, overlay)
 	elseif message.type == "metadataCancel" then
@@ -239,6 +273,43 @@ function editor.update(app, overlay, message)
 		return false
 	end
 	return true
+end
+
+---@type beat.CoverPickMessage
+local PICK = { type = "coverPick" }
+local COVER_SIZE = 84
+
+--- The cover as it is, or as it will be, and the way to another one.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param state beat.MetadataEditorState
+---@param width number
+---@return wonderland.Element
+---@return number height
+local function coverRow(app, ctx, state, width)
+	local theme = ctx.theme
+	local side, gap, radius = theme:px(COVER_SIZE), theme:px(16), theme:radius("md", "covers")
+	local picture ---@type wonderland.Element
+	local asset = imagePreview.of(app, state, state.cover, side)
+	if asset ~= nil then
+		picture = div():style(sty():size(side, side):radius(radius):image(asset.texture, asset.uv))
+	elseif state.cover == nil and state.album ~= nil then
+		picture = cover.view(app, { album = state.album, size = side, radius = radius })
+	else
+		picture = div():style(sty():size(side, side):radius(radius):row():align("center"):justify("center"):bg(theme:color("surface"))):children(
+			ui.icon(ctx, { name = "disc", size = theme:px(32), colour = theme:color("muted") })
+		)
+	end
+	local says = state.coverError or state.cover ~= nil and path.basename(state.cover) or "Cover"
+	local tone = state.coverError ~= nil and "danger" or state.cover ~= nil and "text" or "muted"
+	local beside = div():style(sty():column():w(width - side - gap):gap(theme:px(10))):children(
+		text(says):style(theme:s():w(width - side - gap):text(theme:type("sm")):fg(theme:color(tone)):ellipsis())
+	)
+	local picker = winit.FileDialog
+	if not (platform.android and (picker == nil or picker.pickFile == nil)) then
+		beside:children(dialog.button(app, ctx, "Choose image…", PICK, "secondary", "folder"))
+	end
+	return div():style(sty():row():w(width):h(side):gap(gap):align("center")):children(picture, beside), side
 end
 
 local SAVE = { type = "metadataSave" }
@@ -305,6 +376,7 @@ function editor.view(app, overlay, window)
 			})
 		})
 	end
+	body:add(coverRow(app, ctx, state, inner))
 	body:add(div():style(sty():column():w(inner):h(rowsHeight):gap(rowGap)):children(rows), rowsHeight, places)
 	if state.rewriteLabel ~= nil then body:copy(state.rewriteLabel) end
 

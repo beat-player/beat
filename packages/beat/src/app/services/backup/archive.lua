@@ -5,7 +5,7 @@
 --
 -- A backup is a zip of the files in the config directory that cannot be made again -- settings
 -- (equalizer presets, plugin values and the Last.fm sign-in are in there), tags (playlists,
--- ratings and play counts) and, when asked for, the plugin bundles -- with a manifest beside them.
+-- ratings and play counts), the pictures chosen for artists and, when asked for, the plugin bundles -- with a manifest beside them.
 -- The list is an allowlist rather than "everything but the caches": a file a later version adds is
 -- left out until it is named here, instead of a new cache slipping into every backup. Album covers
 -- a person changed are written into the tracks themselves, so they travel with the music.
@@ -24,13 +24,15 @@ end
 
 archive.MANIFEST = "beat-backup.json"
 archive.FORMAT = "beat-backup"
-archive.VERSION = 1
+archive.VERSION = 2
+-- One without pictures of artists can be restored by a beat that does not know of those.
+local PLAIN_VERSION = 1
 
 -- The config files a backup carries, as they are named in the config directory and in the zip.
 local CONFIG_FILES = { "settings.json", "tags.json" }
 
---- Whether a name in a zip is one a backup may restore: one of the config files, or a plugin
---- bundle directly in `plugins/`. Anything else -- a path out of the directory, a nested folder, a
+--- Whether a name in a zip is one a backup may restore: one of the config files, a picture of an
+--- artist, or a plugin bundle directly in `plugins/`. Anything else -- a path out of the directory, a nested folder, a
 --- cache -- is refused rather than written somewhere it was never meant to go.
 ---@param name string
 ---@return boolean
@@ -38,6 +40,7 @@ function archive.allowed(name)
 	for _, file in ipairs(CONFIG_FILES) do
 		if name == file then return true end
 	end
+	if name:match("^artists/%x+%.jpg$") ~= nil then return true end
 	local bundle = name:match("^plugins/([^/\\]+)$")
 	return bundle ~= nil and bundle:sub(-4) == ".lua" and #bundle > 4 and bundle:sub(1, 1) ~= "."
 end
@@ -118,12 +121,20 @@ function archive.export(dir, target, options)
 	if options.plugins then
 		for _, name in ipairs(archive.bundles(dir)) do add("plugins/" .. name, path.join(dir, "plugins", name)) end
 	end
+	local hasPictures = false
+	for entry in fs.readdir(path.join(dir, "artists")) or function() end do
+		local name = "artists/" .. entry.name
+		if entry.type == "file" and archive.allowed(name) then
+			add(name, path.join(dir, "artists", entry.name))
+			hasPictures = true
+		end
+	end
 	if #listed == 0 then return false, "There is nothing to back up yet" end
 
 	---@type beat.BackupManifest
 	local manifest = {
 		format = archive.FORMAT,
-		version = archive.VERSION,
+		version = hasPictures and archive.VERSION or PLAIN_VERSION,
 		beat = options.beat,
 		platform = options.platform,
 		created = options.created,

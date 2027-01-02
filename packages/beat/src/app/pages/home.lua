@@ -81,6 +81,20 @@ local artistCoverProps
 ---@type table<beat.Artist, table>
 local artistActions = setmetatable({}, { __mode = "k" })
 
+---@type table<beat.Artist, table>
+local artistMenus = setmetatable({}, { __mode = "k" })
+
+---@param artist beat.Artist
+---@return table
+local function artistMenu(artist)
+	local known = artistMenus[artist]
+	if known == nil then
+		known = { type = "open", overlay = "menu", menu = "artist", id = artist.id }
+		artistMenus[artist] = known
+	end
+	return known
+end
+
 ---@param artist beat.Artist
 ---@return table
 local function artistAction(artist)
@@ -139,7 +153,7 @@ local function artistRow(app, library, from, columns, cardWidth, cardHeight, row
 	for at = from, math.min(from + columns - 1, #library.artists) do
 		local entry = library.artists[at]
 		if entry ~= nil then
-			local album = entry.albums[1]
+			local album = app.services.artistPictures:of(entry)
 			local art
 			if album ~= nil then
 				local coverProps = artistCoverProps
@@ -155,7 +169,7 @@ local function artistRow(app, library, from, columns, cardWidth, cardHeight, row
 			end
 			cards[#cards + 1] = div()
 				:style(artist.card):hover(artist.hover)
-				:onClick(artistAction(entry))
+				:onClick(artistAction(entry)):onContextMenu(artistMenu(entry))
 				:children(art, text(entry.name):style(artist.name), text("Artist"):style(artist.role))
 		end
 	end

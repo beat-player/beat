@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 31 December 2026
+Last updated: 2 January 2027
 
 beat is a music player for the files on your device. It has no ads, no analytics, no tracking and no beat account. The developer does not receive any information about you or your music.
 
@@ -28,6 +28,12 @@ You can turn this off or disconnect in beat's settings at any time. Disconnectin
 The Discord plugin is off until you turn it on. While it is on and Discord is open, beat gives the Discord app on your computer what you chose to show of the song that is playing: its title, artist, album and how far along it is, and a button if you added one. Discord shows that to the people who can see your profile. What it does with this information is covered by [Discord's privacy policy](https://discord.com/privacy).
 
 If you chose to show album covers, beat asks Apple's public catalog for the cover, with the artist and album name. Apple also sees your IP address. Choose another picture in the plugin's settings and beat doesn't ask.
+
+### Lyrics, only when you look at them
+
+When you open the lyrics, or use a skin that shows them, beat looks for those of the song that is playing. It looks in your own files first. If they aren't there, it asks the sources that are turned on in the plugin's settings, with the song's title, artist, album and length: [LRCLIB](https://lrclib.net) and NetEase Cloud Music, and lyrics.ovh if you turn it on. This is sent over an encrypted connection, and they also see your IP address. What is found is kept on your device, so a song is asked for once.
+
+You can turn off each source in Settings → Lyrics, or all of it in Settings → Plugins.
 
 ### MusicBrainz, only when you match something
 

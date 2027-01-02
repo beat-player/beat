@@ -40,7 +40,7 @@ local measure = require("beat.app.components.helpers.measure")
 -- Beat's own plugins, by module name under `beat.plugins`. Each registers the services, pages and
 -- overlays of one feature; outside plugins are loaded after them, from the config directory's
 -- `plugins` folder, or through `opts.plugins` for a caller that supplies them itself.
-local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "debug", "keyboard" }
+local BUILT_IN = { "beat_ui", "core", "tasks", "plugins", "library", "collections", "ratings", "playback", "metadata", "musicbrainz", "lastfm", "lyrics", "debug", "keyboard" }
 -- It downloads the library it recognises speech with, which iOS runs none of and a store doesn't allow.
 if edition.outsidePlugins and not platform.ios then BUILT_IN[#BUILT_IN + 1] = "voice" end
 -- There is no room for a Winamp skin on a phone.
@@ -119,6 +119,7 @@ end
 --- The app's services by name, each one made before everything that needs it.
 ---@class beat.Services
 ---@field albumAccent beat.AlbumAccentService
+---@field artistPictures beat.ArtistPicturesService
 ---@field backdrop beat.BackdropService
 ---@field appearance beat.AppearanceService
 ---@field themeInstall beat.ThemeInstallService
@@ -134,11 +135,13 @@ end
 ---@field files beat.FilesService
 ---@field haptics beat.HapticsService
 ---@field http beat.HttpService
+---@field imagePick beat.ImagePickService
 ---@field longText beat.LongTextService
 ---@field skinPreviews beat.SkinPreviewsService
 ---@field keyboard beat.KeyboardService? # When its plugin is on
 ---@field lastfm beat.LastfmService
 ---@field library beat.LibraryService
+---@field lyrics beat.LyricsService? # When its plugin is on
 ---@field media beat.MediaService? # The phone's session and notification, when its plugin is on
 ---@field metadata beat.MetadataService
 ---@field motion beat.MotionService

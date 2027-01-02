@@ -1,10 +1,13 @@
 -- The artist screen: a hero of their first cover, their top tracks, and every album.
+local fs = require("fs")
 local wonderland = require("wonderland")
 local ui = require("beat-ui")
+local artwork = require("beat.music.artwork")
 local format = require("beat.app.components.helpers.format")
 local albumCard = require("beat.app.components.album_card")
 local cover = require("beat.app.components.cover")
 local trackRow = require("beat.app.components.track_row")
+local collection = require("beat.app.components.collection")
 local collectionParts = require("beat.app.components.collection_parts")
 local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
@@ -99,6 +102,21 @@ local function playAction(artist)
 	return known
 end
 
+-- And what a press on the picture does, and the menu of an artist.
+---@type table<beat.Artist, { open: table, menu: table }>
+local pictureActions = setmetatable({}, { __mode = "k" })
+
+---@param artist beat.Artist
+---@return { open: table, menu: table }
+local function pictureAction(artist)
+	local known = pictureActions[artist]
+	if known == nil then
+		known = { open = { type = "open", overlay = "artist_picture", id = artist.id }, menu = { type = "open", overlay = "menu", menu = "artist", id = artist.id } }
+		pictureActions[artist] = known
+	end
+	return known
+end
+
 --- A top track's row props and the message it sends, kept per track: the same six rows are handed
 --- over again on every frame, and only what is playing changes.
 ---@class beat.pages.ArtistTrackRow
@@ -156,6 +174,38 @@ function artistPage.restore(app, saved)
 	return { kind = "artist", id = artist.id }
 end
 
+local PICTURE_DROP = { icon = "person", title = "Drop to set picture", copy = "Release to use it as the artist's picture" }
+
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.DropHint?
+function artistPage.dropHint(app, page)
+	local library = app.services.library.current
+	return library ~= nil and library:artist(page.id --[[@as number]]) ~= nil and PICTURE_DROP or nil
+end
+
+--- An image dropped on an artist is offered as their picture.
+---@param app beat.App
+---@param page beat.PageInstance
+---@param paths string[]
+---@return boolean
+function artistPage.drop(app, page, paths)
+	local library = app.services.library.current
+	local artist = library ~= nil and library:artist(page.id --[[@as number]]) or nil
+	if artist == nil then return false end
+	for _, path in ipairs(paths) do
+		if fs.isfile(path) and artwork.isCoverImage(path) then
+			if app:overlay("artist_picture") ~= nil then
+				app:act({ type = "coverPicked", path = path })
+			else
+				app:act({ type = "open", overlay = "artist_picture", id = artist.id, path = path })
+			end
+			return true
+		end
+	end
+	return false
+end
+
 --- Read from the library each frame: a page kept in the history outlives the scan that made
 --- it, and says so rather than showing an artist that is gone.
 ---@param app beat.App
@@ -181,8 +231,10 @@ function artistPage.view(app, page, window)
 	local theme = app.services.appearance.theme
 	local content = metrics.contentWidth(app, window.width)
 	local heroSize = math.min(theme:px(160), math.floor(content * 0.24))
-	local heroHeight = heroSize + theme:space(24)
-	local album = artist.albums[1]
+	-- On a phone the words are taller than the picture.
+	local words = math.floor((theme:type("xs") + theme:type("hero") + theme:type("sm")) * 1.3) + theme:px(38) + theme:px(8) * 3
+	local heroHeight = math.max(heroSize + theme:space(24), words)
+	local album = app.services.artistPictures:of(artist)
 	local columns = metrics.gridColumns(app, content)
 	local gap = theme:space(16)
 	local cardWidth = math.max(120, math.floor((content - gap * (columns - 1)) / columns))
@@ -216,7 +268,7 @@ function artistPage.view(app, page, window)
 	if album ~= nil then
 		local coverProps = heroCoverProps
 		if coverProps == nil then
-			coverProps = { album = album, size = heroSize, radius = theme:artistRadius("lg"), glow = true }
+			coverProps = { album = album, size = heroSize, radius = theme:artistRadius("lg"), glow = true, sheen = true }
 			heroCoverProps = coverProps
 		else
 			coverProps.album, coverProps.size, coverProps.radius = album, heroSize, theme:artistRadius("lg")
@@ -225,6 +277,8 @@ function artistPage.view(app, page, window)
 	else
 		art = div():style(s.art)
 	end
+	local pictures = pictureAction(artist)
+	art:onClick(pictures.open):onContextMenu(pictures.menu)
 	local hero = div():style(s.hero):children(
 		art,
 		div()
@@ -239,7 +293,8 @@ function artistPage.view(app, page, window)
 						div()
 							:style(s.play):onClick(action)
 							:children(ui.icon(ctx, { name = "play", size = theme:px(18), colour = theme.playInk })),
-						text("Play all"):style(s.playLabel):onClick(action)
+						text("Play all"):style(s.playLabel):onClick(action),
+						collection.more(ctx, pictures.menu)
 					)
 			)
 	)
@@ -311,8 +366,9 @@ function artistPage.prepare(app, page, window)
 		props = {
 			window = window, label = "ARTIST", title = artist.name, meta = "", playIcon = "play", playAction = playAction(artist),
 			shuffleAction = { type = "playArtist", id = id, shuffle = true }, tracks = artist.tracks, trackAction = |track| -> topRow(track, id).onClick,
+			coverAction = pictureAction(artist).open, coverMenu = pictureAction(artist).menu, moreAction = pictureAction(artist).menu,
 			cover = function(size)
-				local theme, album = app.services.appearance.theme, artist.albums[1]
+				local theme, album = app.services.appearance.theme, app.services.artistPictures:of(artist)
 				if album == nil then return div():style(sty():size(size, size):radius(theme:artistRadius("lg")):bg(theme:color("elevated"))) end
 				return cover.view(app, { album = album, size = size, radius = theme:artistRadius("lg"), glow = true })
 			end

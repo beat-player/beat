@@ -189,6 +189,16 @@ local function dotsFor(theme, size, colour)
 	return div():style(mark.style):canvas(mark.draw)
 end
 
+--- The three dots for what else there is.
+---@param ctx beat.ui.Context
+---@param action beat.Message
+---@return wonderland.Element
+function collection.more(ctx, action)
+	local theme = ctx.theme --[[@as beat.Theme]]
+	local size = theme:px(30)
+	return ui.iconButton(ctx, { size = size, onClick = action, content = dotsFor(theme, size, theme:color("muted")), key = "collection.more" })
+end
+
 ---@return wonderland.Element
 local function buildCollectionActions()
 	local s = actionsBuild
@@ -216,13 +226,7 @@ local function buildCollectionActions()
 		})
 	end
 	if s.moreAction ~= nil then
-		local size = theme:px(30)
-		actions[#actions + 1] = ui.iconButton(s.ctx, {
-			size = size,
-			onClick = s.moreAction,
-			content = dotsFor(theme, size, theme:color("muted")),
-			key = "collection.more"
-		})
+		actions[#actions + 1] = collection.more(s.ctx, s.moreAction)
 	end
 	if s.onRate ~= nil and s.ratings then
 		actions[#actions + 1] = ui.rating(s.ctx, {

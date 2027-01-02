@@ -25,6 +25,7 @@ local ALL_ARTISTS = { type = "navigate", page = { kind = "library" } } --[[@as b
 ---@field album beat.Album?
 ---@field message beat.AnyMessage
 ---@field key string
+---@field menu beat.AnyMessage? # What else there is, on a right-click
 ---@field id number? # Of an artist, for the page one is on
 ---@field time string? # How long a song is
 ---@field isAll boolean? # The row that is for all of them
@@ -100,7 +101,7 @@ local LISTS = {
 		rows = function(app, widget)
 			local service = app.services.library
 			local library = service.current
-			local rows, last = known("artists", library, library?.version, widget.all), kept.artists
+			local rows, last = known("artists", library, library?.version, widget.all, app.services.artistPictures.revision), kept.artists
 			if rows ~= nil then return rows end
 			if last ~= nil and last.stamp[1] == library and service:isLoading() and time.now() - last.at < LEAST_BETWEEN then return last.rows end
 			rows = {}
@@ -116,11 +117,11 @@ local LISTS = {
 			end
 			for _, artist in ipairs(sorted) do
 				rows[#rows + 1] = {
-					title = artist.name, under = format.count(#artist.albums, "album"), album = artist.albums[1], id = artist.id,
-					message = { type = "navigate", page = { kind = "artist", id = artist.id } } --[[@as beat.AnyMessage]], key = "side.artist." .. artist.id
+					title = artist.name, under = format.count(#artist.albums, "album"), album = app.services.artistPictures:of(artist), id = artist.id,
+					message = { type = "navigate", page = { kind = "artist", id = artist.id } } --[[@as beat.AnyMessage]], key = "side.artist." .. artist.id, menu = { type = "open", overlay = "menu", menu = "artist", id = artist.id } --[[@as beat.AnyMessage]]
 				}
 			end
-			kept.artists = { stamp = { library, library?.version, widget.all }, at = time.now(), rows = rows }
+			kept.artists = { stamp = { library, library?.version, widget.all, app.services.artistPictures.revision }, at = time.now(), rows = rows }
 			return rows
 		end,
 		isOn = function(app, row)
@@ -227,7 +228,9 @@ local function buildList()
 			)
 			if timeWidth > 0 then children[3] = div():style(cache.of(ctx, timeBoxStyle, "sideTimeBox", timeWidth, art) --[[@as wonderland.StyleBuilder]]):children(text(row.time or ""):style(cache.of(ctx, timeStyle, "sideTime") --[[@as wonderland.StyleBuilder]])) end
 		end
-		made[#made + 1] = ui.listRow(ctx, { height = height, width = width, gap = gap, padding = pad, justify = isNarrow and "center" or nil, active = isOn, key = row.key, onClick = row.message, children = children })
+		local line = ui.listRow(ctx, { height = height, width = width, gap = gap, padding = pad, justify = isNarrow and "center" or nil, active = isOn, key = row.key, onClick = row.message, children = children })
+		if row.menu ~= nil then line:onContextMenu(row.menu) end
+		made[#made + 1] = line
 	end
 	local rest = (#rows - version.last) * height
 	if rest > 0 then made[#made + 1] = div():style(cache.of(ctx, spaceStyle, "sideSpace", rest) --[[@as wonderland.StyleBuilder]]) end

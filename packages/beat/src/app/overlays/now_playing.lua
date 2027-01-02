@@ -38,6 +38,8 @@ local EXPAND = { type = "expandNowPlaying", open = false }
 local TOGGLE_QUEUE = { type = "toggleQueue" }
 ---@type beat.ToggleMoreMessage
 local TOGGLE_MORE = { type = "toggleMore" }
+---@type beat.OpenMessage
+local OPEN_LYRICS = { type = "open", overlay = "lyrics" }
 ---@type beat.ToggleEqualizerMessage
 local TOGGLE_EQUALIZER = { type = "toggleEqualizer" }
 ---@type beat.TogglePlayMessage
@@ -335,6 +337,7 @@ end
 ---@field toolRowHeight number
 ---@field header wonderland.StyleBuilder
 ---@field toolGroup wonderland.StyleBuilder
+---@field toolGroupEnd wonderland.StyleBuilder
 ---@field toolRow wonderland.StyleBuilder
 ---@field screen wonderland.StyleBuilder
 
@@ -357,7 +360,7 @@ local function screenStyles(theme, mobile)
 	-- On a phone the tool marks stay the size they are, but the row and each box grow to a thumb:
 	-- a 28 px glyph is a fine mark and a poor target.
 	local toolHit = mobile and theme:px(48) or toolSize
-	local toolGroupWidth = toolHit * 2 + toolGap
+	local toolGroupWidth = toolHit * 3 + toolGap * 2
 	local rowHeight = mobile and theme:px(48) or theme:px(34)
 	styles = {
 		toolSize = toolSize,
@@ -368,6 +371,7 @@ local function screenStyles(theme, mobile)
 		header = sty():row():wrel(1.0):h(mobile and theme:px(48) or theme:px(36)):justify("end"):align("center")
 			:offset(0, 0):z(110),
 		toolGroup = sty():row():w(toolGroupWidth):h(rowHeight):gap(toolGap):align("center"),
+		toolGroupEnd = sty():row():w(toolGroupWidth):h(rowHeight):gap(toolGap):align("center"):justify("end"),
 		toolRow = sty():row():wrel(1.0):h(rowHeight):align("center"):justify("space-between"),
 		screen = theme:fill(sty()
 			:fill():offset(0, 0):z(100):column(), "bg"):fg(theme:color("text")):font(theme.fontFamily)
@@ -1113,7 +1117,8 @@ function nowPlaying.view(app, overlay, window, isArranged)
 		local toolRow = div():style(screen.toolRow):children(
 			div():style(screen.toolGroup):children(
 				tap(ctx, "queue", toolSize, toolHit, TOGGLE_QUEUE, app:overlay("queue") ~= nil),
-				moreButton(app, ctx, toolSize, toolHit, TOGGLE_MORE, app:overlay("more") ~= nil)
+				moreButton(app, ctx, toolSize, toolHit, TOGGLE_MORE, app:overlay("more") ~= nil),
+				app.services.lyrics ~= nil and tap(ctx, "microphone", toolSize, toolHit, OPEN_LYRICS) or div()
 			)
 		)
 		-- The rating sits between the two groups where the row has room for it; a narrow stage
@@ -1131,7 +1136,7 @@ function nowPlaying.view(app, overlay, window, isArranged)
 		local shuffleMode = queue ~= nil and queue.shuffleMode or "off"
 		local shuffle = shuffleButton(app, ctx, toolSize, toolHit, shuffleMode)
 		shuffle:onContextMenu(SHUFFLE_MENU)
-		toolRow:children(div():style(screen.toolGroup):children(shuffle, tap(ctx, repeatIcon, toolSize, toolHit, REPEAT, repeatActive)))
+		toolRow:children(div():style(screen.toolGroupEnd):children(shuffle, tap(ctx, repeatIcon, toolSize, toolHit, REPEAT, repeatActive)))
 		progressProps.track, progressProps.player = track, app.services.playback.player
 		progressProps.width, progressProps.mobile = progressWidth, mobile
 		textColumn:children(toolRow, progress.view(app, progressProps))

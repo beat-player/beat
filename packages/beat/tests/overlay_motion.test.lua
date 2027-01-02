@@ -135,7 +135,7 @@ test.skipIf(not canRender)("a menu that is closed is drawn while it folds away, 
 	local screen, library = open(1200, 720)
 	openMenu(library, 300, 200)
 	pass(screen, 0.3)
-	local entry = assert(textAt(screen, "Add to playlist") or textAt(screen, "Add album to playlist") or textAt(screen, "Play"), "the menu has its entries")
+	local entry = assert(textAt(screen, "Play next"), "the menu has its entries")
 	local queued = #App.services.toasts.list
 
 	App:act({ type = "dismiss" })
@@ -211,8 +211,8 @@ test.skipIf(not canRender)("every overlay that folds away can be drawn after it 
 		{ "tag_delete", { id = tag?.id } }, { "sort_menu", {} }, { "tasks", {} },
 		{ "playlist_picker", { kind = "album", id = album.id } }, { "playlist_delete", { id = playlist.id } },
 		{ "theme_delete", { theme = "file:reef" } }, { "theme_rename", { theme = "file:reef" } },
-		{ "track_delete", { kind = "track", id = track.id } }, { "cover_picker", { id = album.id } },
-		{ "metadata_editor", { kind = "track", id = track.id } }, { "update", {} }, { "now_playing", {} },
+		{ "track_delete", { kind = "track", id = track.id } },
+		{ "metadata_editor", { kind = "track", id = track.id } }, { "artist_picture", { id = album.artistId } }, { "lyrics", {} }, { "update", {} }, { "now_playing", {} },
 		{ "mobile_menu", {} }
 	}
 	local left = 0

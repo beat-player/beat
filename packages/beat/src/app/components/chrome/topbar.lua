@@ -313,6 +313,34 @@ function topbar.hasSearch(app)
 	return hasSearch
 end
 
+---@param layout beat.PlayerBarLayout?
+---@return boolean
+local function isPageNamedIn(layout)
+	for _, value in pairs(layout or {}) do
+		if type(value) == "table" then
+			local show = (value --[[@as { show: unknown }]]).show
+			if (type(show) == "string" and show:find("{page}", 1, true) ~= nil) or isPageNamedIn(value --[[@as beat.PlayerBarLayout]]) then return true end
+		end
+	end
+	return false
+end
+
+--- Whether the bar of a skin says which page this is, so that the page need not. A phone has no such bar.
+---@param app beat.App
+---@param width number # Of the window
+---@return boolean
+function topbar.namesPage(app, width)
+	local theme = app.services.appearance.theme
+	if theme.topbarLayout == nil or metrics.mobile(app, width) then return false end
+	local kept = theme:cache() --[[@as { namesPage: boolean? }]]
+	local namesPage = kept.namesPage
+	if namesPage == nil then
+		namesPage = isPageNamedIn(theme.topbarLayout)
+		kept.namesPage = namesPage
+	end
+	return namesPage
+end
+
 --- Whether the settings can be gone to from here, as it was last drawn.
 ---@param app beat.App
 ---@return boolean

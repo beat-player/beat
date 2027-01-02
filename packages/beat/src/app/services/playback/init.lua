@@ -101,6 +101,7 @@ end
 ---@field queueMove fun(self: beat.ServiceInstance, message: beat.QueueMoveMessage)
 ---@field playAlbum fun(self: beat.ServiceInstance, message: beat.PlayAlbumMessage)
 ---@field queueAlbum fun(self: beat.ServiceInstance, message: beat.QueueAlbumMessage)
+---@field queueTrack fun(self: beat.ServiceInstance, message: beat.QueueTrackMessage)
 ---@field playTrack fun(self: beat.ServiceInstance, message: beat.PlayTrackMessage)
 ---@field playArtist fun(self: beat.ServiceInstance, message: beat.PlayArtistMessage)
 ---@field playPlaylist fun(self: beat.ServiceInstance, message: beat.PlayPlaylistMessage)
@@ -476,6 +477,16 @@ function Playback:queueAlbum(albumId, asNext)
 	end
 end
 
+--- A song put after everything queued.
+---@param trackId number
+function Playback:queueTrack(trackId)
+	local library = self.library.current
+	local track = library ~= nil ? (library:track(trackId)) : nil
+	if track == nil then return end
+	self.player:addToQueue({ track })
+	self.toasts:show("Added to queue · " .. track.title)
+end
+
 --- A track row. What the row was listed in decides what the queue holds after it: an album's
 --- rows queue the album, an artist's the artist, and a list that only knows its own ids -- the
 --- search results -- queues them in the order it showed them. The current track's row is its
@@ -751,6 +762,13 @@ Playback.on = {
 		if message.type ~= "queueAlbum" then return end
 		self:queueAlbum(message.id, message.next == true)
 		end,
+	---@param self beat.ServiceInstance
+	---@param message beat.QueueTrackMessage
+	queueTrack = function(self, message)
+		if not isPlaybackService(self) then return end
+		if message.type ~= "queueTrack" then return end
+		self:queueTrack(message.id)
+	end,
 	---@param self beat.ServiceInstance
 	---@param message beat.PlayTrackMessage
 	playTrack = function(self, message)

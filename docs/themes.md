@@ -283,12 +283,13 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `cover` | `size` |
 | `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
 | `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
-| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder), `clear` (empty the queue), `equalizer` (its panel, with the presets), `queue` and `more` (both in the full player) and `equalizerPower` (on or off) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `isPlain`, `true` for a play button that is an icon like the others, without the round; `keyWidth`; `pictures`, see below |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder), `clear` (empty the queue), `equalizer` (its panel, with the presets), `queue` and `more` (both in the full player), `lyrics` and `equalizerPower` (on or off) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `isPlain`, `true` for a play button that is an icon like the others, without the round; `keyWidth`; `pictures`, see below |
 | `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `icon`, `false` for the slider alone; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
 | `visualizer` | `width`, `height`, `colors`: a list from the floor up, for bars in lines of color; or `script`: a file that draws it, see [Visualizers of your own](#visualizers-of-your-own) |
 | `fader` | One slider of the equalizer: `band`, 1 to 10 from the lowest up or 0 for the preamp; `width`, `height` |
 | `curve` | What the equalizer does to the sound, as a line: `width`, `height`, `color`, or `colors` from its top down |
+| `lyrics` | The words of the song that plays, as they are sung. `height`, `width`, `size` of the letters, `align` (`start`, `center`, `end`), `color`, `font` and `weight`. Where there is room for one line, as in the player bar, it is the one that is sung now. Pressing a line goes there |
 | `drag` | Where the window is moved by, `width` and `height`. See "A title bar of its own" |
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
 | `rating` | The stars of what is playing, with the Ratings plugin. `size` |
@@ -299,7 +300,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 
 `show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}`,
 `{duration}`, `{year}`, `{format}`, `{khz}` and `{side}` (A or B, for which half of its album a song is in) in them. `{page}`, `{songs}`, `{albums}`,
-`{length}` and `{queued}` are about the library and the queue. A `width` is a number, a share of the window, like `"50%"`, or `"sidebar"` or `"aside"` for as wide as that is. A `color` is the name of one below, or
+`{length}` and `{queued}` are about the library and the queue. With `{page}` in the top bar, the playlists and the settings leave out their own title. A `width` is a number, a share of the window, like `"50%"`, or `"sidebar"` or `"aside"` for as wide as that is. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,
@@ -314,6 +315,13 @@ You don't have to write any of this: the **skin editor**, in Settings, Appearanc
 top, and drag widgets from the left onto it or into the sidebar and the bars, around in them, or off the app to remove them. Click a widget or a part of the window to
 change it, its colors and its corners on the right. The arrow keys move what you clicked by a pixel (ten with Shift), Delete
 removes it, and Ctrl+Z undoes.
+
+Hold Shift and click to choose several widgets, or draw a box around them; Ctrl+A chooses all of that part of the window. They
+are moved and removed together. Ctrl+C copies them and Ctrl+V puts them after what is chosen, in this skin or another. What is
+copied is the same text a skin's file has, so you can paste it there or send it to someone too.
+
+To have a page, a bar or the sidebar the way another skin has it, click it and press **Take this page from another skin** on the
+right. Its pictures stay in that skin's folder.
 
 When the window is too narrow, texts and the progress bar get shorter first. Then widgets are left out, the least
 important ones first, and never the controls.
@@ -405,6 +413,7 @@ A `part` can have a `width`, like `"60%"`; beside each other in a `row` they sha
 | `search` | `status`, `filter`, `albums`, `artists`, `tracks` |
 | `searchAll` | `head`, `list`: what "See all" opens |
 | `player` | None: it is the full player, and all of it is widgets. It can have `"visualizer": false`. On a phone it stays as it is. |
+| `lyrics` | The same for the lyrics on the whole window. Without one of these it has the cover and the buttons beside a `lyrics` widget |
 | Those of plugins | `page`, all of it as it is, to put things around. A plugin can have parts of its own. |
 
 The parts that are words can have a `size`, `weight`, `color` and `align` like a `text`, and `actions` an `align`. Tracks with `"lines": true`
@@ -555,6 +564,7 @@ end
 | Action | |
 |---|---|
 | `toggle`, `next`, `previous`, `shuffle`, `repeat`, `mute` | |
+| `lyrics` | The lyrics on the whole window |
 | `seek`, `volume` | To `value`, from 0 to 1, or as far across as it was pressed. They follow the pointer. |
 | `album`, `playAlbum`, `play` | Opens an album, plays one, plays a track, by the id in `value`. The right button opens its menu. |
 | `jump` | To a track of `v.queue.next`, by its place there |
@@ -625,6 +635,7 @@ And what beat knows:
 |---|---|
 | `track` | `title`, `artist`, `album`, `albumArtist`, `number`, `disc`, `year`, `genre`, `duration`, `format`, `sampleRate`, `channels`, `rating`, `plays`, `lastPlayed`, `tags`, `albumId` |
 | `queue` | `index`, `count`, `shuffle`, `["repeat"]`, and `next`: the twelve after this one, each with a `title`, `artist`, `album`, `albumId` and `duration` |
+| `lyrics` | `state` (`looking`, `found`, `none`, `instrumental` or `offline`), `synced`, and `lines`, each with the seconds it starts `at` and `ends`, its `text`, which is empty for a rest, and `words` with the same where they are known. It is there for a script that has the word `lyrics` in it |
 | `sound` | `volume`, `muted`, and `equalizer`: `on`, `preset`, `preamp`, `gains`, `frequencies`, `least` and `most` |
 | `clock` | `hour`, `minute`, `second`, `day`, `month`, `year`, `weekday` (1 is Sunday), `yearday`, `unix` |
 | `app` | `page`, `overlays`, `width` and `height` of the window, `sidebar` (how wide it is now) and `bar` (how tall the player bar is), `skin`, `dark`, `font`, `battery`, `still` (reduced motion is on), `version` |

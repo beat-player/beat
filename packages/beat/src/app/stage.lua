@@ -33,6 +33,7 @@ local ACTIONS = {
 	forward = plain("forward"),
 	player = function() return { type = "open", overlay = "now_playing" } --[[@as beat.AnyMessage]] end,
 	queue = function() return { type = "open", overlay = "queue" } end,
+	lyrics = function(app) return app.services.lyrics ~= nil and { type = "open", overlay = "lyrics" } --[[@as beat.AnyMessage]] or nil end,
 	seek = function(app, value, across)
 		local track = app.services.playback:current()
 		return track ~= nil and { type = "seek", seconds = math.max(0, math.min(1, value or across)) * (track.duration or 0) } or nil

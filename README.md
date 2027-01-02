@@ -27,6 +27,7 @@
 - **Crossfade** of up to 12 seconds that leaves albums gapless, and silence around songs skipped if you like.
 - **Make it yours.** Change every color, or make them all from the cover that's playing. A skin is one small file that can bring its own visualizer, and classic Winamp skins (`.wsz`) work too. See [docs/themes.md](docs/themes.md).
 - **MusicBrainz matching.** Right-click an album or track to fill in its tags and cover, and see every change before it is written.
+- **Lyrics, in time.** Press `Ctrl+L` to sing along, word by word where that is known. They come from your files, LRCLIB or NetEase, and skins can show them anywhere.
 - **Last.fm scrobbling.**
 - **Voice control.** Press `Ctrl+T` and say what you want to hear, or turn on "Hey beat". It runs on your device and nothing you say leaves it. English only, not on iOS.
 - **Plugins** in Lua: install a bundle from a URL or drop it in the plugins folder. See [docs/plugins.md](docs/plugins.md).

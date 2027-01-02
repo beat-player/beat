@@ -10,6 +10,7 @@ local logo = require("beat.app.components.logo")
 local format = require("beat.app.components.helpers.format")
 local metrics = require("beat.app.components.helpers.metrics")
 local measure = require("beat.app.components.helpers.measure")
+local tooltip = require("beat.app.components.tooltip")
 local PlaylistArt = require("beat.app.components.playlist_art")
 local playerBar = require("beat.app.components.chrome.player_bar")
 local places = require("beat.app.components.chrome.bar_places")
@@ -343,28 +344,6 @@ end
 ---@return wonderland.StyleBuilder
 local function listBoxStyle(ctx, listHeight, rowGap)
 	return sty():column():h(listHeight):gap(rowGap)
-end
-
----@param ctx beat.ui.Context
----@return wonderland.StyleBuilder
-local function tooltipMeasureStyle(ctx)
-	return ctx:s():text(ctx:type("sm")):weight("semibold")
-end
-
----@param ctx beat.ui.Context
----@param boxWidth number
----@return wonderland.StyleBuilder
-local function tooltipBoxStyle(ctx, boxWidth)
-	return sty()
-		:w(boxWidth):h(ctx:px(30)):row():align("center"):pad(0, ctx:px(8), 0, ctx:px(8)):radius(ctx:radius("sm", "menus"))
-		:bg(ctx:color("elevated")):border(ctx:stroke("menus"), ctx:color("border")):shadow(0, ctx:px(4), ctx:px(14), "#00000099")
-end
-
----@param ctx beat.ui.Context
----@param nameWidth number
----@return wonderland.StyleBuilder
-local function tooltipNameStyle(ctx, nameWidth)
-	return ctx:s():w(nameWidth):text(ctx:type("sm")):weight("semibold"):fg(ctx:color("text"))
 end
 
 --- The tooltip's arrow, pointing up at the row, filled with the panel's own colour.
@@ -1367,25 +1346,15 @@ function sidebar.tooltip(app, props)
 
 	local theme = app.services.appearance.theme
 	local ctx = props.ui
-	local pad = theme:px(8)
-	local nameStyle = cache.of(ctx, tooltipMeasureStyle, "sidebarTooltipMeasure") --[[@as wonderland.StyleBuilder]]
-	local measured = measure.width(app, playlist.name, nameStyle)
-	local fallback = measure.estimate(playlist.name, theme:type("sm"), 0.45)
-	local border = theme:px(1)
-	local nameWidth = math.min(theme:px(180), math.max(theme:px(8), math.ceil(measured or fallback)))
-	local boxWidth = nameWidth + pad * 2 + border * 2
+	local box, _, boxHeight = tooltip.view(app, ctx, playlist.name)
 	local arrowHeight = theme:px(7)
-	local totalHeight = theme:px(30) + arrowHeight
+	local totalHeight = boxHeight + arrowHeight
 	local artWidth = hover.height or theme:px(40)
 	local centre = hover.x or (metrics.sidebarWidth(app, width) / 2)
 	local wrapperX = centre - artWidth / 2
 	local rowTop = hover.top or (hover.y - (hover.height or theme:px(52)) / 2)
 	local wrapperY = math.max(theme:px(8), metrics.overSides(app, width) + rowTop - totalHeight)
 
-	-- The box is as wide as the run Wonderland measured, so emoji and other wide glyphs keep
-	-- their own padding rather than being sized by a byte count.
-	local box = cache.of(ctx, tooltipBoxStyle, "sidebarTooltipBox", boxWidth) --[[@as wonderland.StyleBuilder]]
-	local nameTextStyle = cache.of(ctx, tooltipNameStyle, "sidebarTooltipName", nameWidth) --[[@as wonderland.StyleBuilder]]
 	local arrowStyles = cache.of(ctx, tooltipArrowStyles, "sidebarTooltipArrow") --[[@as beat.components.chrome.SidebarArrowStyles]]
 	local arrow = div():style(arrowStyles.style):canvas(arrowStyles.draw)
 	local wrapperStyle = cache.of(
@@ -1401,7 +1370,7 @@ function sidebar.tooltip(app, props)
 
 	return div()
 		:style(wrapperStyle):onMouseMove(ignoreMouseMove)
-		:children({ div():style(box):children({ text(playlist.name):style(nameTextStyle) }), arrow })
+		:children(box, arrow)
 end
 
 return sidebar

@@ -1,6 +1,9 @@
 -- Where the cover of an album can be seen by everyone: Discord shows only pictures that are on the web, and the ones in the
 -- library are on this computer. There are catalogs that ask for no account, and each has some that the others don't.
 local json = require("json")
+local sameName = require("beat.music.same_name")
+
+local plain, first, short, typed, encoded = sameName.plain, sameName.first, sameName.short, sameName.typed, sameName.encoded
 
 ---@class beat.discord.Release
 ---@field artist unknown
@@ -36,51 +39,6 @@ local AGENT = { ["User-Agent"] = "beat/1.0 ( https://github.com/beat-player/beat
 ---@param http beat.HttpService
 ---@return beat.discord.Covers
 function Covers.new(http) return setmetatable({ http = http, known = {}, count = 0 }, Covers) end
-
--- What isn't a letter either, and Lua takes for one.
-local MARKS = { "’", "‘", "“", "”", "～", "〜", "！", "？", "・", "…", "–", "—", "‐", "‑", "　", "（", "）", "、", "。", "：" }
-
---- Two names that are written a little differently are the same: "Rio (2009 Remaster)" is Rio.
----@param name string
----@return string
-local function plain(name)
-	local bare = name:lower():gsub("%b()", ""):gsub("%b[]", ""):gsub("%s+%-%s+.*$", ""):gsub("&", "and")
-	for _, mark in ipairs(MARKS) do bare = bare:gsub(mark, "") end
-	bare = bare:gsub("[%p%s]+", "")
-	return bare ~= "" and bare or name:lower()
-end
-
---- The one an album is by, without who else is on it.
----@param artist string
----@return string
-local function first(artist)
-	local lower = artist:lower()
-	local at = lower:find("%s+feat%.?%s") or lower:find("%s+ft%.?%s")
-	return at ~= nil and at > 1 and artist:sub(1, at - 1) or artist
-end
-
---- It is found less by the name of an edition than by that of the album.
----@param album string
----@return string
-local function short(album)
-	local bare = album:gsub("%s*%b()", ""):gsub("%s*%b[]", "")
-	return bare ~= "" and bare or album
-end
-
--- What catalogs write with the keys there are, and tags often don't.
-local KEYS = { ["’"] = "'", ["‘"] = "'", ["‐"] = "-", ["‑"] = "-" } ---@type table<string, string>
-
---- Words as a catalog is asked for them.
----@param words string
----@return string
-local function typed(words)
-	for mark, key in pairs(KEYS) do words = words:gsub(mark, key) end
-	return words
-end
-
----@param words string
----@return string
-local function encoded(words) return (words:gsub("[^%w%-_%.~]", |letter| -> ("%%%02X"):format(assert(letter:byte())))) end
 
 ---@param value unknown
 ---@return table<string, unknown>[]?

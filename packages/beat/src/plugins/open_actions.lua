@@ -10,7 +10,8 @@
 ---@param title string # Both entries' title, or only the album entry's when `trackTitle` is given
 ---@param trackTitle string?
 ---@param when (fun(ctx: beat.MenuContext): boolean?)? # Whether both entries are shown; always when absent
-return function(handle, overlay, icon, order, title, trackTitle, when)
+---@param quick boolean? # Whether both are icons at the top of their menus
+return function(handle, overlay, icon, order, title, trackTitle, when, quick)
 	handle.action(
 		{
 			menu = "album",
@@ -18,6 +19,7 @@ return function(handle, overlay, icon, order, title, trackTitle, when)
 			icon = icon,
 			order = order,
 			when = when,
+			quick = quick,
 			message = |ctx| -> { type = "open", overlay = overlay, kind = "album", id = assert(ctx.album).id }
 		}
 	)
@@ -28,6 +30,7 @@ return function(handle, overlay, icon, order, title, trackTitle, when)
 			icon = icon,
 			order = order,
 			when = when,
+			quick = quick,
 			message = |ctx| -> { type = "open", overlay = overlay, kind = "track", id = assert(ctx.track).id }
 		}
 	)

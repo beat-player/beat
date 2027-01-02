@@ -5,6 +5,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local grid = require("beat.app.components.helpers.grid")
 local metrics = require("beat.app.components.helpers.metrics")
+local topbar = require("beat.app.components.chrome.topbar")
 local measure = require("beat.app.components.helpers.measure")
 local Smart = require("beat.app.services.collections.smart")
 local tile = require("beat.app.components.playlists.tile")
@@ -663,14 +664,15 @@ local function build(app, page, window, only, width, hasHeading)
 	local smartHeight = gridHeightFor(smartCount, columns, tileHeight, gap)
 	local ownHeight = gridHeightFor(ownCount, columns, tileHeight, gap)
 
-	local children = isAll and { header } or {}
-	local height = isAll and headerHeight or 0
+	local hasHeader = isAll and not topbar.namesPage(app, window.width)
+	local children = hasHeader and { header } or {}
+	local height = hasHeader and headerHeight or 0
 	local hasTitles = isAll or hasHeading ~= false
 	local before = isAll and sectionGap or 0
 	if isAll or only == "smart" then
 		if hasTitles then
 			children[#children + 1] = heading(ctx, "Smart playlists")
-			height = height + before + sectionHeight + sectionGap
+			height = height + (hasHeader and before or 0) + sectionHeight + sectionGap
 		end
 		children[#children + 1] = addGridRows(div():style(columnStyle(theme, smartHeight, gap)), smartTiles, smartCount, columns, rowStyle)
 		height = height + smartHeight

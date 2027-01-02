@@ -10,6 +10,7 @@
 local path = require("path")
 local Log = require("beat.log")
 local ServiceCollection = require("beat.app.service_collection")
+local widgets = require("beat.app.services.appearance.widgets")
 local pluginGuard = require("beat.app.plugin_guard")
 local icon = require("beat-ui.icon")
 
@@ -127,6 +128,7 @@ local icon = require("beat-ui.icon")
 --- `App:overlay`).
 ---@class beat.OverlayStates
 ---@field accent_picker beat.AccentPickerState
+---@field artist_picture beat.ArtistPictureState
 ---@field backup_restore beat.BackupRestoreState
 ---@field confirm_leave beat.OverlayState
 ---@field confirm_action beat.ConfirmActionState
@@ -138,6 +140,7 @@ local icon = require("beat-ui.icon")
 ---@field metadata_editor beat.MetadataEditorState
 ---@field mobile_menu beat.OverlayState
 ---@field more beat.MoreState
+---@field lyrics beat.LyricsState
 ---@field now_playing beat.NowPlayingState
 ---@field playlist_adder beat.PlaylistAdderState
 ---@field playlist_delete beat.PlaylistDeleteState
@@ -173,12 +176,13 @@ local icon = require("beat-ui.icon")
 ---@field gone (fun(app: beat.App, overlay: beat.OverlayInstance<beat.OverlayState>))? # What it still drew with until it had left, given back
 
 --- What a context-menu action is made for. A menu sets the one field it was opened on — an album,
---- a track, a playlist — and a callback reads that field; the menu name says which one is there.
+--- a track, a playlist, an artist — and a callback reads that field; the menu name says which one is there.
 ---@class beat.MenuContext
 ---@field [string] unknown?
 ---@field album beat.Album?
 ---@field track beat.Track?
 ---@field playlist beat.Playlist?
+---@field artist beat.Artist?
 
 --- A destination in the sidebar and the phone's tabs, after the built-in ones. Its page is
 --- route-like rather than a `beat.Route`: a plugin names a kind of its own (`bandcamp:search`).
@@ -203,6 +207,7 @@ local icon = require("beat-ui.icon")
 ---@field icon string? # A glyph name from beat-ui's icon component, drawn beside the title
 ---@field order number?
 ---@field tone string? # A colour name from the theme; `danger` is the one built-in menus use
+---@field quick boolean? # Among the icons at the top of the menu, with the title over it under the pointer
 ---@field when (fun(ctx: beat.MenuContext, app: beat.App): boolean?)?
 ---@field message beat.AnyMessage|fun(ctx: beat.MenuContext, app: beat.App): beat.AnyMessage?
 
@@ -214,6 +219,7 @@ local icon = require("beat-ui.icon")
 ---@field icon string?
 ---@field order number
 ---@field tone string?
+---@field quick boolean
 ---@field when (fun(ctx: table, app: beat.App): boolean?)?
 ---@field message beat.AnyMessage|fun(ctx: table, app: beat.App): beat.AnyMessage?
 ---@field plugin beat.Plugin
@@ -226,6 +232,7 @@ local icon = require("beat-ui.icon")
 ---@field icon string?
 ---@field message beat.AnyMessage
 ---@field tone string?
+---@field quick boolean? # Shown as an icon at the top
 
 --- An action of a menu as it is built: the registration, its message and its place.
 ---@class beat.MenuActionSlot
@@ -366,6 +373,7 @@ local icon = require("beat-ui.icon")
 ---@field page fun(kind: string, surface: beat.PageSurface|string) # A surface, or the module name it is read from when first shown
 ---@field overlay fun(name: string, surface: beat.OverlaySurface|string)
 ---@field action fun(action: beat.Action)
+---@field widget fun(kind: string, definition: beat.WidgetDefinition)
 ---@field nav fun(entry: beat.NavEntry)
 ---@field searchButton fun(button: beat.SearchButton) # In the search field while it is empty. There is room for one
 ---@field icon fun(name: string, definition: beat.IconDefinition) # A glyph of the plugin's own face, drawn wherever an icon name is taken
@@ -419,6 +427,7 @@ function Registry.new(app)
 	---@param plugin beat.Plugin
 	---@param reason string
 	local function disable(plugin, reason) registry:disable(plugin, reason) end
+	widgets.clearAdded()
 	registry = setmetatable({
 		app = app,
 		plugins = {},
@@ -736,6 +745,31 @@ function Registry:addOverlay(name, surface, plugin)
 	end
 end
 
+--- A widget a skin can put anywhere.
+---@param kind string
+---@param definition beat.WidgetDefinition
+---@param plugin beat.Plugin
+---@return fun() undo
+function Registry:addWidget(kind, definition, plugin)
+	namespace(plugin, "widget", kind)
+	if type(definition) ~= "table" then error("a widget must be a table", 0) end
+	if type(definition.label) ~= "string" then error("a widget needs a label", 0) end
+	if type(definition.height) ~= "number" then error("a widget needs a height", 0) end
+	if type(definition.draw) ~= "function" then error("a widget needs draw(app, ctx, place, key)", 0) end
+	local draw = definition.draw
+	local own = setmetatable({ icon = definition.icon or "add" }, { __index = definition }) --[[@as beat.WidgetDefinition]]
+	if not plugin.builtin then
+		own.draw = function(app, ctx, place, key)
+			if plugin.disabled then return nil end
+			local ok, made = xpcall(draw, pluginGuard.traced, app, ctx, place, key)
+			if ok then return made end
+			self:disable(plugin, tostring(made))
+			return nil
+		end
+	end
+	return widgets.add(kind, own)
+end
+
 ---@param action beat.Action
 ---@param plugin beat.Plugin
 ---@return fun() undo
@@ -746,6 +780,7 @@ function Registry:addAction(action, plugin)
 	if action.icon ~= nil and type(action.icon) ~= "string" then error("an action's icon must be a glyph name", 0) end
 	if action.order ~= nil and type(action.order) ~= "number" then error("an action's order must be a number", 0) end
 	if action.tone ~= nil and type(action.tone) ~= "string" then error("an action's tone must be a theme colour", 0) end
+	if action.quick and action.icon == nil then error("a quick action needs an icon", 0) end
 	if action.when ~= nil and type(action.when) ~= "function" then error("an action's when must be a function", 0) end
 	if type(action.message) ~= "table" and type(action.message) ~= "function" then
 		error("an action needs a message or a function that makes one", 0)
@@ -757,6 +792,7 @@ function Registry:addAction(action, plugin)
 		icon = action.icon,
 		order = action.order or 100,
 		tone = action.tone,
+		quick = action.quick == true,
 		when = action.when,
 		message = action.message,
 		plugin = plugin,
@@ -1337,7 +1373,8 @@ function Registry:actions(menu, ctx)
 			title = item.entry.title,
 			icon = item.entry.icon,
 			message = item.message,
-			tone = item.entry.tone
+			tone = item.entry.tone,
+			quick = item.entry.quick
 		}
 	end
 	return actions

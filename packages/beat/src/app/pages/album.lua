@@ -233,7 +233,12 @@ function albumPage.drop(app, page, paths)
 	if album == nil or not platform.changesMusic() then return false end
 	for _, path in ipairs(paths) do
 		if fs.isfile(path) and artwork.isCoverImage(path) then
-			app:act({ type = "open", overlay = "cover_picker", kind = "album", id = album.id, path = path })
+			-- One that is being edited keeps what was typed.
+			if app:overlay("metadata_editor") ~= nil then
+				app:act({ type = "coverPicked", path = path })
+			else
+				app:act({ type = "open", overlay = "metadata_editor", kind = "album", id = album.id, path = path })
+			end
 			return true
 		end
 	end

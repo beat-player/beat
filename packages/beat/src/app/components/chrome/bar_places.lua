@@ -311,6 +311,13 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 	elseif kind == "back" or kind == "forward" or kind == "tasks" or kind == "settings" then
 		want = size or theme:px(ICON)
 		height = want
+	else
+		local definition = widgets.definitionOf(kind)
+		if definition ~= nil then
+			want = own or (isUnder or around.isPage) and (isUnder and around.inner or around.share) or theme:px(definition.width or definition.height)
+			if isUnder and around.inner ~= nil then want = math.min(want, around.inner) end
+			height, least, grows = theme:px(widget.height or definition.height), math.min(want, theme:px(TEXT_LEAST)), isUnder and own == nil
+		end
 	end
 	return { widget = widget, want = want, least = least or want, grows = grows, height = height, tall = height, gap = 0, pad = 0, isColumn = isColumn, rows = rows, rowHeight = rowHeight }
 end
@@ -330,22 +337,24 @@ end
 places.BUTTONS = { "shuffle", "previous", "play", "next", "repeat" }
 
 local FRAME = { close = true, minimize = true, maximize = true } ---@type table<string, true?>
-local unframed = setmetatable({}, { __mode = "k" }) ---@type table<beat.Widget, { from: string[], list: string[] }?>
+local unframed = setmetatable({}, { __mode = "k" }) ---@type table<beat.Widget, { from: string[], hasLyrics: boolean, list: string[] }?>
 
---- The buttons of controls. Where a skin can't have a title bar of its own, the desktop's has those of the window already;
+--- The buttons of controls. The one for lyrics is there with the plugin that has them. Where a skin can't have a title bar of its own, the desktop's has those of the window already;
 --- ones the skin has in a picture stay, as it has a hole without them.
 ---@param widget beat.Widget
 ---@return string[]
 function places.buttonsOf(widget)
 	local said = widget.buttons or places.BUTTONS
-	if windowFrame.isSupported or widget.isHidden or widget.pictures ~= nil then return said end
+	if widget.isHidden or widget.pictures ~= nil then return said end
+	local hasLyrics = widgets.added.lyrics ~= nil
+	if windowFrame.isSupported and hasLyrics then return said end
 	local kept = unframed[widget]
-	if kept == nil or kept.from ~= said then
+	if kept == nil or kept.from ~= said or kept.hasLyrics ~= hasLyrics then
 		local list = {} ---@type string[]
 		for _, name in ipairs(said) do
-			if not FRAME[name] then list[#list + 1] = name end
+			if (windowFrame.isSupported or not FRAME[name]) and (hasLyrics or name ~= "lyrics") then list[#list + 1] = name end
 		end
-		kept = { from = said, list = list }
+		kept = { from = said, hasLyrics = hasLyrics, list = list }
 		unframed[widget] = kept
 	end
 	return kept.list
