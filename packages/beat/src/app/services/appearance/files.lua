@@ -60,6 +60,7 @@ local widgets = require("beat.app.services.appearance.widgets")
 ---@field playerBar beat.PlayerBarLayout?
 ---@field topbarLayout beat.PlayerBarLayout?
 ---@field sidebarLayout beat.PlayerBarLayout?
+---@field asideLayout beat.PlayerBarLayout?
 ---@field titleBar boolean? # False for one that draws the window's own title bar
 ---@field pages table<string, beat.PlayerBarLayout?>? # What is on each page it says something of
 ---@field problem string? # The first thing wrong with it
@@ -475,7 +476,7 @@ function files.from(id, name, data)
 	end
 	if data.pages ~= nil then made.pages = widgets.parsePages(data.pages, wrong) end
 	-- Without a bar the music is stopped somewhere else, or there is one.
-	if made.playerBar?.isHidden and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, |widget| -> widget.widget == "controls") == nil) then made.playerBar.isHidden = nil end
+	if made.playerBar?.isHidden and not widgets.playsOnTop(made.topbarLayout) and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, |widget| -> widget.widget == "controls") == nil) then made.playerBar.isHidden = nil end
 	-- Whatever a skin takes out, the settings can be reached: that is where another one is chosen.
 	if made.topbarLayout ~= nil and widgets.first(made.topbarLayout, widgets.isSettings) == nil and (made.sidebarLayout == nil or widgets.first(made.sidebarLayout, widgets.isSettings) == nil) then
 		made.topbarLayout.right = made.topbarLayout.right or {}

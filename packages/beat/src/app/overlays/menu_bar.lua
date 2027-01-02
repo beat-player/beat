@@ -136,7 +136,7 @@ function menuBar.new(app, params)
 	if make == nil or type(x) ~= "number" or type(y) ~= "number" or type(height) ~= "number" then return nil end
 	-- Where the bar is in the window, which the part of it that has the bar doesn't say.
 	local window, theme = app.window, app.services.appearance.theme
-	if window ~= nil and params.area == "topbarLayout" then x = x + metrics.sidebarWidth(app, window.width) end
+	if window ~= nil and params.area == "topbarLayout" then x = x + metrics.topbarPlace(app, window.width) end
 	if window ~= nil and params.area == "playerBar" then y = y + window.height - metrics.playerBarHeight(theme) end
 	local titles = menuTitles.of(theme, type(params.menus) == "table" and params.menus --[[@as string[] ]] or nil)
 	return { titles = titles, menu = menu --[[@as string]], entries = make(app), x = x, y = y, height = height }

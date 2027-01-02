@@ -61,7 +61,7 @@ it("leave one of the same name alone", function()
 	fs.write(folder .. "/mine.json", '{ "name": "Mixtape 86" }')
 	local values = { skinsGiven = {}, skinsPlaced = {} }
 	test.truthy(included.give(values))
-	test.deepEqual(values.skinsGiven, { "mixtape-86" })
+	test.equal(values.skinsGiven[1], "mixtape-86")
 	test.falsy(fs.exists(folder .. "/mixtape-86.json"))
 	fs.delete(folder .. "/mine.json")
 end)

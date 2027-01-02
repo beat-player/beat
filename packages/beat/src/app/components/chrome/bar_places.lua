@@ -22,6 +22,10 @@ local LINK, LINK_WIDTH, LINK_ICON, LINK_GAP = 34, 112, 38, 2
 local ICON, SEARCH_HEIGHT, SEARCH_LEAST = 32, 34, 120
 -- A tree is as tall as there is room for, and no less than so many of its rows.
 local BRANCH, BRANCHES_LEAST, TREE_WIDTH = 27, 4, 30
+-- And so is a list with a picture each.
+local SIDE_ROW, SIDE_ROWS_LEAST = 50, 2
+local FOLDED_INNER = 80
+local FILLS = { tree = true, queue = true, artists = true } ---@type table<string, true?>
 local STAR, STAR_GAP, PAGE_GAP = 16, 2, 18
 -- What is as wide as a page when it is under others there.
 local WIDE = { text = true, divider = true, spacer = true, visualizer = true, part = true } ---@type table<string, true?>
@@ -275,6 +279,9 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 	elseif kind == "tree" then
 		rowHeight = theme:space(BRANCH)
 		want, least, grows, height = around.inner or 0, theme:px(TREE_WIDTH), true, rowHeight * BRANCHES_LEAST
+	elseif kind == "queue" or kind == "artists" then
+		rowHeight = theme:space(SIDE_ROW)
+		want, least, grows, height = around.inner or 0, theme:px(TREE_WIDTH), true, rowHeight * SIDE_ROWS_LEAST
 	elseif kind == "search" then
 		least = theme:px(SEARCH_LEAST)
 		want, height, grows = math.max(least, own or 0), theme:px(SEARCH_HEIGHT), own == nil
@@ -473,6 +480,8 @@ function places.column(theme, width, height, layout, around)
 	local inner = math.max(1, width - pad * 2)
 	around.inner, around.isPlain = inner, true
 	local hidden = {} ---@type table<string, true>
+	-- There is no room for words where it is folded in.
+	if inner < theme:px(FOLDED_INNER) then hidden.text = true end
 	local groups = {} ---@type beat.BarBox[]
 	local lists = { layout.top or {}, layout.bottom or {} }
 	-- The logo has room of its own around it, and anything else is not to touch the top of the window.
@@ -510,7 +519,7 @@ function places.column(theme, width, height, layout, around)
 						tall = tall + (items[1] ~= nil and gap or 0) + box.height
 						items[#items + 1] = box
 						if widget.widget == "playlists" then playlistsBox = box end
-						if widget.widget == "tree" then treeBox = treeBox or box end
+						if FILLS[widget.widget] then treeBox = treeBox or box end
 					end
 				end
 			end

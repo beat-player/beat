@@ -56,10 +56,11 @@ widgets.MOST = 40
 ---@field branches string[]? # And what a tree of the library has
 ---@field part string? # Which of a page's own parts it is; "page" is all of it
 ---@field rows number? # How many rows of covers one of those has
+---@field current boolean? # Whether a queue begins with what plays
 
 --- Which of the window's parts a list of widgets is for.
 --- One of the bars, or a page: "page:" and its kind. The full player is "page:player".
----@alias beat.WidgetArea "playerBar"|"topbarLayout"|"sidebarLayout"|string
+---@alias beat.WidgetArea "playerBar"|"topbarLayout"|"sidebarLayout"|"asideLayout"|string
 
 ---@class beat.PlayerBarLayout
 ---@field height number?
@@ -69,6 +70,8 @@ widgets.MOST = 40
 ---@field align string? # In the sidebar, where what is narrower than it goes
 ---@field isFixed boolean? # A sidebar that is as wide as the skin says, whatever the window is
 ---@field isBelow boolean? # A top bar that is under the page
+---@field isWide boolean? # One that is over the sidebar as well
+---@field width number? # Of what is on the right of the page
 ---@field isHidden boolean? # There is no player bar: what it has is in the sidebar
 ---@field between boolean? # The middle one is centred between the others rather than in the window
 ---@field behind beat.Widget[]? # Under everything else, each as large as the bar
@@ -293,6 +296,8 @@ local RULES = {
 	divider = {},
 	menu = { menus = someOf(widgets.MENUS) },
 	tree = { branches = someOf(widgets.BRANCHES), pad = { 0, 60 } },
+	queue = { current = boolean },
+	artists = {},
 	part = {
 		part = name, font = fontName, width = width, rows = { 1, 12 }, heading = boolean, lines = boolean, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
@@ -311,7 +316,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "band", "rows", "lines", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "band", "rows", "lines", "current", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -347,6 +352,9 @@ function widgets.isBox(kind) return kind == "row" or kind == "stack" or kind == 
 
 -- What a page has, and nothing else.
 local PAGES_ONLY = { part = true, rating = true } ---@type table<string, true?>
+-- What is as tall as there is room for, and what is a part of the sidebar.
+local SIDES_ONLY = { queue = true, artists = true } ---@type table<string, true?>
+local SIDEBAR_ONLY = { playlists = true, tree = true } ---@type table<string, true?>
 
 --- Reads one list of widgets. One that is wrong is left out, or what is wrong of it, and the rest is still there.
 ---@param said unknown
@@ -371,7 +379,7 @@ local function readList(said, where, wrong, count, area)
 			wrong("Too many widgets in the " .. widgets.kindOf(area).label)
 			return list
 		elseif not widgets.fits(area, kind --[[@as string]]) then
-			wrong('"' .. kind .. '" can only be ' .. (PAGES_ONLY[kind --[[@as string]]] and "on a page" or "in the sidebar"))
+			wrong('"' .. kind .. '" can only be ' .. (PAGES_ONLY[kind --[[@as string]]] and "on a page" or SIDES_ONLY[kind --[[@as string]]] and "beside the page" or "in the sidebar"))
 		else
 			count.left = count.left - 1
 			local made = { widget = kind } --[[@as table<string, unknown>]]
@@ -403,12 +411,13 @@ widgets.AREAS = {
 	playerBar = { label = "player bar", default = widgets.DEFAULT, groups = widgets.GROUPS, rules = BAR },
 	topbarLayout = {
 		label = "top bar", default = widgets.TOPBAR, groups = { "left", "center", "right" },
-		rules = { height = { 30, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isBelow = boolean }
+		rules = { height = { 30, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isBelow = boolean, isWide = boolean }
 	},
-	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE, isFixed = boolean } }
+	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE, isFixed = boolean } },
+	asideLayout = { label = "side panel", default = {}, groups = { "top", "bottom" }, rules = { width = { 160, 480 }, padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE } }
 }
 ---@type beat.WidgetArea[]
-widgets.ORDER = { "topbarLayout", "sidebarLayout", "playerBar" }
+widgets.ORDER = { "topbarLayout", "sidebarLayout", "asideLayout", "playerBar" }
 
 --- Whether a widget can be in a part of the window. A list of playlists is as tall as there is room for.
 ---@param area beat.WidgetArea
@@ -416,7 +425,8 @@ widgets.ORDER = { "topbarLayout", "sidebarLayout", "playerBar" }
 ---@return boolean
 function widgets.fits(area, kind)
 	if PAGES_ONLY[kind] then return widgets.pageOf(area) ~= nil end
-	return kind ~= "playlists" and kind ~= "tree" or area == "sidebarLayout"
+	if area == "asideLayout" then return not SIDEBAR_ONLY[kind] and kind ~= "links" and kind ~= "logo" end
+	return not SIDEBAR_ONLY[kind] and not SIDES_ONLY[kind] or area == "sidebarLayout"
 end
 
 ---@type beat.WidgetAreaKind
@@ -492,6 +502,26 @@ function widgets.canLoseFrame(topbar, sidebar)
 	end
 	return canDrag and canClose
 end
+
+---@param widget beat.Widget
+---@return boolean
+local function canPlay(widget)
+	if widget.widget ~= "controls" then return false end
+	for _, button in ipairs(widget.buttons or { "play" }) do
+		if button == "play" then return true end
+	end
+	return false
+end
+
+--- Whether the music is started and stopped from the top bar, which leaves the player bar nothing to be there for.
+---@param topbar beat.PlayerBarLayout?
+---@return boolean
+function widgets.playsOnTop(topbar) return topbar ~= nil and widgets.first(topbar, canPlay) ~= nil end
+
+--- Whether anything is in the panel on the right.
+---@param layout beat.PlayerBarLayout?
+---@return boolean
+function widgets.hasAside(layout) return layout?.top?.[1] ~= nil or layout?.bottom?.[1] ~= nil end
 
 --- What is in the player bar. A skin that has none has the one of beat where there is no room for what it has instead.
 ---@param layout beat.PlayerBarLayout?
@@ -602,7 +632,7 @@ end
 ---@return string
 function widgets.write(layout)
 	local fields, lines = layout --[[@as table<string, unknown>]], {} ---@type table<string, unknown>, string[]
-	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden", "isBelow", "visualizer" }) do
+	for _, key in ipairs({ "height", "padding", "gap", "apart", "between", "align", "isFixed", "isHidden", "isBelow", "isWide", "width", "visualizer" }) do
 		local value = fields[key]
 		if value ~= nil then lines[#lines + 1] = '\t\t"' .. key .. '": ' .. (type(value) == "string" and json.encode(value) or tostring(value)) end
 	end

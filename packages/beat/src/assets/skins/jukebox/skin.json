@@ -1,0 +1,188 @@
+{
+	"name": "Jukebox",
+	"tags": [
+		"Like iTunes",
+		"Light"
+	],
+	"base": "day",
+	"corners": 0.5,
+	"border": 1,
+	"font": "text.ttf",
+	"fontBold": "title.ttf",
+	"fontSize": 0.9,
+	"density": 0.8,
+	"press": "sink",
+	"sidebar": 214,
+	"compactLists": true,
+	"colors": {
+		"accent": "#3875d7",
+		"bg": "#ffffff",
+		"sidebar": "#dde4ec",
+		"bar": "#c9c9c9 > #a6a6a6",
+		"topbar": "#d6d6d6 > #a9a9a9",
+		"surface": "#f6f6f6",
+		"elevated": "#fafafa",
+		"menu": "#ffffff",
+		"button": "#fefefe > #cfcfcf",
+		"buttonHover": "#ffffff > #dedede",
+		"buttonText": "#333333",
+		"field": "#ffffff",
+		"current": "#b9d0ee > #8fb1de",
+		"text": "#1c1c1c",
+		"muted": "#5c6066",
+		"faint": "#868b92",
+		"border": "#00000030",
+		"hover": "#3875d71a",
+		"active": "#3875d733",
+		"stripe": "#f0f4fa",
+		"play": "#fefefe > #c9c9c9",
+		"playing": "#3875d7",
+		"display": "#fbfcef > #e3e7d2",
+		"displayText": "#3a3c30",
+		"edgeLight": "#ffffff",
+		"edgeDark": "#8f9285"
+	},
+	"covers": {
+		"corners": 0
+	},
+	"rows": {
+		"corners": 0
+	},
+	"fields": {
+		"corners": 4
+	},
+	"buttons": {
+		"corners": 4
+	},
+	"topbarLayout": {
+		"height": 78,
+		"padding": 18,
+		"gap": 14,
+		"apart": 28,
+		"isWide": true,
+		"left": [
+			{
+				"widget": "row",
+				"gap": 5,
+				"items": [
+					{
+						"widget": "controls",
+						"buttons": [
+							"previous"
+						],
+						"keys": true,
+						"size": 32,
+						"keyWidth": 32
+					},
+					{
+						"widget": "controls",
+						"buttons": [
+							"play"
+						],
+						"keys": true,
+						"playSize": 40,
+						"keyWidth": 40
+					},
+					{
+						"widget": "controls",
+						"buttons": [
+							"next"
+						],
+						"keys": true,
+						"size": 32,
+						"keyWidth": 32
+					}
+				]
+			},
+			{
+				"widget": "volume",
+				"slider": "open",
+				"width": 90,
+				"size": 22
+			}
+		],
+		"center": [
+			{
+				"widget": "row",
+				"fill": "display",
+				"edge": "sunken",
+				"pad": 7,
+				"width": 440,
+				"height": 60,
+				"gap": 0,
+				"items": [
+					{
+						"widget": "stack",
+						"align": "center",
+						"gap": 3,
+						"width": 426,
+						"items": [
+							{
+								"widget": "text",
+								"show": "{title}",
+								"size": "sm",
+								"weight": "semibold",
+								"color": "displayText",
+								"align": "center",
+								"width": 400
+							},
+							{
+								"widget": "text",
+								"show": "{artist} — {album}",
+								"size": "xs",
+								"color": "displayText",
+								"align": "center",
+								"width": 400
+							},
+							{
+								"widget": "progress",
+								"width": 410,
+								"thickness": 3,
+								"clocks": true,
+								"color": "displayText"
+							}
+						]
+					}
+				]
+			}
+		],
+		"right": [
+			{
+				"widget": "controls",
+				"buttons": [
+					"shuffle",
+					"repeat",
+					"equalizer"
+				],
+				"size": 22,
+				"gap": 8
+			},
+			{
+				"widget": "search",
+				"width": 180
+			},
+			"tasks",
+			"settings"
+		]
+	},
+	"sidebarLayout": {
+		"padding": 8,
+		"gap": 4,
+		"top": [
+			{
+				"widget": "text",
+				"show": "LIBRARY",
+				"size": "xs",
+				"weight": "bold",
+				"color": "muted"
+			},
+			"tree"
+		],
+		"bottom": [
+			"cover"
+		]
+	},
+	"playerBar": {
+		"isHidden": true
+	}
+}

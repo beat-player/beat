@@ -555,6 +555,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field press "ripple"|"glow"|"sink"|"none" # What a press looks like
 ---@field topbarLayout beat.PlayerBarLayout? # The same for the top bar
 ---@field sidebarLayout beat.PlayerBarLayout? # And the sidebar
+---@field asideLayout beat.PlayerBarLayout? # And what is on the right of the page
 ---@field hasTitleBar boolean # The desktop's, unless a skin has one of its own
 ---@field pages table<string, beat.PlayerBarLayout?>? # And each page that is not as beat has it
 ---@field playerBar beat.PlayerBarLayout? # What is in the player bar, where it is not what beat puts there
@@ -727,6 +728,7 @@ function theme.new(name, accent, scale, look)
 		playerBar = file?.playerBar,
 		topbarLayout = file?.topbarLayout,
 		sidebarLayout = file?.sidebarLayout,
+		asideLayout = file?.asideLayout,
 		pages = file?.pages,
 		hasTitleBar = file?.titleBar ~= false or not widgets().canLoseFrame(file?.topbarLayout, file?.sidebarLayout),
 		roundArtists = roundArtists,

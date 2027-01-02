@@ -1341,7 +1341,7 @@ function sidebar.tooltip(app, props)
 	local centre = hover.x or (metrics.sidebarWidth(app, width) / 2)
 	local wrapperX = centre - artWidth / 2
 	local rowTop = hover.top or (hover.y - (hover.height or theme:px(52)) / 2)
-	local wrapperY = math.max(theme:px(8), rowTop - totalHeight)
+	local wrapperY = math.max(theme:px(8), metrics.overSides(app, width) + rowTop - totalHeight)
 
 	-- The box is as wide as the run Wonderland measured, so emoji and other wide glyphs keep
 	-- their own padding rather than being sized by a byte count.

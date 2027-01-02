@@ -214,6 +214,7 @@ local SIDES = { { "Left", nil }, { "Center", "center" }, { "Right", "end" } }
 options.PARTS = {
 	page = { label = "Page", colors = { "bg", "text", "muted", "faint", "border" }, images = { "page" } },
 	sidebarLayout = { label = "Sidebar", colors = { "sidebar", "current" }, images = { "sidebar" }, area = "sidebarLayout" },
+	asideLayout = { label = "Side panel", colors = {}, area = "asideLayout" },
 	topbarLayout = { label = "Top bar", colors = { "topbar" }, images = { "topbar" }, area = "topbarLayout" },
 	playerBar = { label = "Player bar", colors = { "bar" }, images = { "bar" }, area = "playerBar" },
 	buttons = { label = "Buttons", colors = { "button", "buttonHover", "buttonText" }, images = { "buttons", "primary" }, style = "buttons" },
@@ -231,7 +232,7 @@ options.PARTS = {
 	panels = { label = "Panels and edges", colors = { "frame", "edgeLight", "edgeDark" }, style = "panels" },
 	messages = { label = "Warnings", colors = { "danger", "warning", "success" } }
 }
-local ORDER = { "page", "sidebarLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "scrollbars", "controls", "displays", "panels", "messages" }
+local ORDER = { "page", "sidebarLayout", "asideLayout", "topbarLayout", "playerBar", "buttons", "play", "fields", "covers", "rows", "cards", "menus", "dialogs", "sliders", "scrollbars", "controls", "displays", "panels", "messages" }
 --- Which part of the window what is chosen is, for one that has widgets: the page is the one that is shown.
 ---@param state beat.SkinEditorState
 ---@return beat.WidgetArea?
@@ -248,7 +249,7 @@ local NAMES = {
 }
 
 -- Which of those says how a widget looks.
-local LOOKS = { controls = "play", links = "rows", playlists = "rows", tree = "rows", menu = "menus", search = "fields" }
+local LOOKS = { controls = "play", links = "rows", playlists = "rows", tree = "rows", queue = "rows", artists = "rows", menu = "menus", search = "fields" }
 
 --- Something the skin has a message for already, as one step to undo.
 ---@param key string
@@ -509,7 +510,7 @@ function options.fill(kit)
 		return
 	end
 	local _, _, parent, area = barEdit.find(state.layouts, widget)
-	local isColumn = area == "sidebarLayout" and parent?.widget ~= "row"
+	local isColumn = (area == "sidebarLayout" or area == "asideLayout") and parent?.widget ~= "row"
 	local kind = widget.widget
 	local size = type(widget.size) == "number" and widget.size --[[@as number]] or nil
 	local wide = type(widget.width) == "number" and widget.width --[[@as number]] or nil

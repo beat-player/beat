@@ -144,8 +144,12 @@ local function placesOf(app, width, height, layouts, page, window)
 		assert(areas[1]).y, assert(areas[1]).height = 0, height
 		return areas, spots
 	end
-	part("sidebarLayout", 0, 0, side, sidebar.places(app, side, pageHeight, assert(layouts.sidebarLayout)))
-	part("topbarLayout", side, layouts.topbarLayout?.isBelow and pageHeight - metrics.topbarHeight(app, width) or metrics.topbarInset(app, width), width - side, topbar.places(app, width - side, width, assert(layouts.topbarLayout), true))
+	local over = metrics.overSides(app, width)
+	part("sidebarLayout", 0, over, side, sidebar.places(app, side, pageHeight - over, assert(layouts.sidebarLayout)))
+	local aside = metrics.asideWidth(app, width)
+	if aside > 0 then part("asideLayout", width - aside, over, aside, require("beat.app.components.chrome.aside").places(theme, aside, pageHeight - over, assert(layouts.asideLayout))) end
+	local topX, topWidth = metrics.topbarPlace(app, width)
+	part("topbarLayout", topX, layouts.topbarLayout?.isBelow and pageHeight - metrics.topbarHeight(app, width) or metrics.topbarInset(app, width), topWidth, topbar.places(app, topWidth, width, assert(layouts.topbarLayout), true))
 	if bottom > 0 then
 		local placed = places.of(theme, width, layouts.playerBar)
 		part("playerBar", 0, height - placed.height, width, placed)
@@ -190,7 +194,7 @@ function preview.view(app, state, window, width, height, factor, layouts, tried)
 	-- The one thing that is changed on a theme rather than on the next.
 	small.sidebar = theme.sidebar
 	local shown = tried or layouts
-	small.topbarLayout, small.sidebarLayout, small.playerBar = shown.topbarLayout, shown.sidebarLayout, shown.playerBar
+	small.topbarLayout, small.sidebarLayout, small.playerBar, small.asideLayout = shown.topbarLayout, shown.sidebarLayout, shown.playerBar, shown.asideLayout
 	local kind = state.page.kind
 	small.pages = { [kind] = shown["page:" .. kind] }
 	local own = state.window

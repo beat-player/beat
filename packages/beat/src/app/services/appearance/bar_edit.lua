@@ -42,6 +42,8 @@ barEdit.KINDS = {
 	{ label = "Pages", icon = "home", make = { widget = "links" } },
 	{ label = "Playlists", short = "Lists", icon = "playlists", make = { widget = "playlists" } },
 	{ label = "Library tree", short = "Tree", icon = "library", make = { widget = "tree" } },
+	{ label = "Artists", icon = "people", make = { widget = "artists" } },
+	{ label = "Queue", icon = "queue", make = { widget = "queue" } },
 	{ label = "Menus", icon = "viewList", make = { widget = "menu" } },
 	{ label = "Search", icon = "search", make = { widget = "search" } },
 	{ label = "Back", icon = "chevronLeft", make = { widget = "back" } },
@@ -218,7 +220,7 @@ function barEdit.add(layouts, widget, beside, area)
 	local list, index
 	if beside ~= nil then list, index = barEdit.find(layouts, beside) end
 	if list == nil or index == nil or list == layouts.playerBar?.behind then
-		local group = area == "sidebarLayout" and "top" or widgets.pageOf(area) ~= nil and "items" or "center"
+		local group = (area == "sidebarLayout" or area == "asideLayout") and "top" or widgets.pageOf(area) ~= nil and "items" or "center"
 		local groups = layout --[[@as table<string, beat.Widget[]?>]]
 		local own = groups[group] or {}
 		groups[group] = own

@@ -66,7 +66,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `pictures` | Up to 32 pictures your scripts draw with `picture()`, like `["sea/boat.png"]`. Each has to have a name of its own. |
 | `press` | What a click looks like: `ripple`, `glow`, `sink`, which pushes a button in for as long as it is held, or `none`. |
 | `playerBar` | What is in the player bar and where. See below. |
-| `topbarLayout`, `sidebarLayout` | The same for the top bar and the sidebar. See below. |
+| `topbarLayout`, `sidebarLayout`, `asideLayout` | The same for the top bar, the sidebar and a panel on the right. See below. |
 | `pages` | The same for each page and the full player. See below. |
 | `font` | A font installed on your machine, or the file of one the skin brings, like `"fonts/vt323.ttf"`. `Quicksand`, which comes with beat, is used where there is neither. |
 | `fontBold` | The file of another font for what is bold, if `font` is a file. |
@@ -296,7 +296,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `row`, `stack` | `items`, side by side or on top of each other; `gap`, `width`, `height`. A stack also has `align`. With a `fill`, an `edge` and some room around it (`pad`) it is a display: `"fill": "display", "edge": "sunken", "pad": 6`. |
 
 `show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}`,
-`{duration}` and `{khz}` in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
+`{duration}`, `{khz}` and `{side}` (A or B, for which half of its album a song is in) in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,
@@ -340,9 +340,27 @@ what is narrower than it goes. How wide it is stays `sidebar`.
 
 A sidebar with `"isFixed": true` is always as wide as the skin's `sidebar` says: it isn't folded in a narrow window and its edge
 can't be dragged. One that has the `controls` can take the place of the player bar, which `"playerBar": { "isHidden": true }`
-leaves out. Without `controls` in the sidebar the bar stays.
+leaves out. So can a top bar whose `controls` have `play`. Without either the bar stays.
 
-A top bar with `"isBelow": true` is under the page instead of over it.
+A top bar with `"isBelow": true` is under the page instead of over it. With `"isWide": true` it is as wide as the window, over the
+sidebar too.
+
+### A panel on the right
+
+`asideLayout` is a list like the sidebar's, with a `top` and a `bottom`, on the right of the page. It is there while something
+plays and the window has room for it. It has a `width` (160 to 480), a `padding`, a `gap` and an `align`, and the color of the sidebar.
+
+```json
+{
+	"asideLayout": {
+		"width": 300,
+		"top": ["cover", { "widget": "text", "show": "{title}", "weight": "bold" }, { "widget": "queue", "current": false }]
+	}
+}
+```
+
+Two lists take all the height there is left, in the sidebar or in this: `queue` is what plays and what comes next, or only what
+comes next with `"current": false`, and `artists` is every artist with a picture.
 
 ### A title bar of its own
 

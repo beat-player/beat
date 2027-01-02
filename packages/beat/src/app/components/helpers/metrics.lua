@@ -7,6 +7,7 @@
 -- done once per window rather than once per question.
 local scrollBar = require("beat.app.components.helpers.scroll_bar")
 local platform = require("beat.platform")
+local widgets = require("beat.app.services.appearance.widgets")
 
 local metrics = {}
 
@@ -60,6 +61,8 @@ end
 
 -- The widest the column of tabs beside a page is, on a phone that is held sideways, without the camera's part of it.
 local RAIL = 64
+-- How wide what is on the right is that doesn't say, and the least the page is beside it.
+local ASIDE, LEAST_PAGE = 280, 560
 -- A window lower than this is a phone on its side: with bars over and under it a page would be half of it.
 local SHORT = 480
 
@@ -83,6 +86,8 @@ end
 ---@field mobile boolean
 ---@field pad number
 ---@field sidebar number
+---@field aside number
+---@field isPlaying boolean
 ---@field content number
 ---@field topbar number # The top bar with the status bar above it
 ---@field topbarInset number # How much of `topbar` is the status bar
@@ -105,7 +110,7 @@ function metrics.isFixed(theme, width) return theme.sidebarLayout?.isFixed == tr
 ---@return boolean
 function metrics.hasBar(app, width)
 	local theme = app.services.appearance.theme
-	return not theme.playerBar?.isHidden or not metrics.isFixed(theme, width) and metrics.isFolded(app, width)
+	return not theme.playerBar?.isHidden or not widgets.playsOnTop(theme.topbarLayout) and not metrics.isFixed(theme, width) and metrics.isFolded(app, width)
 end
 
 --- Whether the sidebar is only its icons.
@@ -132,7 +137,8 @@ local function sizesFor(app, width)
 	local window, screen = app.window, platform.screen()
 	local height = window ~= nil and window.width == width and window.height or nil
 	local left, right = screen.left or 0, screen.right or 0
-	if memo == nil or memo.window ~= width or memo.height ~= height or memo.left ~= left or memo.right ~= right or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar then
+	local isPlaying = theme.asideLayout ~= nil and app.services.playback:current() ~= nil
+	if memo == nil or memo.window ~= width or memo.height ~= height or memo.left ~= left or memo.right ~= right or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar or memo.isPlaying ~= isPlaying then
 		local landscape = width ~= nil and height ~= nil and not theme.isDesktop and width > height and height < theme:px(SHORT)
 		local mobile = landscape or width ~= nil and not theme.isDesktop and metrics.isNarrow(theme, width)
 		local sidebar = 0
@@ -145,6 +151,9 @@ local function sizesFor(app, width)
 				sidebar = theme:px(theme.sidebar)
 			end
 		end
+		-- What is on the right is there while something plays, and where that leaves the page enough.
+		local aside = isPlaying and width ~= nil and not mobile and widgets.hasAside(theme.asideLayout) and theme:px(theme.asideLayout?.width or ASIDE) or 0
+		if width ~= nil and aside > 0 and width - sidebar - aside < theme:px(LEAST_PAGE) then aside = 0 end
 		-- Inside of a frame a skin has around the page, however thick that is.
 		local pad = mobile and theme:space(16) or math.max(theme:space(32), theme:px(theme.parts.panels?.gap or 0) + theme:space(16))
 		memo = {
@@ -159,11 +168,13 @@ local function sizesFor(app, width)
 			mobile = mobile,
 			pad = pad,
 			sidebar = sidebar,
+			aside = aside,
+			isPlaying = isPlaying,
 			-- Wonderland takes a scrolling box's bar out of its content, adding the bar's width to
 			-- the right padding, so the page body (`shell.lua`, a bar of px(8) unless a skin has a wider one) leaves a page that
 			-- much less than its two paddings do. A column as wide as this ends at the edge text may
 			-- be drawn to; one 8 px wider had its right-aligned labels cut on a phone.
-			content = width ~= nil and (width - sidebar - pad * 2 - scrollBar.width(theme, 8) - (landscape and right or 0)) or 0,
+			content = width ~= nil and (width - sidebar - aside - pad * 2 - scrollBar.width(theme, 8) - (landscape and right or 0)) or 0,
 			-- A phone has no top bar: its page begins under the status bar. A desktop keeps the
 			-- bar that holds the search field and settings.
 			topbar = mobile and (metrics.insets()) or (theme:px(theme.topbarLayout?.height or 64) + (metrics.insets())),
@@ -202,6 +213,33 @@ end
 ---@return number
 function metrics.sidebarWidth(app, width)
 	return sizesFor(app, width).sidebar
+end
+
+--- How wide what a skin has on the right of the page is, or nought where there is none.
+---@param app beat.App
+---@param width number
+---@return number
+function metrics.asideWidth(app, width) return sizesFor(app, width).aside end
+
+--- How much of the top bar is over the sidebar: nothing of one that is beside it or under the page.
+---@param app beat.App
+---@param width number
+---@return number
+function metrics.overSides(app, width)
+	local top = app.services.appearance.theme.topbarLayout
+	return top?.isWide and not top?.isBelow and not sizesFor(app, width).mobile and metrics.topbarHeight(app, width) or 0
+end
+
+--- Where the top bar is from the left, and how wide.
+---@param app beat.App
+---@param width number
+---@param side number? # The sidebar's, while that is on its way
+---@return number x
+---@return number width
+function metrics.topbarPlace(app, width, side)
+	if app.services.appearance.theme.topbarLayout?.isWide then return 0, width end
+	side = side or metrics.sidebarWidth(app, width)
+	return side, width - side - metrics.asideWidth(app, width)
 end
 
 --- The room a page has inside the body: the shell, both paddings and the body's scroll bar.

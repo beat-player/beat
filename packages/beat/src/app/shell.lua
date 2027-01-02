@@ -16,6 +16,8 @@ require("beat.app.components.fader")
 local pageLayout = require("beat.app.components.page_layout")
 require("beat.app.components.chrome.menu_bar")
 require("beat.app.components.chrome.tree")
+require("beat.app.components.chrome.side_lists")
+local aside = require("beat.app.components.chrome.aside")
 local edge = require("beat-ui.edge")
 local picture = require("beat-ui.picture")
 local Backdrop = require("beat.app.services.appearance.backdrop")
@@ -693,9 +695,13 @@ function shell.view(app, window, isArranged)
 	-- The rail is the one part of the content box that moves: its width eases while it opens or
 	-- closes, and the page takes what is left, so both follow the same number every frame.
 	local side = isLandscape and metrics.sidebarWidth(app, width) or mobile and 0 or sidebar.width(app, width)
-	local rightWidth = width - side
+	local asideWidth = metrics.asideWidth(app, width)
+	local rightWidth = width - side - asideWidth
+	-- One top bar is over the page, and another over all there is beside it too.
+	local isWide = not mobile and theme.topbarLayout?.isWide == true
+	local besideHeight = isWide and pageHeight - topbarHeight or pageHeight
 	local topInset = mobile and metrics.topbarInset(app, width) or 0
-	local mainBox = cache.of(uiCtx, mainStyle, "shellMain", pageHeight, rightWidth, topInset) --[[@as wonderland.StyleBuilder]]
+	local mainBox = cache.of(uiCtx, mainStyle, "shellMain", besideHeight, rightWidth, topInset) --[[@as wonderland.StyleBuilder]]
 	local main = div():style(mainBox)
 	if not mobile then main:onMouseMove(send.leavePlaylist) end
 	local inner = cache.of(uiCtx, framedStyle, "shellBody", bodyHeight, gap, head) --[[@as wonderland.StyleBuilder]]
@@ -707,24 +713,30 @@ function shell.view(app, window, isArranged)
 	end
 	-- A phone has no top bar: the page begins under the status bar, and the back gesture is the
 	-- system's rather than a chevron's. A desktop keeps the bar with its search field and settings.
+	local titles ---@type wonderland.Element?
 	if mobile then
 		main:children(body)
 	else
 		chromeProps.width, chromeProps.ui, chromeProps.side, chromeProps.isArranged = width, uiCtx, side, isArranged == true
-		local titles = topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]])
-		if theme.topbarLayout?.isBelow then main:children(body, titles) else main:children(titles, body) end
+		titles = topbar.view(app, chromeProps --[[@as beat.components.chrome.TopbarProps]])
+		if isWide then main:children(body) elseif theme.topbarLayout?.isBelow then main:children(body, titles) else main:children(titles, body) end
 	end
 
-	local frameBox = cache.of(uiCtx, frameStyle, "shellFrame", pageHeight) --[[@as wonderland.StyleBuilder]]
+	local frameBox = cache.of(uiCtx, frameStyle, "shellFrame", besideHeight) --[[@as wonderland.StyleBuilder]]
 	local frame = div():style(frameBox)
 	if isLandscape then
 		-- The tabs are drawn beside all of it, so they are as tall as the window.
 		frame:children(div():style(cache.of(uiCtx, sheetBoxStyle, "shellRailRoom", side, pageHeight) --[[@as wonderland.StyleBuilder]]))
 	elseif not mobile then
-		chromeProps.width, chromeProps.height, chromeProps.ui, chromeProps.side = width, pageHeight, uiCtx, side
+		chromeProps.width, chromeProps.height, chromeProps.ui, chromeProps.side = width, besideHeight, uiCtx, side
 		frame:children(sidebar.view(app, chromeProps --[[@as beat.components.chrome.SidebarProps]]))
 	end
 	frame:children(main)
+	if asideWidth > 0 then frame:children(aside.view(app, uiCtx, asideWidth, besideHeight)) end
+	if isWide then
+		local column = div():style(cache.of(uiCtx, clipStyle, "shellWide", pageHeight) --[[@as wonderland.StyleBuilder]])
+		frame = theme.topbarLayout?.isBelow and column:children(frame, assert(titles)) or column:children(assert(titles), frame)
+	end
 
 	-- One of its own is drawn only here: before there is a folder, and in the editor, the desktop's is there.
 	if isArranged ~= true then windowParts.take(app, window, not mobile and not theme.hasTitleBar) end

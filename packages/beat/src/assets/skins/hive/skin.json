@@ -1,0 +1,200 @@
+{
+	"name": "Hive",
+	"tags": [
+		"Like MusicBee",
+		"Dark"
+	],
+	"base": "night",
+	"corners": 0.35,
+	"border": 1,
+	"font": "text.ttf",
+	"fontBold": "title.ttf",
+	"fontSize": 0.95,
+	"density": 0.85,
+	"press": "glow",
+	"sidebar": 220,
+	"colors": {
+		"accent": "#1fbf77",
+		"bg": "#1d1d1d",
+		"sidebar": "#2a2a2a",
+		"bar": "#131313",
+		"topbar": "#131313",
+		"surface": "#262626",
+		"elevated": "#2c2c2c",
+		"menu": "#2c2c2c",
+		"button": "#333333",
+		"buttonHover": "#404040",
+		"field": "#1f1f1f",
+		"current": "#3c3c3c",
+		"text": "#e6e6e6",
+		"muted": "#9a9a9a",
+		"faint": "#6f6f6f",
+		"border": "#ffffff16",
+		"hover": "#ffffff10",
+		"active": "#ffffff20",
+		"stripe": "#ffffff07",
+		"play": "#1fbf77",
+		"playing": "#f08a3c",
+		"display": "#131313",
+		"displayText": "#e6e6e6"
+	},
+	"covers": {
+		"corners": 0
+	},
+	"rows": {
+		"corners": 0.2
+	},
+	"topbarLayout": {
+		"height": 96,
+		"padding": 12,
+		"gap": 12,
+		"apart": 24,
+		"isWide": true,
+		"left": [
+			{
+				"widget": "stack",
+				"gap": 10,
+				"items": [
+					{
+						"widget": "row",
+						"gap": 4,
+						"items": [
+							"back",
+							"forward",
+							{
+								"widget": "menu",
+								"menus": [
+									"view",
+									"play",
+									"tools"
+								]
+							}
+						]
+					},
+					{
+						"widget": "controls",
+						"buttons": [
+							"previous",
+							"play",
+							"next"
+						],
+						"size": 30,
+						"playSize": 34,
+						"gap": 22
+					}
+				]
+			}
+		],
+		"center": [
+			{
+				"widget": "stack",
+				"gap": 7,
+				"items": [
+					{
+						"widget": "links",
+						"pages": [
+							"home",
+							"library",
+							"playlists"
+						]
+					},
+					{
+						"widget": "text",
+						"show": "{artist} - {title}",
+						"width": 480,
+						"size": "sm",
+						"weight": "medium",
+						"x": 42
+					},
+					{
+						"widget": "progress",
+						"width": "42%",
+						"thickness": 2,
+						"clocks": true
+					}
+				]
+			}
+		],
+		"right": [
+			{
+				"widget": "stack",
+				"align": "end",
+				"gap": 12,
+				"items": [
+					{
+						"widget": "row",
+						"gap": 4,
+						"items": [
+							{
+								"widget": "search",
+								"width": 190
+							},
+							"tasks",
+							"settings"
+						]
+					},
+					{
+						"widget": "row",
+						"gap": 12,
+						"items": [
+							{
+								"widget": "volume",
+								"slider": "open",
+								"width": 80
+							},
+							{
+								"widget": "controls",
+								"buttons": [
+									"equalizer",
+									"shuffle",
+									"repeat",
+									"player"
+								],
+								"size": 22,
+								"gap": 10
+							}
+						]
+					}
+				]
+			}
+		]
+	},
+	"sidebarLayout": {
+		"padding": 6,
+		"gap": 4,
+		"top": [
+			"artists"
+		]
+	},
+	"asideLayout": {
+		"width": 250,
+		"padding": 6,
+		"gap": 8,
+		"top": [
+			"queue"
+		],
+		"bottom": [
+			"cover",
+			{
+				"widget": "text",
+				"show": "{title}",
+				"weight": "semibold"
+			},
+			{
+				"widget": "text",
+				"show": "{artist}",
+				"size": "sm",
+				"color": "muted"
+			},
+			{
+				"widget": "text",
+				"show": "{album}",
+				"size": "sm",
+				"color": "faint"
+			}
+		]
+	},
+	"playerBar": {
+		"isHidden": true
+	}
+}

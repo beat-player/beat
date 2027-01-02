@@ -270,7 +270,7 @@ end
 ---@return wonderland.Element
 local function laidOut(app, props, layout)
 	local ctx, theme = props.ui, app.services.appearance.theme
-	local width = props.width - (props.side or metrics.sidebarWidth(app, props.width))
+	local _, width = metrics.topbarPlace(app, props.width, props.side)
 	-- While it is arranged by hand everything in it is there to be taken hold of.
 	local hasTasks = props.isArranged == true or #app.services.tasks:tasks() > 0
 	local cache_ = theme:cache()
