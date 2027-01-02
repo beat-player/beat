@@ -4,6 +4,7 @@
 local names = require("beat.music.names")
 local version = require("beat.version")
 local metrics = require("beat.app.components.helpers.metrics")
+local sides = require("beat.app.services.appearance.sides")
 -- How much of what a search found is told.
 local FOUND_ALBUMS, FOUND_TRACKS, MOST_TRACKS = 300, 60, 1000
 
@@ -62,6 +63,7 @@ local PARTS = {
 			if track == nil then return {} end
 			local made, taxonomy = briefly(track), app.services.collections?.taxonomy
 			made.albumArtist, made.number, made.disc, made.year, made.genre = track.albumArtist, track.number, track.disc, track.year, track.genre
+			made.side, made.index, made.of = sides.of(app.services.library.current, track)
 			made.format, made.sampleRate, made.channels, made.modified = track.format, track.sampleRate, track.channels, track.modified
 			if taxonomy ~= nil then
 				local key = names.trackKey(track)

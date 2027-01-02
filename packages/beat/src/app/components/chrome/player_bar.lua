@@ -23,6 +23,7 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local memo = wonderland.memo
 
 local spinner = require("beat.app.components.spinner")
+local sides = require("beat.app.services.appearance.sides")
 local pointerOff = require("beat.app.components.helpers.pointer_off")
 
 local playerBar = {}
@@ -718,6 +719,7 @@ local function fieldOf(field, app, track)
 	if field == "title" then return track.title end
 	if field == "artist" then return track.artist end
 	if field == "album" then return track.album end
+	if field == "side" then return (sides.of(app.services.library.current, track)) end
 	if field == "khz" then return track.sampleRate > 0 and tostring(math.floor(track.sampleRate / 1000 + 0.5)) or "" end
 	local player = app.services.playback.player
 	local isUnknown = player:isLoading() and not player:hasHeard()

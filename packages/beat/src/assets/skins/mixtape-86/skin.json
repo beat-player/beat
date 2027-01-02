@@ -146,7 +146,7 @@
 					},
 					{
 						"widget": "text",
-						"show": "SIDE A   {position} / {duration}",
+						"show": "SIDE {side}   {position} / {duration}",
 						"size": "sm",
 						"color": "#9a97ab",
 						"width": 250

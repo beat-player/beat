@@ -550,7 +550,7 @@ function options.fill(kit)
 		add(kit, "Says", options.choices(kit.app, list, kit.most))
 		if own then
 			local tall = theme:px(34)
-			add(kit, "{title} {artist} {album} {position} {duration}", ui.field(kit.ctx, {
+			add(kit, "{title} {artist} {album} {position} {duration} {side}", ui.field(kit.ctx, {
 				name = options.FIELD,
 				value = state.draft or widget.show or "",
 				placeholder = "{artist} - {title}",

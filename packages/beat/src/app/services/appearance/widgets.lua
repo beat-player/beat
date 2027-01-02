@@ -144,7 +144,7 @@ widgets.SIDEBAR = {
 local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true,
 	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true, equalizerPower = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
-local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true }
+local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true, side = true }
 
 --- What can be said of a thing: a number between two others, one of some words, or a check of its own, which answers
 --- what it comes to and nothing where it is wrong.
