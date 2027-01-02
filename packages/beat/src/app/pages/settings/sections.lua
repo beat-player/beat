@@ -4,7 +4,6 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local settingsList = require("beat.app.components.settings_list")
 local styles = require("beat.app.components.helpers.styles")
-local scrollBar = require("beat.app.components.helpers.scroll_bar")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -187,16 +186,15 @@ function sections.beside(theme, nav, navHeight, room, offset, part, partHeight, 
 	local height = math.max(seen, partHeight)
 	shift = math.floor(math.max(0, math.min(height - seen, shift)))
 	if seen < navHeight then
-		-- Its bar is in what is between the two. Without one it is no box that scrolls, and the wheel over it is the page's.
-		local bar = scrollBar.width(theme, 6) + theme:px(4)
-		gap, wide = math.max(0, gap - bar), wide + bar
-		nav = scrollBar.draw(theme, div():style(scrollBar.style(theme, sty():column():w(wide):h(seen), 6, 28)):scroll(offset):onScroll(scrolled)):children(nav)
+		-- Without a bar: a line that is cut off says that there is more. One that fits is no box that scrolls, and the wheel
+		-- over it is the page's.
+		nav = div():style(sty():column():w(wide):h(seen)):scroll(offset):onScroll(scrolled):children(nav)
 	end
 	-- It is moved by steps and what is left of one, in two boxes, so that a scroll makes a few styles and not one for each
 	-- pixel.
 	---@param by number
 	local function moved(by)
-		local kept = styles.of(theme, seen < navHeight and "settingsNavMovedLong" or "settingsNavMoved", by) --[[@as { style: wonderland.StyleBuilder? }]]
+		local kept = styles.of(theme, "settingsNavMoved", by) --[[@as { style: wonderland.StyleBuilder? }]]
 		kept.style = kept.style or sty():column():w(wide):pad(by, 0, 0, 0)
 		return div():style(assert(kept.style))
 	end
