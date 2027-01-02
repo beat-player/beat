@@ -1015,8 +1015,8 @@ function settings.view(app, page, window)
 		kept.title = theme:s("heading"):w(width):h(titleHeight):text(theme:type("xxl")):weight("bold"):fg(theme:color("text")):ellipsis()
 		kept.page = {}
 	end
-	local top = titleHeight + gap
-	local title = text("Settings"):style(assert(kept.title))
+	local hasTitle = not topbar.namesPage(app, window.width)
+	local top = hasTitle and titleHeight + gap or 0
 	-- Where the window has no field of its own to look through them with.
 	local field, fieldHeight = nil, 0 ---@type wonderland.Element?, number
 	if mobile or not topbar.hasSearch(app) then
@@ -1077,7 +1077,8 @@ function settings.view(app, page, window)
 		boxes = { body = sty():column():w(width):h(height):gap(gap), around = sty():row():wrel(1.0):h(height):justify("center") }
 		kept.page[height] = boxes
 	end
-	local body = div():style(boxes.body):children(title)
+	local body = div():style(boxes.body)
+	if hasTitle then body:children(text("Settings"):style(assert(kept.title))) end
 	if field ~= nil then body:children(field) end
 	body:children(part)
 	app.services.scroll:setLimit(app.navigator:key(), metrics.pageScrollLimit(app, window, height))

@@ -299,7 +299,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 
 `show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}`,
 `{duration}`, `{year}`, `{format}`, `{khz}` and `{side}` (A or B, for which half of its album a song is in) in them. `{page}`, `{songs}`, `{albums}`,
-`{length}` and `{queued}` are about the library and the queue. A `width` is a number, a share of the window, like `"50%"`, or `"sidebar"` or `"aside"` for as wide as that is. A `color` is the name of one below, or
+`{length}` and `{queued}` are about the library and the queue. With `{page}` in the top bar, the playlists and the settings leave out their own title. A `width` is a number, a share of the window, like `"50%"`, or `"sidebar"` or `"aside"` for as wide as that is. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,

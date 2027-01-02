@@ -438,3 +438,31 @@ test.it("a part of a plugin that breaks takes the plugin out, not the page", fun
 	test.truthy(off?.find(off, "broken"))
 	test.equal(assert(pageLayout.part(guarded, "bad")).label, "Bad")
 end)
+
+test.skipIf(not canRender)("a page does not say its name again where the bar of the skin does", function()
+	local elements = require("wonderland.element")
+	local function countOf(root, value, size)
+		local count, stack = 0, { root }
+		while #stack > 0 do
+			local node = table.remove(stack)
+			if elements.textOf(node) == value and (require("wonderland.style").at(node.baseStyle).fontSize or 0) >= size then count = count + 1 end
+			local child = node.childFirst
+			while child ~= 0 do stack[#stack + 1] = elements.at(child) child = elements.at(child).nextSibling end
+		end
+		return count
+	end
+	for _, case in ipairs({ { "night", 1200, 1 }, { "file:hive", 1200, 0 }, { "file:hive", 400, 1 } }) do
+		local screen = open(case[2], 800)
+		App:act({ type = "theme", name = case[1] })
+		for kind, title in pairs({ playlists = "Playlists", settings = "Settings" }) do
+			App:act({ type = "navigate", page = { kind = kind } })
+			pass(screen, 0.5)
+			elements.beginFrame()
+			local big = App.services.appearance.theme:type("xxl")
+			local page = App.navigator.page
+			local view = App.registry:page(kind).view(App, page, screen.window)
+			test.equal(countOf(view, title, big), case[3], title .. " in " .. case[1] .. " at " .. case[2])
+		end
+		screen:close()
+	end
+end)
