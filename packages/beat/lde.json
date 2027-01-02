@@ -77,6 +77,9 @@
 			"UIBackgroundModes": ["audio"]
 		}
 	},
+	"windows": {
+		"subsystem": "windows"
+	},
 	"android": {
 		"package": "dev.bycruz.beat.github",
 		"label": "beat",

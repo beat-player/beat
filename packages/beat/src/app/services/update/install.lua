@@ -11,6 +11,7 @@ local paths = require("beat.paths")
 local platform = require("beat.platform")
 local instance = require("beat.instance")
 local Log = require("beat.log")
+local shell = require("beat.app.services.system.command")
 
 local install = {}
 
@@ -106,7 +107,7 @@ end
 
 ---@param command string
 local function run(command)
-	local ok, result = pcall(os.execute, command)
+	local ok, result = pcall(shell.run, command)
 	return ok and succeeded(result)
 end
 

@@ -1,6 +1,7 @@
 -- Opening a URL in whatever browser the desktop uses, or a folder in its file manager. The
 -- commands are the same ones the Last.fm authorization page uses; only http(s) is accepted so a
 -- message cannot reach a shell otherwise.
+local command = require("beat.app.services.system.command")
 local fs = require("fs")
 local paths = require("beat.paths")
 local AndroidApi = require("beat.app.services.system.android_api")
@@ -119,7 +120,7 @@ function links.open(url)
 	local osName = jit.os or ""
 
 	if osName == "Windows" then
-		return os.execute('start "" ' .. target) ~= nil
+		return command.run('start "" ' .. target) ~= nil
 	elseif osName == "OSX" then
 		return os.execute("open " .. target .. " >/dev/null 2>&1 &") == 0
 	end
@@ -144,7 +145,7 @@ function links.openFolder(dir)
 	local osName = jit.os or ""
 
 	if osName == "Windows" then
-		return os.execute("explorer " .. target) ~= nil
+		return command.run("explorer " .. target) ~= nil
 	elseif osName == "OSX" then
 		return os.execute("open " .. target .. " >/dev/null 2>&1 &") == 0
 	end
