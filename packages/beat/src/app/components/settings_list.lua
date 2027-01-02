@@ -377,6 +377,10 @@ end
 ---@field box wonderland.StyleBuilder
 ---@field cells beat.components.SegmentedCell[]
 
+---@class beat.components.SegmentedStep
+---@field after table<string, beat.components.SegmentedStep> # By the next label
+---@field byChoice table<number, beat.components.SegmentedRecord> # Of a pill with the labels up to here
+
 ---@class beat.components.SegmentedProps
 ---@field options beat.components.SettingsOption[]
 ---@field width number? # Fill this width, options sharing it equally; default each option's own width
@@ -408,33 +412,40 @@ function settingsList.segmented(app, props)
 	-- What an option is in from the pill's edge: the border, and the room left inside it.
 	local pad = theme:px(2)
 	local inset = pad + theme:stroke("controls")
-	-- What the pill is drawn from depends on its options and which of them is chosen, not on the
-	-- frame: the options table and a bit per choice key the record, and both are numbers or a
-	-- table an option list already is, so asking again makes nothing.
+	-- What the pill is drawn from depends on what its options say and which of them is chosen, not
+	-- on the frame: the way along the labels to a bit per choice leads to the record, so asking
+	-- again makes nothing. The list itself is no key: many make a new one for every frame, and each
+	-- of those would be kept.
 	local cache = theme:cache()
-	local byHeight = cache.settingsSegment
+	local byHeight = cache.settingsSegment --[[@as table<number, beat.components.SegmentedStep>?]]
 	if byHeight == nil then
-		---@type table<number, table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>>
+		---@type table<number, beat.components.SegmentedStep>
 		local fresh = {}
 		cache.settingsSegment = fresh
 		byHeight = fresh
 	end
 	-- One that was given a width is another than one as wide as its words.
 	local shape = height + (props.width or 0) * 4096
-	local byOptions = byHeight[shape]
-	if byOptions == nil then
-		---@type table<beat.components.SettingsOption[], table<number, beat.components.SegmentedRecord>>
-		local fresh = {}
+	local first = byHeight[shape]
+	if first == nil then
+		---@type beat.components.SegmentedStep
+		local fresh = { after = {}, byChoice = {} }
 		byHeight[shape] = fresh
-		byOptions = fresh
+		first = fresh
 	end
-	local byChoice = byOptions[props.options]
-	if byChoice == nil then
-		---@type table<number, beat.components.SegmentedRecord>
-		local fresh = {}
-		byOptions[props.options] = fresh
-		byChoice = fresh
+	local step = first --[[@as beat.components.SegmentedStep]]
+	for at = 1, #props.options do
+		local label = props.options[at].label
+		local after = step.after[label]
+		if after == nil then
+			---@type beat.components.SegmentedStep
+			local fresh = { after = {}, byChoice = {} }
+			step.after[label] = fresh
+			after = fresh
+		end
+		step = after --[[@as beat.components.SegmentedStep]]
 	end
+	local byChoice = step.byChoice
 	local mask = 0
 	for at = 1, #props.options do
 		if props.options[at].selected then mask += 2 ^ (at - 1) end
