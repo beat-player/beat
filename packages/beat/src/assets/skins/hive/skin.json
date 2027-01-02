@@ -6,25 +6,25 @@
 	],
 	"base": "night",
 	"corners": 0.35,
-	"border": 1,
+	"border": 0,
 	"font": "text.ttf",
 	"fontBold": "title.ttf",
 	"fontSize": 0.95,
-	"density": 0.85,
+	"density": 1,
 	"press": "glow",
-	"sidebar": 220,
+	"sidebar": 200,
 	"colors": {
 		"accent": "#1fbf77",
-		"bg": "#1d1d1d",
-		"sidebar": "#2a2a2a",
-		"bar": "#131313",
-		"topbar": "#131313",
+		"bg": "#252525",
+		"sidebar": "#2d2d2d",
+		"bar": "#101010",
+		"topbar": "#101010",
 		"surface": "#262626",
 		"elevated": "#2c2c2c",
 		"menu": "#2c2c2c",
 		"button": "#333333",
 		"buttonHover": "#404040",
-		"field": "#1f1f1f",
+		"field": "#1b1b1b",
 		"current": "#3c3c3c",
 		"text": "#e6e6e6",
 		"muted": "#9a9a9a",
@@ -35,7 +35,7 @@
 		"stripe": "#ffffff07",
 		"play": "#1fbf77",
 		"playing": "#f08a3c",
-		"display": "#131313",
+		"display": "#101010",
 		"displayText": "#e6e6e6"
 	},
 	"covers": {
@@ -45,29 +45,44 @@
 		"corners": 0.2
 	},
 	"topbarLayout": {
-		"height": 96,
-		"padding": 12,
+		"height": 80,
+		"padding": 10,
 		"gap": 12,
-		"apart": 24,
+		"apart": 16,
 		"isWide": true,
+		"between": true,
 		"left": [
 			{
 				"widget": "stack",
-				"gap": 10,
+				"gap": 2,
 				"items": [
 					{
 						"widget": "row",
 						"gap": 4,
 						"items": [
-							"back",
-							"forward",
+							{
+								"widget": "picture",
+								"file": "bee.png",
+								"width": 20,
+								"height": 20
+							},
 							{
 								"widget": "menu",
 								"menus": [
-									"view",
-									"play",
-									"tools"
+									"beat"
 								]
+							},
+							{
+								"widget": "spacer",
+								"width": 14
+							},
+							{
+								"widget": "back",
+								"size": 26
+							},
+							{
+								"widget": "forward",
+								"size": 26
 							}
 						]
 					},
@@ -78,9 +93,10 @@
 							"play",
 							"next"
 						],
-						"size": 30,
-						"playSize": 34,
-						"gap": 22
+						"isPlain": true,
+						"size": 36,
+						"playSize": 36,
+						"gap": 18
 					}
 				]
 			}
@@ -88,29 +104,59 @@
 		"center": [
 			{
 				"widget": "stack",
-				"gap": 7,
+				"gap": 8,
 				"items": [
 					{
-						"widget": "links",
-						"pages": [
-							"home",
-							"library",
-							"playlists"
+						"widget": "row",
+						"gap": 0,
+						"items": [
+							{
+								"widget": "links",
+								"pages": [
+									"home",
+									"library",
+									"playlists"
+								],
+								"capitals": true,
+								"isPlain": true,
+								"width": 118
+							},
+							{
+								"widget": "drag",
+								"height": 30
+							}
 						]
 					},
 					{
-						"widget": "text",
-						"show": "{artist} - {title}",
-						"width": 480,
-						"size": "sm",
-						"weight": "medium",
-						"x": 42
+						"widget": "row",
+						"gap": 10,
+						"items": [
+							{
+								"widget": "text",
+								"show": "{artist} - {title}",
+								"width": "34%",
+								"weight": "medium"
+							},
+							{
+								"widget": "drag",
+								"height": 18
+							},
+							{
+								"widget": "rating",
+								"size": 14
+							},
+							{
+								"widget": "text",
+								"show": "{position} / {duration}",
+								"width": 96,
+								"align": "end"
+							}
+						]
 					},
 					{
 						"widget": "progress",
-						"width": "42%",
-						"thickness": 2,
-						"clocks": true
+						"color": "accent",
+						"thickness": 2
 					}
 				]
 			}
@@ -119,18 +165,35 @@
 			{
 				"widget": "stack",
 				"align": "end",
-				"gap": 12,
+				"gap": 6,
 				"items": [
 					{
 						"widget": "row",
-						"gap": 4,
+						"gap": 2,
 						"items": [
 							{
 								"widget": "search",
-								"width": 190
+								"width": 150
 							},
 							"tasks",
-							"settings"
+							{
+								"widget": "settings",
+								"size": 26
+							},
+							{
+								"widget": "spacer",
+								"width": 8
+							},
+							{
+								"widget": "controls",
+								"buttons": [
+									"minimize",
+									"maximize",
+									"close"
+								],
+								"size": 28,
+								"gap": 4
+							}
 						]
 					},
 					{
@@ -140,7 +203,8 @@
 							{
 								"widget": "volume",
 								"slider": "open",
-								"width": 80
+								"width": 80,
+								"size": 24
 							},
 							{
 								"widget": "controls",
@@ -150,8 +214,8 @@
 									"repeat",
 									"player"
 								],
-								"size": 22,
-								"gap": 10
+								"size": 24,
+								"gap": 8
 							}
 						]
 					}
@@ -196,5 +260,14 @@
 	},
 	"playerBar": {
 		"isHidden": true
+	},
+	"icons": "icons",
+	"titleBar": false,
+	"playButtons": false,
+	"fields": {
+		"corners": 0.3
+	},
+	"scrollbars": {
+		"width": 8
 	}
 }

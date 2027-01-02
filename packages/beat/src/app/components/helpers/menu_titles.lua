@@ -5,8 +5,10 @@ local measure = require("beat.app.components.helpers.measure")
 local menuTitles = {}
 
 --- In the order they are in, wherever a skin wants fewer.
----@type { id: string, label: string }[]
+-- The first has all that the others have, and is only there when it is asked for.
+---@type { id: string, label: string, hasArrow: boolean? }[]
 menuTitles.ALL = {
+	{ id = "beat", label = "beat", hasArrow = true },
 	{ id = "file", label = "File" },
 	{ id = "view", label = "View" },
 	{ id = "play", label = "Play" },
@@ -17,12 +19,14 @@ menuTitles.ALL = {
 menuTitles.HEIGHT = 24
 -- On both sides of a name.
 local PAD = 9
+menuTitles.ARROW = 14
 
 ---@class beat.MenuTitle
 ---@field id string
 ---@field label string
 ---@field x number
 ---@field width number
+---@field hasArrow boolean?
 
 --- Which there are, and where.
 ---@param theme beat.Theme
@@ -34,9 +38,9 @@ function menuTitles.of(theme, chosen)
 	for _, id in ipairs(chosen or {}) do wanted[id] = true end
 	local list, x = {}, 0 ---@type beat.MenuTitle[], number
 	for _, title in ipairs(menuTitles.ALL) do
-		if chosen == nil or wanted[title.id] then
-			local width = math.ceil(measure.estimate(title.label, theme:type("sm"), 0.56)) + theme:px(PAD) * 2
-			list[#list + 1] = { id = title.id, label = title.label, x = x, width = width }
+		if chosen == nil and not title.hasArrow or wanted[title.id] then
+			local width = math.ceil(measure.estimate(title.label, theme:type("sm"), 0.56)) + theme:px(PAD) * 2 + (title.hasArrow and theme:px(menuTitles.ARROW) or 0)
+			list[#list + 1] = { id = title.id, label = title.label, x = x, width = width, hasArrow = title.hasArrow }
 			x = x + width
 		end
 	end

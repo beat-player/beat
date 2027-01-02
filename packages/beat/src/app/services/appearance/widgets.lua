@@ -46,6 +46,8 @@ widgets.MOST = 40
 ---@field edge string?
 ---@field keys boolean? # Controls with a face of their own
 ---@field keyWidth number?
+---@field isPlain boolean? # Controls whose play button is an icon like the others, links without a box around the page that is open
+---@field capitals boolean? # Links in capital letters
 ---@field pictures table<string, string>? # And the ones drawn by the skin, by the button
 ---@field pages string[]? # Which pages links go to
 ---@field labels boolean? # Whether those say so
@@ -207,7 +209,7 @@ end
 ---@type string[]
 widgets.BRANCHES = { "recent", "artists", "albums", "genres", "years", "playlists" }
 ---@type string[]
-widgets.MENUS = { "file", "view", "play", "tools", "help" }
+widgets.MENUS = { "beat", "file", "view", "play", "tools", "help" }
 
 --- A check for a list of a few names, each once at most.
 ---@param known string[]
@@ -281,7 +283,7 @@ local RULES = {
 		weight = { regular = true, medium = true, semibold = true, bold = true }
 	},
 	progress = { width = width, thickness = { 1, 40 }, thumb = boolean, clocks = boolean, color = colour },
-	controls = { size = { 6, 80 }, playSize = { 6, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 8, 200 }, pictures = pictures, isHidden = boolean },
+	controls = { size = { 6, 80 }, playSize = { 6, 120 }, gap = { 0, 80 }, buttons = buttons, keys = boolean, keyWidth = { 8, 200 }, pictures = pictures, isHidden = boolean, isPlain = boolean },
 	volume = { size = { 16, 80 }, slider = { popup = true, open = true }, icon = boolean, width = width },
 	open = { size = { 16, 80 } },
 	visualizer = { width = width, height = { 4, 1200 }, colors = barColors, script = script },
@@ -291,7 +293,7 @@ local RULES = {
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
 	logo = {},
-	links = { pages = pages, labels = boolean, pad = { 0, 60 } },
+	links = { pages = pages, labels = boolean, pad = { 0, 60 }, isPlain = boolean, capitals = boolean, width = { 40, 240 } },
 	playlists = { count = { 0, 12 }, heading = boolean, create = boolean },
 	divider = {},
 	menu = { menus = someOf(widgets.MENUS) },
@@ -316,7 +318,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "band", "rows", "lines", "current", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "band", "rows", "lines", "current", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "isPlain", "capitals", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -351,7 +353,7 @@ end
 function widgets.isBox(kind) return kind == "row" or kind == "stack" or kind == "free" end
 
 -- What a page has, and nothing else.
-local PAGES_ONLY = { part = true, rating = true } ---@type table<string, true?>
+local PAGES_ONLY = { part = true } ---@type table<string, true?>
 -- What is as tall as there is room for, and what is a part of the sidebar.
 local SIDES_ONLY = { queue = true, artists = true } ---@type table<string, true?>
 local SIDEBAR_ONLY = { playlists = true, tree = true } ---@type table<string, true?>

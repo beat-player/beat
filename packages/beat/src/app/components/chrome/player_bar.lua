@@ -340,7 +340,7 @@ local function barStyles(theme, width, name, placed)
 			local own = theme:px(widget.playSize or 38)
 			styles.play[at] = theme:fill(sty():size(own, own):radius(theme:radius("circle", "play")), "play"):align("center"):justify("center")
 			local keys = {} ---@type string[]
-			for index, button in ipairs(widget.buttons or places.BUTTONS) do keys[index] = name .. "." .. button .. at .. ":" .. index end
+			for index, button in ipairs(places.buttonsOf(widget)) do keys[index] = name .. "." .. button .. at .. ":" .. index end
 			styles.buttonKeys[at] = keys
 		elseif widget.widget == "volume" then
 			box:gap(theme:px(VOLUME_GAP))
@@ -646,7 +646,7 @@ local function controls(at)
 	local made = {} ---@type wonderland.Element[]
 	local keys = widget.keys == true
 	local keyWidth = widget.keyWidth ~= nil and theme:px(widget.keyWidth) or nil
-	for index, name in ipairs(widget.buttons or places.BUTTONS) do
+	for index, name in ipairs(places.buttonsOf(widget)) do
 		local key = assert(assert(styles.buttonKeys[at])[index])
 		local own = name == "play" and theme:px(widget.playSize or 38) or size
 		local face = drawnFace(app, styles, widget, name, keyWidth or own, own)
@@ -656,7 +656,7 @@ local function controls(at)
 			button = div():style(hiddenStyle(theme, keyWidth or own, own, 0)):hover(hiddenStyle(theme, keyWidth or own, own, 0.16)):active(hiddenStyle(theme, keyWidth or own, own, 0.3)):onClick(CLICKS[name])
 		elseif face ~= nil then
 			button = face:onClick(CLICKS[name])
-		elseif name == "play" and not keys then
+		elseif name == "play" and not keys and not widget.isPlain then
 			local glyph = math.floor(own * PLAY_GLYPH_SCALE + 0.5)
 			local mark = desktopBuild.loading and spinner.view(app, glyph, theme.playInk)
 				or iconGlyph(ctx, desktopBuild.playing and "pause" or "play", glyph, theme.playInk)
@@ -1092,6 +1092,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 	if name == "playerBar" then bar:children(memo("playerBar.behind", meterDraw, buildBehind)) end
 	for at, place in ipairs(styles.places) do
 		local kind = place.widget.widget
+		if kind == "rating" and others[kind] == nil then require("beat.app.overlays.now_playing") end
 		local other = others[kind]
 		if other ~= nil then
 			local made = other(app, ctx, place, assert(styles.keys[at]))
@@ -1200,7 +1201,7 @@ function playerBar.buttonAt(theme, place, name)
 	local widget = place.widget
 	local gap, size = theme:px(widget.gap or 10), theme:px(widget.size --[[@as number?]] or 28)
 	local x, found = 0, nil ---@type number, number?
-	for index, button in ipairs(widget.buttons or places.BUTTONS) do
+	for index, button in ipairs(places.buttonsOf(widget)) do
 		if index > 1 then x = x + gap end
 		if button == name then found = x end
 		x = x + (widget.keyWidth ~= nil and theme:px(widget.keyWidth) or button == "play" and theme:px(widget.playSize or 38) or size)

@@ -757,6 +757,10 @@ function App:act(message)
 	self.settled:fire(nil)
 end
 
+-- The panel each of these buttons opens. One that is open takes the message itself, and closes.
+---@type table<string, string?>
+local PANELS = { toggleQueue = "queue", toggleMore = "more", toggleEqualizer = "equalizer", toggleVolume = "volume" }
+
 --- Whether a message is one of the router's own kinds. The router's union is exhaustive: a
 --- new kind added there is reported by the `never` helper in `App:route` until it is handled.
 ---@param message beat.AnyMessage
@@ -764,6 +768,7 @@ end
 local function isRouteMessage(message)
 	local kind = message.type
 	return kind == "navigate"
+		or PANELS[kind] ~= nil
 		or kind == "windowAction"
 		or kind == "back"
 		or kind == "escape"
@@ -869,6 +874,10 @@ function App:route(message)
 		navigator:forward()
 	elseif message.type == "reset" then
 		navigator:reset(message.page)
+	elseif PANELS[message.type] ~= nil then
+		-- All but the equalizer are parts of the full player, and drawn by it.
+		if message.type ~= "toggleEqualizer" and self:overlay("now_playing") == nil then self:open("now_playing") end
+		self:open(assert(PANELS[message.type]))
 	elseif message.type == "open" then
 		self:open(message.overlay, message)
 	elseif message.type == "focus" then

@@ -124,6 +124,18 @@ local MENUS = {
 	end
 }
 
+--- All of them in one, for a skin with room for a single name.
+---@param app beat.App
+---@return beat.MenuBarEntry[]
+function MENUS.beat(app)
+	local entries = {} ---@type beat.MenuBarEntry[]
+	for at, name in ipairs({ "view", "play", "tools", "file" }) do
+		if at > 1 then entries[#entries + 1] = LINE end
+		for _, entry in ipairs(assert(MENUS[name])(app)) do entries[#entries + 1] = entry end
+	end
+	return entries
+end
+
 ---@class beat.MenuBarOverlay: beat.OverlaySurface
 local menuBar = { light = true, leaves = true }
 
@@ -263,6 +275,7 @@ function menuBar.view(app, overlay, window)
 			local made = div():style(title == own and theme:fill(style, "active") or style)
 			if title == own then
 				made:children(text(title.label):style(ink("text")))
+				if title.hasArrow then made:children(ui.icon(ctx, { name = "chevronDown", size = theme:px(menuTitles.ARROW), colour = theme:color("muted") })) end
 			else
 				made:onMouseMove(|| -> { type = "menuBarTurn", custom = true, menu = title.id })
 			end

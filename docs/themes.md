@@ -283,7 +283,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `cover` | `size` |
 | `text` | `show`, `size` (`xs`, `sm`, `base`, `md`, `lg`, `xl`, `xxl`), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `width`, `align` (`start`, `center`, `end`) |
 | `progress` | `width`, `thickness`, `color`, `thumb` (`false` for a line without the dot), `clocks` (`true` for the times beside it). It takes all the room there is if it has no `width`. |
-| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder), `clear` (empty the queue), `equalizer` (its panel, with the presets) and `equalizerPower` (on or off) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `keyWidth`; `pictures`, see below |
+| `controls` | `buttons`, any of `shuffle`, `previous`, `play`, `pause`, `stop`, `next`, `repeat`, `library`, `player` (the full player), `search`, `settings`, `home`, `playlists`, `folder` (choose the music folder), `clear` (empty the queue), `equalizer` (its panel, with the presets), `queue` and `more` (both in the full player) and `equalizerPower` (on or off) in the order you want; `isHidden`, `true` for only a place to press, over buttons that are in a picture already; `size`, `playSize`, `gap`; `keys`, `true` for buttons with a face; `isPlain`, `true` for a play button that is an icon like the others, without the round; `keyWidth`; `pictures`, see below |
 | `volume` | `slider`: `popup`, which comes out of the icon, or `open`, which is always there; `icon`, `false` for the slider alone; `size`, `width` |
 | `open` | The arrow that opens the full player. `size` |
 | `visualizer` | `width`, `height`, `colors`: a list from the floor up, for bars in lines of color; or `script`: a file that draws it, see [Visualizers of your own](#visualizers-of-your-own) |
@@ -291,6 +291,7 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `curve` | What the equalizer does to the sound, as a line: `width`, `height`, `color`, or `colors` from its top down |
 | `drag` | Where the window is moved by, `width` and `height`. See "A title bar of its own" |
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
+| `rating` | The stars of what is playing, with the Ratings plugin. `size` |
 | `spacer` | `width` |
 | `free` | `items`, each at its own `x` and `y` from the corner of the box; `width`, `height`, and a `file` to draw behind them |
 | `row`, `stack` | `items`, side by side or on top of each other; `gap`, `width`, `height`. A stack also has `align`. With a `fill`, an `edge` and some room around it (`pad`) it is a display: `"fill": "display", "edge": "sunken", "pad": 6`. |
@@ -366,7 +367,7 @@ comes next with `"current": false`, and `artists` is every artist with a picture
 
 `"titleBar": false` takes away the title bar of the desktop. The skin then needs a `drag` widget to move the window by (twice
 quickly makes it as large as the screen) and the button `close` in its `controls`; `minimize` and `maximize` are there too. One
-without them keeps the desktop's. `{ "widget": "drag", "edge": "corner" }` is for the corner that makes the window larger. This works on
+without them keeps the desktop's. Where the desktop's stays, those three are left out. `{ "widget": "drag", "edge": "corner" }` is for the corner that makes the window larger. This works on
 Linux; elsewhere the desktop's title bar stays.
 
 ## Pages
@@ -399,7 +400,7 @@ A `part` can have a `width`, like `"60%"`; beside each other in a `row` they sha
 | `album`, `playlist`, `artist` | `cover` (as tall as its `width`), `label`, `title`, `artist`, `meta`, `actions` and `tracks`. An artist has no `artist`, and besides `top`, the first few tracks (`rows`), and `albums` |
 | `search` | `status`, `filter`, `albums`, `artists`, `tracks` |
 | `searchAll` | `head`, `list`: what "See all" opens |
-| `player` | None: it is the full player, and all of it is widgets. It can have `rating` and the buttons `queue`, `more` and `equalizer` too, and `"visualizer": false`. On a phone it stays as it is. |
+| `player` | None: it is the full player, and all of it is widgets. It can have `"visualizer": false`. On a phone it stays as it is. |
 | Those of plugins | `page`, all of it as it is, to put things around. A plugin can have parts of its own. |
 
 The parts that are words can have a `size`, `weight`, `color` and `align` like a `text`, and `actions` an `align`. Tracks with `"lines": true`
@@ -412,9 +413,9 @@ These widgets are for the app rather than for what is playing. They can be in th
 | Widget | What it can be told |
 |---|---|
 | `logo` | |
-| `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons. Under each other in the sidebar, and side by side anywhere else. |
+| `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons; `capitals`, `true` for capital letters; `isPlain`, `true` for no box around the page you are on; `width`, of each. Under each other in the sidebar, and side by side anywhere else. |
 | `playlists` | The ones played last: `count` (up to 12), `heading` and `create`, `false` to leave out the name over them or the button for a new one. Only in the sidebar. |
-| `menu` | Menus like old programs had. `menus`, any of `file`, `view`, `play`, `tools` and `help`. |
+| `menu` | Menus like old programs had. `menus`, any of `file`, `view`, `play`, `tools` and `help`, or `beat`, which is most of them in one. |
 | `tree` | The library as a tree, in all the room there is. `branches`, any of `recent`, `artists`, `albums`, `genres`, `years` and `playlists`. `pad` is room at its sides, which `links` in the sidebar can have too. Only in the sidebar. |
 | `search` | `width`. It takes all the room there is without one. |
 | `back`, `forward`, `tasks`, `settings` | `size`. Tasks shows only while there are some. |

@@ -24,6 +24,28 @@ playerBar.draws("drag", function(_, _, place)
 	return div():style(sty():w(place.width):h(place.height)):onMouseDown(place.widget.edge ~= nil and EDGES.corner or MOVE)
 end)
 
+--- What is on a button of the window: thin lines on whole pixels, as desktops draw them.
+---@param draw fun(canvas: wonderland.Canvas, side: number, thick: number, ink: string)
+---@return beat.components.chrome.ButtonMark
+local function windowMark(draw)
+	return function(app, _, size)
+		local theme = app.services.appearance.theme
+		local side, thick, ink = math.floor(size * 0.42 + 0.5), math.max(1, theme:px(1)), theme:color("text")
+		return div():style(sty():size(side, side)):canvas(function(canvas) draw(canvas, side, thick, ink) end)
+	end
+end
+playerBar.marks("minimize", windowMark(function(canvas, side, thick, ink) canvas:rect(0, math.floor(side / 2), side, thick, ink) end))
+playerBar.marks("close", windowMark(function(canvas, side, thick, ink)
+	canvas:line(0, 0, side, side, thick * 1.25, ink)
+	canvas:line(0, side, side, 0, thick * 1.25, ink)
+end))
+playerBar.marks("maximize", windowMark(function(canvas, side, thick, ink)
+	canvas:rect(0, 0, side, thick, ink)
+	canvas:rect(0, side - thick, side, thick, ink)
+	canvas:rect(0, thick, thick, side - thick * 2, ink)
+	canvas:rect(side - thick, thick, thick, side - thick * 2, ink)
+end))
+
 ---@param ctx beat.ui.Context
 ---@param width number
 ---@param height number

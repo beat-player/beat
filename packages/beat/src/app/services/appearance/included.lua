@@ -14,8 +14,8 @@ local included = {}
 ---@field files string # The module of those, which takes half a megabyte
 ---@field version string # A sum over its files
 
--- What the first ones were that were put there, before beat kept that.
-local FIRST = { ["829b6ed8531d4171a5344c84c53c4f9e"] = true, ["65b3e9a461649e72bfc947978602e762"] = true } ---@type table<string, true?>
+-- Ones beat came with before, as nobody changed them: put there before beat kept that, or by hand.
+local FIRST = { ["53a79ea685b35647a47a998c4546a4ee"] = true, ["829b6ed8531d4171a5344c84c53c4f9e"] = true, ["65b3e9a461649e72bfc947978602e762"] = true } ---@type table<string, true?>
 
 --- A sum over a skin in the folder: its file, and all that lies in its own folder.
 ---@param id string
@@ -23,10 +23,17 @@ local FIRST = { ["829b6ed8531d4171a5344c84c53c4f9e"] = true, ["65b3e9a461649e72b
 local function sumOf(id)
 	local text = fs.read(path.join(files.folder(), id .. ".json"))
 	local own = path.join(files.folder(), id)
-	local entries = text ~= nil and fs.isdir(own) and fs.readdir(own) or nil
-	if text == nil or entries == nil then return nil end
+	if text == nil or not fs.isdir(own) then return nil end
 	local names = {} ---@type string[]
-	for entry in entries do names[#names + 1] = entry.name end
+	---@param under string
+	local function list(under)
+		local entries = fs.readdir(path.join(own, under))
+		if entries == nil then return end
+		for entry in entries do
+			if fs.isdir(path.join(own, under .. entry.name)) then list(under .. entry.name .. "/") else names[#names + 1] = under .. entry.name end
+		end
+	end
+	list("")
 	table.sort(names)
 	local parts = { text }
 	for _, name in ipairs(names) do
@@ -88,7 +95,7 @@ function included.give(values)
 			end
 		elseif version ~= skin.version then
 			local now = sumOf(skin.id)
-			local isOurs = now ~= nil and (now == sum or sum == nil and FIRST[now] == true) and replace(skin)
+			local isOurs = now ~= nil and (now == sum or FIRST[now] == true) and replace(skin)
 			values.skinsPlaced[skin.id] = skin.version .. " " .. (isOurs and sumOf(skin.id) or "")
 			isChanged = true
 		end

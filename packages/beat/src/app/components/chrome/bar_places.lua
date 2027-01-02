@@ -5,6 +5,7 @@ local metrics = require("beat.app.components.helpers.metrics")
 local progress = require("beat.app.components.progress")
 local widgets = require("beat.app.services.appearance.widgets")
 local menuTitles = require("beat.app.components.helpers.menu_titles")
+local windowFrame = require("beat.app.services.system.window_frame")
 
 local places = {}
 
@@ -205,7 +206,7 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		want, grows = math.max(least, own or 0), own == nil
 		height = math.max(widget.clocks and progress.height(theme) or theme:px(PROGRESS_HEIGHT), theme:px(widget.thickness or PROGRESS_THICKNESS))
 	elseif kind == "controls" then
-		local buttons = widget.buttons or places.BUTTONS
+		local buttons = places.buttonsOf(widget)
 		local play = theme:px(widget.playSize or PLAY)
 		size = size or theme:px(BUTTON)
 		for at, name in ipairs(buttons) do
@@ -266,7 +267,7 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 			grows, least = true, 0
 		else
 			local count = widget.pages ~= nil and #widget.pages or 3
-			want, height = count * theme:px(widget.labels == false and LINK_ICON or LINK_WIDTH) + math.max(0, count - 1) * theme:px(LINK_GAP), theme:px(LINK)
+			want, height = count * theme:px(widget.width --[[@as number?]] or widget.labels == false and LINK_ICON or LINK_WIDTH) + math.max(0, count - 1) * theme:px(LINK_GAP), theme:px(LINK)
 		end
 	elseif kind == "playlists" then
 		rows = math.min(widget.count or 3, around.playlists or 3) + (widget.create == false and 0 or 1)
@@ -305,6 +306,28 @@ end
 
 ---@type string[]
 places.BUTTONS = { "shuffle", "previous", "play", "next", "repeat" }
+
+local FRAME = { close = true, minimize = true, maximize = true } ---@type table<string, true?>
+local unframed = setmetatable({}, { __mode = "k" }) ---@type table<beat.Widget, { from: string[], list: string[] }?>
+
+--- The buttons of controls. Where a skin can't have a title bar of its own, the desktop's has those of the window already;
+--- ones the skin has in a picture stay, as it has a hole without them.
+---@param widget beat.Widget
+---@return string[]
+function places.buttonsOf(widget)
+	local said = widget.buttons or places.BUTTONS
+	if windowFrame.isSupported or widget.isHidden or widget.pictures ~= nil then return said end
+	local kept = unframed[widget]
+	if kept == nil or kept.from ~= said then
+		local list = {} ---@type string[]
+		for _, name in ipairs(said) do
+			if not FRAME[name] then list[#list + 1] = name end
+		end
+		kept = { from = said, list = list }
+		unframed[widget] = kept
+	end
+	return kept.list
+end
 
 --- How wide each of a row is, in the room there is for all of them.
 ---@param boxes beat.BarBox[]

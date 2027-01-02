@@ -1049,14 +1049,14 @@ playerBar.draws("links", function(app, ctx, place, key)
 	for at = 1, count do
 		local item = assert(list[at])
 		local isOn = current.kind == item.route.kind and (item.route.id == nil or current.id == item.route.id)
-		local children = { ui.icon(ctx, { name = item.icon, size = iconSize, colour = theme:color(isOn and theme.gradients.current == nil and "accent" or isOn and "text" or "muted") }) }
+		local children = { ui.icon(ctx, { name = item.icon, size = iconSize, colour = theme:color(isOn and not place.widget.isPlain and theme.gradients.current == nil and "accent" or isOn and "text" or "muted") }) }
 		local hasLabel = place.widget.labels ~= false
 		if hasLabel then
-			children[2] = text(item.label):style(theme:s():w(width - iconSize - theme:px(26)):text(theme:type("sm")):weight("semibold"):fg(theme:color(isOn and "text" or "muted")):ellipsis())
+			children[2] = text(place.widget.capitals and item.label:upper() or item.label):style(theme:s():w(width - iconSize - theme:px(26)):text(theme:type("sm")):weight("semibold"):fg(theme:color(isOn and "text" or "muted")):ellipsis())
 		end
 		rows[at] = ui.listRow(ctx, {
 			height = place.height, width = width, gap = theme:px(6), padding = hasLabel and theme:px(10) or 0, justify = not hasLabel and "center" or nil,
-			active = isOn, key = key .. "." .. at, onClick = item.message, children = children
+			active = isOn and not place.widget.isPlain, key = key .. "." .. at, onClick = item.message, children = children
 		})
 	end
 	return div():style(sty():row():w(place.width):h(place.height):gap(gap)):children(rows)

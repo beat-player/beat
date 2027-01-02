@@ -2,6 +2,7 @@
 -- as an overlay under the bar, see `overlays/menu_bar.lua`.
 local wonderland = require("wonderland")
 local cache = require("beat-ui.cache")
+local ui = require("beat-ui")
 local menuTitles = require("beat.app.components.helpers.menu_titles")
 local playerBar = require("beat.app.components.chrome.player_bar")
 
@@ -46,6 +47,7 @@ local function buildBar()
 			:hover(cache.of(ctx, titleStyle, "menuBarTitle", title.width, place.height, true) --[[@as wonderland.StyleBuilder]])
 			:onClick({ type = "open", overlay = "menu_bar", menu = title.id, menus = place.widget.menus, area = area, x = place.x, y = place.y, height = place.height })
 			:children(text(title.label):style(plain))
+		if title.hasArrow then made[at]:children(ui.icon(ctx, { name = "chevronDown", size = theme:px(menuTitles.ARROW), colour = theme:color("muted") })) end
 	end
 	return div():style(cache.of(ctx, barStyle, "menuBar", place.width, place.height) --[[@as wonderland.StyleBuilder]]):children(made)
 end
