@@ -54,6 +54,7 @@ local IS_MARK = { playing = true, loading = true, play = true, pause = true }
 ---@field rate number? # How often it is drawn while nothing plays
 ---@field frameId number? # The one it was last drawn in
 ---@field since number
+---@field hasLyrics boolean? # It says something of lyrics
 ---@field pictures table<number, string> # What those it draws are, by its own numbers
 ---@field last { frame: number, width: number, height: number, count: number, shapes: ffi.ptr<beat_script_shape> }? # What it drew last
 ---@field draw fun(canvas: wonderland.Canvas)
@@ -255,6 +256,8 @@ local function load(self, script)
 	local handle, problem = scriptState.new(path.basename(script.name), text)
 	if handle == nil then return fail(self, script, problem or "can't be run") end
 	script.handle = handle
+	-- They are only looked for where something shows them.
+	script.hasLyrics = text:find("lyrics", 1, true) ~= nil
 end
 
 --- Whether something that can be seen is drawn at a point, and is no larger than a cursor is.
@@ -318,6 +321,7 @@ local function draw(self, script, canvas, album)
 	script.at = now
 	for _, name in ipairs(scriptData.ALWAYS) do tell(self, script, name, frameId) end
 	if script.hasLibrary then tell(self, script, "library", frameId) end
+	if script.hasLyrics then tell(self, script, "lyrics", frameId) end
 	local layout, window = app.layoutPlugin, app.window
 	local pointer = layout ~= nil and window ~= nil and layout:pointer(window) or nil
 	local mouseX, mouseY = pointer ~= nil and pointer.x - store.left or -1, pointer ~= nil and pointer.y - store.top or -1

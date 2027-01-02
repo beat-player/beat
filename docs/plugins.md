@@ -256,6 +256,32 @@ handle.action({
 styles destructive entries. `quick = true` puts it among the icons at the top of the menu instead of in
 the list, and its title is shown when the pointer is on it: for the few things done all the time.
 
+### `handle.widget(kind, definition)`
+
+Adds a widget that a skin can put in the bars, beside the page, on a page and in the full player, like beat's own. The skin editor
+offers it too. An outside plugin's is called `"my-plugin:moon"`, and that is what a skin writes:
+`{ "widget": "my-plugin:moon", "size": 40 }`.
+
+```lua
+handle.widget("my-plugin:moon", {
+	label = "Moon", -- in the skin editor
+	icon = "star",
+	height = 40, -- unless the skin says another, before the scale
+	width = 40, -- in a bar; beside the page and on one it is as wide as that
+	fields = { size = { 8, 200 }, width = { 8, 600 }, height = { 8, 600 }, phase = { new = true, full = true } },
+	options = { { key = "size", label = "Size", least = 8, most = 200, default = 40 } },
+	draw = function(app, ctx, place, key)
+		return div():style(sty():w(place.width):h(place.height)):canvas(moon)
+	end
+})
+```
+
+`fields` says what a skin can write: a number between two others, one of some words, or a function that answers the value, or
+nothing when it is wrong. `beat.app.services.appearance.widgets` has some in `checks`: `width`, `color`, `font`, `weight`, `side`
+and `boolean`. `options` are what the editor shows for it: a number with `least` and `most`, `choices`, or else a switch.
+`place.widget` has what the skin wrote, and `key` is another one for each place it is in. `draw` is called with every view, so keep
+what you can, and let what moves be a canvas. A widget without its plugin is left out, and the skin says so.
+
 ### `handle.nav(entry)`
 
 Adds a destination to the desktop sidebar. On phones it is listed in the **More** tab's menu

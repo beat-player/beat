@@ -54,6 +54,22 @@ barEdit.KINDS = {
 	{ label = "Equalizer curve", short = "Curve", icon = "equalizer", make = { widget = "curve", width = 240, height = 60 } }
 }
 
+--- All there are to take, those of plugins among them.
+---@return beat.WidgetKind[]
+function barEdit.kinds()
+	local made, added = {}, {} ---@type beat.WidgetKind[], string[]
+	for at, kind in ipairs(barEdit.KINDS) do made[at] = kind end
+	for kind in pairs(widgets.added) do added[#added + 1] = kind end
+	table.sort(added)
+	for _, kind in ipairs(added) do
+		local definition = assert(widgets.definitionOf(kind))
+		local make = { widget = kind } --[[@as table<string, unknown>]]
+		for key, value in pairs(definition.make or {}) do make[key] = value end
+		made[#made + 1] = { label = definition.label, short = definition.short, icon = definition.icon, make = make --[[@as beat.Widget]] }
+	end
+	return made
+end
+
 local NAMES = { row = "Side by side", stack = "Stacked", free = "Free", rating = "Rating", fader = "Fader", drag = "Window handle" } ---@type table<string, string?>
 for _, kind in ipairs(barEdit.KINDS) do NAMES[kind.make.widget] = NAMES[kind.make.widget] or kind.label end
 
@@ -63,7 +79,7 @@ barEdit.labels = {}
 
 ---@param widget beat.Widget
 ---@return string
-function barEdit.name(widget) return widget.part ~= nil and (barEdit.labels[widget.part] or widget.part) or NAMES[widget.widget] or widget.widget end
+function barEdit.name(widget) return widget.part ~= nil and (barEdit.labels[widget.part] or widget.part) or NAMES[widget.widget] or widgets.definitionOf(widget.widget)?.label or widget.widget end
 
 ---@generic T
 ---@param value T

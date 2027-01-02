@@ -109,6 +109,26 @@ local PARTS = {
 			return made
 		end
 	},
+	lyrics = {
+		stamp = function(app)
+			local entry = app.services.lyrics?.current(assert(app.services.lyrics))
+			return entry, entry?.state, entry?.lyrics, entry?.offset
+		end,
+		make = function(app)
+			local service = app.services.lyrics
+			local entry = service ~= nil and service:current() or nil
+			local found, lines = entry?.lyrics, {}
+			for at, line in ipairs(found?.lines or {}) do
+				local words ---@type table[]?
+				for index, word in ipairs(line.words or {}) do
+					words = words or {}
+					words[index] = { at = word.at + assert(entry).offset, ends = (word.ends or word.at) + assert(entry).offset, text = word.text }
+				end
+				lines[at] = { at = line.at + assert(entry).offset, ends = line.ends + assert(entry).offset, text = line.text, words = words }
+			end
+			return { state = entry?.state or "none", synced = found?.isSynced == true, source = entry?.source, lines = lines }
+		end
+	},
 	clock = {
 		stamp = function() return os.time() end,
 		make = function()

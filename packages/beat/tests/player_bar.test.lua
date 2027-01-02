@@ -393,7 +393,7 @@ if canRender then
 		local kinds = assert(state.kinds)
 		for at_, known in ipairs(kinds) do
 			-- The page's own are before them.
-			local index = at_ + #kinds - #barEdit.KINDS
+			local index = at_ + #kinds - #barEdit.kinds()
 			if known.make.widget == kind then return index % 2 == 0 and 150 or 60, 130 + math.floor((index - 1) / 2) * 72 end
 		end
 		error("no " .. kind)

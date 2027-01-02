@@ -151,7 +151,7 @@ widgets.SIDEBAR = {
 ---@field rules table<string, beat.WidgetRule>
 
 local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true,
-	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true, equalizerPower = true }
+	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true, equalizerPower = true, lyrics = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
 local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true, side = true, year = true, format = true,
 	page = true, songs = true, albums = true, length = true, queued = true }
@@ -234,7 +234,7 @@ local function someOf(known)
 end
 
 -- What a button can look like, besides the names of the buttons.
-local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true, queue = true, more = true, equalizer = true, equalizerPower = true, equalizerPowerOn = true, folder = true, home = true, settings = true, playlists = true, search = true }
+local FACES = { shuffle = true, shuffleOn = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, repeatOn = true, library = true, player = true, queue = true, more = true, equalizer = true, equalizerPower = true, equalizerPowerOn = true, folder = true, home = true, settings = true, playlists = true, search = true, lyrics = true }
 
 ---@param value unknown
 local function pictures(value)
@@ -322,10 +322,67 @@ local RULES = {
 	free = { file = file, width = { 16, 1200 }, height = { 16, 600 } },
 	stack = { gap = { 0, 200 }, width = width, height = { 1, 300 }, align = SIDE, pad = { 0, 40 }, fill = fill, edge = EDGE }
 }
+--- For the widgets of plugins: what a field of one can be checked with, besides two numbers it is between and the words it can be.
+---@type table<string, beat.WidgetRule>
+widgets.checks = { width = width, color = colour, font = fontName, boolean = boolean, side = SIDE, weight = { regular = true, medium = true, semibold = true, bold = true } }
+
+--- A widget of a plugin.
+---@class beat.WidgetDefinition
+---@field label string # What the skin editor calls it
+---@field short string?
+---@field icon string
+---@field height number # Before the scale, unless the skin says
+---@field width number? # In a bar. Beside the page and on one it is as wide as that
+---@field fields table<string, beat.WidgetRule>? # What a skin can say of it. Every widget has `x` and `y`
+---@field make table<string, unknown>? # What a new one says
+---@field options beat.WidgetOption[]? # What can be changed of it in the skin editor
+---@field draw beat.components.chrome.WidgetDraw
+
+---@class beat.WidgetOption
+---@field key string
+---@field label string
+---@field least number? # Of a number
+---@field most number?
+---@field default number?
+---@field choices unknown[][]? # Or what each is called and what it is kept as
+
+---@type table<string, beat.WidgetDefinition?>
+widgets.added = {}
+
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
 local ORDER = { "part", "band", "rows", "lines", "current", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "isPlain", "capitals", "icons", "all", "times", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+
+---@param kind string
+---@param definition beat.WidgetDefinition
+---@return fun() undo
+function widgets.add(kind, definition)
+	if RULES[kind] ~= nil then error("widget " .. kind .. " is registered twice", 0) end
+	local fields = definition.fields or {}
+	RULES[kind], widgets.added[kind] = fields, definition
+	local isKnown = {} ---@type table<string, true?>
+	for _, key in ipairs(ORDER) do isKnown[key] = true end
+	local own = {} ---@type string[]
+	for key in pairs(fields) do
+		if not isKnown[key] then own[#own + 1] = key end
+	end
+	table.sort(own)
+	for _, key in ipairs(own) do ORDER[#ORDER + 1] = key end
+	return function()
+		if widgets.added[kind] == definition then RULES[kind], widgets.added[kind] = nil, nil end
+	end
+end
+
+---@param kind string
+---@return beat.WidgetDefinition?
+function widgets.definitionOf(kind) return widgets.added[kind] end
+
+--- Those of the plugins that were there before the app was built again.
+function widgets.clearAdded()
+	for kind in pairs(widgets.added) do RULES[kind] = nil end
+	widgets.added = {}
+end
 
 ---@param rule beat.WidgetRule
 ---@param value unknown

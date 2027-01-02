@@ -410,6 +410,10 @@ local others = {}
 ---@param draw beat.components.chrome.WidgetDraw
 function playerBar.draws(kind, draw) others[kind] = draw end
 
+---@param kind string
+---@return beat.components.chrome.WidgetDraw?
+local function addedDraw(kind) return widgets.definitionOf(kind)?.draw end
+
 --- What a button shows that has no icon, by its name.
 ---@alias beat.components.chrome.ButtonMark fun(app: beat.App, ctx: beat.ui.Context, size: number): wonderland.Element
 ---@type table<string, beat.components.chrome.ButtonMark?>
@@ -583,13 +587,13 @@ local CLICKS = {
 	queue = { type = "toggleQueue" }, more = { type = "toggleMore" }, equalizer = { type = "toggleEqualizer" },
 	close = { type = "windowAction", action = "close" }, minimize = { type = "windowAction", action = "minimize" }, maximize = { type = "windowAction", action = "maximize" },
 	folder = { type = "chooseFolder" }, clear = { type = "queueClear" }, search = { type = "openSearch" }, settings = { type = "navigate", page = { kind = "settings" } },
-	equalizerPower = { type = "equalizerPower" },
+	equalizerPower = { type = "equalizerPower" }, lyrics = { type = "open", overlay = "lyrics" },
 	home = { type = "navigate", page = { kind = "home" } }, playlists = { type = "navigate", page = { kind = "playlists" } }
 }
 -- What those show that are not called what their icon is.
 -- These have no icon: the full player draws them, which is read when it is first needed.
 local DRAWN = { more = true, equalizer = true, equalizerPower = true } ---@type table<string, true?>
-local ICONS = { equalizerPower = "equalizer", stop = "close", player = "chevronUp", minimize = "chevronDown", maximize = "chevronUp", folder = "add", clear = "delete" } ---@type table<string, string?>
+local ICONS = { equalizerPower = "equalizer", stop = "close", player = "chevronUp", minimize = "chevronDown", maximize = "chevronUp", folder = "add", clear = "delete", lyrics = "microphone" } ---@type table<string, string?>
 
 ---@param styles beat.components.chrome.PlayerBarStyles
 ---@param asset wonderland.Asset
@@ -1110,7 +1114,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 	for at, place in ipairs(styles.places) do
 		local kind = place.widget.widget
 		if kind == "rating" and others[kind] == nil then require("beat.app.overlays.now_playing") end
-		local other = others[kind]
+		local other = others[kind] or addedDraw(kind)
 		if other ~= nil then
 			local made = other(app, ctx, place, assert(styles.keys[at]))
 			if made ~= nil then bar:children(div():style(assert(styles.boxes[at])):children(made)) end

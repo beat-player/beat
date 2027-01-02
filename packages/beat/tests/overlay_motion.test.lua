@@ -212,7 +212,7 @@ test.skipIf(not canRender)("every overlay that folds away can be drawn after it 
 		{ "playlist_picker", { kind = "album", id = album.id } }, { "playlist_delete", { id = playlist.id } },
 		{ "theme_delete", { theme = "file:reef" } }, { "theme_rename", { theme = "file:reef" } },
 		{ "track_delete", { kind = "track", id = track.id } },
-		{ "metadata_editor", { kind = "track", id = track.id } }, { "artist_picture", { id = album.artistId } }, { "update", {} }, { "now_playing", {} },
+		{ "metadata_editor", { kind = "track", id = track.id } }, { "artist_picture", { id = album.artistId } }, { "lyrics", {} }, { "update", {} }, { "now_playing", {} },
 		{ "mobile_menu", {} }
 	}
 	local left = 0

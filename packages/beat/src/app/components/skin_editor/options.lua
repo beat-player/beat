@@ -197,7 +197,7 @@ end
 ---@return number? # Nought is what it is without being told
 local function orNothing(value) return value > 0 and value or nil end
 
-local PLAYER_BUTTONS = { "shuffle", "previous", "play", "next", "repeat", "queue", "more", "equalizer" }
+local PLAYER_BUTTONS = { "shuffle", "previous", "play", "next", "repeat", "queue", "more", "equalizer", "lyrics" }
 local LETTERS = { { "XS", "xs" }, { "S", "sm" }, { "M", "base" }, { "L", "lg" }, { "XL", "xl" }, { "XXL", "xxl" }, { "Hero", "hero" } }
 local COLOURS = { { "Text", nil }, { "Soft", "muted" }, { "Accent", "accent" }, { "Display", "displayText" } }
 local SIDES = { { "Left", nil }, { "Center", "center" }, { "Right", "end" } }
@@ -666,6 +666,19 @@ function options.fill(kit)
 		amount(kit, "Space between", "gap", widget.gap or 8, 0, 40)
 		amount(kit, "Width", "width", wide or 0, 0, 800, function(value) return value >= 20 and value or nil end, wide == nil and "as needed" or nil)
 		if kind == "stack" then pick(kit, "Side", "align", widget.align ~= "start" and widget.align or nil, SIDES) end
+	else
+		-- One of a plugin says itself what can be changed.
+		local fields = widget --[[@as table<string, unknown>]]
+		for _, option in ipairs((widgets.definitionOf(kind)?.options or {}) --[[@as beat.WidgetOption[] ]]) do
+			local value = fields[option.key]
+			if option.choices ~= nil then
+				pick(kit, option.label, option.key, value, option.choices)
+			elseif option.least ~= nil and option.most ~= nil then
+				amount(kit, option.label, option.key, tonumber(value) or option.default or option.least, option.least, option.most)
+			else
+				switch(kit, option.label, value == true, edit("set", { key = option.key, value = value ~= true or nil }))
+			end
+		end
 	end
 	local look = LOOKS[kind]
 	if look ~= nil then opens(kit, "Colors and shape", assert(options.PARTS[look]).label, edit("part", { value = look })) end

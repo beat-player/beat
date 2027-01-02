@@ -10,6 +10,7 @@
 local path = require("path")
 local Log = require("beat.log")
 local ServiceCollection = require("beat.app.service_collection")
+local widgets = require("beat.app.services.appearance.widgets")
 local pluginGuard = require("beat.app.plugin_guard")
 local icon = require("beat-ui.icon")
 
@@ -139,6 +140,7 @@ local icon = require("beat-ui.icon")
 ---@field metadata_editor beat.MetadataEditorState
 ---@field mobile_menu beat.OverlayState
 ---@field more beat.MoreState
+---@field lyrics beat.LyricsState
 ---@field now_playing beat.NowPlayingState
 ---@field playlist_adder beat.PlaylistAdderState
 ---@field playlist_delete beat.PlaylistDeleteState
@@ -371,6 +373,7 @@ local icon = require("beat-ui.icon")
 ---@field page fun(kind: string, surface: beat.PageSurface|string) # A surface, or the module name it is read from when first shown
 ---@field overlay fun(name: string, surface: beat.OverlaySurface|string)
 ---@field action fun(action: beat.Action)
+---@field widget fun(kind: string, definition: beat.WidgetDefinition)
 ---@field nav fun(entry: beat.NavEntry)
 ---@field searchButton fun(button: beat.SearchButton) # In the search field while it is empty. There is room for one
 ---@field icon fun(name: string, definition: beat.IconDefinition) # A glyph of the plugin's own face, drawn wherever an icon name is taken
@@ -424,6 +427,7 @@ function Registry.new(app)
 	---@param plugin beat.Plugin
 	---@param reason string
 	local function disable(plugin, reason) registry:disable(plugin, reason) end
+	widgets.clearAdded()
 	registry = setmetatable({
 		app = app,
 		plugins = {},
@@ -739,6 +743,31 @@ function Registry:addOverlay(name, surface, plugin)
 	return function()
 		if self.overlays[name] == registration then self.overlays[name] = nil end
 	end
+end
+
+--- A widget a skin can put anywhere.
+---@param kind string
+---@param definition beat.WidgetDefinition
+---@param plugin beat.Plugin
+---@return fun() undo
+function Registry:addWidget(kind, definition, plugin)
+	namespace(plugin, "widget", kind)
+	if type(definition) ~= "table" then error("a widget must be a table", 0) end
+	if type(definition.label) ~= "string" then error("a widget needs a label", 0) end
+	if type(definition.height) ~= "number" then error("a widget needs a height", 0) end
+	if type(definition.draw) ~= "function" then error("a widget needs draw(app, ctx, place, key)", 0) end
+	local draw = definition.draw
+	local own = setmetatable({ icon = definition.icon or "add" }, { __index = definition }) --[[@as beat.WidgetDefinition]]
+	if not plugin.builtin then
+		own.draw = function(app, ctx, place, key)
+			if plugin.disabled then return nil end
+			local ok, made = xpcall(draw, pluginGuard.traced, app, ctx, place, key)
+			if ok then return made end
+			self:disable(plugin, tostring(made))
+			return nil
+		end
+	end
+	return widgets.add(kind, own)
 end
 
 ---@param action beat.Action

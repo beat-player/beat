@@ -110,9 +110,10 @@ function toolbox.view(app, ctx, width, kinds)
 	local size = widest > room and math.max(theme:px(8), math.floor(theme:type("xs") * room / widest)) or theme:type("xs")
 	local words_ = theme:s():text(size):weight("semibold"):fg(theme:color("text"))
 	-- What only this page has is what it is most likely for, so that comes first.
-	local ofPage = #kinds - #barEdit.KINDS
+	local common = #barEdit.kinds()
+	local ofPage = #kinds - common
 	for place = 1, #kinds do
-		local at = place <= ofPage and #barEdit.KINDS + place or place - ofPage
+		local at = place <= ofPage and common + place or place - ofPage
 		local kind = assert(kinds[at])
 		local name, name_ = kind.make.widget, nameOf(kind)
 		local picture = div():style(sty():row():size(theme:px(56), face):align("center"):justify("center"))

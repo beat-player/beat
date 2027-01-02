@@ -326,8 +326,7 @@ local function kindsOf(app, state)
 	local kind = state.preview.page.kind
 	if state.kinds ~= nil and state.kindsFor == kind then return state.kinds end
 	local surface = app.registry:surfaceOf(kind)
-	local made, names = {}, {} ---@type beat.WidgetKind[], string[]
-	for at, known in ipairs(barEdit.KINDS) do made[at] = known end
+	local made, names = barEdit.kinds(), {} ---@type beat.WidgetKind[], string[]
 	for name in pairs(surface.parts or {}) do names[#names + 1] = name end
 	table.sort(names, |one, other| -> assert(pageLayout.part(surface, one)).label < assert(pageLayout.part(surface, other)).label)
 	if kind ~= "player" then names[#names + 1] = "page" end
