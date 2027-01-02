@@ -49,6 +49,9 @@ local PICK_INTERVAL = 0.25
 ---@field addJob beat.ScanJob? # The job reading one folder into the existing library, while there is one
 ---@field addFolderPath string? # The folder that job is reading
 ---@field pick beat.FolderPick? # The system folder dialog, while it is open
+---@field isFolderGone boolean? # A browser forgot the folder of the library that is shown, and has to be given it again
+---@field lookingSince number? # When that began
+---@field looked number? # How many files of the chosen folder were looked at, while that takes a browser long
 ---@field pickRequest { reply: string? }? # Who the open dialog's answer goes to; nil reply is a library root
 ---@field pickQueue { reply: string? }[] # Dialogs asked for while one was open
 ---@field islandOpen boolean # Whether the reading island was left showing
@@ -122,6 +125,11 @@ function Scan:needsFolder()
 	return self.settings.values.root == nil
 end
 
+--- How many files of a folder that was chosen were looked at, out of how many, while that is still going on.
+---@return number? done
+---@return number? total
+function Scan:looking() return Picker.progress(self.pick) end
+
 --- How far the running scan has got, from nothing to done. The two cards that draw it and the
 --- home screen's placeholder all ask the scan rather than working the fraction out themselves.
 ---@return number
@@ -138,8 +146,18 @@ end
 ---@param root string
 function Scan:askForFolder(root)
 	local asking = require("beat.app.services.system.browser").files().folder(root) == "asking"
-	self.toasts:show(asking and "Click anywhere to let beat read your music folder again"
-		or "Choose your music folder again in Settings to play it", asking and "info" or "error")
+	if asking then self.toasts:show("Click anywhere to let beat read your music folder again")
+	else
+		self.isFolderGone = true
+		self.toasts:show("Your browser needs your music folder again", "info", { type = "chooseFolder" })
+	end
+end
+
+--- Whether the library that is shown is a complete scan and nothing in it has to be read again.
+---@return boolean
+function Scan:hasLibrary()
+	local library = self.library
+	return library.current ~= nil and (library.outdated == nil or #library.outdated == 0)
 end
 
 --- A launch draws the last complete scan, so it only scans when there is nothing to draw; a
@@ -151,7 +169,7 @@ function Scan:resume(granted)
 	local root = self.settings.values.root
 	if root == nil or self.options.scan == false then return end
 	if platform.web and not platform.canReadMusic(root) then self:askForFolder(root) end
-	if self.library.current ~= nil and (self.library.outdated == nil or #self.library.outdated == 0) then return end
+	if self:hasLibrary() then return end
 	-- A phone keeps the music folder behind a permission. Without it the folder reads as empty,
 	-- and a scan of it would save an empty library over the one the listener is about to allow.
 	if granted ~= true and not platform.canReadMusic(root) then
@@ -237,12 +255,14 @@ end
 ---@param request { reply: string? }
 function Scan:startPick(request)
 	if self.pick ~= nil then
-		self.pickQueue[#self.pickQueue + 1] = request
+		-- The same question twice is one: whoever presses play meanwhile wants the folder that is being asked for.
+		if request.reply ~= nil then self.pickQueue[#self.pickQueue + 1] = request end
 		return
 	end
 
 	self.pickRequest = request
 	local title = request.reply ~= nil and "Choose a folder" or "Choose music folder"
+	self.toasts:opened()
 	self.pick = Picker.start(self.window(), { title = title })
 end
 
@@ -552,6 +572,19 @@ function Scan:step(now)
 	end
 
 	if self.pick ~= nil then
+		local looked = Picker.progress(self.pick)
+		if looked ~= self.looked then
+			self.looked = looked
+			changed = true
+		end
+		-- The welcome card says how far it is; anywhere else somebody has to be told once, if it takes long.
+		if looked == nil then self.lookingSince = nil
+		elseif self.lookingSince == nil then self.lookingSince = now
+		elseif now - self.lookingSince >= 1 and not self:needsFolder() then
+			self.lookingSince = math.huge
+			self.toasts:show("Looking through your music folder")
+			changed = true
+		end
 		local chosen, status = Picker.poll(self.pick)
 		if chosen ~= nil then
 			local request = self.pickRequest
@@ -559,9 +592,13 @@ function Scan:step(now)
 			self.pickRequest = nil
 			if request ~= nil and request.reply ~= nil then
 				self.emit({ type = request.reply, path = chosen })
+			elseif self.isFolderGone and chosen == self.settings.values.root and self:hasLibrary() then
+				-- Everything is there already, and a scan would take the song away that waits to go on.
+				self.toasts:show("Your music is ready to play")
 			else
 				self:start(chosen)
 			end
+			self.isFolderGone = nil
 			self:nextPick()
 			changed = true
 			urgent = true

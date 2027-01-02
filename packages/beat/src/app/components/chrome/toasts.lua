@@ -54,7 +54,7 @@ function toasts.view(app, props)
 	local motion = app.services.motion
 	local now = wonderland.time.now()
 	local children = {}
-	local width = math.min(320, window.width - theme:space(16))
+	local width = math.min(theme:px(320), window.width - theme:space(16))
 	local size = theme:type("sm")
 	local fixed = cache.of(ctx, toastStyles, "toasts", size) --[[@as beat.components.chrome.ToastStyles]]
 	local textStyle = fixed.text
@@ -110,7 +110,7 @@ function toasts.view(app, props)
 			iconGlyph(ctx, toast.tone == "error" ? "close" : "check", theme:px(18), tone),
 			toast.opens == nil and words or div():style(sty():column():w(lineWidth):h(textHeight + hintHeight)):children({
 				words,
-				text(ctx.mobile and "Tap for details" or "Click for details"):style(theme:s():w(lineWidth):h(hintHeight):text(size):fg(theme:color("muted", alpha)))
+				text((ctx.mobile and "Tap " or "Click ") .. (toast.opens.type == "open" and "for details" or "to choose it")):style(theme:s():w(lineWidth):h(hintHeight):text(size):fg(theme:color("muted", alpha)))
 			})
 		})
 		y = y + height + theme:px(8)

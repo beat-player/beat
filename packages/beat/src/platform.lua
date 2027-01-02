@@ -20,6 +20,16 @@ platform.ios = rawget(jit, "ios") == true
 --- Whether this is a page in a browser. It has one thread, files that are the browser's, and no other programs.
 platform.web = jit.arch == "wasm32"
 
+---@return boolean
+local function isTouchPage()
+	local page = require("web").window --[[@as { document: web.Object?, matchMedia: fun(query: string): { matches: boolean } }]]
+	-- A worker is no page, and asks for nothing of the screen.
+	return page.document ~= nil and page.matchMedia("(pointer: coarse)").matches == true
+end
+
+--- Whether a finger is what points at things.
+platform.touch = platform.android or platform.ios or platform.web and isTouchPage()
+
 -- Whether there is a folder a person can keep theme files in and open: a phone app's own is not one.
 platform.themeFiles = not platform.android and not platform.ios and not platform.web
 

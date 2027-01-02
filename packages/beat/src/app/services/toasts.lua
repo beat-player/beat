@@ -22,7 +22,7 @@ local MAX_VISIBLE = 3
 ---@field at number
 ---@field expires number
 ---@field life number # How long it stays, from when it was last looked at
----@field opens beat.OpenMessage? # What a click on it opens, instead of only putting it away
+---@field opens beat.OpenMessage|beat.ChooseFolderMessage? # What a click on it opens, instead of only putting it away
 ---@field heldAt number? # When a move over it last held it, for the throttle below
 ---@field holdMessage beat.ToastHoldMessage? # The view's one message per toast, reused on every move
 ---@field holdHandler (fun(): beat.ToastHoldMessage)? # And the handler that answers a move with it
@@ -46,7 +46,7 @@ local HOLD_RECHECK = 0.2
 ---@class beat.ToastsService: beat.Service
 ---@field on beat.ToastsHandlers?
 ---@field list beat.Toast[]
----@field show fun(self: beat.ToastsService, text: string, tone: string?, opens: beat.OpenMessage?)
+---@field show fun(self: beat.ToastsService, text: string, tone: string?, opens: (beat.OpenMessage|beat.ChooseFolderMessage)?)
 local Toasts = {}
 Toasts.__index = Toasts
 
@@ -57,7 +57,7 @@ end
 
 ---@param text string
 ---@param tone string?
----@param opens beat.OpenMessage?
+---@param opens (beat.OpenMessage|beat.ChooseFolderMessage)?
 function Toasts:show(text, tone, opens)
 	local now = time.now()
 	tone = tone or "info"
@@ -70,7 +70,7 @@ function Toasts:show(text, tone, opens)
 end
 
 --- Puts away what opens something, once that is open.
----@param overlay string
+---@param overlay string? # None for the dialog that asks for a music folder
 ---@param name string?
 function Toasts:opened(overlay, name)
 	for at = #self.list, 1, -1 do

@@ -27,6 +27,8 @@ local PROGRESS_SECONDS = 0.25
 -- What a shard has under way at once in a browser. A network drive reads sixteen files at a time as fast
 -- as sixty-four, but then each takes seven times as long and nothing appears for many seconds.
 local BROWSER_FILES = 4
+-- A phone is the other way around: it takes long to open a file, and no longer for many at once.
+local PHONE_FILES = 16
 -- After this many reads that came too early a file is read the way that waits: the browser keeps
 -- only so much, and a file that is gone never arrives.
 local EARLY_READS = 8
@@ -38,7 +40,9 @@ local SKIM = platform.web and { skim = true } or nil
 -- replaced rather than passed through.
 ---@param value unknown
 local function clean(value)
-	return (tostring(value):gsub("[%z\1-\31\127-\255]", "?"))
+	local text = tostring(value):gsub("[%z\1-\31\127]", "?")
+	-- Only UTF-8 can be encoded: most names beyond ASCII are.
+	return pcall(json.encode, text) and text or (text:gsub("[\128-\255]", "?"))
 end
 
 -- The library cache is JSON, which only carries UTF-8. treble decodes ID3 text to UTF-8, but a
@@ -74,6 +78,7 @@ end
 ---@class beat.BrowserFiles
 ---@field later fun(file: string, on: boolean): boolean
 ---@field loading fun(file: string): boolean
+---@field files fun(): beat.PickedFiles
 
 ---@class beat.InspectedFile
 ---@field entry beat.ScanEntry
@@ -205,7 +210,7 @@ end
 local function walk(state, entries)
 	local lastProgress = time.now()
 	local browser = state.browser
-	local most = browser ~= nil and BROWSER_FILES or 1
+	local most = browser == nil and 1 or browser.files().isSlow() and PHONE_FILES or BROWSER_FILES
 	---@type beat.InspectedFile[]
 	local files = {}
 	local at, count = 0, 0

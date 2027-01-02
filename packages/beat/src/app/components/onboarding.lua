@@ -17,7 +17,7 @@ local onboarding = {}
 local WELCOME_TITLE = "Welcome to beat"
 local WELCOME_COPY = "Point beat at your music and it builds your library as you listen."
 -- A browser asks whether to "upload" the folder, which sounds like something else.
-local WELCOME_HINT = platform.web and "Your music stays on this device. Nothing is uploaded."
+local WELCOME_HINT = platform.web and "If it says \"upload\": nothing leaves your device."
 	or "You can change the folder later in Settings."
 local BROWSE_LABEL = "Browse folders"
 
@@ -173,9 +173,11 @@ function onboarding.view(app, page, window, browserView)
 			inner,
 			copyHeight
 		) --[[@as beat.components.OnboardingStyles]]
+		-- A phone's browser may take a while to say what is in a folder.
+		local done, total = app.services.scan:looking()
 		local primary = ui.button(
 			ctx,
-			{ label = "Choose music folder", onClick = CHOOSE_FOLDER, variant = "primary", width = buttonWidth, height = theme:px(40) }
+			{ label = done ~= nil and ("Looking: %d of %d"):format(done, total or done) or "Choose music folder", onClick = CHOOSE_FOLDER, variant = "primary", width = buttonWidth, height = theme:px(40) }
 		)
 		local browse = canBrowse
 			and ui.button(ctx, { label = BROWSE_LABEL, onClick = BROWSE_FOLDERS, variant = "quiet", height = theme:px(32) }) or nil

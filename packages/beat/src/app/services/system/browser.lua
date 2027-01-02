@@ -15,6 +15,9 @@ require(HOST)
 ---@field pick fun(opts: { directory: boolean?, filters: winit.FileFilter[]? }?)
 ---@field picked fun(): string[]? # Nothing while the dialog is open, and empty if it was cancelled
 ---@field folder fun(path: string): "here"|"missing"|"asking" # Of an earlier visit; "asking" waits for a click
+---@field progress fun(): number?, number? # How many files of a folder were looked at, where that takes long
+---@field isSlow fun(): boolean # Whether the files that were picked take long to open, and less so many at once
+---@field later fun(path: string, on: boolean) # See `browser.later`
 ---@field save fun(name: string, data: string)
 ---@field open fun(url: string)
 
@@ -33,6 +36,7 @@ end
 ---@param on boolean
 ---@return boolean missed # Whether a read since the last call failed that way
 function browser.later(file, on)
+	browser.files().later(file, on)
 	return C.web_later(file, on and 1 or 0) ~= 0
 end
 

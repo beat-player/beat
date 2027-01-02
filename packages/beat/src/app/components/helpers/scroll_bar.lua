@@ -17,7 +17,7 @@ local UNSEEN = "#00000000"
 ---@param theme beat.Theme
 ---@return boolean
 local function isOwn(theme)
-	if platform.android or platform.ios then return false end
+	if platform.touch then return false end
 	if theme.parts.scrollbars ~= nil then return true end
 	for _, name in ipairs(IMAGES) do
 		if theme.images[name] ~= nil then return true end

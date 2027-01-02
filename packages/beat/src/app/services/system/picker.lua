@@ -254,6 +254,15 @@ function picker.poll(pick)
 	return nil
 end
 
+--- How far a folder that was chosen has been looked at, where that takes long enough to say: in a browser on a phone.
+---@param pick beat.FolderPick?
+---@return number? done
+---@return number? total
+function picker.progress(pick)
+	if pick == nil or not platform.web then return nil end
+	return require("beat.app.services.system.browser").files().progress()
+end
+
 --- Drops a dialog that is no longer wanted. A worker already in the chooser cannot be called
 --- back out of it -- the answer is written where nobody polls now -- and a synchronous call has
 --- already returned by the time the app can cancel it. What is left is the answer file.
