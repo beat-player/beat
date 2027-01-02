@@ -372,7 +372,7 @@ comes next with `"current": false` and how long each is with `"times": true`, an
 `"titleBar": false` takes away the title bar of the desktop. The skin then needs a `drag` widget to move the window by (twice
 quickly makes it as large as the screen) and the button `close` in its `controls`; `minimize` and `maximize` are there too. One
 without them keeps the desktop's. Where the desktop's stays, those three are left out. `{ "widget": "drag", "edge": "corner" }` is for the corner that makes the window larger. This works on
-Linux; elsewhere the desktop's title bar stays.
+Linux and Windows; elsewhere the desktop's title bar stays.
 
 ## Pages
 

@@ -1,11 +1,22 @@
 -- The title bar and the border the desktop puts around the window, for a skin that draws its own. Only where that has been
--- tried: on Linux. Everywhere else a skin keeps the desktop's, and what it says of this is as if it said nothing.
+-- tried: on Linux, and on Windows, where winit does it and the system keeps the borders and the edges to hold. Everywhere
+-- else a skin keeps the desktop's, and what it says of this is as if it said nothing.
 local ffi = require("ffi")
+
+--- What winit has for it on Windows.
+---@class beat.FrameCalls
+---@field setFrame (fun(self: beat.FrameCalls, on: boolean))?
+---@field startDrag fun(self: beat.FrameCalls, edge: string?)
+---@field minimize fun(self: beat.FrameCalls)
+---@field toggleMaximize fun(self: beat.FrameCalls)
+---@field requestClose fun(self: beat.FrameCalls)
 
 ---@class beat.WindowFrame
 ---@field isHidden boolean
 ---@field pressedAt number
 local frame = { isSupported = jit.os == "Linux" and rawget(_G, "LDE_ANDROID_APP") == nil, isHidden = false, pressedAt = 0 }
+-- A winit from before it could has no such call.
+if jit.os == "Windows" then frame.isSupported = (require("winit").Window --[[@as beat.FrameCalls]]).setFrame ~= nil end
 
 -- Pressed again within this, it is a double click.
 local TWICE = 0.35
@@ -65,7 +76,14 @@ end
 function frame.hide(window, isHidden)
 	if frame.isHidden == isHidden then return end
 	local own = window --[[@as table<string, any>]]
-	if not frame.isSupported or own.display == nil then return end
+	if not frame.isSupported then return end
+	local calls = window --[[@as beat.FrameCalls]]
+	if calls.setFrame ~= nil then
+		frame.isHidden = isHidden
+		calls:setFrame(not isHidden)
+		return
+	end
+	if own.display == nil then return end
 	frame.isHidden = isHidden
 	local lib = x11()
 	local hints, kind = ffi.new("long[5]", { 2, 0, isHidden and 0 or 1, 0, 0 }), lib.beat_frame_atom(own.display, "_MOTIF_WM_HINTS", 0)
@@ -151,6 +169,22 @@ function frame.take(event, side, corner)
 	return true
 end
 
+--- The same by winit's own calls.
+---@param window beat.FrameCalls
+---@param action string
+---@param edge string?
+local function ask(window, action, edge)
+	if action == "drag" then
+		window:startDrag(edge == "corner" and "bottomRight" or edge)
+	elseif action == "close" then
+		window:requestClose()
+	elseif action == "minimize" then
+		window:minimize()
+	elseif action == "maximize" then
+		window:toggleMaximize()
+	end
+end
+
 --- What a title bar does, for one that a skin draws.
 ---@param window wonderland.RenderWindow
 ---@param action string
@@ -158,13 +192,15 @@ end
 ---@param now number
 function frame.act(window, action, edge, now)
 	local own = window --[[@as table<string, any>]]
-	if not frame.isSupported or own.display == nil then return end
+	if not frame.isSupported or own.setFrame == nil and own.display == nil then return end
 	if action == "drag" and edge == nil then
 		local isTwice = now - frame.pressedAt < TWICE
 		frame.pressedAt = isTwice and 0 or now
 		if isTwice then action = "maximize" end
 	end
-	if action == "drag" then
+	if own.setFrame ~= nil then
+		ask(window --[[@as beat.FrameCalls]], action, edge)
+	elseif action == "drag" then
 		follow(own, edge)
 	elseif action == "close" then
 		-- As the desktop's own button asks for it.

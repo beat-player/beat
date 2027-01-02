@@ -90,7 +90,6 @@ local function metaFor(kept, album)
 	end
 	return assert(kept.meta)
 end
-
 --- The things one album's page sends and draws, made the first time the album is shown. It is
 --- kept apart from the lookup that follows so the frames after the first only read the record:
 --- a function declared in the lookup itself is one the trace compiler gives up on, however often
