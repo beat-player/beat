@@ -17,6 +17,7 @@ local pluginsPart = require("beat.app.pages.settings.plugins")
 local searchField = require("beat.app.components.search_field")
 local topbar = require("beat.app.components.chrome.topbar")
 local settingsList = require("beat.app.components.settings_list")
+local slider = require("beat.app.components.slider")
 local themePicture = require("beat.app.components.theme_picture")
 local styles = require("beat.app.components.helpers.styles")
 local version = require("beat.version")
@@ -256,6 +257,11 @@ local function libraryRows(kit)
 	return rows
 end
 
+local MOST_CROSSFADE = 12
+---@param value number
+---@return beat.Message
+local function crossfadeTo(value) return { type = "crossfade", value = math.floor(value + 0.5) } end
+
 --- How loud it is.
 ---@param kit beat.pages.SettingsKit
 ---@return beat.components.SettingsItem[]
@@ -281,6 +287,20 @@ local function audioRows(kit)
 	local rows = {
 		settingsList.rowAt(app, rowSlot(12), column, "Volume", nil, audioControl, audioControlWidth, theme:px(22))
 	}
+	local fade = div():style(audioStyle):children(
+		slider.view(app, {
+			width = volumeWidth, value = values.crossfade, max = MOST_CROSSFADE, ticks = MOST_CROSSFADE, onchange = crossfadeTo, instance = "crossfade",
+			trackColour = theme:color("text", 0.16), fillColour = theme:color("accent"), thumbColour = theme:color("text")
+		}),
+		text(values.crossfade > 0 and ("%d s"):format(values.crossfade) or "Off"):style(percentStyle)
+	)
+	rows[#rows + 1] = settingsList.rowAt(app, rowSlot(20), column, "Crossfade", "How long two songs overlap", fade, audioControlWidth, theme:px(22))
+	if values.crossfade > 0 then
+		local albums, albumsWidth = settingsList.toggle(app, { on = values.crossfadeAlbums, onClick = { type = "crossfadeAlbums", value = not values.crossfadeAlbums } })
+		rows[#rows + 1] = settingsList.rowAt(app, rowSlot(21), column, "Crossfade within albums", "When off, albums play as they were recorded", albums, albumsWidth, theme:px(26))
+	end
+	local silence, silenceWidth = settingsList.toggle(app, { on = values.skipSilence, onClick = { type = "skipSilence", value = not values.skipSilence } })
+	rows[#rows + 1] = settingsList.rowAt(app, rowSlot(22), column, "Skip silence", "Leaves out what is silent before and after a song", silence, silenceWidth, theme:px(26))
 	-- Only the phone has another app to take audio focus, or a media stream of its own to fall
 	-- silent; the setting would mean nothing on a desktop.
 	if platform.android then
@@ -619,7 +639,7 @@ local OWN = {
 	{ id = "appearance", title = "Appearance", icon = "edit", part = appearancePart, words = "skins themes accent color font scale size dark light day night picture background glass editor" },
 	{ id = "general", title = "General", icon = "settings", rows = generalRows },
 	{ id = "library", title = "Library", icon = "library", rows = libraryRows },
-	{ id = "audio", title = "Audio", icon = "volume", rows = audioRows },
+	{ id = "audio", title = "Audio", icon = "volume", rows = audioRows, words = "crossfade gapless silence fade overlap" },
 	{ id = "backup", title = "Backup", icon = "folder", rows = backupRows },
 	{ id = "plugins", title = "Plugins", icon = "add", part = pluginsPart, words = "install import extensions" },
 	{ id = "about", title = "About", icon = "disc", rows = aboutRows },
@@ -908,7 +928,7 @@ local function buildNav() return sections.nav(navBuild.ctx, navBuild.theme, navB
 -- built for the last one instead of making its elements and their props again.
 local VERSION_KEYS = {
 	"app", "theme", "mix", "width", "content", "mobile", "tray", "reduceMotion",
-	"minimizeToTray", "root", "isMuted", "volume", "pauseForOtherAudio", "batteryProfile",
+	"minimizeToTray", "root", "isMuted", "volume", "crossfade", "crossfadeAlbums", "skipSilence", "pauseForOtherAudio", "batteryProfile",
 	"lastfmEnabled", "checkUpdates", "skipped", "errors", "lastfmConnected", "lastfmAuthorizing",
 	"lastfmStatus", "backupStatus", "includePlugins", "channel", "updateStatus", "updateProgress",
 	"updateOffer", "updateError", "ripple", "privacyMeasured", "section", "sections"
@@ -932,6 +952,7 @@ local function versionOf(app, window, section)
 	probe.mobile, probe.tray = app:ui(window).mobile, window.setTray ~= nil
 	probe.reduceMotion, probe.minimizeToTray, probe.root = values.reduceMotion, values.minimizeToTray, values.root
 	probe.isMuted, probe.volume, probe.pauseForOtherAudio = values.isMuted, values.volume, values.pauseForOtherAudio
+	probe.crossfade, probe.crossfadeAlbums, probe.skipSilence = values.crossfade, values.crossfadeAlbums, values.skipSilence
 	probe.batteryProfile, probe.lastfmEnabled, probe.checkUpdates = values.batteryProfile, values.lastfmEnabled, values.checkUpdates
 	probe.skipped, probe.errors = app.services.scan.skipped, app.services.scan.errors
 	probe.lastfmConnected, probe.lastfmAuthorizing, probe.lastfmStatus = lastfm:isConnected(), lastfm:isAuthorizing(), lastfm:statusText()

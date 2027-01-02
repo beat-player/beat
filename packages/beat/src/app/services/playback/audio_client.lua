@@ -24,6 +24,8 @@ local PcmRing = require("beat.app.services.playback.pcm")
 ---@field seconds number?
 ---@field value number?
 ---@field enabled boolean?
+---@field blend beat.Blend?
+---@field serial number?
 ---@field wake number?
 ---@field device string?
 ---@field commandId number?
@@ -50,7 +52,7 @@ local PcmRing = require("beat.app.services.playback.pcm")
 ---@field onError (fun(message: string))?
 ---@field setVolume fun(self: beat.AudioBackend, value: number)
 ---@field close fun(self: beat.AudioBackend)
----@field enqueue fun(self: beat.AudioBackend, path: string, sampleRate: number, channels: number, duration: number)
+---@field enqueue fun(self: beat.AudioBackend, path: string, sampleRate: number, channels: number, duration: number, track: beat.Track?)
 ---@field play fun(self: beat.AudioBackend)
 ---@field pause fun(self: beat.AudioBackend)
 ---@field stop fun(self: beat.AudioBackend)
@@ -59,6 +61,9 @@ local PcmRing = require("beat.app.services.playback.pcm")
 ---@field duration fun(self: beat.AudioBackend): number
 ---@field setStartAt (fun(self: beat.AudioBackend, seconds: number))?
 ---@field setEqualizer (fun(self: beat.AudioBackend, bands: treble.Equalizer.Bands))?
+---@field setBlend (fun(self: beat.AudioBackend, how: beat.Blend))?
+---@field setUpcoming (fun(self: beat.AudioBackend, tracks: beat.Track[]): number)? # Answers which order this is
+---@field onArranged fun(serial: number)? # That order is what will be played
 ---@field setDevice (fun(self: beat.AudioBackend, device: string?))?
 ---@field setBackground (fun(self: beat.AudioBackend, background: boolean, wake: number?))?
 ---@field isPlaying fun(self: beat.AudioBackend): boolean
@@ -113,6 +118,7 @@ local RESUME_GRACE = 0.25
 ---@field onTrackEnd fun(completed: boolean?)?
 ---@field onError fun(message: string)?
 ---@field onStarted fun(index: number)?
+---@field onArranged fun(serial: number)?
 local AudioClient = {}
 AudioClient.__index = AudioClient
 
@@ -295,13 +301,14 @@ end
 ---@param sampleRate number?
 ---@param channels number?
 ---@param duration number?
+---@param track beat.Track? # For where on its album it is
 ---@return beat.AudioTrack
-local function trackOf(path, sampleRate, channels, duration)
+local function trackOf(path, sampleRate, channels, duration, track)
 	local frameCount = nil
 	if sampleRate ~= nil and sampleRate > 0 and duration ~= nil and duration > 0 then
 		frameCount = math.floor(duration * sampleRate)
 	end
-	return { path = path, sampleRate = sampleRate, channels = channels, frameCount = frameCount }
+	return { path = path, sampleRate = sampleRate, channels = channels, frameCount = frameCount, album = track?.albumId, number = track?.number, disc = track?.disc }
 end
 
 --- Replaces what the audio thread is playing, starting paused or playing. The tracks after the
@@ -329,6 +336,7 @@ function AudioClient:load(tracks, startAt, autoplay, repeatOne)
 
 	self.pendingTracks = {}
 	self.collecting = false
+	self.audioIndex = 1
 	self.endedId = nil
 	self.at = startAt or 0
 	-- A load has nothing of this track heard yet: any place or length from before it belongs to the
@@ -366,8 +374,9 @@ end
 ---@param sampleRate number?
 ---@param channels number?
 ---@param duration number?
-function AudioClient:enqueue(path, sampleRate, channels, duration)
-	local track = trackOf(path, sampleRate, channels, duration)
+---@param of beat.Track?
+function AudioClient:enqueue(path, sampleRate, channels, duration, of)
+	local track = trackOf(path, sampleRate, channels, duration, of)
 	if self.collecting then
 		self.pendingTracks[#self.pendingTracks + 1] = track
 		return
@@ -477,6 +486,23 @@ function AudioClient:setEqualizer(bands)
 	self:send({ kind = "equalizer", bands = bands }, false)
 end
 
+---@param how beat.Blend
+function AudioClient:setBlend(how) self:send({ kind = "blend", blend = { seconds = how.seconds, keepsAlbums = how.keepsAlbums, skipsSilence = how.skipsSilence } }, false) end
+
+--- Has others come after the song that plays. The audio thread says so when it has taken them: it doesn't where the next
+--- one is on its way already.
+---@param tracks beat.Track[]
+---@return number serial
+function AudioClient:setUpcoming(tracks)
+	local list = {} ---@type beat.AudioTrack[]
+	for at, track in ipairs(tracks) do
+		if self.handle ~= nil then self.handle:giveFile(track.path) end
+		list[at] = trackOf(track.path, track.sampleRate, track.channels, track.duration, track)
+	end
+	self:send({ kind = "upcoming", tracks = list, index = self.audioIndex, serial = self.commandId + 1 }, false)
+	return self.commandId
+end
+
 ---@param device string?
 function AudioClient:setDevice(device)
 	self:send({ kind = "device", device = device }, false)
@@ -580,6 +606,8 @@ function AudioClient:update(now)
 				self.playing = false
 			end
 			if self.onTrackEnd ~= nil then self.onTrackEnd(event.completed == true) end
+		elseif kind == "arranged" then
+			if self.onArranged ~= nil then self.onArranged(event.serial or 0) end
 		elseif kind == "started" then
 			local index = event.index
 			if type(index) == "number" then

@@ -22,6 +22,7 @@ local Log = require("beat.log")
 local Spectrum = require("beat.app.services.playback.spectrum")
 local PcmRing = require("beat.app.services.playback.pcm")
 local Prefetch = require("beat.app.services.playback.prefetch")
+local blend = require("beat.app.services.playback.blend")
 
 local AudioThread = {}
 
@@ -119,6 +120,9 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field sampleRate number?
 ---@field channels number?
 ---@field frameCount number?
+---@field album number? # Which it is on, and where on that
+---@field number number?
+---@field disc number?
 
 ---@class beat.AudioThreadMessage
 ---@field kind string
@@ -132,6 +136,8 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field seconds number?
 ---@field value number?
 ---@field enabled boolean?
+---@field blend beat.Blend?
+---@field serial number? # Which order of the songs to come this is about
 ---@field wake number?
 ---@field bands treble.Equalizer.Bands?
 ---@field device string?
@@ -162,6 +168,7 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field background boolean # The app shows nothing, so the loop wakes less
 ---@field clock beat.PcmClock? # Where the ring says what is heard of it
 ---@field backgroundWake number? # Milliseconds between wakes while background, sent by the battery profile
+---@field blend beat.Blend? # How songs follow each other
 ---@field wantsPlay boolean # The user asked for playback; a load of a stopped queue is false
 ---@field buffering boolean # The device is held paused until enough is decoded ahead
 ---@field starting boolean # The next start of the current track needs the full start buffer
@@ -184,6 +191,10 @@ local HIDDEN_SNAPSHOT_MS = 250
 ---@field sentFloor number?
 ---@field sentIndex number?
 ---@field sentCommandId number?
+
+---@param state beat.AudioThread.State
+---@return boolean
+local function skips(state) return state.blend ~= nil and state.blend.skipsSilence end
 
 --- Starts the reader for a track before treble reaches it, so the ring is full when it does.
 ---@param state beat.AudioThread.State
@@ -217,7 +228,7 @@ local function makeSources(state, tracks, first)
 	local kept = {}
 	for at = first, #tracks do
 		kept[#kept + 1] = tracks[at]
-		sources[#sources + 1] = Prefetch.new(tracks[at])
+		sources[#sources + 1] = Prefetch.new(tracks[at], skips(state))
 	end
 	state.sources = sources
 	state.tracks = kept
@@ -269,7 +280,9 @@ function AudioThread.open(state, send, producer)
 		local tracks = state.tracks
 		local finished = sources ~= nil and sources[ended] or nil
 		if finished ~= nil then
-			finished:close()
+			-- What is left of it can still be heard in the one after it, which closes it then.
+			local join = sources ~= nil and sources[ended + 1]?.join or nil
+			if join ~= nil and join.source == finished then join.isOwned = true else finished:close() end
 			if sources ~= nil then sources[ended] = nil end
 		end
 
@@ -285,7 +298,7 @@ function AudioThread.open(state, send, producer)
 		state.index = ended + 1
 
 		if repeats then
-			local fresh = Prefetch.new(track --[[@as beat.AudioTrack]])
+			local fresh = Prefetch.new(track --[[@as beat.AudioTrack]], skips(state))
 			fresh:prefetch()
 			player:enqueue(fresh --[[@as treble.Source]])
 			if sources ~= nil then sources[ended] = fresh end
@@ -338,6 +351,91 @@ function AudioThread.open(state, send, producer)
 	end
 
 	return player
+end
+
+--- The songs that wait for their turn have begun to be read with the silence before them: the next one is read again, and
+--- the one that plays is looked at for where it ends.
+---@param state beat.AudioThread.State
+---@param player beat.AudioThreadPlayer
+function AudioThread.skipSilence(state, player)
+	local sources, tracks = state.sources, state.tracks
+	local waiting = (player --[[@as { queue: { item: unknown }[]? }]]).queue or {}
+	for at, source in pairs(sources or {}) do
+		local place ---@type { item: unknown }?
+		for _, queued in ipairs(waiting) do
+			if queued.item == source then place = queued end
+		end
+		local track = tracks ~= nil and tracks[at] or nil
+		if place == nil then
+			source:skipSilence()
+		elseif not source.prefetched then
+			source.skipsSilence = true
+		elseif track ~= nil then
+			source:close()
+			local fresh = Prefetch.new(track, true)
+			place.item, assert(sources)[at] = fresh, fresh
+			fresh:prefetch()
+		end
+	end
+end
+
+--- Puts others after the song that plays, which goes on. Not once the next one is on its way to the device.
+---@param state beat.AudioThread.State
+---@param player beat.AudioThreadPlayer
+---@param index number? # Which one they are to come after, as the app knows it
+---@param tracks beat.AudioTrack[]
+---@return boolean
+function AudioThread.arrange(state, player, index, tracks)
+	local sources, known = state.sources, state.tracks
+	local own = player --[[@as { queue: table[]?, decoding: table?, playing: table? }]]
+	if sources == nil or known == nil or own.queue == nil or own.playing == nil or own.decoding ~= nil or index == nil or index ~= state.index or sources[index] == nil then return false end
+	for at = #known, index + 1, -1 do
+		if sources[at] ~= nil then assert(sources[at]):close() end
+		sources[at], known[at] = nil, nil
+	end
+	own.queue = {}
+	for offset, track in ipairs(tracks) do
+		local source = Prefetch.new(track, skips(state))
+		sources[index + offset], known[index + offset] = source, track
+		player:enqueue(source)
+	end
+	prefetchAt(state, index + 1)
+	return true
+end
+
+--- Says how the song that is read goes over into the next, before any more of it is.
+---@param state beat.AudioThread.State
+---@param player beat.AudioThreadPlayer
+function AudioThread.blend(state, player)
+	local how, sources, tracks = state.blend, state.sources, state.tracks
+	if how == nil or sources == nil or how.seconds <= 0 and not how.skipsSilence then return end
+	local own = player --[[@as { decoding: table?, playing: table? }]]
+	local at = own.decoding ~= nil and state.index + 1 or state.index
+	local source = sources[at]
+	if source == nil then return end
+	source:available()
+	if not source.prefetched then return end
+	local following = sources[at + 1]
+	if following ~= nil then following:available() end
+	blend.plan(how, source, following, tracks ~= nil and tracks[at] or nil, tracks ~= nil and tracks[at + 1] or nil)
+end
+
+--- Tells treble what it can't know of a song: that it began later than at its top, or has ended before its end.
+---@param player beat.AudioThreadPlayer
+function AudioThread.settle(player)
+	local own = player --[[@as { decoding: treble.Player.Track?, playing: treble.Player.Track? }]]
+	for at = 1, 2 do
+		local track = at == 1 and own.playing or at == 2 and own.decoding or nil
+		local source = track ~= nil and type(track) == "table" and track.source --[[@as beat.PrefetchSource]] or nil
+		if track ~= nil and source ~= nil then
+			local start = source.soundStart
+			if start ~= nil and start > 0 and track.sourceStart == 0 and source.from == start then
+				track.sourceStart = start
+				if track.frames > 0 then track.frames = math.max(1, track.frames - start) end
+			end
+			if track.isDone and source.isCut and source.cutAt ~= nil then track.frames = math.max(1, source.cutAt - track.sourceStart) end
+		end
+	end
 end
 
 --- Applies one command to the treble player. Kept apart from the loop so the protocol can be
@@ -408,7 +506,7 @@ function AudioThread.apply(state, player, command, send, producer)
 				state.sources = sources
 				state.tracks = {}
 			end
-			local source = Prefetch.new(track)
+			local source = Prefetch.new(track, skips(state))
 			local at = #sources + 1
 			sources[at] = source
 			local tracks = state.tracks
@@ -511,6 +609,13 @@ function AudioThread.apply(state, player, command, send, producer)
 		player:setVolume(command.value or 0)
 	elseif kind == "equalizer" then
 		player:setEqualizer(command.bands)
+	elseif kind == "blend" then
+		local before = skips(state)
+		state.blend = command.blend
+		if skips(state) and not before then AudioThread.skipSilence(state, player) end
+	elseif kind == "upcoming" then
+		local isTaken = AudioThread.arrange(state, player, command.index, command.tracks or {})
+		if isTaken then send({ kind = "arranged", serial = command.serial }) end
 	elseif kind == "background" then
 		state.background = command.enabled == true
 		if command.wake ~= nil and command.wake > 0 then state.backgroundWake = command.wake end
@@ -999,7 +1104,9 @@ function AudioThread.run(commands, events, pcmAddress)
 		local feed, bufferingChanged = AudioThread.gate(state, player)
 		if bufferingChanged then forced = true end
 		if feed then
+			AudioThread.blend(state, player)
 			local ok, err = pcall(player.update, player)
+			AudioThread.settle(player)
 			if not ok then send({ kind = "error", message = tostring(err) }) end
 		end
 

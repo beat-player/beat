@@ -473,3 +473,38 @@ test.it("skips a whole album or artist, and stops when no other group follows", 
 	test.falsy(player.loaded, "with nothing staged")
 	test.equal(assert(queue:current()).id, 4, "and the last track still current")
 end)
+
+test.it("hands over the songs to come at once, and reloads nothing once they are taken", function()
+	local player = Player.new()
+	standIn(player)
+	local told, closes = {}, 0
+	player.player.setUpcoming = function(_, tracks)
+		local ids = {}
+		for at, one in ipairs(tracks) do ids[at] = one.id end
+		told[#told + 1] = ids
+		return #told
+	end
+	player.player.close = function() closes = closes + 1 end
+	player:load(Queue.new({ track(1), track(2), track(3) }, 1))
+	closes = 0
+	player:playNext({ track(9) })
+	test.deepEqual(told[1], { 9, 2, 3 })
+	player:arranged(1)
+	player.pending = "ended"
+	player:update()
+	test.equal(player:current().id, 9)
+	test.equal(closes, 0, "it goes on into the one that was staged")
+
+	player:moveQueued(1, 2)
+	test.deepEqual(told[2], { 3, 2 })
+	player:removeQueued(1)
+	test.deepEqual(told[3], { 2 })
+	player:arranged(2)
+	player.pending = "ended"
+	player:update()
+	test.equal(player:current().id, 2)
+	test.equal(closes, 1, "only an older order was taken, so it is put right here")
+
+	player:setRepeat("one")
+	test.deepEqual(told[4], {})
+end)

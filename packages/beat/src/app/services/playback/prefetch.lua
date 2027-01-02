@@ -16,6 +16,7 @@ local threading = require("threading")
 local treble = require("treble")
 local memory = require("beat.memory")
 local platform = require("beat.platform")
+local blend = require("beat.app.services.playback.blend")
 
 -- The decoded audio kept ahead of the device. More than a network mount's read should ever take;
 -- the reader stops filling here and waits for the audio side to drain.
@@ -84,6 +85,8 @@ end
 ---@field generation number?
 ---@field written number?
 ---@field message string?
+---@field soundStart number?
+---@field soundEnd number?
 
 ---@param value unknown
 ---@return value is beat.PrefetchEvent
@@ -91,7 +94,7 @@ local function isPrefetchEvent(value)
 	if type(value) ~= "table" or type(value.kind) ~= "string" then return false end
 	if value.address ~= nil and type(value.address) ~= "string" then return false end
 	if value.message ~= nil and type(value.message) ~= "string" then return false end
-	for _, key in ipairs({ "capacity", "channels", "sampleRate", "frameCount", "generation", "written" }) do
+	for _, key in ipairs({ "capacity", "channels", "sampleRate", "frameCount", "generation", "written", "soundStart", "soundEnd" }) do
 		local field = value[key]
 		if field ~= nil and type(field) ~= "number" then return false end
 	end
@@ -173,13 +176,94 @@ function Prefetch.open(path)
 	return treble.Audio.fromPath(path)
 end
 
+-- What is no louder than this is silence: some 55 dB under the loudest there is.
+local AUDIBLE = 58
+-- How much of it is left before the first sound and after the last, and how far either is looked for.
+local LEAD_SECONDS, TRAIL_SECONDS, NEAR_SECONDS, FARTHEST_SECONDS = 0.05, 0.25, 8, 60
+-- Less than this is not worth skipping.
+local LEAST_SECONDS = 0.2
+
+--- The first or the last frame that can be heard, of those that were read.
+---@param samples ffi.ptr<ffi.int16_t>
+---@param frames number
+---@param channels number
+---@param isLast boolean
+---@return number? frame
+local function audible(samples, frames, channels, isLast)
+	local from, to, step = 0, frames * channels - 1, 1
+	if isLast then from, to, step = to, from, -1 end
+	for at = from, to, step do
+		local value = samples[at]
+		if value > AUDIBLE or value < -AUDIBLE then return math.floor(at / channels) end
+	end
+	return nil
+end
+
+--- Where the sound of a file begins. The source is left anywhere.
+---@param source treble.Source
+---@param scratch ffi.cdata*
+---@param room number # In frames
+---@return number frame
+function Prefetch.soundStart(source, scratch, room)
+	local rate, at = source.sampleRate, 0
+	while at < rate * FARTHEST_SECONDS do
+		local frames = source:read(scratch, math.min(room, 4096))
+		if frames == nil or frames == 0 then return 0 end
+		local first = audible(scratch, frames, source.channels, false)
+		if first ~= nil then
+			local start = math.floor(at + first - rate * LEAD_SECONDS)
+			return start >= rate * LEAST_SECONDS and start or 0
+		end
+		at += frames
+	end
+	return 0
+end
+
+--- Where it ends, looked for with a source of its own, as the one that is played is somewhere else.
+---@param path string
+---@param isWanted fun(): boolean # Whether there is time to go on
+---@return number? frame # Nothing where it can't be said
+---@return boolean done
+function Prefetch.soundEnd(path, isWanted)
+	local source = Prefetch.open(path)
+	if source == nil then return nil, true end
+	local rate, channels, total = source.sampleRate, source.channels, source.frameCount
+	local size = math.floor(rate / 2)
+	local scratch = ffi.new("int16_t[?]", size * channels)
+	-- To go to a place in an MP3 takes as long as all before it does, so that is done once and what follows is read: most
+	-- have no more silence than that.
+	for _, seconds in ipairs({ NEAR_SECONDS, FARTHEST_SECONDS }) do
+		local at, last = math.max(0, total - rate * seconds), nil ---@type number, number?
+		if not source:seek(at) then break end
+		while at < total do
+			if not isWanted() then
+				source:close()
+				return nil, false
+			end
+			local frames = source:read(scratch, size)
+			if frames == nil or frames == 0 then break end
+			local own = audible(scratch, frames, channels, true)
+			if own ~= nil then last = at + own end
+			at += frames
+		end
+		if last ~= nil then
+			source:close()
+			local finish = math.floor(last + rate * TRAIL_SECONDS)
+			return total - finish >= rate * LEAST_SECONDS and finish or nil, true
+		end
+	end
+	source:close()
+	return nil, true
+end
+
 --- What runs in the reader's own Lua state. It opens the path, decodes into the ring it allocated,
 --- and follows seek/quit commands until it is asked to stop.
 ---@param path string
 ---@param commands threading.Channel
 ---@param events threading.Channel
 ---@param startFrame number
-function Prefetch.run(path, commands, events, startFrame)
+---@param skipsSilence boolean? # Whether what is silent before and after the song is left out
+function Prefetch.run(path, commands, events, startFrame, skipsSilence)
 	local source, err = Prefetch.open(path)
 	if source == nil then
 		events:push({ kind = "error", message = err or "the audio file could not be opened" })
@@ -210,6 +294,12 @@ function Prefetch.run(path, commands, events, startFrame)
 	local scratch = ffi.new("int16_t[?]", chunkFrames * channels)
 	local generation = 0
 	local writeFrame = startFrame
+	local soundStart ---@type number?
+	if skipsSilence and startFrame == 0 then
+		soundStart = Prefetch.soundStart(source, scratch, chunkFrames)
+		writeFrame = soundStart
+		source:seek(soundStart)
+	end
 	if startFrame > 0 and not source:seek(startFrame) then
 		events:push({ kind = "error", message = "the audio file could not be seeked" })
 	end
@@ -221,10 +311,20 @@ function Prefetch.run(path, commands, events, startFrame)
 		sampleRate = rate,
 		channels = channels,
 		frameCount = frameCount,
-		generation = generation
+		generation = generation,
+		soundStart = soundStart
 	})
 
-	local consumed = startFrame
+	local consumed = writeFrame
+	-- Where the sound ends is looked for once there is nothing more urgent.
+	local knowsEnd = frameCount <= 0
+	local function hasTime() return commands:count() == 0 end
+	local function findEnd()
+		if knowsEnd or not skipsSilence then return end
+		local finish, isDone = Prefetch.soundEnd(path, hasTime)
+		knowsEnd = isDone
+		if finish ~= nil then events:push({ kind = "sound", soundEnd = finish }) end
+	end
 	local stoppedReading = false
 	local quit = false
 
@@ -239,6 +339,8 @@ function Prefetch.run(path, commands, events, startFrame)
 				break
 			elseif kind == "consumed" then
 				consumed = command.read or consumed
+			elseif kind == "skip" then
+				skipsSilence = true
 			elseif kind == "seek" then
 				generation = command.generation or generation
 				writeFrame = command.frame or 0
@@ -253,6 +355,7 @@ function Prefetch.run(path, commands, events, startFrame)
 		if stoppedReading then
 			-- The file ended, failed, or the app asked for nothing more: no data can be produced
 			-- until a seek resets the generation or a quit ends the reader, and both push.
+			findEnd()
 			commands:wait(math.huge)
 		else
 			local lead = writeFrame - consumed
@@ -266,6 +369,7 @@ function Prefetch.run(path, commands, events, startFrame)
 				else
 					-- The ring is full: wait for the audio side to take some, which pushes a
 					-- `consumed` token, or for a seek or a close, which push too.
+					findEnd()
 					commands:wait(math.huge)
 				end
 			else
@@ -314,6 +418,14 @@ end
 ---@field closed boolean
 ---@field prefetched boolean
 ---@field startFrame number
+---@field skipsSilence boolean
+---@field soundStart number? # The frame its sound begins at, where that is not its first
+---@field soundEnd number? # And the one it ends at
+---@field from number # Where it was last placed
+---@field cutAt number? # Where it ends for the one after it to begin: see `blend.lua`
+---@field isCut boolean? # That it has
+---@field fadeOut number? # How many frames before that it gets quieter in
+---@field join beat.BlendJoin? # What it begins with
 ---@field heldFrame number? # A held seek's frame, until treble adopts the track it is for
 ---@field tags treble.Tags? # Never set: a prefetched source is not a file treble parses
 ---@field read fun(self: beat.PrefetchSource|treble.Source, out: ffi.cdata*, frames: number): number? # Frames read, or nil and the message a failed source reports (treble's own read is typed number, which drops that)
@@ -323,12 +435,14 @@ end
 ---@field ready fun(self: beat.PrefetchSource|treble.Source): boolean
 ---@field finished fun(self: beat.PrefetchSource|treble.Source): boolean
 ---@field prefetch fun(self: beat.PrefetchSource|treble.Source): boolean
+---@field readOn fun(self: beat.PrefetchSource, out: ffi.cdata*, frames: number): number?, string?
 local Source = {}
 Source.__index = Source
 
 ---@param track { path: string, sampleRate: number?, channels: number?, frameCount: number? }
+---@param skipsSilence boolean?
 ---@return beat.PrefetchSource
-function Prefetch.new(track)
+function Prefetch.new(track, skipsSilence)
 	return setmetatable({
 		path = track.path,
 		sampleRate = track.sampleRate or 0,
@@ -350,6 +464,8 @@ function Prefetch.new(track)
 		closed = false,
 		prefetched = false,
 		startFrame = 0,
+		from = 0,
+		skipsSilence = skipsSilence == true,
 		heldFrame = nil
 	}, Source)
 end
@@ -363,10 +479,10 @@ function Source:prefetch()
 
 	local commands = threading.channel()
 	local events = threading.channel()
-	local path, startFrame = self.path, self.startFrame
+	local path, startFrame, skipsSilence = self.path, self.startFrame, self.skipsSilence
 
 	local ok, handle = pcall(threading.spawn, function()
-		require("beat.app.services.playback.prefetch").run(path, commands, events, startFrame)
+		require("beat.app.services.playback.prefetch").run(path, commands, events, startFrame, skipsSilence)
 	end)
 	if not ok then
 		commands:close()
@@ -427,6 +543,14 @@ function Source:take()
 			if self.sampleRate <= 0 then self.sampleRate = event.sampleRate or 0 end
 			if self.channels <= 0 then self.channels = event.channels or 0 end
 			if self.frameCount <= 0 then self.frameCount = event.frameCount or 0 end
+			local start = event.soundStart
+			if start ~= nil and start > 0 then
+				self.soundStart = start
+				-- It has read from there on, unless it was sent somewhere else since.
+				if self.generation == 0 and self.readPos == 0 then self.readPos, self.buffered, self.consumedAt, self.from = start, start, start, start end
+			end
+		elseif kind == "sound" then
+			self.soundEnd = event.soundEnd
 		elseif kind == "buffered" then
 			local written = event.written
 			if event.generation == self.generation and written ~= nil and written > self.buffered then
@@ -517,6 +641,25 @@ end
 ---@return number? frames
 ---@return string? err
 function Source:read(out, frames)
+	local cut, at = self.cutAt, self.readPos
+	if cut ~= nil then
+		if at >= cut then
+			self.isCut = true
+			return 0
+		end
+		frames = math.min(frames, cut - at)
+	end
+	local count, err = self:readOn(out, frames)
+	if count ~= nil and count > 0 and (self.join ~= nil or self.fadeOut ~= nil) then blend.shape(self, out, at, count) end
+	return count, err
+end
+
+--- The same whatever comes after it: also what is left of one that has ended for that.
+---@param out ffi.cdata*
+---@param frames number
+---@return number? frames
+---@return string? err
+function Source:readOn(out, frames)
 	if self.closed then return 0 end
 
 	self:take()
@@ -555,6 +698,8 @@ function Source:seek(frame)
 		-- seek's own frame here just before asking for it.
 		return true
 	end
+	-- From the top is from where there is something to hear.
+	if frame == 0 then frame = self.soundStart or 0 end
 	if self.ring ~= nil and frame == self.readPos then
 		-- Already at that frame, with the ring holding what follows it: nothing before it is lost.
 		-- treble seeks a source to the top when it adopts it, and a prefetched ring that has not
@@ -562,6 +707,8 @@ function Source:seek(frame)
 		-- for and make the first read find an empty ring.
 		return true
 	end
+	blend.leave(self)
+	self.cutAt, self.isCut, self.fadeOut, self.from = nil, nil, nil, frame
 	local commands = self.commands
 	if commands == nil then
 		-- The reader has not started yet: this only says where it should begin, so there is no
@@ -582,11 +729,18 @@ function Source:seek(frame)
 	return true
 end
 
+--- Has it look for where its sound ends, though it began without.
+function Source:skipSilence()
+	self.skipsSilence = true
+	if self.commands ~= nil then self.commands:push({ kind = "skip" }) end
+end
+
 --- Stops the reader and gives the channels back. Never waits: a reader inside a network read would
 --- hold the audio thread, so it is joined later by `Prefetch.reap`.
 function Source:close()
 	if self.closed then return end
 	self.closed = true
+	blend.leave(self)
 
 	local commands, events, handle = self.commands, self.events, self.handle
 	self.commands = nil

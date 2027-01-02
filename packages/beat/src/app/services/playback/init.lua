@@ -89,6 +89,9 @@ end
 ---@field previous fun(self: beat.ServiceInstance, message: beat.PreviousMessage)
 ---@field seek fun(self: beat.ServiceInstance, message: beat.SeekMessage)
 ---@field volume fun(self: beat.ServiceInstance, message: beat.VolumeMessage)
+---@field crossfade fun(self: beat.ServiceInstance, message: beat.CrossfadeMessage)
+---@field crossfadeAlbums fun(self: beat.ServiceInstance, message: beat.CrossfadeAlbumsMessage)
+---@field skipSilence fun(self: beat.ServiceInstance, message: beat.SkipSilenceMessage)
 ---@field mute fun(self: beat.ServiceInstance, message: beat.MuteMessage)
 ---@field shuffle fun(self: beat.ServiceInstance, message: beat.ShuffleMessage)
 ---@field shuffleMode fun(self: beat.ServiceInstance, message: beat.ShuffleModeMessage)
@@ -215,6 +218,7 @@ function Playback.new(deps)
 	local values = self.settings.values
 	self.player:setVolume(values.volume)
 	self.player.isMuted = values.isMuted
+	self:blend()
 	self.player:setBackgroundWake(battery.policy(values.batteryProfile).backgroundWake)
 
 	-- A restart hands the queue its last player had, so the switch that rebuilt the app does not
@@ -562,6 +566,13 @@ function Playback:setVolume(value)
 	self.settings:changed()
 end
 
+--- Has songs follow each other as the settings say.
+---@private
+function Playback:blend()
+	local values = self.settings.values
+	self.player:setBlend({ seconds = values.crossfade, keepsAlbums = not values.crossfadeAlbums, skipsSilence = values.skipSilence })
+end
+
 function Playback:toggleMute()
 	self.settings.values.isMuted = self.player:toggleMute()
 	self.settings:changed()
@@ -651,6 +662,30 @@ Playback.on = {
 		if message.type ~= "volume" then return end
 		self:setVolume(message.value)
 		end,
+	---@param self beat.ServiceInstance
+	---@param message beat.CrossfadeMessage
+	crossfade = function(self, message)
+		if not isPlaybackService(self) then return end
+		self.settings.values.crossfade = math.max(0, math.min(12, message.value))
+		self:blend()
+		self.settings:changed()
+	end,
+	---@param self beat.ServiceInstance
+	---@param message beat.CrossfadeAlbumsMessage
+	crossfadeAlbums = function(self, message)
+		if not isPlaybackService(self) then return end
+		self.settings.values.crossfadeAlbums = message.value
+		self:blend()
+		self.settings:changed()
+	end,
+	---@param self beat.ServiceInstance
+	---@param message beat.SkipSilenceMessage
+	skipSilence = function(self, message)
+		if not isPlaybackService(self) then return end
+		self.settings.values.skipSilence = message.value
+		self:blend()
+		self.settings:changed()
+	end,
 	---@param self beat.ServiceInstance
 	---@param message beat.MuteMessage
 	mute = function(self, message)

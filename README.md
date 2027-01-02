@@ -24,6 +24,7 @@
 - **Fast scans.** Covers and tracks show up while the library is still scanning, even on network drives.
 - **Tags and smart playlists.** Tag tracks, build playlists from rules, or add tracks by hand.
 - **Ten-band equalizer** with a preamp and a live spectrum. Paste or pick an [AutoEq](https://github.com/jaakkopasanen/AutoEq) profile to tune it for your headphones.
+- **Crossfade** of up to 12 seconds that leaves albums gapless, and silence around songs skipped if you like.
 - **Make it yours.** Change every color, or make them all from the cover that's playing. A skin is one small file that can bring its own visualizer, and classic Winamp skins (`.wsz`) work too. See [docs/themes.md](docs/themes.md).
 - **MusicBrainz matching.** Right-click an album or track to fill in its tags and cover, and see every change before it is written.
 - **Last.fm scrobbling.**

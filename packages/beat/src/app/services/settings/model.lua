@@ -16,6 +16,9 @@ local settings = {}
 ---@field accent string # A preset name, a custom #rrggbb colour, "album" for the cover that is playing, or "theme" for the theme file's own
 ---@field volume number
 ---@field isMuted boolean
+---@field crossfade number # How many seconds of two songs are heard together
+---@field crossfadeAlbums boolean # Also where one follows the other on an album
+---@field skipSilence boolean
 ---@field pauseForOtherAudio boolean # Pausing for another app's audio and for a silent media stream
 ---@field batteryProfile beat.BatteryProfile # How much background work beat does; playback and animations keep the display's rate
 ---@field sort string
@@ -82,6 +85,9 @@ local DEFAULTS = {
 	accent = "lime",
 	volume = 0.8,
 	isMuted = false,
+	crossfade = 0,
+	crossfadeAlbums = false,
+	skipSilence = false,
 	pauseForOtherAudio = true,
 	batteryProfile = battery.DEFAULT,
 	sort = "title",
@@ -313,6 +319,9 @@ function settings.load(dir)
 		volume = math.max(0, math.min(1, number(data.volume, DEFAULTS.volume))),
 		isMuted = data.isMuted == true,
 		-- A file written before the key existed, or by hand with anything but false, keeps pausing.
+		crossfade = math.max(0, math.min(12, number(data.crossfade, DEFAULTS.crossfade))),
+		crossfadeAlbums = data.crossfadeAlbums == true,
+		skipSilence = data.skipSilence == true,
 		pauseForOtherAudio = data.pauseForOtherAudio ~= false,
 		-- Only the three profile names mean anything; a file holding something else follows the default.
 		batteryProfile = battery.isProfile(data.batteryProfile) and data.batteryProfile or DEFAULTS.batteryProfile,

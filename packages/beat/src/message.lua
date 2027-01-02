@@ -356,6 +356,15 @@
 ---@class beat.ReduceMotionMessage: beat.MessageFields
 ---@field const type "reduceMotion"
 ---@field value boolean
+---@class beat.CrossfadeMessage: beat.MessageFields
+---@field const type "crossfade"
+---@field value number # In seconds
+---@class beat.CrossfadeAlbumsMessage: beat.MessageFields
+---@field const type "crossfadeAlbums"
+---@field value boolean
+---@class beat.SkipSilenceMessage: beat.MessageFields
+---@field const type "skipSilence"
+---@field value boolean
 ---@class beat.PauseForOtherAudioMessage: beat.MessageFields
 ---@field const type "pauseForOtherAudio"
 ---@field value boolean
@@ -826,6 +835,9 @@
 --- | beat.ShareSkinMessage
 --- | beat.OpenThemesMessage
 --- | beat.ReduceMotionMessage
+--- | beat.CrossfadeMessage
+--- | beat.CrossfadeAlbumsMessage
+--- | beat.SkipSilenceMessage
 --- | beat.PauseForOtherAudioMessage
 --- | beat.MinimizeToTrayMessage
 --- | beat.KeyTemplateMessage

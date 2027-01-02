@@ -36,6 +36,8 @@ local AudioClient = require("beat.app.services.playback.audio_client")
 ---@field onQueueChanged fun()?
 ---@field playingTrack beat.Track? # The track listeners were told has started, until told it ended
 ---@field equalizerBands treble.Equalizer.Bands?
+---@field blend beat.Blend?
+---@field arranging number? # The order the audio thread was told of last and has not taken yet
 ---@field startAt number? # Where the current track starts when it next plays: a restored session's place, or a seek made while nothing was loaded
 local Player = {}
 Player.__index = Player
@@ -113,9 +115,25 @@ local function ensurePlayer(self)
 	player.onError = function(err) self.error = tostring(err); self.pending = "error" end
 	if self.device ~= nil then player:setDevice(self.device) end
 	if self.equalizerBands ~= nil then player:setEqualizer(self.equalizerBands) end
+	if self.blend ~= nil and player.setBlend ~= nil then player:setBlend(self.blend) end
+	player.onArranged = function(serial) self:arranged(serial) end
+
 	if self.background then player:setBackground(true, self.backgroundWake) end
 	applyVolume(self)
 	return player
+end
+
+--- Hands the audio thread the songs to come as they are now, so that the one that plays can go over into the next. Until
+--- it says it has them, the queue is put right where the song ends.
+---@param self beat.Player
+local function arrange(self)
+	local backend, queue = self.player, self.queue
+	if not self.loaded or queue == nil or backend == nil or backend.setUpcoming == nil then return end
+	local list = {} ---@type beat.Track[]
+	for at = queue.position + 1, queue.repeatMode == "one" and 0 or #queue.order do
+		list[#list + 1] = queue.tracks[assert(queue.order[at])]
+	end
+	self.arranging = backend:setUpcoming(list)
 end
 
 --- Starts the queue at its current position.
@@ -144,18 +162,18 @@ function Player:reload(isPlaying)
 	-- Repeat-one is the one order treble cannot express: it must have no track after this one, or
 	-- it will move on before the app can ask for the same track again.
 	if queue.repeatMode == "one" then
-		player:enqueue(track.path, track.sampleRate, track.channels, track.duration)
+		player:enqueue(track.path, track.sampleRate, track.channels, track.duration, track)
 	else
 		for at = queue.position, #queue.order do
 			local nextTrack = queue.tracks[queue.order[at]]
 			if nextTrack ~= nil then
-				player:enqueue(nextTrack.path, nextTrack.sampleRate, nextTrack.channels, nextTrack.duration)
+				player:enqueue(nextTrack.path, nextTrack.sampleRate, nextTrack.channels, nextTrack.duration, nextTrack)
 			end
 		end
 	end
 
 	self.loaded = true
-	self.orderDirty = false
+	self.orderDirty, self.arranging = false, nil
 	self.loadedRepeatMode = queue.repeatMode
 	applyVolume(self)
 
@@ -197,6 +215,7 @@ function Player:playNext(tracks)
 	self.queue:add(tracks, true)
 	self.pendingNextAt = self.pendingNextAt or (self.queue.position + 1)
 	queueChanged(self)
+	arrange(self)
 end
 
 --- Adds tracks after everything already queued. With no current track they wait, paused, as
@@ -212,7 +231,7 @@ function Player:addToQueue(tracks)
 	self.queue:add(tracks, false)
 	if self.player ~= nil and self.queue.repeatMode ~= "one" then
 		for _, track in ipairs(tracks) do
-			self.player:enqueue(track.path, track.sampleRate, track.channels, track.duration)
+			self.player:enqueue(track.path, track.sampleRate, track.channels, track.duration, track)
 		end
 	end
 	queueChanged(self)
@@ -441,6 +460,23 @@ function Player:setEqualizer(bands)
 	end
 end
 
+--- The audio thread has the songs to come as the queue had them then, so the next one needs no reload to be the right one.
+---@param serial number
+function Player:arranged(serial)
+	if serial ~= self.arranging then return end
+	local mode = self.queue?.repeatMode or "off"
+	self.arranging, self.orderDirty, self.loadedRepeatMode = nil, false, mode
+	if mode ~= "one" then self.pendingNextAt = nil end
+end
+
+--- How songs follow each other.
+---@param how beat.Blend
+function Player:setBlend(how)
+	self.blend = how
+	local player = self.player
+	if player ~= nil and player.setBlend ~= nil then player:setBlend(how) end
+end
+
 --- The output the next audio player opens. An audio thread that is already playing moves to it
 --- without losing its place, which is what `setDevice` on a running player means.
 ---@param device string?
@@ -503,6 +539,7 @@ function Player:setShuffleMode(mode)
 	if queue.shuffleMode == before then return end
 	queueChanged(self)
 	self.orderDirty = true
+	arrange(self)
 end
 
 ---@param value boolean
@@ -528,6 +565,7 @@ function Player:removeQueued(index)
 	else
 		queueChanged(self)
 		self.orderDirty = true
+		arrange(self)
 	end
 end
 
@@ -566,6 +604,7 @@ function Player:forgetTracks(ids)
 	else
 		queueChanged(self)
 		self.orderDirty = true
+		arrange(self)
 	end
 	return true
 end
@@ -580,15 +619,20 @@ function Player:moveQueued(from, to)
 	if not queue:moveUpcoming(from, to) then return end
 	queueChanged(self)
 	self.orderDirty = true
+	arrange(self)
 end
 
 function Player:cycleRepeat()
-	if self.queue ~= nil then self.queue:cycleRepeat() end
+	if self.queue == nil then return end
+	self.queue:cycleRepeat()
+	if (self.loadedRepeatMode == "one") ~= (self.queue.repeatMode == "one") then arrange(self) end
 end
 
 ---@param mode beat.RepeatMode
 function Player:setRepeat(mode)
-	if self.queue ~= nil then self.queue.repeatMode = mode end
+	if self.queue == nil then return end
+	self.queue.repeatMode = mode
+	if (self.loadedRepeatMode == "one") ~= (mode == "one") then arrange(self) end
 end
 
 ---@return beat.Track?
