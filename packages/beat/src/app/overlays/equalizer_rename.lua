@@ -23,6 +23,9 @@ return nameDialog.overlay({
 	end,
 	---@param state beat.EqualizerRenameState
 	submit = |state| -> { type = "saveEqualizerPresetRename", name = state.name, value = state.draft },
-	---@param state beat.EqualizerRenameState
-	remove = |state| -> { type = "deleteEqualizerPreset", name = state.name }
+	---@param state beat.NameDialogState
+	remove = |state| -> {
+		type = "open", overlay = "confirm_action", title = "Delete “" .. (state --[[@as beat.EqualizerRenameState]]).name .. "”?", lines = { "This cannot be undone." },
+		label = "Delete", sends = { type = "deleteEqualizerPreset", name = (state --[[@as beat.EqualizerRenameState]]).name }
+	}
 })

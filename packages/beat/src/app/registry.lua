@@ -129,6 +129,7 @@ local icon = require("beat-ui.icon")
 ---@field accent_picker beat.AccentPickerState
 ---@field backup_restore beat.BackupRestoreState
 ---@field confirm_leave beat.OverlayState
+---@field confirm_action beat.ConfirmActionState
 ---@field cover_view beat.CoverViewState
 ---@field debug beat.OverlayState
 ---@field equalizer beat.EqualizerOverlayState

@@ -991,20 +991,21 @@ local function setFileDrag(app, dragging)
 	app:refresh()
 end
 
---- Files dropped on the window. A folder builds a library wherever it is dropped, a backup is offered
---- for restoring, and skins are added. Anything else is the page's to take.
+--- Files dropped on the window. Skins are added, as files or as the folder of one, the songs of any other folder can be
+--- copied to the music folder, and a backup is offered for restoring. Anything else is the page's to take.
 ---@param app beat.App
 ---@param paths string[]
 local function dropFiles(app, paths)
+	local hasSkin, music = false, {} ---@type boolean, string[]
 	for _, path in ipairs(paths) do
 		if fs.isdir(path) then
-			app:act({ type = "startScan", root = path })
-			return
-		end
-	end
-	local hasSkin = false
-	for _, path in ipairs(paths) do
-		if fs.isfile(path) and app.services.themeInstall:isSkinFile(path) then
+			if fs.isfile(path .. "/skin.json") then
+				app:act({ type = "themeImport", path = path })
+				hasSkin = true
+			else
+				music[#music + 1] = path
+			end
+		elseif fs.isfile(path) and app.services.themeInstall:isSkinFile(path) then
 			-- Both are a zip. One that is neither is for the backup service to say so.
 			if path:sub(-4):lower() == ".zip" and not require("beat.app.services.appearance.skin_archive").isSkin(path) then
 				app:act({ type = "backupOpen", path = path })
@@ -1014,7 +1015,8 @@ local function dropFiles(app, paths)
 			hasSkin = true
 		end
 	end
-	if hasSkin then return end
+	if #music > 0 then app:act({ type = "copyMusic", folders = music }) end
+	if hasSkin or #music > 0 then return end
 	local page = app.navigator.page
 	local surface = app.registry:page(page.kind)
 	if surface.drop ~= nil and surface.drop(app, page, paths) then return end

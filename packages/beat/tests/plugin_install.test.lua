@@ -367,7 +367,7 @@ end)
 ---@param screen wonderland.Headless
 ---@param kind string
 ---@return { x: number, y: number }?
-local function clickCentre(screen, kind)
+local function clickCentre(screen, kind, overlay)
 	local layout = screen:getPlugin("layout")
 	if type(layout) ~= "table" or type(layout.contexts) ~= "table" then return nil end
 	---@type wonderland.plugin.Layout.Context?
@@ -385,7 +385,7 @@ local function clickCentre(screen, kind)
 		local element = elements.pointers[node.element]
 		if element ~= nil and element.onclick ~= 0 then
 			local message = elements.messages[element.onclick]
-			if type(message) == "table" and message.type == kind then
+			if type(message) == "table" and message.type == kind and (overlay == nil or message.overlay == overlay) then
 				found = { x = x + node.width / 2, y = y + node.height / 2 }
 				return
 			end
@@ -473,8 +473,15 @@ test.skipIf(not canRender)("installs from the Install button and removes from Re
 
 	App.navigator.page = App.navigator:pageFor({ kind = "settings", section = "plugins" })
 	screen:draw()
-	local remove = assert(clickCentre(screen, "pluginRemove"), "the installed plugin has a Remove button")
+	local remove = assert(clickCentre(screen, "open", "confirm_action"), "the installed plugin has a Remove button")
 	screen:click(remove.x, remove.y)
+	files.drain()
+	test.truthy(fs.isfile(target), "nothing is deleted before the answer")
+	App.services.motion.clock.values["overlay.confirm_action"] = nil
+	App.services.motion.clock:set("overlay.confirm_action", 1)
+	screen:draw()
+	local yes = assert(clickCentre(screen, "confirmAction"), "it asks first")
+	screen:click(yes.x, yes.y)
 	files.drain()
 	test.falsy(fs.isfile(target), "the clicked Remove button deleted the bundle")
 	test.equal(entryAt(target), nil, "and the rebuilt app no longer lists it")

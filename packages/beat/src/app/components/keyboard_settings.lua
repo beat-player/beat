@@ -12,8 +12,12 @@ local keyboardSettings = {}
 
 local TEMPLATE, ROW, KEY, GAP, HEADING = 40, 40, 28, 8, 40
 local WAITING = "Press a key…"
----@type beat.KeyResetMessage
-local RESET_ALL = { type = "keyReset" }
+---@type beat.OpenMessage
+local RESET_ALL = {
+	type = "open", overlay = "confirm_action", title = "Reset all shortcuts?",
+	lines = { "Every shortcut you changed goes back to how it was. This cannot be undone." },
+	label = "Reset", sends = { type = "keyReset" }
+}
 ---@type beat.KeyWaitMessage
 local NO_WAIT = { type = "keyWait" }
 

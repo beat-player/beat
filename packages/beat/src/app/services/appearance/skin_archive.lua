@@ -324,6 +324,38 @@ function skinArchive.unpack(from, folder, name)
 	return skinArchive.place(entries, folder, name)
 end
 
+--- Copies a skin into the skins folder from a folder of its own, which is what a zip of one is made of.
+---@param from string
+---@param folder string
+---@param name string # What its file would be called, without `.json`
+---@return string? file # The name of the skin's file
+---@return string? err
+---@return boolean? isKnown # It was there
+function skinArchive.take(from, folder, name)
+	local entries, count, total = {}, 0, 0 ---@type table<string, { content: string? }>, number, number
+	---@param under string
+	---@param depth number
+	local function read(under, depth)
+		local there = depth <= 4 and count <= MOST_FILES and fs.readdir(path.join(from, under)) or nil
+		if there == nil then return end
+		for entry in there do
+			local own, kind = under .. entry.name, entry.type
+			local place = path.join(from, own)
+			if kind == "unknown" then kind = fs.stat(place)?.type or kind end
+			if kind == "dir" then
+				read(own .. "/", depth + 1)
+			elseif kind == "file" and (own == MANIFEST or isKnownKind(own)) then
+				count, total = count + 1, total + (fs.stat(place)?.size or 0)
+				if count > MOST_FILES or total > MOST_UNPACKED then return end
+				entries[own] = { content = fs.read(place) }
+			end
+		end
+	end
+	read("", 1)
+	if count > MOST_FILES or total > MOST_UNPACKED then return nil, "That skin is too large" end
+	return skinArchive.place(entries, folder, name)
+end
+
 --- Puts a skin into the skins folder, from what is in its file.
 ---@param entries table<string, { content: string? }>
 ---@param folder string

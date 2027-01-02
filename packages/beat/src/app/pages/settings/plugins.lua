@@ -326,7 +326,11 @@ local function installedRow(app, ctx, entry, width)
 			{
 				label = "Remove",
 				variant = "quiet",
-				onClick = { type = "pluginRemove", file = file },
+				onClick = {
+					type = "open", overlay = "confirm_action", title = "Remove " .. nameOf(app, entry) .. "?",
+					lines = { "Its file, " .. file .. ", is deleted from your plugins folder. This cannot be undone." },
+					label = "Remove", sends = { type = "pluginRemove", file = file }
+				},
 				height = theme:px(32),
 				width = buttonWidth
 			}

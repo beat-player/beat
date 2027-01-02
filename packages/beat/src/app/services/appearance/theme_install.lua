@@ -145,9 +145,14 @@ function ThemeInstall:unpack(from, file, temporary)
 		self.worker = { isPacking = false, temporary = temporary, handle = format.open(file, folder, name) }
 		return
 	end
+	local isFolder = fs.isdir(file)
 	self.worker = {
 		isPacking = false, temporary = temporary,
-		handle = threading.spawn(function() return require("beat.app.services.appearance.skin_archive").unpack(file, folder, name) end)
+		handle = threading.spawn(function() 
+			local archive = require("beat.app.services.appearance.skin_archive")
+			if isFolder then return archive.take(file, folder, name) end
+			return archive.unpack(file, folder, name)
+		end)
 	}
 end
 
@@ -212,8 +217,12 @@ function ThemeInstall:install(url)
 	})
 end
 
----@param file string
+---@param file string # Or a folder with a `skin.json`
 function ThemeInstall:importFile(file)
+	if fs.isdir(file) then
+		if self.worker ~= nil then self.waiting[#self.waiting + 1] = file else self:unpack(file, file) end
+		return
+	end
 	local bytes = fs.read(file)
 	if bytes == nil then
 		self.toasts:show("Couldn't read " .. path.basename(file), "error")

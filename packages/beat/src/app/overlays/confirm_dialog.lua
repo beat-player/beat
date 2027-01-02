@@ -10,6 +10,7 @@ local dialog = require("beat.app.components.dialog")
 ---@field confirmLabel string? # Default "Delete"
 ---@field cancelLabel string? # Default "Cancel"
 ---@field tone ("danger"|"primary")? # Of the button that goes ahead; default danger
+---@field z number? # Above a dialog that opened it
 ---@field new fun(app: beat.App, params: beat.OverlayParams): beat.OverlayState?
 --- Adds what the dialog says and answers its title; nil when what it asks about is gone.
 ---@field describe fun(app: beat.App, state: any, body: beat.components.Dialog): string?
@@ -46,12 +47,14 @@ function confirmDialog.overlay(spec)
 		local title = spec.describe(app, overlay.state, body)
 		if title == nil then return nil end
 		local ctx = app:ui(window)
+		local own = overlay.state --[[@as { label: string?, tone: ("danger"|"primary")? }]]
 		return body:view({
 			title = title,
 			dismiss = spec.cancel,
+			z = spec.z,
 			actions = {
 				dialog.button(app, ctx, cancelLabel, spec.cancel),
-				dialog.button(app, ctx, confirmLabel, spec.confirm, tone)
+				dialog.button(app, ctx, own.label or confirmLabel, spec.confirm, own.tone or tone)
 			}
 		})
 	end

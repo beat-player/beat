@@ -17,6 +17,11 @@
 ---@field name string?
 ---@field playlistId number?
 ---@field smart boolean?
+---@field title string? # What `confirm_action` asks
+---@field lines string[]?
+---@field label string?
+---@field tone ("danger"|"primary")?
+---@field sends table?
 ---@field x number?
 ---@field y number?
 ---@class beat.DismissMessage: beat.MessageFields
@@ -31,6 +36,10 @@
 ---@field const type "escape"
 ---@class beat.SystemBackMessage: beat.MessageFields
 ---@field const type "systemBack"
+---@class beat.ConfirmActionMessage: beat.MessageFields
+---@field const type "confirmAction"
+---@class beat.CancelActionMessage: beat.MessageFields
+---@field const type "cancelAction"
 ---@class beat.ConfirmLeaveMessage: beat.MessageFields
 ---@field const type "confirmLeave"
 ---@class beat.CancelLeaveMessage: beat.MessageFields
@@ -423,6 +432,11 @@
 ---@class beat.StartScanMessage: beat.MessageFields
 ---@field const type "startScan"
 ---@field root string
+---@field isSure boolean? # Somebody was asked whether the library that is there may go
+---@class beat.CopyMusicMessage: beat.MessageFields
+---@field const type "copyMusic"
+---@field folders string[]
+---@field isSure boolean? # Somebody was asked
 ---@class beat.RescanMessage: beat.MessageFields
 ---@field const type "rescan"
 ---@class beat.ChooseFolderMessage: beat.MessageFields
@@ -741,6 +755,8 @@
 --- | beat.SystemBackMessage
 --- | beat.ConfirmLeaveMessage
 --- | beat.CancelLeaveMessage
+--- | beat.ConfirmActionMessage
+--- | beat.CancelActionMessage
 --- | beat.CopyCrashMessage
 --- | beat.LeaveMessage
 --- | beat.ResetMessage
@@ -855,6 +871,7 @@
 --- | beat.OpenURLMessage
 --- | beat.OpenPluginsFolderMessage
 --- | beat.StartScanMessage
+--- | beat.CopyMusicMessage
 --- | beat.RescanMessage
 --- | beat.ChooseFolderMessage
 --- | beat.CancelScanMessage

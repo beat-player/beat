@@ -7,6 +7,10 @@ local Picker = require("beat.app.services.system.picker")
 -- that only browses the cached library never needs it.
 local function scanJob() return require("beat.app.services.scan.job") end
 local path = require("path")
+local fs = require("fs")
+local threading = require("threading")
+local format = require("beat.app.components.helpers.format")
+local copy = require("beat.music.copy")
 local rows = require("beat.app.services.library.rows")
 local time = require("wonderland.time")
 local Log = require("beat.log")
@@ -43,7 +47,18 @@ local PICK_INTERVAL = 0.25
 ---@field skipped number
 ---@field at number
 
+-- How often a thread that looks through dropped folders, or copies them, is asked whether it is done.
+local COPY_INTERVAL = 0.1
+
+---@class beat.MusicCopy # Folders on their way into the music folder
+---@field folders string[]
+---@field counting threading.Handle<number>?
+---@field copying threading.Handle<beat.MusicCopyResult>?
+---@field stop threading.Channel<boolean>?
+
 ---@class beat.ScanService: beat.Service
+---@field copies beat.MusicCopy?
+---@field arrived string[] # Folders that were copied, and aren't read yet
 ---@field on table<string, fun(self: beat.ServiceInstance, message: beat.Message): unknown>?
 ---@field job beat.ScanJob? # The job reading the folder, while there is one
 ---@field addJob beat.ScanJob? # The job reading one folder into the existing library, while there is one
@@ -97,6 +112,7 @@ function Scan.new(deps)
 			pick = nil,
 			pickRequest = nil,
 			pickQueue = {},
+			arrived = {},
 			islandOpen = true,
 			summary = nil,
 			skipped = 0,
@@ -179,6 +195,91 @@ function Scan:resume(granted)
 		return
 	end
 	self:start(root)
+end
+
+--- Asks before a library goes for another folder's. Nothing is asked when there is none, or for the folder it is from.
+---@param root string
+function Scan:choose(root)
+	local library, known = self.library.current, self.settings.values.root
+	local isEmpty = library ~= nil and #library.tracks == 0 or library == nil and not self.library.loading
+	if known == nil or isEmpty or copy.isUnder(root, known) and copy.isUnder(known, root) then return self:start(root) end
+	local songs = library ~= nil and " with " .. format.count(#library.tracks, "song") or ""
+	self.emit({
+		type = "open", overlay = "confirm_action", title = "Change your music folder?",
+		lines = {
+			"Now: " .. platform.folderName(known) .. songs, "New: " .. platform.folderName(root),
+			"The library is made again from the new folder, and what is playing stops. No files are deleted or moved."
+		},
+		label = "Change folder", sends = { type = "startScan", root = root, isSure = true }
+	})
+end
+
+--- Folders of music that were dropped: their songs can be copied to the music folder, which itself stays what it is.
+---@param folders string[]
+---@param isSure boolean?
+function Scan:copyMusic(folders, isSure)
+	local root = self.settings.values.root
+	if root == nil then
+		if folders[1] ~= nil then self:start(folders[1]) end
+		return
+	end
+	if self.copies ~= nil then return self.toasts:show("Wait until the last folder is copied", "error") end
+	if not platform.changesMusic() then return self.toasts:show("beat can't copy music in a browser", "error") end
+	if not fs.isdir(root) then return self.toasts:show("Your music folder isn't there right now", "error") end
+	for _, folder in ipairs(folders) do
+		if copy.isUnder(folder, root) then return self.toasts:show("That is in your music folder already. Rescan to see what is new in it.") end
+		if copy.isUnder(root, folder) then return self.toasts:show("Your music folder is in that folder, so it can't be copied there", "error") end
+	end
+	if not isSure then
+		self.copies = { folders = folders, counting = threading.spawn(function() return require("beat.music.copy").count(folders) end) }
+		return
+	end
+	local stop = threading.channel() --[[@as threading.Channel<boolean>]]
+	self.copies = {
+		folders = folders, stop = stop,
+		copying = threading.spawn(function(ending) return require("beat.music.copy").run(folders, root, ending) end, stop)
+	}
+	self.toasts:show("Copying to your music folder")
+end
+
+--- What the thread on dropped folders came to.
+---@param copies beat.MusicCopy
+---@return boolean changed
+function Scan:followCopies(copies)
+	local counting, copying = copies.counting, copies.copying
+	if counting ~= nil then
+		if not counting:done() then return false end
+		self.copies = nil
+		local ok, songs = pcall(counting.join, counting)
+		if not ok or songs == 0 then
+			self.toasts:show("There is no music in there, and no skin", "error")
+			return true
+		end
+		local first = assert(copies.folders[1])
+		self.emit({
+			type = "open", overlay = "confirm_action",
+			title = "Copy " .. format.count(songs --[[@as number]], "song") .. " to your music folder?",
+			lines = {
+				"From: " .. (#copies.folders == 1 and first or format.count(#copies.folders, "folder")),
+				"To: " .. platform.folderName(assert(self.settings.values.root)),
+				"The originals stay where they are, and nothing in your music folder is changed."
+			},
+			label = "Copy", tone = "primary", sends = { type = "copyMusic", folders = copies.folders, isSure = true }
+		})
+	elseif copying ~= nil then
+		if not copying:done() then return false end
+		self.copies = nil
+		local ok, result = pcall(copying.join, copying)
+		if not ok then
+			Log.write("error", "music could not be copied: " .. tostring(result))
+			self.toasts:show("Couldn't copy the music", "error")
+			return true
+		end
+		---@cast result beat.MusicCopyResult
+		if result.failed > 0 then self.toasts:show("Couldn't copy " .. format.count(result.failed, "song"), "error") end
+		for _, folder in ipairs(result.folders) do self.arrived[#self.arrived + 1] = folder end
+	end
+	return true
 end
 
 --- A new library for a root. What was playing is from the old one, so it stops; every cover on
@@ -453,7 +554,7 @@ Scan.on = {
 	startScan = function(self, message)
 		if not isScanService(self) then return end
 		if message.type ~= "startScan" then return end
-		self:start(message.root)
+		if message.isSure then self:start(message.root) else self:choose(message.root) end
 	end,
 
 	--- A manual rescan of the root already chosen. A launch with no root has nothing to rescan.
@@ -469,6 +570,14 @@ Scan.on = {
 		elseif root ~= nil then
 			self:start(root)
 		end
+	end,
+
+	---@param self beat.ServiceInstance
+	---@param message beat.AnyMessage
+	copyMusic = function(self, message)
+		if not isScanService(self) then return end
+		if message.type ~= "copyMusic" then return end
+		self:copyMusic(message.folders, message.isSure)
 	end,
 
 	---@param self beat.ServiceInstance
@@ -596,7 +705,7 @@ function Scan:step(now)
 				-- Everything is there already, and a scan would take the song away that waits to go on.
 				self.toasts:show("Your music is ready to play")
 			else
-				self:start(chosen)
+				self:choose(chosen)
 			end
 			self.isFolderGone = nil
 			self:nextPick()
@@ -623,6 +732,14 @@ function Scan:step(now)
 			changed = true
 			urgent = true
 		end
+	end
+
+	local copies = self.copies
+	if copies ~= nil and self:followCopies(copies) then changed, urgent = true, true end
+	-- One after the other, and not into a library that is being made.
+	if #self.arrived > 0 and self.job == nil and self.addJob == nil and self.saving == nil then
+		self:addFolder(assert(table.remove(self.arrived, 1)))
+		changed = true
 	end
 
 	local job = self.job
@@ -716,6 +833,7 @@ function Scan:step(now)
 	if self.job == nil and self.addJob == nil and self.pick == nil then
 		self.reportedAt = nil
 		if self.awaitingAccess == true then return urgent or changed, ACCESS_INTERVAL end
+		if self.copies ~= nil or #self.arrived > 0 then return urgent or changed, COPY_INTERVAL end
 		return urgent or changed, false
 	end
 
@@ -745,6 +863,14 @@ function Scan:close()
 	if self.addJob ~= nil then
 		self.addJob:cancel()
 		self.addJob = nil
+	end
+	local copies = self.copies
+	self.copies = nil
+	if copies ~= nil then
+		-- What was copied stays. The thread ends after the file it is at.
+		if copies.stop ~= nil then copies.stop:push(true) end
+		local thread = copies.copying or copies.counting
+		if thread ~= nil then pcall(function() thread:join() end) end
 	end
 	-- The library's own close finishes a save still running; this scan only stops waiting for it.
 	self.saving = nil

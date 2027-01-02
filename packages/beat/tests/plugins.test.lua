@@ -569,7 +569,7 @@ local function hasClick(screen, kind, file)
 		local element = elements.pointers[node.element]
 		if element ~= nil and element.onclick ~= 0 then
 			local message = elements.messages[element.onclick]
-			if type(message) == "table" and message.type == kind and (file == nil or message.file == file) then
+			if type(message) == "table" and (message.sends or message).type == kind and (file == nil or (message.sends or message).file == file) then
 				found = true
 				return
 			end
