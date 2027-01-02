@@ -67,6 +67,7 @@ test.it("cuts every part from its place, and beat reads what comes of it", funct
 	test.equal(made.problem, nil)
 	test.equal(made.images?.sliderThumb?.file, "Test/thumb.png")
 	test.equal(made.palette.bg, "#000000")
+	test.equal(made.scrollText, true, "a title too long for its place moves, as it did there")
 	test.equal(made.accent, "#ffffff")
 	local place = root .. "/themes/Test/"
 	test.equal(pixel(fs.read(place .. "play.png"), 10, 10), "200 20 0")

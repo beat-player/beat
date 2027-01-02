@@ -744,6 +744,7 @@ local DIGITS = "0123456789:-"
 ---@field look beat.ui.Picture
 ---@field gap number # Between two numbers, and not beside what is between those
 ---@field isEnd boolean # Up to the right of its place
+---@field offset number? # How far along it is, where it doesn't fit and moves
 ---@field draw fun(canvas: wonderland.Canvas)
 
 ---@param look beat.ui.Picture
@@ -802,14 +803,22 @@ local function drawnLetters(look, isEnd)
 	made.draw = function(canvas)
 		local own, high = look.width / COLUMNS, look.height / 3
 		local wide, tall = math.floor(own * look.scale + 0.5), math.floor(high * look.scale + 0.5)
-		local said = made.said
-		local count = math.min(#said, math.floor(canvas.width / wide))
-		local x, y = made.isEnd and canvas.width - count * wide or 0, math.floor((canvas.height - tall) / 2)
-		for at = 1, count do
+		local said, offset = made.said, made.offset
+		local y = math.floor((canvas.height - tall) / 2)
+		local first, last, x = 1, math.min(#said, math.floor(canvas.width / wide)), 0
+		if offset ~= nil then
+			first = math.floor(offset / wide) + 1
+			last, x = math.min(#said, math.ceil((offset + canvas.width) / wide)), (first - 1) * wide - offset
+		elseif made.isEnd then
+			x = canvas.width - last * wide
+		end
+		for at = first, last do
 			local index = LETTER_AT[assert(said:byte(at))]
 			if index ~= nil then
 				local column, line = index % COLUMNS, math.floor(index / COLUMNS)
-				picture.part(canvas, look, column * own, line * high, (column + 1) * own, (line + 1) * high, x, y, wide, tall)
+				-- Of one that moves in or out at a side, only what is inside is drawn.
+				local left, right = math.max(0, -x), math.max(0, x + wide - canvas.width)
+				picture.part(canvas, look, (column + left / wide) * own, line * high, (column + 1 - right / wide) * own, (line + 1) * high, x + left, y, wide - left - right, tall)
 			end
 			x = x + wide
 		end
@@ -841,6 +850,9 @@ local function words(at)
 			styles.digits[at] = kept
 		end
 		kept.said = said
+		local offset = longText.offset(app, said, #said * math.floor(letters.width / COLUMNS * letters.scale + 0.5) - place.width)
+		-- In whole pixels of the letters, which are large ones in a skin of twice the size.
+		kept.offset = offset ~= nil and math.floor(offset / letters.scale) * letters.scale or nil
 		return div():style(assert(styles.boxes[at])):canvas(kept.draw)
 	end
 	local short = styles.shortInks[at]

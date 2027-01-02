@@ -552,7 +552,7 @@ function convert.skin(files, title, style)
 		corners = 0.4,
 		panels = { edge = "raised", gap = 6 },
 		buttons = { edge = "raised" }, play = { edge = "raised" }, menus = { edge = "raised" }, dialogs = { edge = "raised" },
-		scrollbars = { width = 14, arrows = true },
+		scrollbars = { width = 14, arrows = true }, scrollText = true,
 		controls = { edge = "sunken" }, fields = { edge = "sunken", corners = "square" }, cards = { edge = "sunken" },
 		colors = {
 			accent = hex(current), playing = hex(readable(said.current or WHITE, ground, 1.4)), bg = hex(ground), text = hex(ink),

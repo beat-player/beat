@@ -97,6 +97,26 @@ local function wholeOf(style)
 	return made
 end
 
+--- How far along a line is that is wider than its room, for one that is drawn in some way of its own.
+---@param app beat.App
+---@param value string
+---@param over number # How much of it doesn't fit
+---@return number? offset # None where such lines stay as they are
+function LongText.offset(app, value, over)
+	local self = app.services.longText
+	if over <= 0 or self == nil or not self:isOn() then return nil end
+	local now = time.now()
+	local name = self.names[value]
+	if name == nil or math.abs(name.over - over) > 1 then
+		if name == nil then self.count += 1 end
+		name = { start = now, over = over, seen = now, offset = 0 }
+		self.names[value] = name
+		app:wake()
+	end
+	name.seen = now
+	return name.offset
+end
+
 --- A line in the room there is for it: cut off at its end, or moving.
 ---@param app beat.App
 ---@param value string
@@ -109,25 +129,16 @@ function LongText.view(app, value, style, width, hover)
 	local theme = app.services.appearance.theme
 	if theme.scrollText and self ~= nil and self:isOn() then
 		local free = wholeOf(style)
-		local over = math.ceil((measure.width(app, value, free) or 0) - width)
-		if over > 0 then
-			local now = time.now()
-			local name = self.names[value]
-			if name == nil or math.abs(name.over - over) > 1 then
-				if name == nil then self.count += 1 end
-				name = { start = now, over = over, seen = now, offset = 0 }
-				self.names[value] = name
-				app:wake()
-			end
-			name.seen = now
-			local box, way = boxes[width], moved[name.offset]
+		local offset = LongText.offset(app, value, math.ceil((measure.width(app, value, free) or 0) - width))
+		if offset ~= nil then
+			local box, way = boxes[width], moved[offset]
 			if box == nil then
 				box = sty():w(width)
 				boxes[width] = box
 			end
 			if way == nil then
-				way = sty():offset(-name.offset, 0)
-				moved[name.offset] = way
+				way = sty():offset(-offset, 0)
+				moved[offset] = way
 			end
 			local line = text(value):style(free)
 			if hover ~= nil then line:hover(wholeOf(hover)) end
