@@ -624,6 +624,7 @@ end
 ---@class beat.pages.SettingsState: beat.ThemesState, beat.PluginsState
 ---@field section string?
 ---@field query string?
+---@field navShown string? # Which section the list of them was last brought to
 
 --- A section of beat's own: rows, or a part that is a page of its own.
 ---@class beat.pages.SettingsOwnSection: beat.pages.SettingsSection
@@ -1051,10 +1052,23 @@ function settings.view(app, page, window)
 	if isBeside then
 		navBuild = { ctx = ctx, theme = theme, list = list, shown = state.query == nil and section ~= nil and section.id or nil }
 		local nav = wonderland.memo("settings.nav", versionOf(app, window, navBuild.shown), buildNav)
-		local offset, tall = app.services.scroll:offset(app.navigator:key()), sections.navHeight(theme, list)
-		-- One that is taller than the window goes along until its end is seen, and stays from there.
-		local hidden = math.max(0, tall + theme:space(20) * 2 - metrics.viewportHeight(app, window.width, window.height))
-		part, partHeight = sections.beside(theme, nav, tall, part, partHeight, offset - top - hidden, width)
+		local scroll, tall = app.services.scroll, sections.navHeight(theme, list)
+		local offset, key = scroll:offset(app.navigator:key()), sections.NAV_SCROLL
+		-- All there is from where the list is to the end of the window, which is more once the title is out of sight.
+		local room = math.max(theme:px(120), metrics.viewportHeight(app, window.width, window.height) - theme:space(20) - metrics.pageEnd(theme) - math.max(0, math.floor(top - offset)))
+		local most = math.max(0, tall - room)
+		scroll:setLimit(key, most)
+		if state.navShown ~= navBuild.shown then
+			-- One that was come to another way may be out of sight in it.
+			state.navShown = navBuild.shown
+			local at, high = sections.navPlace(theme, list, navBuild.shown)
+			local from = scroll:offset(key)
+			if at ~= nil and (at < from or at + high > from + room) then
+				scroll:reset(key)
+				scroll.offsets[key] = math.max(0, math.min(most, at - math.floor((room - high) / 2)))
+			end
+		end
+		part, partHeight = sections.beside(theme, nav, tall, room, math.min(scroll:offset(key), most), part, partHeight, offset - top, width)
 	end
 
 	local height = top + partHeight

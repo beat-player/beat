@@ -93,6 +93,56 @@ test.skipIf(not canRender)("settings: each section is all there at every size, a
 	end
 end)
 
+test.skipIf(not canRender)("settings: the list of sections stays in sight, and is scrolled by itself where it is too long", function()
+	local WAY = "^id=(%S+);type=settingsSection$"
+	for _, size in ipairs({ { 1280, 520 }, { 1280, 1000 } }) do
+		withSettings(size, function(screen)
+			local scroll = App.services.scroll
+			---@return table<string, number>
+			local function seen()
+				screen.headless:draw()
+				screen.headless:draw()
+				App.keyNav.scanned = nil
+				local found = {} ---@type table<string, number>
+				for _, target in ipairs(assert(App.keyNav:scan()).targets) do
+					local id = target.mark:match(WAY)
+					if id ~= nil and target.isSeen then found[id] = target.y end
+				end
+				return found
+			end
+			local isLong = size[2] < 600
+			local before = seen()
+			test.truthy(before.appearance)
+			test.equal((scroll:limit("settings.nav") or 0) > 0, isLong)
+			-- However far down the page is, the first of them is there, and where it was but for the title.
+			for _, to in ipairs({ 300, 100000 }) do
+				App:act({ type = "scroll", key = "settings", to = to })
+				local now = seen()
+				test.truthy(now.appearance and now.appearance > 64 and now.appearance <= before.appearance, "the first is in sight at " .. to)
+			end
+			test.truthy(scroll:offset("settings") > 300)
+			-- The list goes by itself and the page stays.
+			if isLong then
+				local page = scroll:offset("settings")
+				App:act({ type = "scroll", key = "settings.nav", to = 100000 })
+				local now = seen()
+				test.truthy(now["plugin:tester"], "the last can be come to")
+				test.equal(now.appearance, nil)
+				test.equal(scroll:offset("settings"), page)
+			end
+			-- Another section begins at its top, with the list as it was.
+			local list = scroll:offset("settings.nav")
+			App:act({ type = "settingsSection", id = "plugin:tester" })
+			test.truthy(seen()["plugin:tester"])
+			test.equal(scroll:offset("settings"), 0)
+			if isLong then test.truthy(scroll:offset("settings.nav") >= list - 1) end
+			-- And one that was come to another way is in sight in the list.
+			App:act({ type = "settingsSection", id = "appearance" })
+			test.truthy(seen().appearance)
+		end)
+	end
+end)
+
 test.skipIf(not canRender)("settings: the field at the top looks through them, and Esc is done with that", function()
 	withSettings({ 1280, 800 }, function(screen)
 		App:act({ type = "openSearch" })
@@ -175,7 +225,7 @@ test.skipIf(not canRender)("settings: the pointer can move right after a picture
 	end)
 end)
 
-test.skipIf(not canRender)("settings: every section is as wide, and the wheel over the list of them scrolls the page", function()
+test.skipIf(not canRender)("settings: every section is as wide, and the list of them stays where it is while the page moves", function()
 	withSettings({ 1500, 560 }, function(screen)
 		local key, scroll = App.navigator:key(), App.services.scroll
 		---@return number left
@@ -201,10 +251,12 @@ test.skipIf(not canRender)("settings: every section is as wide, and the wheel ov
 		end
 		App:act({ type = "settingsSection", id = "plugin:keyboard" })
 		screen.headless:draw()
-		screen.headless:event({ name = "mouseMove", window = screen.headless.window, x = first + 40, y = 400 })
-		local message = screen.headless:event({ name = "mouseScroll", window = screen.headless.window, dx = 0, dy = 3 })
-		test.equal(type(message) == "table" and message.type, "scroll")
-		-- The end of the list comes into view long before the end of the page does.
+		-- The wheel is the list's over the list, where that is longer than there is room for, and the page's beside it.
+		for x, wanted in pairs({ [first + 40] = "settings.nav", [first + 500] = key }) do
+			screen.headless:event({ name = "mouseMove", window = screen.headless.window, x = x, y = 400 })
+			local message = screen.headless:event({ name = "mouseScroll", window = screen.headless.window, dx = 0, dy = 3 })
+			test.equal(type(message) == "table" and message.key, wanted)
+		end
 		App:act({ type = "scroll", key = key, to = assert(scroll:limit(key)) / 2 })
 		screen.headless:draw()
 		local _, bottom = last()

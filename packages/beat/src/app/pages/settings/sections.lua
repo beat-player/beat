@@ -4,6 +4,7 @@ local wonderland = require("wonderland")
 local ui = require("beat-ui")
 local settingsList = require("beat.app.components.settings_list")
 local styles = require("beat.app.components.helpers.styles")
+local scrollBar = require("beat.app.components.helpers.scroll_bar")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 
@@ -144,29 +145,63 @@ function sections.nav(ctx, theme, list, shown)
 	return nav
 end
 
---- The section beside the list of them, which stays where it is seen however far the section is scrolled.
+--- Where a section is in the list of them.
+---@param theme beat.Theme
+---@param list beat.pages.SettingsSection[]
+---@param id string?
+---@return number? top
+---@return number height
+function sections.navPlace(theme, list, id)
+	local top, isUnder, tall = 0, false, theme:px(NAV_ROW)
+	for _, section in ipairs(list) do
+		if section.isPlugin and not isUnder then isUnder, top = true, top + theme:px(NAV_SPACE) end
+		if section.id == id then return top, tall end
+		top = top + tall + theme:px(2)
+	end
+	return nil, tall
+end
+
+-- What the list is scrolled by, which is not the page.
+sections.NAV_SCROLL = "settings.nav"
+
+---@param by number?
+---@param to number?
+---@return beat.ScrollMessage
+local function scrolled(by, to) return { type = "scroll", key = sections.NAV_SCROLL, by = by, to = to } end
+
+--- The section beside the list of them, which stays where it is seen however far the section is scrolled. One that is
+--- taller than there is room for is scrolled by itself.
 ---@param theme beat.Theme
 ---@param nav wonderland.Element
 ---@param navHeight number
+---@param room number # How much of the window the list can have
+---@param offset number # How far that is scrolled
 ---@param part wonderland.Element
 ---@param partHeight number
 ---@param shift number # How far down the list is moved
 ---@param width number
 ---@return wonderland.Element
 ---@return number height
-function sections.beside(theme, nav, navHeight, part, partHeight, shift, width)
-	local height = math.max(navHeight, partHeight)
-	shift = math.floor(math.max(0, math.min(height - navHeight, shift)))
+function sections.beside(theme, nav, navHeight, room, offset, part, partHeight, shift, width)
+	local seen, gap, wide = math.min(navHeight, room), theme:px(NAV_GAP), theme:px(NAV_WIDTH)
+	local height = math.max(seen, partHeight)
+	shift = math.floor(math.max(0, math.min(height - seen, shift)))
+	if seen < navHeight then
+		-- Its bar is in what is between the two. Without one it is no box that scrolls, and the wheel over it is the page's.
+		local bar = scrollBar.width(theme, 6) + theme:px(4)
+		gap, wide = math.max(0, gap - bar), wide + bar
+		nav = scrollBar.draw(theme, div():style(scrollBar.style(theme, sty():column():w(wide):h(seen), 6, 28)):scroll(offset):onScroll(scrolled)):children(nav)
+	end
 	-- It is moved by steps and what is left of one, in two boxes, so that a scroll makes a few styles and not one for each
-	-- pixel. A box that scrolls would do it too, but it would take the wheel from the page.
+	-- pixel.
 	---@param by number
 	local function moved(by)
-		local kept = styles.of(theme, "settingsNavMoved", by) --[[@as { style: wonderland.StyleBuilder? }]]
-		kept.style = kept.style or sty():column():w(theme:px(NAV_WIDTH)):pad(by, 0, 0, 0)
+		local kept = styles.of(theme, seen < navHeight and "settingsNavMovedLong" or "settingsNavMoved", by) --[[@as { style: wonderland.StyleBuilder? }]]
+		kept.style = kept.style or sty():column():w(wide):pad(by, 0, 0, 0)
 		return div():style(assert(kept.style))
 	end
 	local rest = shift % STEP
-	return div():style(sty():row():w(width):h(height):gap(theme:px(NAV_GAP))):children(moved(shift - rest):children(moved(rest):children(nav)), part), height
+	return div():style(sty():row():w(width):h(height):gap(gap)):children(moved(shift - rest):children(moved(rest):children(nav)), part), height
 end
 
 ---@param theme beat.Theme
