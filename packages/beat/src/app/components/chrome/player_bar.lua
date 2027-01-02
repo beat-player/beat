@@ -585,6 +585,8 @@ local CLICKS = {
 	home = { type = "navigate", page = { kind = "home" } }, playlists = { type = "navigate", page = { kind = "playlists" } }
 }
 -- What those show that are not called what their icon is.
+-- These have no icon: the full player draws them, which is read when it is first needed.
+local DRAWN = { more = true, equalizer = true, equalizerPower = true } ---@type table<string, true?>
 local ICONS = { equalizerPower = "equalizer", stop = "close", player = "chevronUp", minimize = "chevronDown", maximize = "chevronUp", folder = "add", clear = "delete" } ---@type table<string, string?>
 
 ---@param styles beat.components.chrome.PlayerBarStyles
@@ -667,6 +669,7 @@ local function controls(at)
 			local isOn = name == "repeat" and desktopBuild.repeatMode ~= "off" or name == "equalizerPower" and app.services.equalizer:isOn()
 			local icon = name == "play" and (desktopBuild.playing and "pause" or "play")
 				or name == "repeat" and desktopBuild.repeatMode == "one" and "repeatOne" or ICONS[name] or name
+			if DRAWN[name] and marks[name] == nil then require("beat.app.overlays.now_playing") end
 			local mark = marks[name]
 			button = ui.iconButton(ctx, {
 				name = icon,

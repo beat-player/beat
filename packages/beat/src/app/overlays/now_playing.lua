@@ -895,10 +895,16 @@ function nowPlaying.places(app, window, layout, isArranged)
 end
 
 playerBar.marks("more", function(app, _, size) return div():style(sty():size(size, size)):canvas(moreDraw(size, app.services.appearance.theme:color("muted"))) end)
-playerBar.marks("equalizer", function(app, _, size)
+---@param app beat.App
+---@param size number
+---@param token string
+---@return wonderland.Element
+local function equalizerMark(app, size, token)
 	local inner = math.max(12, math.floor(size * 0.72 + 0.5))
-	return div():style(sty():size(inner, inner)):canvas(equalizerDraw(inner, app.services.appearance.theme:color("muted")))
-end)
+	return div():style(sty():size(inner, inner)):canvas(equalizerDraw(inner, app.services.appearance.theme:color(token)))
+end
+playerBar.marks("equalizer", |app, _, size| -> equalizerMark(app, size, "muted"))
+playerBar.marks("equalizerPower", |app, _, size| -> equalizerMark(app, size, app.services.equalizer:isOn() and "accent" or "muted"))
 playerBar.draws("rating", function(app, ctx, place)
 	local track = app.services.playback:current()
 	if track == nil or not app.registry:hasPlugin("ratings") then return nil end
