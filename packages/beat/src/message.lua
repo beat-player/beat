@@ -437,6 +437,9 @@
 ---@field const type "copyMusic"
 ---@field folders string[]
 ---@field isSure boolean? # Somebody was asked
+---@class beat.LibraryLetterMessage: beat.MessageFields
+---@field const type "libraryLetter"
+---@field letter string
 ---@class beat.RescanMessage: beat.MessageFields
 ---@field const type "rescan"
 ---@class beat.ChooseFolderMessage: beat.MessageFields
@@ -873,6 +876,7 @@
 --- | beat.StartScanMessage
 --- | beat.CopyMusicMessage
 --- | beat.RescanMessage
+--- | beat.LibraryLetterMessage
 --- | beat.ChooseFolderMessage
 --- | beat.CancelScanMessage
 --- | beat.PickFolderMessage

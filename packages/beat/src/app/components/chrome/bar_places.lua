@@ -25,6 +25,8 @@ local ICON, SEARCH_HEIGHT, SEARCH_LEAST = 32, 34, 120
 local BRANCH, BRANCHES_LEAST, TREE_WIDTH = 27, 4, 30
 -- And so is a list with a picture each.
 local SIDE_ROW, SIDE_ROWS_LEAST = 50, 2
+-- And how wide and tall one letter is of those a list can be gone to by.
+local LETTER = 22
 local FOLDED_INNER = 80
 local FILLS = { tree = true, queue = true, artists = true } ---@type table<string, true?>
 local STAR, STAR_GAP, PAGE_GAP = 16, 2, 18
@@ -35,7 +37,7 @@ local PLAYLIST, PLAYLIST_LEAST, PLAYLIST_GAP, HEADING = 52, 36, 3, 28
 --- What goes first when there is not enough room.
 local LEAST_BESIDE = { "picture", "visualizer", "cover", "spacer", "text", "progress", "volume", "controls", "open", "search" }
 local NOTHING = {} ---@type table<string, true>
-local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "text", "progress" }
+local LEAST = { "letters", "spacer", "picture", "visualizer", "open", "cover", "volume", "text", "progress" }
 
 ---@class beat.BarPlace
 ---@field widget beat.Widget
@@ -57,6 +59,7 @@ local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "t
 ---@field noTasks boolean? # Nothing is running, so what shows that is not there
 ---@field isPlain boolean? # Its volume slider has no room to come out into
 ---@field isPage boolean? # A page: what is on it is as wide as it says rather than as the page
+---@field app beat.App?
 ---@field isNarrow boolean? # A page of a phone, where there is no room for two parts beside each other
 ---@field share number? # How wide one of those beside each other is that doesn't say
 ---@field part (fun(widget: beat.Widget, width: number): number)? # How tall one of the page's own is; nought for nothing to show
@@ -96,12 +99,24 @@ local LEAST = { "spacer", "picture", "visualizer", "open", "cover", "volume", "t
 ---@field isStack boolean? # Under each other, though it is a row
 ---@field isTop boolean? # Beside each other from the top rather than around the middle
 
+-- How wide what is beside the page is, for what is to be as wide as that.
+local sides = { sidebar = 0, aside = 0 } ---@type table<string, number>
+
+---@param sidebar number
+---@param aside number
+function places.beside(sidebar, aside) sides.sidebar, sides.aside = sidebar, aside end
+
+--- How wide each of the links is that are beside each other without boxes, which is up to their names. Set by what knows those.
+---@type fun(app: beat.App, theme: beat.Theme, widget: beat.Widget): number[], number
+places.linkWidths = nil
+
 ---@param widget beat.Widget
 ---@param width number # The window's
 ---@param theme beat.Theme
 ---@return number?
 local function said(widget, width, theme)
 	local value = widget.width
+	if value == "sidebar" or value == "aside" then return sides[value] end
 	if type(value) == "string" then return math.floor(width * assert(tonumber(value:match("^[%d%.]+"))) / 100) end
 	return value ~= nil and theme:px(value) or nil
 end
@@ -129,7 +144,7 @@ local function group(theme, width, list, hidden, gap, isStack, around)
 		around.share = math.floor(math.max(left, width * 0.2) / math.max(1, count))
 	end
 	for _, widget in ipairs(list) do
-		if not hidden[widget.widget] and not (around.noTasks and widget.widget == "tasks") then
+		if not hidden[widget.widget] and not (around.noTasks and widget.widget == "tasks") and not (widget.width == "aside" and sides.aside == 0) then
 			local box = places.measure(theme, width, widget, hidden, around, isStack and around.inner ~= nil)
 			-- One that has nothing in it any more takes no room either.
 			if box.items == nil or box.items[1] ~= nil then
@@ -195,7 +210,8 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		height = want
 	elseif kind == "text" then
 		want = own or isColumn and around.inner or theme:px(TEXT_WIDTH)
-		least = math.min(want, theme:px(TEXT_LEAST))
+		-- One over what is beside the page stays over that.
+		least = type(widget.width) == "string" and sides[widget.width] ~= nil and want or math.min(want, theme:px(TEXT_LEAST))
 		height = theme:type(type(widget.size) == "string" and widget.size --[[@as string]] or "base")
 		local numbers = widget.digits and theme:image("digits") or nil
 		if numbers ~= nil then height = math.floor(numbers.height * numbers.scale + 0.5) end
@@ -265,9 +281,12 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 			-- As they are without a skin: some room over them, and none under.
 			height = theme:space(42) * count + math.max(0, count - 1) * theme:px(LINK_GAP) + theme:px(20)
 			grows, least = true, 0
+		elseif widget.isPlain and around.app ~= nil then
+			local _, across = places.linkWidths(around.app, theme, widget)
+			want, height = across, theme:px(LINK)
 		else
 			local count = widget.pages ~= nil and #widget.pages or 3
-			want, height = count * theme:px(widget.width --[[@as number?]] or widget.labels == false and LINK_ICON or LINK_WIDTH) + math.max(0, count - 1) * theme:px(LINK_GAP), theme:px(LINK)
+			want, height = count * theme:px(type(widget.width) == "number" and widget.width --[[@as number]] or widget.labels == false and LINK_ICON or LINK_WIDTH) + math.max(0, count - 1) * theme:px(LINK_GAP), theme:px(LINK)
 		end
 	elseif kind == "playlists" then
 		rows = math.min(widget.count or 3, around.playlists or 3) + (widget.create == false and 0 or 1)
@@ -281,8 +300,11 @@ function places.measure(theme, width, widget, hidden, around, isColumn)
 		rowHeight = theme:space(BRANCH)
 		want, least, grows, height = around.inner or 0, theme:px(TREE_WIDTH), true, rowHeight * BRANCHES_LEAST
 	elseif kind == "queue" or kind == "artists" then
-		rowHeight = theme:space(SIDE_ROW)
+		rowHeight = size or theme:space(SIDE_ROW)
 		want, least, grows, height = around.inner or 0, theme:px(TREE_WIDTH), true, rowHeight * SIDE_ROWS_LEAST
+	elseif kind == "letters" then
+		height = size or theme:px(LETTER)
+		want, least = height * 27, math.min(height, theme:px(12)) * 27
 	elseif kind == "search" then
 		least = theme:px(SEARCH_LEAST)
 		want, height, grows = math.max(least, own or 0), theme:px(SEARCH_HEIGHT), own == nil

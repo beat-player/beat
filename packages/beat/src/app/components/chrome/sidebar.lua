@@ -1033,6 +1033,29 @@ playerBar.draws("logo", function(app, ctx, place, key)
 	return div():style(sty():row():w(place.width):h(place.height):gap(gap):align("center")):onClick(GO_HOME):children(parts)
 end)
 
+-- Between links without boxes, as wide as their names are.
+local PLAIN_GAP, PLAIN_ICON = 28, 16
+
+---@param app beat.App
+---@param theme beat.Theme
+---@param widget beat.Widget
+---@return number[]
+---@return number
+local function plainWidths(app, theme, widget)
+	local widths, sum = {}, 0 ---@type number[], number
+	for at, item in ipairs(pagesOf(app, widget)) do
+		local said = widget.capitals and item.label:upper() or item.label
+		-- As wide as it is in bold, so that nothing moves when it is the one that is open.
+		local ink = math.ceil(measure.width(app, said, theme:s():text(theme:type("base")):weight("bold")) or measure.estimate(said, theme:type("base"), widget.capitals and 0.68 or 0.56))
+		widths[at] = (widget.labels ~= false and ink or 0) + (widget.icons ~= false and theme:px(PLAIN_ICON + 6) or 0) + theme:px(widget.gap or PLAIN_GAP)
+		if type(widget.width) == "number" then widths[at] = theme:px(widget.width --[[@as number]]) end
+		sum = sum + widths[at]
+	end
+	return widths, sum
+end
+
+places.linkWidths = plainWidths
+
 playerBar.draws("links", function(app, ctx, place, key)
 	local version = sidebarVersion
 	local list = pagesOf(app, place.widget)
@@ -1042,6 +1065,22 @@ playerBar.draws("links", function(app, ctx, place, key)
 	-- Beside each other, as tabs are.
 	local theme, current = app.services.appearance.theme, app.navigator.page
 	local gap, iconSize = theme:px(2), theme:px(18)
+	if place.widget.isPlain then
+		local rows, widget = {}, place.widget ---@type wonderland.Element[], beat.Widget
+		local widths = plainWidths(app, theme, widget)
+		for at, item in ipairs(list) do
+			local isOn = current.kind == item.route.kind and (item.route.id == nil or current.id == item.route.id)
+			local children = {} ---@type wonderland.Element[]
+			if widget.icons ~= false then children[1] = ui.icon(ctx, { name = item.icon, size = theme:px(PLAIN_ICON), colour = theme:color(isOn and "text" or "muted") }) end
+			if widget.labels ~= false then
+				children[#children + 1] = text(widget.capitals and item.label:upper() or item.label):style(
+					theme:s():text(theme:type("base")):weight(isOn and "bold" or "regular"):fg(theme:color("text", isOn and 1 or 0.86)))
+			end
+			rows[at] = div():style(sty():row():w(assert(widths[at])):h(place.height):gap(theme:px(6)):align("center")):hover(sty():row():w(assert(widths[at])):h(place.height):gap(theme:px(6)):align("center"):bg(theme:color("text", 0.06)))
+				:onClick(item.message):children(children)
+		end
+		return div():style(sty():row():w(place.width):h(place.height)):children(rows)
+	end
 	-- There are as many as there is room made for: a plugin's page is in it when the skin says so.
 	local count = math.min(#list, place.widget.pages ~= nil and #place.widget.pages or 3)
 	local width = math.floor((place.width - gap * (count - 1)) / math.max(1, count))
@@ -1049,14 +1088,14 @@ playerBar.draws("links", function(app, ctx, place, key)
 	for at = 1, count do
 		local item = assert(list[at])
 		local isOn = current.kind == item.route.kind and (item.route.id == nil or current.id == item.route.id)
-		local children = { ui.icon(ctx, { name = item.icon, size = iconSize, colour = theme:color(isOn and not place.widget.isPlain and theme.gradients.current == nil and "accent" or isOn and "text" or "muted") }) }
+		local children = { ui.icon(ctx, { name = item.icon, size = iconSize, colour = theme:color(isOn and theme.gradients.current == nil and "accent" or isOn and "text" or "muted") }) }
 		local hasLabel = place.widget.labels ~= false
 		if hasLabel then
 			children[2] = text(place.widget.capitals and item.label:upper() or item.label):style(theme:s():w(width - iconSize - theme:px(26)):text(theme:type("sm")):weight("semibold"):fg(theme:color(isOn and "text" or "muted")):ellipsis())
 		end
 		rows[at] = ui.listRow(ctx, {
 			height = place.height, width = width, gap = theme:px(6), padding = hasLabel and theme:px(10) or 0, justify = not hasLabel and "center" or nil,
-			active = isOn and not place.widget.isPlain, key = key .. "." .. at, onClick = item.message, children = children
+			active = isOn, key = key .. "." .. at, onClick = item.message, children = children
 		})
 	end
 	return div():style(sty():row():w(place.width):h(place.height):gap(gap)):children(rows)

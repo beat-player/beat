@@ -70,7 +70,7 @@ local SKINS = {
 	{ "mixtape-86", "Mixtape 86", "skin.json", "tape.lua", "reel.lua", "sleeve.lua", "text.ttf", "title.ttf", "OFL-ptsans.txt", "OFL-righteous.txt" },
 	{ "stream", "Stream", "skin.json", "page.png", "side.png", "text.ttf", "title.ttf", "OFL.txt" },
 	{ "jukebox", "Jukebox", "skin.json", "text.ttf", "title.ttf", "OFL.txt" },
-	{ "hive", "Hive", "skin.json", "bee.png", "icons/library.png", "icons/next.png", "icons/pause.png", "icons/play.png", "icons/previous.png", "text.ttf", "title.ttf", "OFL.txt" }
+	{ "hive", "Hive", "skin.json", "bee.png", "icons/library.png", "text.ttf", "title.ttf", "OFL.txt" }
 }
 -- What is in them is read only when one is put there, so each is a module of its own.
 local given = { "return {\n" }

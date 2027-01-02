@@ -412,6 +412,7 @@ function files.from(id, name, data)
 				if arrows == true then own.arrows = true elseif arrows ~= nil and arrows ~= false and arrows ~= "theme" then wrong('"arrows" should be true or false') end
 			end
 			local edge, gap = said.edge, said.gap
+			if said.pad ~= nil then own.pad = part.frame and within(said.pad, 0, 80) or nil end
 			if said.head ~= nil then own.head = part.frame and within(said.head, 0, 80) or nil end
 			if edge ~= nil and edge ~= "theme" then
 				if part.edges and (edge == "raised" or edge == "sunken" or edge == "flat") then own.edge = edge else wrong('The edge of "' .. part.key .. '" should be raised, sunken or flat') end

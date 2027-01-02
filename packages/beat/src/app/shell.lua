@@ -17,6 +17,7 @@ local pageLayout = require("beat.app.components.page_layout")
 require("beat.app.components.chrome.menu_bar")
 require("beat.app.components.chrome.tree")
 require("beat.app.components.chrome.side_lists")
+require("beat.app.components.chrome.letters")
 local aside = require("beat.app.components.chrome.aside")
 local edge = require("beat-ui.edge")
 local picture = require("beat-ui.picture")
@@ -240,7 +241,7 @@ local function sheet(app, overlay, window, ctx, t)
 	if screen == nil then return nil end
 	local width, height = window.width, window.height
 	local top = height - metrics.bottomHeight(app, width)
-	local bar = (app.services.playback:current()) ~= nil and (ctx.mobile and ctx:px(64) or metrics.hasBar(app, width) and metrics.playerBarHeight(ctx.theme) or 0) or 0
+	local bar = (ctx.mobile and app.services.playback:current() ~= nil or not ctx.mobile and metrics.showsBar(app)) and (ctx.mobile and ctx:px(64) or metrics.hasBar(app, width) and metrics.playerBarHeight(ctx.theme) or 0) or 0
 	local bottom = math.floor(top + bar + (height - top - bar) * t + 0.5)
 	local box = cache.of(ctx, sheetBoxStyle, "shellSheetBox", width, height) --[[@as wonderland.StyleBuilder]]
 	local page = div():style(box):blockPointer():children(screen)
@@ -546,7 +547,6 @@ local function rootView(app, mobile, bar, width, height, pageHeight, uiCtx, fram
 		local tooltip = sidebar.tooltip(app, chromeProps --[[@as beat.components.chrome.SidebarTooltipProps]])
 		if tooltip ~= nil then root:children(tooltip) end
 	end
-	if not mobile and not isStage and not app.services.appearance.theme.hasTitleBar then windowParts.edges(app, uiCtx, width, height, root) end
 	if not mobile and not isArranged and not isStage and not topbar.hasSettings(app) and not sidebar.hasSettings(app) then root:children(wayOut(app, uiCtx, width)) end
 	return root
 end
@@ -572,7 +572,7 @@ function shell.view(app, window, isArranged)
 	toastProps.window = window
 	local mobile = metrics.mobile(app, width)
 	local uiCtx = app:ui(window)
-	local bar = (app.services.playback:current()) ~= nil ? (theme:px(mobile ? 64 : 88)) : 0
+	local bar = (app.services.playback:current() ~= nil or not mobile and metrics.showsBar(app)) ? (theme:px(mobile ? 64 : 88)) : 0
 	local page = app.navigator.page
 	local send = handlersOf(app)
 

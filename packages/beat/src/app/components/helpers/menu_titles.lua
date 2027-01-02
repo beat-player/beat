@@ -5,7 +5,7 @@ local measure = require("beat.app.components.helpers.measure")
 local menuTitles = {}
 
 --- In the order they are in, wherever a skin wants fewer.
--- The first has all that the others have, and is only there when it is asked for.
+-- The first has the others in it, and is only there when it is asked for.
 ---@type { id: string, label: string, hasArrow: boolean? }[]
 menuTitles.ALL = {
 	{ id = "beat", label = "beat", hasArrow = true },
@@ -39,12 +39,21 @@ function menuTitles.of(theme, chosen)
 	local list, x = {}, 0 ---@type beat.MenuTitle[], number
 	for _, title in ipairs(menuTitles.ALL) do
 		if chosen == nil and not title.hasArrow or wanted[title.id] then
-			local width = math.ceil(measure.estimate(title.label, theme:type("sm"), 0.56)) + theme:px(PAD) * 2 + (title.hasArrow and theme:px(menuTitles.ARROW) or 0)
+			local width = math.ceil(measure.estimate(title.label, theme:type(title.hasArrow and "base" or "sm"), title.hasArrow and 0.66 or 0.56)) + theme:px(PAD) * 2 + (title.hasArrow and theme:px(menuTitles.ARROW + 6) or 0)
 			list[#list + 1] = { id = title.id, label = title.label, x = x, width = width, hasArrow = title.hasArrow }
 			x = x + width
 		end
 	end
 	return list, x
+end
+
+--- How a name is written. The one that has all the others is that of the app, in bold.
+---@param theme beat.Theme
+---@param title beat.MenuTitle
+---@return wonderland.StyleBuilder
+function menuTitles.style(theme, title)
+	local style = theme:s():text(theme:type(title.hasArrow and "base" or "sm")):fg(theme:color("text"))
+	return title.hasArrow and style:weight("bold") or style
 end
 
 return menuTitles

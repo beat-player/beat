@@ -45,10 +45,36 @@ it("are replaced by a newer one unless somebody changed them", function()
 	fs.write(at, "-- mine")
 	newer(tape, "bbbbbbbb")
 	test.truthy(included.give(values))
-	test.equal(fs.read(at), "-- mine")
+	test.equal(fs.read(at), tape)
+	local mine = folder .. "/mixtape-86-yours"
+	test.equal(fs.read(mine .. "/tape.lua"), "-- mine", "theirs is kept beside it")
+	local text = assert(fs.read(mine .. ".json"))
+	test.truthy(text:find("Mixtape 86 (yours)", 1, true))
+	test.truthy(text:find("mixtape-86-yours/tape.lua", 1, true))
+	test.falsy(text:find('"mixtape-86/', 1, true), "and draws with its own")
 	skin.version = "cccccccc"
 	test.truthy(included.give(values))
-	test.equal(fs.read(at), "-- mine", "and not with the one after it either")
+	test.equal(fs.read(mine .. "/tape.lua"), "-- mine", "nor does the one after it touch it")
+	test.falsy(fs.exists(folder .. "/mixtape-86-yours-2"))
+
+	-- One that is only written in another order says the same.
+	local file = folder .. "/mixtape-86.json"
+	local json = require("json")
+	fs.write(file, json.encode(json.decode(assert(fs.read(file))):unpack()))
+	skin.version = "dddddddd"
+	values.theme = "file:mixtape-86"
+	test.truthy(included.give(values))
+	test.falsy(fs.exists(folder .. "/mixtape-86-yours-2"))
+	test.equal(values.theme, "file:mixtape-86")
+	-- Whoever wears theirs goes on wearing it.
+	fs.write(at, "-- mine again")
+	skin.version = "eeeeeeee"
+	test.truthy(included.give(values))
+	test.equal(values.theme, "file:mixtape-86-yours-2")
+	for _, name in ipairs({ "mixtape-86-yours", "mixtape-86-yours-2" }) do
+		fs.delete(folder .. "/" .. name .. ".json")
+		fs.rmdir(folder .. "/" .. name)
+	end
 
 	fs.delete(folder .. "/mixtape-86.json")
 	skin.version = version

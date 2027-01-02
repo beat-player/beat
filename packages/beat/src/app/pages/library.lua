@@ -6,6 +6,7 @@ local format = require("beat.app.components.helpers.format")
 local albumCard = require("beat.app.components.album_card")
 local columnHead = require("beat.app.components.column_head")
 local cover = require("beat.app.components.cover")
+local details = require("beat.app.components.album_details")
 local libraryEmpty = require("beat.app.components.library_empty")
 local metrics = require("beat.app.components.helpers.metrics")
 local styles = require("beat.app.components.helpers.styles")
@@ -330,6 +331,10 @@ function libraryPage.update(app, page, message)
 		end
 		app.services.settings.values.sort = message.value or "title"
 		app.services.settings:changed()
+		return true
+	elseif message.type == "libraryLetter" then
+		local key, top = app.navigator:key(), details.topOf(message.letter --[[@as string]])
+		if top ~= nil then app:act({ type = "scroll", key = key, to = top }) end
 		return true
 	end
 	return false
@@ -670,6 +675,13 @@ end
 ---@param window wonderland.RenderWindow
 function libraryPage.view(app, page, window) return build(app, page, window) end
 
+---@param app beat.App
+---@param page beat.PageInstance
+---@return beat.Album[]
+local function inOrderOfArtists(app, page)
+	return page.by ~= nil and app.services.library:some("albumArtist", page.by, page.value) or app.services.library:sorted("albumArtist")
+end
+
 libraryPage.needsLibrary = true
 libraryPage.parts = {
 	head = {
@@ -690,6 +702,16 @@ libraryPage.parts = {
 		end,
 		view = function(app, page, window, width, _, top) return build(app, page, window, "list", width, top) end
 	}
+}
+-- Albums with their songs beside them. It is read by who they are by, whatever the other lists are in the order of.
+libraryPage.parts.details = {
+	label = "Albums and songs",
+	icon = "listNumber",
+	height = function(app, page, _, width) return details.place(app, inOrderOfArtists(app, page), width).height end,
+	view = function(app, page, window, width, _, top)
+		local offset, viewport = app.services.scroll:offset(app.navigator:key()), metrics.viewportHeight(app, window.width, window.height)
+		return details.view(app, inOrderOfArtists(app, page), width, top, offset - viewport * 0.25, offset + viewport * 1.25)
+	end
 }
 libraryPage.layout = { gap = 18, items = { { widget = "part", part = "head" }, { widget = "part", part = "list" } } }
 

@@ -15,7 +15,7 @@ local memo = wonderland.memo
 ---@param isHovered boolean
 ---@return wonderland.StyleBuilder
 local function titleStyle(ctx, width, height, isHovered)
-	local style = sty():row():w(width):h(height):align("center"):justify("center"):radius(ctx:radius("sm", "rows"))
+	local style = sty():row():gap(ctx:px(6)):w(width):h(height):align("center"):justify("center"):radius(ctx:radius("sm", "rows"))
 	return isHovered and ctx:fill(style, "hover") or style
 end
 
@@ -46,8 +46,8 @@ local function buildBar()
 		made[at] = div():style(cache.of(ctx, titleStyle, "menuBarTitle", title.width, place.height, false) --[[@as wonderland.StyleBuilder]])
 			:hover(cache.of(ctx, titleStyle, "menuBarTitle", title.width, place.height, true) --[[@as wonderland.StyleBuilder]])
 			:onClick({ type = "open", overlay = "menu_bar", menu = title.id, menus = place.widget.menus, area = area, x = place.x, y = place.y, height = place.height })
-			:children(text(title.label):style(plain))
-		if title.hasArrow then made[at]:children(ui.icon(ctx, { name = "chevronDown", size = theme:px(menuTitles.ARROW), colour = theme:color("muted") })) end
+			:children(text(title.label):style(title.hasArrow and menuTitles.style(theme, title) or plain))
+		if title.hasArrow then made[at]:children(ui.icon(ctx, { name = "chevronDown", size = theme:px(menuTitles.ARROW), colour = theme:color("text") })) end
 	end
 	return div():style(cache.of(ctx, barStyle, "menuBar", place.width, place.height) --[[@as wonderland.StyleBuilder]]):children(made)
 end

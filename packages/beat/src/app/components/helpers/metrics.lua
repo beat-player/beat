@@ -113,6 +113,11 @@ function metrics.hasBar(app, width)
 	return not theme.playerBar?.isHidden or not widgets.playsOnTop(theme.topbarLayout) and not metrics.isFixed(theme, width) and metrics.isFolded(app, width)
 end
 
+--- Whether there is something for a bar to be there for: a song, unless a skin has it there always.
+---@param app beat.App
+---@return boolean
+function metrics.showsBar(app) return app.services.playback:current() ~= nil or app.services.appearance.theme.playerBar?.isAlways == true and app.services.library.current ~= nil end
+
 --- Whether the sidebar is only its icons.
 ---@param app beat.App
 ---@param width number
@@ -137,7 +142,7 @@ local function sizesFor(app, width)
 	local window, screen = app.window, platform.screen()
 	local height = window ~= nil and window.width == width and window.height or nil
 	local left, right = screen.left or 0, screen.right or 0
-	local isPlaying = theme.asideLayout ~= nil and app.services.playback:current() ~= nil
+	local isPlaying = theme.asideLayout ~= nil and (theme.asideLayout.isAlways or app.services.playback:current() ~= nil)
 	if memo == nil or memo.window ~= width or memo.height ~= height or memo.left ~= left or memo.right ~= right or memo.theme ~= theme or memo.collapsed ~= values.sidebarCollapsed or memo.settingWidth ~= theme.sidebar or memo.isPlaying ~= isPlaying then
 		local landscape = width ~= nil and height ~= nil and not theme.isDesktop and width > height and height < theme:px(SHORT)
 		local mobile = landscape or width ~= nil and not theme.isDesktop and metrics.isNarrow(theme, width)
@@ -155,7 +160,8 @@ local function sizesFor(app, width)
 		local aside = isPlaying and width ~= nil and not mobile and widgets.hasAside(theme.asideLayout) and theme:px(theme.asideLayout?.width or ASIDE) or 0
 		if width ~= nil and aside > 0 and width - sidebar - aside < theme:px(LEAST_PAGE) then aside = 0 end
 		-- Inside of a frame a skin has around the page, however thick that is.
-		local pad = mobile and theme:space(16) or math.max(theme:space(32), theme:px(theme.parts.panels?.gap or 0) + theme:space(16))
+		local own = theme.parts.panels?.pad
+		local pad = mobile and theme:space(16) or own ~= nil and theme:px(own) or math.max(theme:space(32), theme:px(theme.parts.panels?.gap or 0) + theme:space(16))
 		memo = {
 			window = width,
 			height = height,
@@ -277,7 +283,7 @@ function metrics.bottomHeight(app, width)
 		if sizesFor(app, width).landscape then return player + inset end
 		return player + theme:px(58) + inset
 	end
-	return ((app.services.playback:current()) ~= nil and metrics.hasBar(app, width) ? metrics.playerBarHeight(theme) : 0) + inset
+	return (metrics.showsBar(app) and metrics.hasBar(app, width) ? metrics.playerBarHeight(theme) : 0) + inset
 end
 
 ---@param app beat.App

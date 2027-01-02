@@ -79,7 +79,7 @@ local THEMES = {
 local FOLLOWS = { bar = "surface", menu = "elevated", button = "hover", buttonHover = "active", field = "bg", play = "accent", buttonText = "text", current = "elevated" }
 
 -- Colors of what is not there unless a theme says one.
-local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, barText = true, playing = true, stripe = true, edgeLight = true, edgeDark = true }
+local OPTIONAL = { topbar = true, frame = true, display = true, displayText = true, barText = true, playing = true, stripe = true, menuHover = true, edgeLight = true, edgeDark = true }
 
 --- Those of them this theme has.
 ---@param colours table<string, string>
@@ -455,6 +455,7 @@ local ROUNDNESS = { square = 0, soft = 1, round = 2 }
 ---@field border number?
 ---@field edge ("raised"|"sunken"|"flat")? # Lines of light and shadow around it, instead of its own
 ---@field head number? # How much thicker that is over the page
+---@field pad number? # How much room is at the sides of a page
 ---@field gap number? # How thick the frame around the page is, before the scale
 ---@field width number? # Of a scroll bar, before the scale
 ---@field arrows boolean? # And whether it has one at each end

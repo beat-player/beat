@@ -16,19 +16,25 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 ---@field message beat.AnyMessage? # Without one there is nothing to do, and it is dim
 ---@field keys string? # The keys that do the same
 ---@field isOn boolean?
+---@field opens string? # Another menu, beside it
 
 ---@class beat.MenuBarState: beat.OverlayState
 ---@field titles beat.MenuTitle[]
 ---@field menu string # Which is open
 ---@field entries beat.MenuBarEntry[]
----@field at number? # The line the arrow keys are on
+---@field at number? # The line the pointer or the arrow keys are on
+---@field sub string? # Which is open beside that line
+---@field subEntries beat.MenuBarEntry[]?
+---@field subAt number? # And the line in it
 ---@field x number # Of the bar
 ---@field y number
 ---@field height number
 
 local LINE = {} ---@type beat.MenuBarEntry
 local GITHUB = "https://github.com/bycruz/beat"
-local WIDTH, ROW, BREAK, PAD = 240, 26, 9, 4
+-- And how wide one is that only has others in it.
+local SHORT = 150
+local WIDTH, ROW, BREAK, PAD = 240, 24, 9, 3
 
 ---@param kind string
 ---@return beat.AnyMessage
@@ -66,12 +72,15 @@ local MENUS = {
 			{ label = "Library", message = go("library"), isOn = kind == "library" },
 			{ label = "Playlists", message = go("playlists"), isOn = kind == "playlists" },
 			LINE,
-			{ label = "Library as a list", message = { type = "libraryView", value = "list" }, isOn = values.view == "list" },
-			{ label = "Library as covers", message = { type = "libraryView", value = "grid" }, isOn = values.view ~= "list" },
-			LINE,
 			{ label = "Sidebar", message = { type = "toggleSidebar" }, isOn = not values.sidebarCollapsed },
 			{ label = "Full player", message = app.services.playback:current() ~= nil and { type = "open", overlay = "now_playing" } or nil }
 		}
+		-- A skin that says what is in the library shows it its own way.
+		if app.services.appearance.theme.pages?.library == nil then
+			table.insert(entries, 5, { label = "Library as a list", message = { type = "libraryView", value = "list" }, isOn = values.view == "list" })
+			table.insert(entries, 6, { label = "Library as covers", message = { type = "libraryView", value = "grid" }, isOn = values.view ~= "list" })
+			table.insert(entries, 7, LINE)
+		end
 		return entries
 	end,
 	---@param app beat.App
@@ -124,16 +133,10 @@ local MENUS = {
 	end
 }
 
---- All of them in one, for a skin with room for a single name.
----@param app beat.App
+-- The others in one, for a skin with room for a single name.
 ---@return beat.MenuBarEntry[]
-function MENUS.beat(app)
-	local entries = {} ---@type beat.MenuBarEntry[]
-	for at, name in ipairs({ "view", "play", "tools", "file" }) do
-		if at > 1 then entries[#entries + 1] = LINE end
-		for _, entry in ipairs(assert(MENUS[name])(app)) do entries[#entries + 1] = entry end
-	end
-	return entries
+function MENUS.beat()
+	return { { label = "File", opens = "file" }, { label = "View", opens = "view" }, { label = "Controls", opens = "play" }, { label = "Tools", opens = "tools" }, { label = "Help", opens = "help" } }
 end
 
 ---@class beat.MenuBarOverlay: beat.OverlaySurface
@@ -154,6 +157,24 @@ function menuBar.new(app, params)
 	return { titles = titles, menu = menu --[[@as string]], entries = make(app), x = x, y = y, height = height }
 end
 
+--- Goes to a line, and opens what is beside it.
+---@param app beat.App
+---@param state beat.MenuBarState
+---@param at number?
+---@param isSub boolean? # In the menu beside the first
+local function goTo(app, state, at, isSub)
+	if isSub then
+		if state.subAt == at then return end
+		state.subAt = at
+	else
+		local opens = at ~= nil and state.entries[at]?.opens or nil
+		if state.at == at and state.sub == opens and state.subAt == nil then return end
+		if state.sub ~= opens then state.sub, state.subEntries = opens, opens ~= nil and assert(MENUS[opens])(app) or nil end
+		state.at, state.subAt = at, nil
+	end
+	app:refresh()
+end
+
 ---@param app beat.App
 ---@param overlay beat.OverlayInstance<beat.MenuBarState>
 ---@param message beat.AnyMessage
@@ -163,18 +184,22 @@ function menuBar.update(app, overlay, message)
 	if message.type == "menuBarTurn" then
 		local menu = message.menu --[[@as string]]
 		if menu ~= state.menu then
-			state.menu, state.entries, state.at = menu, assert(MENUS[menu])(app), nil
+			state.menu, state.entries = menu, assert(MENUS[menu])(app)
+			state.at, state.sub, state.subEntries, state.subAt = nil, nil, nil, nil
 			app:refresh()
 		end
 		return true
 	end
 	if message.type == "menuBarAt" then
-		state.at = message.at --[[@as number?]]
-		app:refresh()
+		goTo(app, state, message.at --[[@as number?]], message.isSub == true)
 		return true
 	end
 	return false
 end
+
+---@param entry beat.MenuBarEntry?
+---@return boolean
+local function isThere(entry) return entry ~= nil and (entry.message ~= nil or entry.opens ~= nil) end
 
 --- What a key does while a menu is open.
 ---@param _ beat.App
@@ -183,23 +208,31 @@ end
 ---@return beat.AnyMessage?
 function menuBar.key(_, overlay, key)
 	local state = overlay.state
-	if key == "left" or key == "right" then
-		local count, own = #state.titles, 1
-		for at, title in ipairs(state.titles) do
-			if title.id == state.menu then own = at end
+	local isSub, entries, own = false, state.entries, state.at ---@type boolean, beat.MenuBarEntry[], number?
+	if state.subAt ~= nil and state.subEntries ~= nil then isSub, entries, own = true, state.subEntries, state.subAt end
+	if key == "right" and not isSub and state.subEntries ~= nil then return { type = "menuBarAt", custom = true, at = 1, isSub = true } end
+	if key == "left" and isSub then return { type = "menuBarAt", custom = true, at = state.at } end
+	if (key == "left" or key == "right") and #state.titles > 1 then
+		local count, at = #state.titles, 1
+		for index, title in ipairs(state.titles) do
+			if title.id == state.menu then at = index end
 		end
-		own = (own - 1 + (key == "right" and 1 or -1)) % count + 1
-		return { type = "menuBarTurn", custom = true, menu = assert(state.titles[own]).id }
+		at = (at - 1 + (key == "right" and 1 or -1)) % count + 1
+		return { type = "menuBarTurn", custom = true, menu = assert(state.titles[at]).id }
 	end
 	if key == "up" or key == "down" then
-		local count, step = #state.entries, key == "down" and 1 or -1
-		local at = state.at or key == "down" and 0 or count + 1
+		local count, step = #entries, key == "down" and 1 or -1
+		local at = own or key == "down" and 0 or count + 1
 		for _ = 1, count do
 			at = (at - 1 + step) % count + 1
-			if assert(state.entries[at]).message ~= nil then return { type = "menuBarAt", custom = true, at = at } end
+			if isThere(entries[at]) then return { type = "menuBarAt", custom = true, at = at, isSub = isSub } end
 		end
 	end
-	if (key == "enter" or key == "return" or key == "space") and state.at ~= nil then return state.entries[state.at]?.message end
+	if (key == "enter" or key == "return" or key == "space") and own ~= nil then
+		local entry = entries[own]
+		if entry?.opens ~= nil then return { type = "menuBarAt", custom = true, at = 1, isSub = true } end
+		return entry?.message
+	end
 	return nil
 end
 
@@ -209,7 +242,62 @@ end
 ---@param width number
 ---@param height number
 local function placed(theme, x, y, width, height)
-	return sty():row():w(width):h(height):offset(x, y):align("center"):justify("center"):radius(theme:radius("sm", "rows"))
+	return sty():row():gap(theme:px(6)):w(width):h(height):offset(x, y):align("center"):justify("center"):radius(theme:radius("sm", "rows"))
+end
+
+---@param theme beat.Theme
+---@param entries beat.MenuBarEntry[]
+---@return number
+local function heightOf(theme, entries)
+	local height = theme:px(PAD) * 2
+	for _, entry in ipairs(entries) do height = height + (entry.label ~= nil and theme:space(ROW) or theme:px(BREAK)) end
+	return height
+end
+
+--- One menu: its lines, and the one that is gone to in another color.
+---@param app beat.App
+---@param ctx beat.ui.Context
+---@param entries beat.MenuBarEntry[]
+---@param own number?
+---@param isSub boolean
+---@param width number
+---@return wonderland.Element
+local function panelOf(app, ctx, entries, own, isSub, width)
+	local theme = app.services.appearance.theme
+	local row, line, pad, stroke = theme:space(ROW), theme:px(BREAK), theme:px(PAD), theme:stroke("menus")
+	local inner, check, inset = width - pad * 2, theme:px(26), theme:px(8)
+	---@param token string
+	---@param room number?
+	local function ink(token, room)
+		local style = theme:s():text(theme:type("sm")):fg(theme:color(token)):ellipsis()
+		return room ~= nil and style:w(room) or style
+	end
+	local rows = {} ---@type wonderland.Element[]
+	for at, entry in ipairs(entries) do
+		if entry.label == nil then
+			rows[at] = div():style(sty():row():w(inner):h(line):pad(0, 0, 0, check):align("center")):children(div():style(sty():w(inner - check):h(math.max(1, theme:px(1))):bg(theme:color("border"))))
+		else
+			local canGo = isThere(entry)
+			local box = sty():row():w(inner):h(row):pad(0, inset, 0, 0):align("center"):radius(theme:radius("sm", "rows"))
+			local keysWidth = entry.keys ~= nil and theme:px(92) or entry.opens ~= nil and theme:px(14) or 0
+			local mark = div():style(sty():row():w(check):h(row):align("center"):justify("center"))
+			if entry.isOn then mark:children(ui.icon(ctx, { name = "check", size = theme:px(14), colour = theme:color("text") })) end
+			local made = div():style(at == own and canGo and theme:fill(box, theme.colors.menuHover ~= nil and "menuHover" or "hover") or box):children(
+				mark, text(entry.label):style(ink(canGo and "text" or "faint", inner - check - inset - keysWidth))
+			)
+			if entry.keys ~= nil then
+				made:children(div():style(sty():row():w(keysWidth):h(row):align("center"):justify("end")):children(text(entry.keys):style(theme:s():text(theme:type("sm")):fg(theme:color("muted")))))
+			elseif entry.opens ~= nil then
+				made:children(ui.icon(ctx, { name = "chevronRight", size = theme:px(14), colour = theme:color("text") }))
+			end
+			made:onMouseMove(|| -> { type = "menuBarAt", custom = true, at = canGo and at or nil, isSub = isSub })
+			made:onClick(entry.message or { type = "keep" })
+			rows[at] = made
+		end
+	end
+	return ui.edge(div():style(theme:fill(sty():column():w(width):h(heightOf(theme, entries)):pad(pad - stroke):radius(theme:radius("sm", "menus")), "menu")
+		:border(stroke, theme:color("border")):shadow(0, theme:px(6), theme:px(18), "#00000070")), theme:edge("menus"))
+		:onClick({ type = "keep" }):children(rows)
 end
 
 ---@param app beat.App
@@ -219,39 +307,8 @@ end
 function menuBar.view(app, overlay, window)
 	local state, theme = overlay.state, app.services.appearance.theme
 	local ctx = app:ui(window)
-	local width, row, line, pad = theme:px(WIDTH), theme:space(ROW), theme:px(BREAK), theme:px(PAD)
-	local stroke = theme:stroke("menus")
-	local inner, check, inset = width - pad * 2, theme:px(22), theme:px(8)
-	local height = pad * 2
-	for _, entry in ipairs(state.entries) do height = height + (entry.label ~= nil and row or line) end
-
-	---@param token string
-	---@param room number?
-	local function ink(token, room)
-		local style = theme:s():text(theme:type("sm")):fg(theme:color(token)):ellipsis()
-		return room ~= nil and style:w(room) or style
-	end
-	local rows = {} ---@type wonderland.Element[]
-	for at, entry in ipairs(state.entries) do
-		if entry.label == nil then
-			rows[at] = div():style(sty():row():w(inner):h(line):align("center")):children(div():style(sty():w(inner):h(math.max(1, theme:px(1))):bg(theme:color("border"))))
-		else
-			local isThere = entry.message ~= nil
-			local function box() return sty():row():w(inner):h(row):pad(0, inset, 0, 0):align("center"):radius(theme:radius("sm", "rows")) end
-			local keysWidth = entry.keys ~= nil and theme:px(92) or 0
-			local mark = div():style(sty():row():w(check):h(row):align("center"):justify("center"))
-			if entry.isOn then mark:children(ui.icon(ctx, { name = "check", size = theme:px(14), colour = theme:color("text") })) end
-			local made = div():style(state.at == at and theme:fill(box(), "hover") or box()):children(
-				mark, text(entry.label):style(ink(isThere and "text" or "faint", inner - check - inset - keysWidth))
-			)
-			if entry.keys ~= nil then
-				made:children(div():style(sty():row():w(keysWidth):h(row):align("center"):justify("end")):children(text(entry.keys):style(theme:s():text(theme:type("sm")):fg(theme:color("muted")))))
-			end
-			if isThere then made:hover(theme:fill(box(), "hover")):onClick(entry.message) end
-			rows[at] = made
-		end
-	end
-
+	local width = theme:px(state.menu == "beat" and SHORT or WIDTH)
+	local height = heightOf(theme, state.entries)
 	local own ---@type beat.MenuTitle?
 	for _, title in ipairs(state.titles) do
 		if title.id == state.menu then own = title end
@@ -260,10 +317,8 @@ function menuBar.view(app, overlay, window)
 	local isUp = state.y + state.height + height > window.height
 	local x = math.max(0, math.min(state.x + (own?.x or 0), window.width - width))
 	local y = isUp and math.max(0, state.y - height) or state.y + state.height
-	local panel = ui.edge(div():style(theme:fill(sty():column():w(width):h(height):pad(pad - stroke):radius(theme:radius("sm", "menus")), "menu")
-		:border(stroke, theme:color("border")):shadow(0, theme:px(6), theme:px(18), "#00000070")), theme:edge("menus"))
-		:onClick({ type = "keep" }):children(rows)
-	local fold, shown = popup.fold(app, panel, width, height, isUp and "up" or "down")
+	-- What is in it stays where it is while more of it is seen, from the name on.
+	local fold, shown = popup.fold(app, panelOf(app, ctx, state.entries, state.at, false, width), width, height, isUp and "down" or "up")
 
 	local _, isLeaving = popup.progress(app)
 	local frame = div():style(sty():fill():offset(0, 0):z(120))
@@ -274,15 +329,25 @@ function menuBar.view(app, overlay, window)
 			local style = placed(theme, state.x + title.x, state.y, title.width, state.height)
 			local made = div():style(title == own and theme:fill(style, "active") or style)
 			if title == own then
-				made:children(text(title.label):style(ink("text")))
-				if title.hasArrow then made:children(ui.icon(ctx, { name = "chevronDown", size = theme:px(menuTitles.ARROW), colour = theme:color("muted") })) end
+				made:children(text(title.label):style(menuTitles.style(theme, title)))
+				if title.hasArrow then made:children(ui.icon(ctx, { name = "chevronDown", size = theme:px(menuTitles.ARROW), colour = theme:color("text") })) end
 			else
 				made:onMouseMove(|| -> { type = "menuBarTurn", custom = true, menu = title.id })
 			end
 			frame:children(made)
 		end
 	end
-	return frame:children(div():style(sty():w(width):h(shown):offset(x, isUp and y + height - shown or y)):children(fold))
+	frame:children(div():style(sty():w(width):h(shown):offset(x, isUp and y + height - shown or y)):children(fold))
+	local sub = state.subEntries
+	if sub ~= nil and not isLeaving then
+		local wide, tall, top = theme:px(WIDTH), heightOf(theme, sub), y
+		for at = 1, (state.at or 1) - 1 do top = top + (assert(state.entries[at]).label ~= nil and theme:space(ROW) or theme:px(BREAK)) end
+		-- On the other side where there is no room on this one.
+		local left = x + width - theme:stroke("menus")
+		if left + wide > window.width then left = math.max(0, x - wide) end
+		frame:children(div():style(sty():w(wide):h(tall):offset(left, math.max(0, math.min(top, window.height - tall)))):children(panelOf(app, ctx, sub, state.subAt, true, wide)))
+	end
+	return frame
 end
 
 return menuBar

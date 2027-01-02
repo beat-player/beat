@@ -260,7 +260,8 @@ end)
 ---@return beat.BarPlaces
 function topbar.places(app, width, windowWidth, layout, hasTasks)
 	local inset = metrics.topbarInset(app, windowWidth)
-	return places.of(app.services.appearance.theme, width, layout, { height = metrics.topbarHeight(app, windowWidth) - inset, padding = metrics.pad(app, windowWidth), isPlain = true, noTasks = not hasTasks })
+	places.beside(metrics.sidebarWidth(app, windowWidth), metrics.asideWidth(app, windowWidth))
+	return places.of(app.services.appearance.theme, width, layout, { height = metrics.topbarHeight(app, windowWidth) - inset, padding = metrics.pad(app, windowWidth), isPlain = true, noTasks = not hasTasks, app = app })
 end
 
 --- The bar with what a skin puts in it.
@@ -274,12 +275,12 @@ local function laidOut(app, props, layout)
 	-- While it is arranged by hand everything in it is there to be taken hold of.
 	local hasTasks = props.isArranged == true or #app.services.tasks:tasks() > 0
 	local cache_ = theme:cache()
-	local kept = cache_.topbarPlaces --[[@as { width: number, window: number, hasTasks: boolean, placed: beat.BarPlaces, box: wonderland.StyleBuilder, hasSettings: boolean }?]]
-	if kept == nil or kept.width ~= width or kept.window ~= props.width or kept.hasTasks ~= hasTasks then
+	local kept = cache_.topbarPlaces --[[@as { width: number, window: number, hasTasks: boolean, sidebar: number, aside: number, placed: beat.BarPlaces, box: wonderland.StyleBuilder, hasSettings: boolean }?]]
+	if kept == nil or kept.width ~= width or kept.window ~= props.width or kept.hasTasks ~= hasTasks or kept.sidebar ~= metrics.sidebarWidth(app, props.width) or kept.aside ~= metrics.asideWidth(app, props.width) then
 		local placed = topbar.places(app, width, props.width, layout, hasTasks)
 		local box = sty():w(width):h(placed.height)
 		if theme.colors.topbar ~= nil or theme:image("topbar") ~= nil then theme:fill(box, "topbar", true) end
-		kept = { width = width, window = props.width, hasTasks = hasTasks, placed = placed, box = box, hasSettings = widgets.canReachSettings(placed.list, width, placed.height) }
+		kept = { width = width, window = props.width, hasTasks = hasTasks, sidebar = metrics.sidebarWidth(app, props.width), aside = metrics.asideWidth(app, props.width), placed = placed, box = box, hasSettings = widgets.canReachSettings(placed.list, width, placed.height) }
 		cache_.topbarPlaces = kept
 	end
 	local bar = div():style(kept.box)

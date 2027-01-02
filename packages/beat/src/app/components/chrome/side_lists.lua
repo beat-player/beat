@@ -17,6 +17,7 @@ local memo, time = wonderland.memo, wonderland.time
 local NARROW = 100
 -- While the library is being read there is more of it on every frame.
 local LEAST_BETWEEN = 1
+local ALL_ARTISTS = { type = "navigate", page = { kind = "library" } } --[[@as beat.AnyMessage]]
 
 ---@class beat.components.chrome.SideRow
 ---@field title string
@@ -25,6 +26,8 @@ local LEAST_BETWEEN = 1
 ---@field message beat.AnyMessage
 ---@field key string
 ---@field id number? # Of an artist, for the page one is on
+---@field time string? # How long a song is
+---@field isAll boolean? # The row that is for all of them
 
 ---@class beat.components.chrome.SideList
 ---@field key string # What it is scrolled by
@@ -74,7 +77,7 @@ local LISTS = {
 				if track ~= nil then
 					local jump = jumps[track] or { type = "jumpTrack", trackId = track.id } --[[@as beat.AnyMessage]]
 					jumps[track] = jump
-					rows[#rows + 1] = { title = track.title, under = track.artist, album = library?.albumById[track.albumId], message = jump, key = "side.queue." .. at }
+					rows[#rows + 1] = { title = track.title, under = track.artist, time = format.clock(track.duration), album = library?.albumById[track.albumId], message = jump, key = "side.queue." .. at }
 				end
 			end
 			-- It starts again with what plays now.
@@ -92,11 +95,12 @@ local LISTS = {
 	artists = {
 		key = "side.artists", isRound = true,
 		---@param app beat.App
+		---@param widget beat.Widget
 		---@return beat.components.chrome.SideRow[]
-		rows = function(app)
+		rows = function(app, widget)
 			local service = app.services.library
 			local library = service.current
-			local rows, last = known("artists", library, library?.version), kept.artists
+			local rows, last = known("artists", library, library?.version, widget.all), kept.artists
 			if rows ~= nil then return rows end
 			if last ~= nil and last.stamp[1] == library and service:isLoading() and time.now() - last.at < LEAST_BETWEEN then return last.rows end
 			rows = {}
@@ -107,17 +111,21 @@ local LISTS = {
 				if first ~= second then return first < second end
 				return a.id < b.id
 			end)
-			for at, artist in ipairs(sorted) do
-				rows[at] = {
+			if widget.all and library ~= nil then
+				rows[1] = { title = "All Artists", under = format.count(#library.albums, "album"), isAll = true, message = ALL_ARTISTS, key = "side.artist.all" }
+			end
+			for _, artist in ipairs(sorted) do
+				rows[#rows + 1] = {
 					title = artist.name, under = format.count(#artist.albums, "album"), album = artist.albums[1], id = artist.id,
 					message = { type = "navigate", page = { kind = "artist", id = artist.id } } --[[@as beat.AnyMessage]], key = "side.artist." .. artist.id
 				}
 			end
-			kept.artists = { stamp = { library, library?.version }, at = time.now(), rows = rows }
+			kept.artists = { stamp = { library, library?.version, widget.all }, at = time.now(), rows = rows }
 			return rows
 		end,
 		isOn = function(app, row)
 			local page = app.navigator.page
+			if row.isAll then return false end
 			return page.kind == "artist" and page.id == row.id
 		end
 	}
@@ -150,6 +158,16 @@ local function wordStyle(ctx, width, isUnder, isPlaying)
 	local style = ctx:s():w(width):text(ctx:type(isUnder and "xs" or "sm")):ellipsis()
 	return style:fg(ctx:color(isPlaying and (theme.colors.playing ~= nil and "playing" or "accent") or isUnder and "muted" or "text")):weight(isUnder and "regular" or "medium")
 end
+
+---@param _ beat.ui.Context
+---@param width number
+---@param height number
+---@return wonderland.StyleBuilder
+local function timeBoxStyle(_, width, height) return sty():row():w(width):h(height):align("center"):justify("end") end
+
+---@param ctx beat.ui.Context
+---@return wonderland.StyleBuilder
+local function timeStyle(ctx) return ctx:s():text(ctx:type("sm")):fg(ctx:color("text")) end
 
 ---@class beat.components.chrome.SideVersion
 ---@field rows beat.components.chrome.SideRow[]
@@ -184,8 +202,9 @@ local function buildList()
 	local isNarrow = place.width < theme:px(NARROW)
 	local hasBar = not isNarrow and #rows * height > place.height
 	local width = place.width - (hasBar and scrollBar.width(theme, 8) + theme:px(2) or 0)
-	local gap, pad = theme:px(10), isNarrow and 0 or theme:px(6)
-	local room = math.max(1, width - art - gap - pad * 2)
+	local gap, pad = theme:px(10), isNarrow and 0 or theme:px(place.widget.size ~= nil and 4 or 6)
+	local timeWidth = place.widget.times and not isNarrow and theme:px(40) or 0
+	local room = math.max(1, width - art - gap - pad * 2 - (timeWidth > 0 and timeWidth + gap or 0))
 	local made = {} ---@type wonderland.Element[]
 	if version.first > 1 then made[1] = div():style(cache.of(ctx, spaceStyle, "sideSpace", (version.first - 1) * height) --[[@as wonderland.StyleBuilder]]) end
 	for at = version.first, version.last do
@@ -197,13 +216,16 @@ local function buildList()
 			coverProps.radius = list.isRound and theme.roundArtists and art / 2 or theme:radius("sm", "covers")
 			children[1] = cover.view(app, coverProps)
 		else
-			children[1] = div():style(sty():size(art, art))
+			-- Nobody in particular, or an album without a picture.
+			children[1] = div():style(sty():row():size(art, art):align("center"):justify("center"):radius(list.isRound and theme.roundArtists and art / 2 or theme:radius("sm", "covers")):bg(theme:color("text", 0.06))):children(
+				ui.icon(ctx, { name = row.isAll and "person" or "musicalNote", size = math.floor(art * 0.6), colour = theme:color("text", 0.35) }))
 		end
 		if not isNarrow then
 			children[2] = div():style(cache.of(ctx, namesStyle, "sideNames", room, art) --[[@as wonderland.StyleBuilder]]):children(
 				text(row.title):style(cache.of(ctx, wordStyle, "sideWord", room, false, isOn and not list.isRound) --[[@as wonderland.StyleBuilder]]),
 				text(row.under):style(cache.of(ctx, wordStyle, "sideWord", room, true, false) --[[@as wonderland.StyleBuilder]])
 			)
+			if timeWidth > 0 then children[3] = div():style(cache.of(ctx, timeBoxStyle, "sideTimeBox", timeWidth, art) --[[@as wonderland.StyleBuilder]]):children(text(row.time or ""):style(cache.of(ctx, timeStyle, "sideTime") --[[@as wonderland.StyleBuilder]])) end
 		end
 		made[#made + 1] = ui.listRow(ctx, { height = height, width = width, gap = gap, padding = pad, justify = isNarrow and "center" or nil, active = isOn, key = row.key, onClick = row.message, children = children })
 	end
@@ -224,7 +246,7 @@ local function drawerOf(list)
 		local first, last = scroll.slices(#rows, 1, height, offset, place.height)
 		local styles = theme:cache()
 		local version = styles[key] --[[@as beat.components.chrome.SideVersion?]]
-		local art, on = height - theme:px(10), 0
+		local art, on = height - theme:px(place.widget.size ~= nil and 5 or 10), 0
 		for at = first, last do
 			if list.isOn(app, assert(rows[at]), at, place.widget) then on = at end
 		end

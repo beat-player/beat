@@ -876,8 +876,9 @@ function App:route(message)
 		navigator:reset(message.page)
 	elseif PANELS[message.type] ~= nil then
 		-- All but the equalizer are parts of the full player, and drawn by it.
-		if message.type ~= "toggleEqualizer" and self:overlay("now_playing") == nil then self:open("now_playing") end
-		self:open(assert(PANELS[message.type]))
+		local panel = assert(PANELS[message.type])
+		if panel ~= "equalizer" and self:overlay("now_playing") == nil then self:open("now_playing") end
+		self:open(panel)
 	elseif message.type == "open" then
 		self:open(message.overlay, message)
 	elseif message.type == "focus" then
@@ -1030,6 +1031,28 @@ local function dropFiles(app, paths)
 	local surface = app.registry:page(page.kind)
 	if surface.drop ~= nil and surface.drop(app, page, paths) then return end
 	app:act({ type = "toast", text = "Drop a folder of music, or a skin", tone = "error" })
+end
+
+-- How far in from the edges of a window without the desktop's it is made larger, and from its corners.
+local EDGE, CORNER = 6, 18
+local dispatch = App.dispatch
+
+---@param event winit.Event
+---@param handler winit.EventManager
+---@return beat.AnyMessage?
+function App:dispatch(event, handler)
+	if windowFrame.isHidden then
+		local was = windowFrame.edge
+		local theme = self.services.appearance.theme
+		if windowFrame.take(event --[[@as { name: string, window: table?, x: number?, y: number?, button: number? }]], theme:px(EDGE), theme:px(CORNER)) then return nil end
+		if was ~= nil then
+			-- It has the plain pointer now, whatever was there before.
+			local window = (event --[[@as { window: winit.Window? }]]).window
+			local ctx = self.layoutPlugin ~= nil and window ~= nil and self.layoutPlugin.contexts[window] or nil
+			if ctx ~= nil then ctx.pointing = nil end
+		end
+	end
+	return dispatch(self, event, handler)
 end
 
 --- What the window's own events mean to the app, as messages: the app decides nothing here.

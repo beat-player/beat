@@ -17,6 +17,7 @@ local Backdrop = require("beat.app.services.appearance.backdrop")
 local format = require("beat.app.components.helpers.format")
 local longText = require("beat.app.services.long_text")
 local measure = require("beat.app.components.helpers.measure")
+local about = require("beat.app.components.helpers.about")
 local tapButton = require("beat.app.components.tap_button")
 
 local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
@@ -283,7 +284,8 @@ local function split(template)
 		if first == nil or last == nil then break end
 		pieces[#pieces + 1] = template:sub(from, first - 1)
 		pieces[#pieces + 1] = field --[[@as string]]
-		if field == "position" or field == "duration" then isClock = true end
+		-- Those about the library change by themselves too.
+		if field == "position" or field == "duration" or about.FIELDS[field] then isClock = true end
 		from = last + 1
 	end
 	pieces[#pieces + 1] = template:sub(from)
@@ -713,16 +715,29 @@ local function skinPicture(styles, asset, x, y, width, height, isFilled)
 	return div():style(style)
 end
 
+--- Whether a text says something of the song, which there is nothing of while none is on.
+---@param pieces string[]
+---@return boolean
+local function isAboutSong(pieces)
+	for at = 2, #pieces, 2 do
+		if not about.FIELDS[pieces[at]] then return true end
+	end
+	return false
+end
+
 --- What a field of a text is for the track that is playing.
 ---@param field string
 ---@param app beat.App
 ---@param track beat.Track
 ---@return string
 local function fieldOf(field, app, track)
+	if about.FIELDS[field] then return about.say(app, field) end
 	if field == "title" then return track.title end
 	if field == "artist" then return track.artist end
 	if field == "album" then return track.album end
 	if field == "side" then return (sides.of(app.services.library.current, track)) end
+	if field == "year" then return track.year ~= nil and tostring(track.year) or "" end
+	if field == "format" then return (track.format or ""):upper() end
 	if field == "khz" then return track.sampleRate > 0 and tostring(math.floor(track.sampleRate / 1000 + 0.5)) or "" end
 	local player = app.services.playback.player
 	local isUnknown = player:isLoading() and not player:hasHeard()
@@ -836,6 +851,8 @@ end
 local function words(at)
 	local app, styles, track, album = desktopBuild.app, desktopBuild.styles, desktopBuild.track, desktopBuild.album
 	local place = assert(styles.places[at])
+	-- There is no room for it over a sidebar that is folded in.
+	if place.widget.width == "sidebar" and place.width < desktopBuild.theme:px(100) then return div():style(assert(styles.boxes[at])) end
 	local said, ink = filled(assert(styles.words[at]), app, track), assert(styles.inks[at])
 	local numbers = place.widget.digits and desktopBuild.theme:image("digits") or nil
 	if numbers ~= nil then
@@ -867,7 +884,7 @@ local function words(at)
 	end
 	local line = ink == short and text(said):style(ink) or longText.view(app, said, ink, place.width)
 	local made = div():style(assert(styles.boxes[at])):children(line)
-	if album.id ~= 0 then made:onClick(albumCard.actions(album).open) end
+	if album.id ~= 0 and isAboutSong(assert(styles.words[at])) then made:onClick(albumCard.actions(album).open) end
 	return made
 end
 
@@ -1097,7 +1114,7 @@ local function drawPlaces(app, ctx, name, styles, bar)
 		if other ~= nil then
 			local made = other(app, ctx, place, assert(styles.keys[at]))
 			if made ~= nil then bar:children(div():style(assert(styles.boxes[at])):children(made)) end
-		elseif isIdle and (kind == "cover" or kind == "text" and assert(styles.words[at])[2] ~= nil) then
+		elseif isIdle and (kind == "cover" or kind == "text" and isAboutSong(assert(styles.words[at]))) then
 			-- There is nothing to say.
 		elseif kind ~= "progress" and not styles.clocks[at] then
 			local version = kind == "controls" and controlsDraw
@@ -1110,9 +1127,18 @@ local function drawPlaces(app, ctx, name, styles, bar)
 		end
 	end
 	-- What follows the track while it plays is over the rest, and made again every frame.
-	for _, at in ipairs(isIdle and {} or styles.live) do
-		if styles.clocks[at] then
-			playback:markClock()
+	for _, at in ipairs(styles.live) do
+		if isIdle then
+			-- What is about the library is said all the same, and where the song would be is a line.
+			if styles.clocks[at] and not isAboutSong(assert(styles.words[at])) then
+				bar:children(words(at))
+			elseif not styles.clocks[at] and name == "playerBar" then
+				local place = assert(styles.places[at])
+				local thick = theme:px(place.widget.thickness or 3)
+				bar:children(div():style(assert(styles.boxes[at])):canvas(function(canvas) canvas:rect(0, math.floor((canvas.height - thick) / 2), canvas.width, thick, theme:color("text", 0.16), 0) end))
+			end
+		elseif styles.clocks[at] then
+			if isAboutSong(assert(styles.words[at])) then playback:markClock() end
 			bar:children(words(at))
 		else
 			local current = styles.progress[at]
@@ -1146,7 +1172,7 @@ end
 local function view(app, props)
 	local theme = app.services.appearance.theme
 	local styles = barStyles(theme, props.width)
-	if app.services.playback:current() == nil then return div():style(styles.empty) end
+	if not metrics.showsBar(app) then return div():style(styles.empty) end
 	local bar = ui.edge(div():style(styles.bar), theme:edge("bar")):onMouseMove(hoverClearFor(app))
 	drawPlaces(app, props.ui, "playerBar", styles, bar)
 	return bar

@@ -16,7 +16,7 @@ widgets.MOST = 40
 ---@field widget string
 ---@field items beat.Widget[]? # In a row or a stack, or where each says in a free box
 ---@field gap number?
----@field width (number|string)? # A string is a share of the window, as "80%"
+---@field width (number|string)? # A string is a share of the window, as "80%", or as wide as the "sidebar" or the "aside" is
 ---@field height number?
 ---@field size (number|string)? # A string is one of the heights text has
 ---@field playSize number?
@@ -48,6 +48,9 @@ widgets.MOST = 40
 ---@field keyWidth number?
 ---@field isPlain boolean? # Controls whose play button is an icon like the others, links without a box around the page that is open
 ---@field capitals boolean? # Links in capital letters
+---@field icons boolean? # And whether they have icons
+---@field all boolean? # A row over the artists that is for all of them
+---@field times boolean? # Whether a queue says how long each song is
 ---@field pictures table<string, string>? # And the ones drawn by the skin, by the button
 ---@field pages string[]? # Which pages links go to
 ---@field labels boolean? # Whether those say so
@@ -74,6 +77,7 @@ widgets.MOST = 40
 ---@field isBelow boolean? # A top bar that is under the page
 ---@field isWide boolean? # One that is over the sidebar as well
 ---@field width number? # Of what is on the right of the page
+---@field isAlways boolean? # That, or the player bar, is there without music too
 ---@field isHidden boolean? # There is no player bar: what it has is in the sidebar
 ---@field between boolean? # The middle one is centred between the others rather than in the window
 ---@field behind beat.Widget[]? # Under everything else, each as large as the bar
@@ -149,7 +153,8 @@ widgets.SIDEBAR = {
 local BUTTONS = { shuffle = true, previous = true, play = true, pause = true, stop = true, next = true, ["repeat"] = true, library = true, player = true, queue = true, more = true, equalizer = true,
 	close = true, minimize = true, maximize = true, folder = true, clear = true, search = true, settings = true, home = true, playlists = true, equalizerPower = true }
 local WORDS = { title = "{title}", artist = "{artist}", album = "{album}", time = "{position} / {duration}" }
-local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true, side = true }
+local FIELDS = { title = true, artist = true, album = true, position = true, duration = true, khz = true, side = true, year = true, format = true,
+	page = true, songs = true, albums = true, length = true, queued = true }
 
 --- What can be said of a thing: a number between two others, one of some words, or a check of its own, which answers
 --- what it comes to and nothing where it is wrong.
@@ -160,6 +165,7 @@ local function boolean(value) if type(value) == "boolean" then return value end 
 
 ---@param value unknown
 local function width(value)
+	if value == "sidebar" or value == "aside" then return value end
 	if type(value) == "string" then
 		local share = tonumber(value:match("^(%d+%.?%d*)%%$"))
 		return share ~= nil and share > 0 and share <= 100 and value or nil
@@ -293,13 +299,14 @@ local RULES = {
 	picture = { file = file, width = width, height = { 4, 300 } },
 	spacer = { width = width },
 	logo = {},
-	links = { pages = pages, labels = boolean, pad = { 0, 60 }, isPlain = boolean, capitals = boolean, width = { 40, 240 } },
+	links = { pages = pages, labels = boolean, pad = { 0, 60 }, isPlain = boolean, capitals = boolean, icons = boolean, gap = { 0, 80 }, width = { 40, 240 } },
 	playlists = { count = { 0, 12 }, heading = boolean, create = boolean },
 	divider = {},
 	menu = { menus = someOf(widgets.MENUS) },
 	tree = { branches = someOf(widgets.BRANCHES), pad = { 0, 60 } },
-	queue = { current = boolean },
-	artists = {},
+	queue = { current = boolean, size = { 24, 120 }, times = boolean },
+	artists = { size = { 24, 120 }, all = boolean },
+	letters = { size = { 10, 40 } },
 	part = {
 		part = name, font = fontName, width = width, rows = { 1, 12 }, heading = boolean, lines = boolean, align = SIDE, color = colour,
 		size = { xs = true, sm = true, base = true, md = true, lg = true, xl = true, xxl = true, hero = true },
@@ -318,7 +325,7 @@ local RULES = {
 -- What is the same for all of them.
 local NUDGE = { -1200, 1200 }
 -- In what order they are written.
-local ORDER = { "part", "band", "rows", "lines", "current", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "isPlain", "capitals", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
+local ORDER = { "part", "band", "rows", "lines", "current", "show", "font", "file", "digits", "letters", "colors", "script", "isHidden", "isPlain", "capitals", "icons", "all", "times", "buttons", "pages", "menus", "branches", "labels", "count", "heading", "create", "size", "playSize", "width", "height", "thickness", "keys", "keyWidth", "gap", "pad", "fill", "edge", "align", "weight", "color", "thumb", "clocks", "slider", "icon", "x", "y" }
 
 ---@param rule beat.WidgetRule
 ---@param value unknown
@@ -406,7 +413,7 @@ local function readList(said, where, wrong, count, area)
 end
 
 ---@type table<string, beat.WidgetRule>
-local BAR = { height = { 40, 240 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isHidden = boolean }
+local BAR = { height = { 40, 240 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isHidden = boolean, isAlways = boolean }
 
 ---@type table<beat.WidgetArea, beat.WidgetAreaKind>
 widgets.AREAS = {
@@ -416,7 +423,7 @@ widgets.AREAS = {
 		rules = { height = { 30, 160 }, padding = { 0, 200 }, gap = { 0, 200 }, apart = { 0, 400 }, between = boolean, isBelow = boolean, isWide = boolean }
 	},
 	sidebarLayout = { label = "sidebar", default = widgets.SIDEBAR, groups = { "top", "bottom" }, rules = { padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE, isFixed = boolean } },
-	asideLayout = { label = "side panel", default = {}, groups = { "top", "bottom" }, rules = { width = { 160, 480 }, padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE } }
+	asideLayout = { label = "side panel", default = {}, groups = { "top", "bottom" }, rules = { width = { 160, 480 }, padding = { 0, 60 }, gap = { 0, 80 }, align = SIDE, isAlways = boolean } }
 }
 ---@type beat.WidgetArea[]
 widgets.ORDER = { "topbarLayout", "sidebarLayout", "asideLayout", "playerBar" }

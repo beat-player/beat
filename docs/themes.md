@@ -108,7 +108,7 @@ Everything is optional. What a skin leaves out is what the built-in ones are set
 | `menus` | Menus, the queue and other small panels |
 | `dialogs` | Dialogs |
 | `scrollbars` | Everything that scrolls. They have a `width` from 6 to 28, `"arrows": true` for one at each end, and an `edge`. They look like the buttons do, in the colors `button`, `buttonText` and `field`. A phone keeps its thin ones. |
-| `panels` | The sidebar, the top bar, the page and the player bar. They have an `edge` and a `gap`, and nothing else. |
+| `panels` | The sidebar, the top bar, the page and the player bar. They have an `edge`, a `gap` and a `pad`, which is how much room there is at the sides of a page. |
 
 `edge` gives a part a light and a dark side, as old apps had: `raised` stands out, `sunken` is set in. It is drawn
 instead of the part's lines, and `covers` can't have one. With raised `panels` the page is set into the window, and `gap`
@@ -293,11 +293,13 @@ three groups stay at least. `"between": true` centers the middle group between t
 | `picture` | `file`, in the skins folder like `picture` above; `width`, `height`. It can be see-through. |
 | `rating` | The stars of what is playing, with the Ratings plugin. `size` |
 | `spacer` | `width` |
+| `letters` | # and A to Z, to go to an artist in the library by. `size` of each |
 | `free` | `items`, each at its own `x` and `y` from the corner of the box; `width`, `height`, and a `file` to draw behind them |
 | `row`, `stack` | `items`, side by side or on top of each other; `gap`, `width`, `height`. A stack also has `align`. With a `fill`, an `edge` and some room around it (`pad`) it is a display: `"fill": "display", "edge": "sunken", "pad": 6`. |
 
 `show` is `title`, `artist`, `album` or `time`, or your own words with `{title}`, `{artist}`, `{album}`, `{position}`,
-`{duration}`, `{khz}` and `{side}` (A or B, for which half of its album a song is in) in them. A `width` is a number or a share of the window, like `"50%"`. A `color` is the name of one below, or
+`{duration}`, `{year}`, `{format}`, `{khz}` and `{side}` (A or B, for which half of its album a song is in) in them. `{page}`, `{songs}`, `{albums}`,
+`{length}` and `{queued}` are about the library and the queue. A `width` is a number, a share of the window, like `"50%"`, or `"sidebar"` or `"aside"` for as wide as that is. A `color` is the name of one below, or
 `#rrggbb`. Every widget can be moved from where it would be with `x` and `y`.
 
 You can draw the buttons yourself. `pictures` names a file for each: `shuffle`, `previous`, `play`, `pause`, `stop`, `next`,
@@ -349,7 +351,8 @@ sidebar too.
 ### A panel on the right
 
 `asideLayout` is a list like the sidebar's, with a `top` and a `bottom`, on the right of the page. It is there while something
-plays and the window has room for it. It has a `width` (160 to 480), a `padding`, a `gap` and an `align`, and the color of the sidebar.
+plays and the window has room for it. It has a `width` (160 to 480), a `padding`, a `gap` and an `align`, and the color of the sidebar. `"isAlways": true` keeps it there without music, and
+`playerBar` can have that too.
 
 ```json
 {
@@ -361,7 +364,8 @@ plays and the window has room for it. It has a `width` (160 to 480), a `padding`
 ```
 
 Two lists take all the height there is left, in the sidebar or in this: `queue` is what plays and what comes next, or only what
-comes next with `"current": false`, and `artists` is every artist with a picture.
+comes next with `"current": false` and how long each is with `"times": true`, and `artists` is every artist with a picture, with
+`"all": true` under a row for all of them. Both can have a `size`, which is how tall a row is.
 
 ### A title bar of its own
 
@@ -395,7 +399,7 @@ A `part` can have a `width`, like `"60%"`; beside each other in a `row` they sha
 | Page | Its parts |
 |---|---|
 | `home` | `queue`, which is what plays and what is next as a plain list, and `listened`, `added`, `albums`, `artists`, each with how many `rows` and `"heading": false` for none |
-| `library` | `head`, `list` |
+| `library` | `head`, `list`, and `details`: albums with their songs beside them, under their artists |
 | `playlists` | `title`, `smart`, `own`, `tags`, with a `heading` |
 | `album`, `playlist`, `artist` | `cover` (as tall as its `width`), `label`, `title`, `artist`, `meta`, `actions` and `tracks`. An artist has no `artist`, and besides `top`, the first few tracks (`rows`), and `albums` |
 | `search` | `status`, `filter`, `albums`, `artists`, `tracks` |
@@ -413,9 +417,9 @@ These widgets are for the app rather than for what is playing. They can be in th
 | Widget | What it can be told |
 |---|---|
 | `logo` | |
-| `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons; `capitals`, `true` for capital letters; `isPlain`, `true` for no box around the page you are on; `width`, of each. Under each other in the sidebar, and side by side anywhere else. |
+| `links` | `pages`, any of `home`, `library`, `playlists`, `settings` and the pages of plugins; `labels`, `false` for only icons; `capitals`, `true` for capital letters; `isPlain`, `true` for no box around the page you are on, and each as wide as its name with a `gap`; `icons`, `false` for only names; `width`, for all of them the same. Under each other in the sidebar, and side by side anywhere else. |
 | `playlists` | The ones played last: `count` (up to 12), `heading` and `create`, `false` to leave out the name over them or the button for a new one. Only in the sidebar. |
-| `menu` | Menus like old programs had. `menus`, any of `file`, `view`, `play`, `tools` and `help`, or `beat`, which is most of them in one. |
+| `menu` | Menus like old programs had. `menus`, any of `file`, `view`, `play`, `tools` and `help`, or `beat`, which has all of them in it. |
 | `tree` | The library as a tree, in all the room there is. `branches`, any of `recent`, `artists`, `albums`, `genres`, `years` and `playlists`. `pad` is room at its sides, which `links` in the sidebar can have too. Only in the sidebar. |
 | `search` | `width`. It takes all the room there is without one. |
 | `back`, `forward`, `tasks`, `settings` | `size`. Tasks shows only while there are some. |
@@ -495,6 +499,7 @@ like glass. This works for `bg`, `sidebar`, `bar`, `surface`, `elevated`, `menu`
 | `buttonText` | What is written on buttons. `text` if you leave it out. |
 | `display`, `displayText` | A display in the player bar, and what is written on it. `field` and `accent` if you leave them out. |
 | `playing` | The song that is on, in a `queue` on a page. `accent` if you leave it out. |
+| `menuHover` | The line of a menu from a menu bar that the pointer is on. `hover` if you leave it out. |
 | `stripe` | Every other row of a list. There are no stripes if you leave it out. |
 | `frame` | The frame around the page. `sidebar` if you leave it out. |
 | `edgeLight`, `edgeDark` | The two sides of an `edge` |
