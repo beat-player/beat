@@ -168,7 +168,8 @@ local coverProps = {} --[[@as beat.components.CoverProps]]
 
 ---@type table<string, fun(by: number?, to: number?): table>
 local scrolls = {}
-for _, list in pairs(LISTS) do 
+for _, list in pairs(LISTS) do
+	local key = list.key --[[@as string]]
 	---@param by number?
 	---@param to number?
 	---@return table
