@@ -575,7 +575,7 @@ function ScanJob:startNextInspector()
 			-- it, so the first shard to finish would stop the others if they shared one.
 			local events = threading.channel()
 			local control = threading.channel()
-			local workerIndex = #self.workers + 1
+			local workerIndex, inspectors = #self.workers + 1, #shards
 			local ok, handle = pcall(threading.spawn, function()
 				require("beat.app.services.scan.inspect").run(
 					shardEntries,
@@ -583,7 +583,8 @@ function ScanJob:startNextInspector()
 					root,
 					events,
 					control,
-					workerIndex
+					workerIndex,
+					inspectors
 				)
 			end)
 			if not ok then

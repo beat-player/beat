@@ -11,8 +11,10 @@
 require("beat.interp") -- an inspector thread's state honours BEAT_INTERP too
 local fs = require("fs")
 local json = require("json")
+local path = require("path")
 local names = require("beat.music.names")
 local artwork = require("beat.music.artwork")
+local artworkCache = require("beat.music.artwork_cache")
 local audio = require("treble.audio")
 local time = require("wonderland.time")
 local threading = require("threading")
@@ -29,9 +31,8 @@ local PROGRESS_SECONDS = 0.25
 local BROWSER_FILES = 4
 -- A phone is the other way around: it takes long to open a file, and no longer for many at once.
 local PHONE_FILES = 16
--- After this many reads that came too early a file is read the way that waits: the browser keeps
--- only so much, and a file that is gone never arrives.
-local EARLY_READS = 8
+-- Fewer files than this are read before a thread of their own has started.
+local LEAST_FOR_READERS = 24
 -- An Opus file has to be read from end to end for its fingerprint. A browser may be reading it off a
 -- network drive, so its tracks go by their paths there.
 local SKIM = platform.web and { skim = true } or nil
@@ -74,16 +75,20 @@ end
 ---@field current string?
 ---@field making table<string, beat.InspectedFile> # The file each album's cover is being made from
 ---@field browser beat.BrowserFiles? # Only in a browser
+---@field readers beat.ScanReaders? # Only there, too: who reads for this one
 
 ---@class beat.BrowserFiles
 ---@field later fun(file: string, on: boolean): boolean
 ---@field loading fun(file: string): boolean
+---@field read fun(file: string, cover: string?, early: number, read: function, ...: unknown): boolean, boolean, unknown
 ---@field files fun(): beat.PickedFiles
 
 ---@class beat.InspectedFile
 ---@field entry beat.ScanEntry
 ---@field early number # Reads of it that came before its data
 ---@field info treble.audio.Inspect?
+---@field isAsked boolean? # A reader has it
+---@field answer beat.ScanAnswer? # What that reader found
 
 ---@param state beat.InspectorState
 ---@param path string
@@ -105,15 +110,47 @@ end
 ---@return unknown result
 local function readFrom(state, file, read, ...)
 	local browser = state.browser
-	if browser == nil or file.early >= EARLY_READS then return false, pcall(read, ...) end
-	local path, cover = file.entry.path, file.entry.cover
-	browser.later(path, true)
-	if cover ~= nil then browser.later(cover, true) end
-	local ok, result = pcall(read, ...)
-	local early = browser.later(path, false)
-	if cover ~= nil and browser.later(cover, false) then early = true end
+	if browser == nil then return false, pcall(read, ...) end
+	local early, ok, result = browser.read(file.entry.path, file.entry.cover, file.early, read, ...)
 	if early then file.early += 1 end
 	return early, ok, result
+end
+
+--- The same from one of the readers.
+---@param readers beat.ScanReaders
+---@param file beat.InspectedFile
+---@param kind "inspect"|"cover"
+---@param ... unknown # What the cover is made of, how large, and the folder of the library
+---@return boolean early # Whether its answer is still on its way
+---@return boolean ok
+---@return unknown result
+---@return string? bytes
+local function askFor(readers, file, kind, ...)
+	local answer = file.answer
+	if answer == nil then
+		if not file.isAsked then readers:ask(file, kind, ...) end
+		return true, false, nil
+	end
+	file.isAsked, file.answer = nil, nil
+	return false, answer.ok, answer.result, answer.bytes
+end
+
+--- Makes the cover of an album, or finds the one that was made before.
+---@param state beat.InspectorState
+---@param file beat.InspectedFile
+---@param source { path: string, hasPicture: boolean, coverPath: string?, modified: number?, coverModified: number? }
+---@return boolean early
+---@return boolean ok
+---@return unknown result
+local function makeCover(state, file, source)
+	local readers = state.readers
+	if readers == nil then return readFrom(state, file, artwork.cacheCover, source, COVER_SIZE, state.root) end
+	local made = not file.isAsked and artworkCache.fileFor(state.root, source, COVER_SIZE) or nil
+	if made ~= nil and fs.isfile(made) then return false, true, made end
+	local early, ok, result, bytes = askFor(readers, file, "cover", source, COVER_SIZE, state.root)
+	if early or type(result) ~= "string" then return early, ok, result end
+	fs.mkdirAll(path.dirname(result))
+	return false, ok, bytes ~= nil and fs.write(result, bytes) and result or nil
 end
 
 ---@param state beat.InspectorState
@@ -144,7 +181,9 @@ local function inspectOne(state, file)
 
 	local info = file.info
 	if info == nil then
-		local early, ok, result = readFrom(state, file, audio.inspect, entry.path, SKIM)
+		local early, ok, result
+		if state.readers ~= nil then early, ok, result = askFor(state.readers, file, "inspect")
+		else early, ok, result = readFrom(state, file, audio.inspect, entry.path, SKIM) end
 		if early then return nil end
 		if not ok or result == nil then
 			recordError(state, entry.path, ok ? "not an audio file this library reads" : tostring(result))
@@ -177,7 +216,7 @@ local function inspectOne(state, file)
 			local maker = state.making[key]
 			if maker ~= nil and maker ~= file then return nil end
 			state.making[key] = file
-			local early, ok, result = readFrom(state, file, artwork.cacheCover, source, COVER_SIZE, state.root)
+			local early, ok, result = makeCover(state, file, source)
 			if early then
 				-- Made of half a picture.
 				if ok and type(result) == "string" then fs.delete(result) end
@@ -211,11 +250,16 @@ local function walk(state, entries)
 	local lastProgress = time.now()
 	local browser = state.browser
 	local most = browser == nil and 1 or browser.files().isSlow() and PHONE_FILES or BROWSER_FILES
+	if state.readers ~= nil then most = math.max(most, state.readers:room()) end
 	---@type beat.InspectedFile[]
 	local files = {}
 	local at, count = 0, 0
 
 	while at < #entries or count > 0 do
+		if state.readers ~= nil and not state.readers:collect() then
+			state.readers:stop()
+			state.readers = nil
+		end
 		while count < most and at < #entries do
 			at += 1
 			count += 1
@@ -278,7 +322,8 @@ end
 ---@param events threading.Channel
 ---@param control threading.Channel
 ---@param index number
-function Inspect.run(entries, known, root, events, control, index)
+---@param inspectors number # How many of these there are
+function Inspect.run(entries, known, root, events, control, index, inspectors)
 	---@type beat.InspectorState
 	local state = {
 		events = events,
@@ -298,7 +343,17 @@ function Inspect.run(entries, known, root, events, control, index)
 		browser = platform.web and require("beat.app.services.system.browser") or nil
 	}
 
+	-- Handing a file over makes the page ask for its size, which is what takes so long on a phone.
+	local unknown = 0
+	for _, entry in ipairs(entries) do
+		if known[entry.path] == nil then unknown += 1 end
+	end
+	if state.browser ~= nil and unknown >= LEAST_FOR_READERS and not state.browser.files().isSlow() then
+		state.readers = require("beat.app.services.scan.readers").start(inspectors, SKIM)
+	end
+
 	local ok, finished = pcall(walk, state, entries)
+	if state.readers ~= nil then state.readers:stop() end
 
 	if not ok then
 		events:push({ type = "error", worker = index, message = clean(tostring(finished)) })

@@ -47,4 +47,27 @@ function browser.loading(file)
 	return C.web_loading(file) ~= 0
 end
 
+-- After this many reads that came too early a file is read the way that waits: the browser keeps only so much, and a file
+-- that is gone never arrives.
+local EARLY_READS = 8
+
+--- Calls `read`, which reads a file or the picture beside it, without waiting for either. What it answers is worth
+--- nothing when it was too early.
+---@param file string
+---@param cover string?
+---@param early number # How often it was before
+---@param read function
+---@return boolean isEarly
+---@return boolean ok
+---@return unknown result
+function browser.read(file, cover, early, read, ...)
+	if early >= EARLY_READS then return false, pcall(read, ...) end
+	browser.later(file, true)
+	if cover ~= nil then browser.later(cover, true) end
+	local ok, result = pcall(read, ...)
+	local isEarly = browser.later(file, false)
+	if cover ~= nil and browser.later(cover, false) then isEarly = true end
+	return isEarly, ok, result
+end
+
 return browser
