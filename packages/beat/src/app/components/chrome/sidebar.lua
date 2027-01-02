@@ -1076,7 +1076,7 @@ playerBar.draws("links", function(app, ctx, place, key)
 				children[#children + 1] = text(widget.capitals and item.label:upper() or item.label):style(
 					theme:s():text(theme:type("base")):weight(isOn and "bold" or "regular"):fg(theme:color("text", isOn and 1 or 0.86)))
 			end
-			rows[at] = div():style(sty():row():w(assert(widths[at])):h(place.height):gap(theme:px(6)):align("center")):hover(sty():row():w(assert(widths[at])):h(place.height):gap(theme:px(6)):align("center"):bg(theme:color("text", 0.06)))
+			rows[at] = div():style(sty():row():w(assert(widths[at])):h(place.height):gap(theme:px(6)):align("center"):justify("center")):hover(sty():row():w(assert(widths[at])):h(place.height):gap(theme:px(6)):align("center"):justify("center"):bg(theme:color("text", 0.06)))
 				:onClick(item.message):children(children)
 		end
 		return div():style(sty():row():w(place.width):h(place.height)):children(rows)
