@@ -11,7 +11,7 @@ local included = {}
 ---@class beat.IncludedSkin
 ---@field id string
 ---@field name string
----@field files table<string, { content: string }>
+---@field files string # The module of those, which takes half a megabyte
 ---@field version string # A sum over its files
 
 -- What the first ones were that were put there, before beat kept that.
@@ -36,6 +36,15 @@ local function sumOf(id)
 	return md5.sumhexa(table.concat(parts, "\0"))
 end
 
+--- Puts one in the folder.
+---@param skin beat.IncludedSkin
+---@return string? file
+local function place(skin)
+	local contents = require(skin.files) --[[@as table<string, { content: string }>]]
+	package.loaded[skin.files] = nil
+	return (skinArchive.place(contents, files.folder(), skin.id))
+end
+
 --- Puts the newer one where the older is, which stays if that fails.
 ---@param skin beat.IncludedSkin
 ---@return boolean
@@ -47,7 +56,7 @@ local function replace(skin)
 		os.rename(at .. ".old", at)
 		return false
 	end
-	if skinArchive.place(skin.files, files.folder(), skin.id) ~= nil then
+	if place(skin) ~= nil then
 		fs.rmdir(at .. ".old")
 		return true
 	end
@@ -71,7 +80,7 @@ function included.give(values)
 				for _, known in ipairs((files.read(nil)) or {}) do names[known.name] = true end
 			end
 			-- One by that name is somebody's already.
-			local file = not names[skin.name] and skinArchive.place(skin.files, files.folder(), skin.id) or nil
+			local file = not names[skin.name] and place(skin) or nil
 			if names[skin.name] or file ~= nil then
 				values.skinsGiven[#values.skinsGiven + 1] = skin.id
 				values.skinsPlaced[skin.id] = skin.version .. " " .. (file == skin.id .. ".json" and sumOf(skin.id) or "")

@@ -69,16 +69,19 @@ build:write("app/media_dex.lua", "return \"" .. toLuaLiteral(mediaDex) .. "\"\n"
 local SKINS = {
 	{ "mixtape-86", "Mixtape 86", "skin.json", "tape.lua", "reel.lua", "sleeve.lua", "text.ttf", "title.ttf", "OFL-ptsans.txt", "OFL-righteous.txt" }
 }
+-- What is in them is read only when one is put there, so each is a module of its own.
 local given = { "return {\n" }
 for _, skin in ipairs(SKINS) do
-	given[#given + 1] = string.format("{ id = %q, name = %q, files = {\n", skin[1], skin[2])
+	local held, module = { "return {\n" }, skin[1]:gsub("-", "_")
 	local sum = 5381
 	for at = 3, #skin do
 		local content = build:read("assets/skins/" .. skin[1] .. "/" .. skin[at])
 		for byte = 1, #content do sum = (sum * 33 + content:byte(byte)) % 4294967296 end
-		given[#given + 1] = string.format("[%q] = { content = \"", skin[at]) .. toLuaLiteral(content) .. "\" },\n"
+		held[#held + 1] = string.format("[%q] = { content = \"", skin[at]) .. toLuaLiteral(content) .. "\" },\n"
 	end
-	given[#given + 1] = string.format("}, version = \"%08x\" },\n", sum)
+	held[#held + 1] = "}\n"
+	build:write("app/included/" .. module .. ".lua", table.concat(held))
+	given[#given + 1] = string.format("{ id = %q, name = %q, version = \"%08x\", files = %q },\n", skin[1], skin[2], sum, "beat.app.included." .. module)
 end
 given[#given + 1] = "}\n"
 build:write("app/included_skins.lua", table.concat(given))

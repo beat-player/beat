@@ -8,6 +8,8 @@ local div, text, sty = wonderland.div, wonderland.text, wonderland.sty
 local themePicture = {}
 
 local BUILT_IN = { "Built-in" }
+-- How high one is, for its width.
+local SHAPE = 0.62
 
 --- What a picture of a theme is drawn from.
 ---@class beat.components.ThemeLook
@@ -118,7 +120,10 @@ function themePicture.painter(look)
 	return painter(look)
 end
 
---- Every theme there is, the ones beat comes with first.
+-- The last ones, and what they were made from: a page shows them in every frame it is on.
+local kept = { list = nil --[[@as beat.components.ThemeChoice[]?]], files = nil --[[@as unknown]], revision = 0, accent = "", chosen = "", corners = 0, border = 0, cover = nil --[[@as string?]] }
+
+--- Every theme there is, the ones beat comes with first. The same table as long as they are the same.
 ---@param app beat.App
 ---@return beat.components.ThemeChoice[]
 function themePicture.choices(app)
@@ -127,6 +132,8 @@ function themePicture.choices(app)
 	-- The built-in ones are drawn in the look they share, whichever theme is on.
 	local accent = appearance:accentColour(values.accent)
 	local corners = values.roundness == "square" and 0 or values.roundness == "round" and 2 or 1
+	local cover = appearance.albumColour
+	if kept.list ~= nil and kept.files == appearance.files and kept.revision == appearance.revision and kept.accent == accent and kept.chosen == values.accent and kept.corners == corners and kept.border == values.border and kept.cover == cover then return kept.list end
 	---@type beat.components.ThemeChoice[]
 	local list = {}
 	for _, name in ipairs(themeModule.builtIn()) do
@@ -153,6 +160,7 @@ function themePicture.choices(app)
 			tags = file.tags or file.plugin ~= nil and { assert(file.plugin) } or nil
 		}
 	end
+	kept.list, kept.files, kept.revision, kept.accent, kept.chosen, kept.corners, kept.border, kept.cover = list, appearance.files, appearance.revision, accent, values.accent, corners, values.border, cover
 	return list
 end
 
@@ -167,7 +175,7 @@ function themePicture.view(theme, look, width, on)
 	local ring = math.max(2, theme:px(3))
 	-- The one that is on is drawn a little smaller, inside its ring.
 	local inset = on and ring * 2 or 0
-	local height = math.floor(width * 0.62)
+	local height = math.floor(width * SHAPE)
 	local frame = sty():size(width, height):pad(on and ring or 0):radius(width * 0.05)
 	if on then frame:border(ring, theme:color("accent")) end
 	return div():style(frame):children(
@@ -175,42 +183,54 @@ function themePicture.view(theme, look, width, on)
 	), height
 end
 
+-- What each strip was made from, by its key.
+local strips = {} ---@type table<string, { choices: beat.components.ThemeChoice[], cache: unknown, chosen: string, width: number, about: number }>
+
 --- Every theme in small, to press one of.
+---@param key string # Which of those on a page this is
 ---@param theme beat.Theme
 ---@param choices beat.components.ThemeChoice[]
 ---@param chosen string
 ---@param width number # The room there is
 ---@param about number # About how wide each is, unscaled
----@param message fun(id: string): beat.Message # What pressing one sends
+---@param message fun(id: string): beat.Message # What pressing one sends, which is the same for a key
 ---@return wonderland.Element
 ---@return number height
-function themePicture.strip(theme, choices, chosen, width, about, message)
+function themePicture.strip(key, theme, choices, chosen, width, about, message)
 	local gap = theme:px(12)
 	local columns = math.max(2, math.floor((width + gap) / (theme:px(about) + gap)))
 	local cell = math.floor((width - gap * (columns - 1)) / columns)
 	local labelHeight = math.ceil(theme:type("sm") * 1.5)
-	local rows, height = {}, 0
-	for first = 1, #choices, columns do
-		local cells, tall = {}, 0
-		for at = first, math.min(first + columns - 1, #choices) do
-			local choice = assert(choices[at])
-			local on = choice.id == chosen
-			local picture, pictureHeight = themePicture.view(theme, choice.look, cell, on)
-			tall = pictureHeight + theme:px(4) + labelHeight
-			cells[#cells + 1] = div()
-				:style(sty():column():w(cell):h(tall):gap(theme:px(4))):hover(sty():column():w(cell):h(tall):gap(theme:px(4)):bright(1.08))
-				:onClick(message(choice.id))
-				:children(
-					picture,
-					text(choice.name):style(
-						theme:s():w(cell):h(labelHeight):text(theme:type("sm")):fg(theme:color(on and "text" or "muted")):ellipsis()
-					)
-				)
-		end
-		rows[#rows + 1] = div():style(sty():row():w(width):h(tall):gap(gap)):children(cells)
-		height = height + tall + (first > 1 and gap or 0)
+	local tall = math.floor(cell * SHAPE) + theme:px(4) + labelHeight
+	local count = math.ceil(#choices / columns)
+	local height = count * tall + math.max(0, count - 1) * gap
+
+	local cache, made = theme:cache(), strips[key]
+	if made == nil or made.choices ~= choices or made.cache ~= cache or made.chosen ~= chosen or made.width ~= width or made.about ~= about then
+		made = { choices = choices, cache = cache, chosen = chosen, width = width, about = about }
+		strips[key] = made
 	end
-	return div():style(sty():column():w(width):h(height):gap(gap)):children(rows), height
+	return wonderland.memo("themeStrip\0" .. key, made, function()
+		local rows = {}
+		for first = 1, #choices, columns do
+			local cells = {}
+			for at = first, math.min(first + columns - 1, #choices) do
+				local choice = assert(choices[at])
+				local on = choice.id == chosen
+				cells[#cells + 1] = div()
+					:style(sty():column():w(cell):h(tall):gap(theme:px(4))):hover(sty():column():w(cell):h(tall):gap(theme:px(4)):bright(1.08))
+					:onClick(message(choice.id))
+					:children(
+						(themePicture.view(theme, choice.look, cell, on)),
+						text(choice.name):style(
+							theme:s():w(cell):h(labelHeight):text(theme:type("sm")):fg(theme:color(on and "text" or "muted")):ellipsis()
+						)
+					)
+			end
+			rows[#rows + 1] = div():style(sty():row():w(width):h(tall):gap(gap)):children(cells)
+		end
+		return div():style(sty():column():w(width):h(height):gap(gap)):children(rows)
+	end), height
 end
 
 return themePicture

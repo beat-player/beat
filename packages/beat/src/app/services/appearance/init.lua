@@ -178,6 +178,7 @@ end
 ---@field fromAlbum boolean # Whether the theme has the cover's color in it
 ---@field albumColour string? # The accent of the cover that is playing, for when that is the accent
 ---@field files beat.ThemeFile[] # The themes in the themes folder
+---@field revision number # Goes up when something in one of them is changed here
 ---@field filesBytes string # What they were read from
 ---@field filesAt number? # And when
 local Appearance = {}
@@ -211,6 +212,7 @@ function Appearance.new(deps)
 			theme = current,
 			file = file,
 			edits = {},
+			revision = 0,
 			given = given,
 			fromAlbum = isFromAlbum(file?.accent or values.accent, file),
 			autoResolved = current.name,
@@ -345,6 +347,7 @@ end
 function Appearance:edit(file, edit)
 	if self.edited ~= nil and self.edited ~= file then self:flush() end
 	self.edited = file
+	self.revision += 1
 	for at, known in ipairs(self.edits) do
 		if known.within == edit.within and known.key == edit.key then
 			self.edits[at] = edit

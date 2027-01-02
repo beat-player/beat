@@ -337,11 +337,15 @@ end
 ---@field title string?
 ---@field card beat.components.ThemeChoice?
 
+local linesMade ---@type { cards: beat.components.ThemeChoice[], cache: unknown, lines: beat.pages.ThemesLine[], height: number }?
+
 ---@param theme beat.Theme
 ---@param cards beat.components.ThemeChoice[]
 ---@return beat.pages.ThemesLine[]
 ---@return number height
 local function linesOf(theme, cards)
+	local cache = theme:cache()
+	if linesMade ~= nil and linesMade.cards == cards and linesMade.cache == cache then return linesMade.lines, linesMade.height end
 	local lines, top = {}, 0 ---@type beat.pages.ThemesLine[], number
 	---@param title string
 	---@param isOne fun(card: beat.components.ThemeChoice): boolean
@@ -364,15 +368,15 @@ local function linesOf(theme, cards)
 	add("Yours", |card| -> card.own == true)
 	add("From plugins", |card| -> card.own ~= true and not given[card.id])
 	add("From beat", |card| -> given[card.id] == true)
+	linesMade = { cards = cards, cache = cache, lines = lines, height = top }
 	return lines, top
 end
 
---- A skin in the list: a press turns it on.
 ---@param kit beat.pages.ThemesKit
 ---@param card beat.components.ThemeChoice
 ---@param width number
 ---@return wonderland.Element
-local function rowView(kit, card, width)
+local function buildRow(kit, card, width)
 	local theme = kit.theme
 	local isOn = theme.name == card.id
 	local pad, gap, height, thumb = theme:px(10), theme:px(12), theme:px(LIST_ROW), theme:px(56)
@@ -392,6 +396,23 @@ local function rowView(kit, card, width)
 		:children((themePicture.view(theme, card.look, thumb, false)), names)
 	if isOn then row:children(ui.icon(kit.ctx, { name = "check", size = theme:px(18), colour = theme:color("accent") })) end
 	return row
+end
+
+-- What each row was made from, by the skin.
+local rowsMade = {} ---@type table<string, { card: beat.components.ThemeChoice, cache: unknown, width: number, isOn: boolean }>
+
+--- A skin in the list: a press turns it on.
+---@param kit beat.pages.ThemesKit
+---@param card beat.components.ThemeChoice
+---@param width number
+---@return wonderland.Element
+local function rowView(kit, card, width)
+	local cache, isOn, made = kit.theme:cache(), kit.theme.name == card.id, rowsMade[card.id]
+	if made == nil or made.card ~= card or made.cache ~= cache or made.width ~= width or made.isOn ~= isOn then
+		made = { card = card, cache = cache, width = width, isOn = isOn }
+		rowsMade[card.id] = made
+	end
+	return wonderland.memo("skinRow\0" .. card.id, made, function() return buildRow(kit, card, width) end)
 end
 
 --- All the skins under each other, in a box of its own, however many there are: only the ones that are seen are made.
@@ -938,16 +959,17 @@ end
 
 --- One of the two: when it is on, and which theme it is.
 ---@param kit beat.pages.ThemesKit
+---@param key "light"|"dark"
 ---@param label string
 ---@param choices beat.components.ThemeChoice[]
 ---@param chosen string
 ---@param message fun(id: string): beat.Message
 ---@return beat.components.SettingsItem
-local function sideItem(kit, label, choices, chosen, message)
+local function sideItem(kit, key, label, choices, chosen, message)
 	local theme = kit.theme
 	local padX, padY, gap = theme:px(16), theme:px(14), theme:px(10)
 	local labelHeight = math.floor(theme:type("base") * 1.3)
-	local strip, stripHeight = themePicture.strip(theme, choices, chosen, kit.inner, 96, message)
+	local strip, stripHeight = themePicture.strip(key, theme, choices, chosen, kit.inner, 96, message)
 	local height = padY * 2 + labelHeight + gap + stripHeight
 	return {
 		element = div():style(sty():column():wrel(1.0):h(height):pad(padY, padX, padY, padX):gap(gap)):children(
@@ -988,11 +1010,11 @@ local function turning(kit)
 		local time = values.autoBy == "time"
 		if time then rows[#rows + 1] = dayItem(kit, light, dark) end
 		rows[#rows + 1] = sideItem(
-			kit, time and "From " .. clock(values.autoFrom) or "While the system is light", choices, light.id,
+			kit, "light", time and "From " .. clock(values.autoFrom) or "While the system is light", choices, light.id,
 			|id| -> { type = "themeAuto", light = id }
 		)
 		rows[#rows + 1] = sideItem(
-			kit, time and "From " .. clock(values.autoTo) or "While the system is dark", choices, dark.id,
+			kit, "dark", time and "From " .. clock(values.autoTo) or "While the system is dark", choices, dark.id,
 			|id| -> { type = "themeAuto", dark = id }
 		)
 	end

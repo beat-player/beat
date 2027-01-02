@@ -27,19 +27,23 @@ end)
 
 it("are replaced by a newer one unless somebody changed them", function()
 	local skin = require("beat.app.included_skins")[1]
-	local tape, version = skin.files["tape.lua"].content, skin.version
+	local held = require(skin.files)
+	local tape, version = held["tape.lua"].content, skin.version
+	local function newer(content, as)
+		held["tape.lua"].content, skin.version, package.loaded[skin.files] = content, as, held
+	end
 	local at = folder .. "/mixtape-86/tape.lua"
 	local values = { skinsGiven = {}, skinsPlaced = {} }
 	test.truthy(included.give(values))
 
-	skin.files["tape.lua"].content, skin.version = tape .. "-- newer", "aaaaaaaa"
+	newer(tape .. "-- newer", "aaaaaaaa")
 	test.truthy(included.give(values))
 	test.equal(fs.read(at), tape .. "-- newer")
 	test.falsy(fs.exists(folder .. "/mixtape-86.old"))
 	test.falsy(included.give(values), "and only once")
 
 	fs.write(at, "-- mine")
-	skin.files["tape.lua"].content, skin.version = tape, "bbbbbbbb"
+	newer(tape, "bbbbbbbb")
 	test.truthy(included.give(values))
 	test.equal(fs.read(at), "-- mine")
 	skin.version = "cccccccc"
@@ -64,7 +68,7 @@ end)
 
 it("draw without an error, at any size", function()
 	for _, skin in ipairs(require("beat.app.included_skins")) do
-		for name, file in pairs(skin.files) do
+		for name, file in pairs(require(skin.files)) do
 			if name:match("%.lua$") then
 				local handle, problem = state.new(name, file.content)
 				assert(handle, name .. ": " .. tostring(problem))
