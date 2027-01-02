@@ -79,18 +79,22 @@ test.it("a build of the screen makes its elements and not lists of them", functi
 		nowPlaying.view(App, overlay, window)
 	end
 
-	element.beginFrame()
-	collectgarbage()
 	-- A trace compiled meanwhile is kept on the same heap and would be counted as garbage.
 	local compiling = jit.status()
 	jit.off()
-	collectgarbage("stop")
-	local before = collectgarbage("count")
-	local root = nowPlaying.view(App, overlay, window)
-	local allocated = collectgarbage("count") - before
-	collectgarbage("restart")
+	-- Now and then something which is kept grows during a build. What each build makes is in the least of a few.
+	local allocated, root = math.huge, nil ---@type number, wonderland.Element?
+	for _ = 1, 8 do
+		element.beginFrame()
+		collectgarbage()
+		collectgarbage("stop")
+		local before = collectgarbage("count")
+		root = nowPlaying.view(App, overlay, window)
+		allocated = math.min(allocated, collectgarbage("count") - before)
+		collectgarbage("restart")
+	end
 	if compiling then jit.on() end
-	test.truthy(allocated < 4, "a build allocated " .. allocated .. " KiB")
-	test.truthy(hasText(root, "Track 1"), "the screen shows the track")
-	test.truthy(hasText(root, "Album"), "and its album")
+	test.truthy(allocated < 3.5, "a build allocated " .. allocated .. " KiB")
+	test.truthy(hasText(assert(root), "Track 1"), "the screen shows the track")
+	test.truthy(hasText(assert(root), "Album"), "and its album")
 end)
